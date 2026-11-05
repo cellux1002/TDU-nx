@@ -256,6 +256,9 @@ bool MngLobby::handleMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
 
     if ( *pMessage == kMsgChangeVehicle ) {
         changeVehicle();
+        if ( pOwner != nullptr ) {
+            pOwner->onVehicleChanged(); // OTDU_ADDITION
+        }
         return true;
     }
 

@@ -8,6 +8,12 @@
 #include "ai/gs_ai.h"
 #include "core/format.h"
 #include "core/time.h"
+#include "config/gs_config.h"
+#include "debug/ed_debug_text.h"
+#include "database/port_strings.h"
+#include "game/mission/custom_race.h"
+#include "input/input_device.h"
+#include "render/text_renderer.h"
 #include "game/game_mechanism_player.h"
 #include "game/map/mng_trac_road.h"
 #include "game/scenaric/ige_file.h"
@@ -255,6 +261,15 @@ void GMLobby::initialize() {
                          &mngActor, false, &eventParameters, false, nullptr,
                          nullptr );
         }
+        // OTDU_ADDITION: a custom race outlives a return from its mission
+        if ( eventParameters.getSource() == EventParameters::ES_IGEFile &&
+             gpTestDriveInstance->getPreviousGameMode() == GM_Mission &&
+             CustomRace::IsActive( CustomRace::GetSpotHashcode(
+                 eventParameters.getRequestedName() ) ) ) {
+            CustomRace::Apply( eventParameters );
+        } else {
+            CustomRace::Deactivate();
+        }
         gameType = eventParameters.getGameType();
         spotType = eventParameters.getSpotType();
         break;
@@ -439,6 +454,12 @@ void GMLobby::tick( float deltaTime, float totalTime ) {
 
     updateLurePicture();
 
+    // OTDU_ADDITION
+    tickCustomRace();
+    bCustomRacePromptInMovie = CustomRace::ShowPrompt(
+        bCustomRacePromptVisible,
+        pSpot != nullptr && CustomRace::IsActive( pSpot->Hashcode ) );
+
     if ( bShowNoSessionPopup ) {
         FlashPlayer *pMessageBoxPlayer = gpFlashMessageBox->getFlashPlayer();
         // NOTE: The PC options flag (gGSPCOptions +0x25) is assumed to be the
@@ -463,6 +484,8 @@ void GMLobby::draw( float /*deltaTime*/, float /*totalTime*/ ) {
          gpMngMapViewer->getState() == MngMapViewer::MS_Active ) {
         mapCursor.update( pFlashPlayer, gpTimer->GameDeltaTime );
     }
+
+    drawCustomRacePrompt(); // OTDU_ADDITION
 }
 
 void GMLobby::pause() {
@@ -1432,4 +1455,173 @@ void GMLobby::LurePictureDrawCallback( FlashRECT * /*pViewport*/,
     DrawGaugeQuad( 0.0f, 0.0f, 1.0f, 1.0f, viewport.X, viewport.Y,
                    viewport.X + viewport.Width, viewport.Y + viewport.Height,
                    pResource );
+}
+
+// OTDU_ADDITION: Custom Race (see game/mission/custom_race.h)
+
+// Where the prompt sits, above the movie's help bar (fraction of the screen
+// height, from the bottom)
+static constexpr float kCustomRacePromptBottom = 0.12f;
+static constexpr const char *kChallengeMovieName = "CHALLENG";
+// Root label the solo screen's change vehicle button (X) goes to
+static constexpr const char *kSoloVehicleListLabel = "solo_vehicle";
+
+void GMLobby::tickCustomRace() {
+    bCustomRacePromptVisible = false;
+
+    if ( bCustomRaceVehiclePending ) {
+        // Picking a vehicle closes the list too ('case' comes first); backing
+        // out of it only closes it
+        if ( mngLobby.isVehicleListOpen() ) {
+            bCustomRaceVehicleListSeen = true;
+        } else if ( bCustomRaceVehicleListSeen ) {
+            const bool bStart = bCustomRaceVehicleAccepted && pSpot != nullptr &&
+                                !bExitRequested;
+            bCustomRaceVehiclePending = false;
+            bCustomRaceVehicleListSeen = false;
+            bCustomRaceVehicleAccepted = false;
+            if ( bStart ) {
+                LaunchSpotLevel( pSpot, false );
+            }
+        }
+        return;
+    }
+
+    if ( pFlashPlayer == nullptr || pSpot == nullptr || bExitRequested ||
+         gpScenaric->isFromDriveIn() ||
+         gpScenaric->getClubChallengeKind() != 0 ) {
+        return;
+    }
+
+    EventParameters &eventParameters = gpScenaric->getSelectedEventParameters();
+    if ( !CustomRace::IsAvailable( pSpot->Hashcode, eventParameters ) ) {
+        return;
+    }
+
+    if ( CustomRace::IsMenuOpen() || mngLobby.isVehicleListOpen() ||
+         gpScenaric->isLobbyMapOpened() || isMessageBoxVisible() ||
+         ( gpPCOptions != nullptr && gpPCOptions->isMainMenuOpened() ) ) {
+        return;
+    }
+    bCustomRacePromptVisible = true;
+
+    if ( gpConfig == nullptr || gpConfig->pPlayerConfig == nullptr ||
+         !IsActionPressed( gpConfig->pPlayerConfig->pMap ) ) {
+        return;
+    }
+
+    const uint64_t spotHashcode = pSpot->Hashcode;
+    const CustomRace::Settings settings =
+        CustomRace::IsActive( spotHashcode )
+            ? CustomRace::GetSettings()
+            : CustomRace::CreateSettings( spotHashcode, eventParameters );
+    CustomRace::OpenMenu(
+        settings, pLurePicture,
+        [this]( bool bValidated, const CustomRace::Settings &newSettings ) {
+            onCustomRaceMenuClosed( bValidated, newSettings );
+        },
+        kChallengeMovieName );
+}
+
+void GMLobby::drawCustomRacePrompt() {
+    // Fallback until the asset extractor generated the help bar entry
+    if ( !bCustomRacePromptVisible || bCustomRacePromptInMovie ||
+         gpRender == nullptr ) {
+        return;
+    }
+
+    const bool bActive =
+        pSpot != nullptr && CustomRace::IsActive( pSpot->Hashcode );
+    const char *pText = GetPortString( bActive ? PS_CustomRacePromptActive
+                                               : PS_CustomRacePrompt );
+    const float width = gTextRenderer.measureTextWidth( pText );
+    const float x = ( float( gpRender->getWidth() ) - width ) * 0.5f;
+    const float y = float( gpRender->getHeight() ) *
+                        ( 1.0f - kCustomRacePromptBottom ) -
+                    float( gTextRenderer.getLineHeight() );
+
+    gTextRenderer.setColor( RetrieveDebugTextColor(
+        bActive ? DDC_Yellow : DDC_White ) );
+    DrawDebugText( uint32_t( std::max( x, 0.0f ) ),
+                   uint32_t( std::max( y, 0.0f ) ), pText );
+}
+
+void GMLobby::applyCustomRace( const bool bEnabled,
+                               const CustomRace::Settings &settings ) {
+    if ( pSpot == nullptr ) {
+        return;
+    }
+
+    EventParameters &eventParameters = gpScenaric->getSelectedEventParameters();
+
+    // Back to the original event first: its IGE file is still loaded
+    if ( CustomRace::IsActive( pSpot->Hashcode ) &&
+         gpScenaric->getIGEBuffer() != nullptr ) {
+        ParseIGEFile( &eventParameters, gpScenaric->getIGEBuffer(),
+                      &gIGEFileRequest, &mngActor, 0u, true );
+    }
+
+    if ( bEnabled ) {
+        CustomRace::Activate( settings );
+        CustomRace::Apply( eventParameters );
+    } else {
+        CustomRace::Deactivate();
+    }
+
+    gameType = eventParameters.getGameType();
+    refreshCustomRaceInfos();
+}
+
+void GMLobby::onCustomRaceMenuClosed( const bool bValidated,
+                                      const CustomRace::Settings &settings ) {
+    // Backing out goes back to the original event
+    applyCustomRace( bValidated, settings );
+    if ( !bValidated || pSpot == nullptr ) {
+        return;
+    }
+
+    // The race starts once a vehicle of the class is picked from the list
+    bCustomRaceVehiclePending = true;
+    bCustomRaceVehicleListSeen = false;
+    bCustomRaceVehicleAccepted = false;
+    pFlashPlayer->showFrame( kSoloVehicleListLabel, "/", true );
+}
+
+void GMLobby::onVehicleChanged() {
+    if ( bCustomRaceVehiclePending ) {
+        bCustomRaceVehicleAccepted = true;
+    }
+}
+
+void GMLobby::refreshCustomRaceInfos() {
+    // The parts of refreshChallengeInfos the custom race changes (the track
+    // preview and its camera are left alone)
+    EventParameters &eventParameters = gpScenaric->getSelectedEventParameters();
+    const int32_t gameTypeIndex = eventParameters.getGameType();
+
+    const std::string gameModeText =
+        CustomRace::GetGameTypeName( gameTypeIndex );
+    pFlashPlayer->setVariableValueNonLinked( "/:GameMode",
+                                             gameModeText.c_str() );
+    pFlashPlayer->setVariableValueNonLinked(
+        "/:WhatSpot", ( gameTypeIndex >= 0 && gameTypeIndex < 4 )
+                          ? GetSpotDisplayName( gameTypeIndex )
+                          : "" );
+
+    char rewardText[0x20] = " ";
+    const int32_t reward =
+        int32_t( eventParameters.getRewardMoney().getValue() );
+    if ( reward > 0 ) {
+        FormatMoneyString( rewardText, reward );
+    }
+    pFlashPlayer->setVariableValueNonLinked( "/:GoldReward", rewardText );
+
+    char restrictionText[0x80];
+    eventParameters.buildVehicleRestrictionText(
+        restrictionText, sizeof( restrictionText ) - 1, false );
+    eventParameters.setGroupRestrictionVars( pFlashPlayer );
+    pFlashPlayer->setVariableValueNonLinked( "/:vehicle_restriction",
+                                             restrictionText );
+
+    updateLevelAndCarLocks();
 }

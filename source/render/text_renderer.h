@@ -18,6 +18,9 @@ public:
     bool initialize();
     void pushCommand( int32_t x, int32_t y, const char *pText );
     void setColor( const ColorRGBA &param_1 );
+    // OTDU_ADDITION: width in pixels of the first line of 'pText'
+    float measureTextWidth( const char *pText ) const;
+    uint32_t getLineHeight() const { return glyphDimension; }
 
     void submitCommands();
     bool loadFont();

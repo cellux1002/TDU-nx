@@ -14,6 +14,7 @@
 #include "ai/ai_road_shape.h"
 #include "core/maths_helper.h"
 #include "game/game_mechanism.h"
+#include "game/mission/custom_race.h"
 #include "game/mission/game_mech_race_hud.h"
 #include "game/mission/game_mech_speed_gauge.h"
 #include "game/mission/game_mech_speed_radar.h"
@@ -213,6 +214,7 @@ void GMMission::initialize() {
     }
 
     EventParameters &eventParameters = gpScenaric->getSelectedEventParameters();
+    CustomRace::ResetMission(); // OTDU_ADDITION
     switch ( eventParameters.getSource() ) {
     case EventParameters::ES_Buffer:
     case EventParameters::ES_IGEFile:
@@ -227,6 +229,8 @@ void GMMission::initialize() {
             LoadIGEFile( &gIGEFileRequest, eventParameters.getRequestedName(),
                          &mngActor, false, nullptr, false, nullptr, nullptr );
         }
+        // OTDU_ADDITION
+        CustomRace::OnMissionEventLoaded( *getMissionDescription() );
 
         gameMechType = getMissionDescription()->getGameType();
         gameMechID = uint32_t( getMissionDescription()->getSpotType() );

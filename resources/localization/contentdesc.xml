@@ -437,4 +437,100 @@
         <ru>Статус</ru>
         <po>Status</po>
     </ACTION>
+    <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000401">
+        <us>CUSTOM RACE</us>
+        <fr>COURSE PERSONNALISÉE</fr>
+        <it>GARA PERSONALIZZATA</it>
+        <ge>EIGENES RENNEN</ge>
+        <sp>CARRERA PERSONALIZADA</sp>
+        <ja>カスタムレース</ja>
+        <ko>커스텀 레이스</ko>
+        <ch>自訂賽事</ch>
+        <ru>СВОЯ ГОНКА</ru>
+        <po>WŁASNY WYŚCIG</po>
+    </ACTION>
+    <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000402">
+        <us>EVENT TYPE</us>
+        <fr>TYPE D'ÉPREUVE</fr>
+        <it>TIPO DI EVENTO</it>
+        <ge>EVENTTYP</ge>
+        <sp>TIPO DE PRUEBA</sp>
+        <ja>イベントタイプ</ja>
+        <ko>이벤트 유형</ko>
+        <ch>賽事類型</ch>
+        <ru>ТИП СОБЫТИЯ</ru>
+        <po>TYP WYDARZENIA</po>
+    </ACTION>
+    <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000403">
+        <us>VEHICLE CLASS</us>
+        <fr>CATÉGORIE DE VÉHICULE</fr>
+        <it>CLASSE VEICOLO</it>
+        <ge>FAHRZEUGKLASSE</ge>
+        <sp>CLASE DE VEHÍCULO</sp>
+        <ja>車両クラス</ja>
+        <ko>차량 등급</ko>
+        <ch>車輛等級</ch>
+        <ru>КЛАСС ТС</ru>
+        <po>KLASA POJAZDU</po>
+    </ACTION>
+    <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000404">
+        <us>LAPS</us>
+        <fr>TOURS</fr>
+        <it>GIRI</it>
+        <ge>RUNDEN</ge>
+        <sp>VUELTAS</sp>
+        <ja>周回数</ja>
+        <ko>랩 수</ko>
+        <ch>圈數</ch>
+        <ru>КРУГИ</ru>
+        <po>OKRĄŻENIA</po>
+    </ACTION>
+    <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000405">
+        <us>AI OPPONENTS</us>
+        <fr>ADVERSAIRES IA</fr>
+        <it>AVVERSARI IA</it>
+        <ge>KI-GEGNER</ge>
+        <sp>RIVALES IA</sp>
+        <ja>AI 対戦相手</ja>
+        <ko>AI 상대</ko>
+        <ch>AI 對手</ch>
+        <ru>ИИ-СОПЕРНИКИ</ru>
+        <po>PRZECIWNICY SI</po>
+    </ACTION>
+    <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000408">
+        <us>TRAFFIC</us>
+        <fr>CIRCULATION</fr>
+        <it>TRAFFICO</it>
+        <ge>VERKEHR</ge>
+        <sp>TRÁFICO</sp>
+        <ja>交通</ja>
+        <ko>교통</ko>
+        <ch>交通</ch>
+        <ru>ТРАФИК</ru>
+        <po>RUCH ULICZNY</po>
+    </ACTION>
+    <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000409">
+        <us>COPS</us>
+        <fr>POLICE</fr>
+        <it>POLIZIA</it>
+        <ge>POLIZEI</ge>
+        <sp>POLICÍA</sp>
+        <ja>警察</ja>
+        <ko>경찰</ko>
+        <ch>警察</ch>
+        <ru>ПОЛИЦИЯ</ru>
+        <po>POLICJA</po>
+    </ACTION>
+    <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000410">
+        <us>CUSTOM RACE: ON</us>
+        <fr>COURSE PERSONNALISÉE : ON</fr>
+        <it>GARA PERSONALIZZATA: ON</it>
+        <ge>EIGENES RENNEN: AN</ge>
+        <sp>CARRERA PERSONALIZADA: SÍ</sp>
+        <ja>カスタムレース：ON</ja>
+        <ko>커스텀 레이스: ON</ko>
+        <ch>自訂賽事：開</ch>
+        <ru>СВОЯ ГОНКА: ВКЛ</ru>
+        <po>WŁASNY WYŚCIG: WŁ.</po>
+    </ACTION>
 </CONTENTDESC>

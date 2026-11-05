@@ -153,7 +153,8 @@ MngOpenTDUOptions::MngOpenTDUOptions()
       bBackLatched( false ),
       bVideoPageRequested( false ),
       bDirectVideoPage( false ),
-      bPageHidden( false ) {}
+      bPageHidden( false ),
+      bExternalPage( false ) {}
 
 MngOpenTDUOptions::~MngOpenTDUOptions() {
     pMovie = nullptr;
@@ -271,7 +272,9 @@ void MngOpenTDUOptions::open() {
     pMovie->setVariableValueNonLinked( kTitleVariable,
                                        GetPortString( PS_OpenTDUOptions ) );
 
-    setOptionsPageVisible( false );
+    if ( !bExternalPage ) {
+        setOptionsPageVisible( false );
+    }
     setMovieActive( true );
 
     // CONFIGPC fades it in from its root timeline, which OPENTDU lacks
@@ -296,7 +299,44 @@ void MngOpenTDUOptions::finishClose() {
     settingsPage.close();
 
     setMovieActive( false );
-    setOptionsPageVisible( true );
+    if ( bExternalPage ) {
+        bExternalPage = false;
+        pendingExternalPage = nullptr;
+        if ( !externalBlockedMovie.empty() ) {
+            gpFlash->enablePlayer( externalBlockedMovie.c_str(),
+                                   ModalMessageBox::MMBDS_Closed, true,
+                                   kOpenTDUOptionsFlagBit );
+            externalBlockedMovie.clear();
+        }
+    } else {
+        setOptionsPageVisible( true );
+    }
+}
+
+void MngOpenTDUOptions::openExternalPage(
+    const char *pTitle,
+    std::function<void( OptionsWidgetPage & )> &&opener,
+    const char *pBlockedMovie ) {
+    if ( pMovie == nullptr && !bind() ) {
+        return;
+    }
+    if ( state != OS_Closed ) {
+        return;
+    }
+
+    bExternalPage = true;
+    pendingExternalPage = std::move( opener );
+    externalPageTitle = ( pTitle != nullptr ) ? pTitle : "";
+    externalBlockedMovie = ( pBlockedMovie != nullptr ) ? pBlockedMovie : "";
+    if ( !externalBlockedMovie.empty() ) {
+        gpFlash->enablePlayer( externalBlockedMovie.c_str(),
+                               ModalMessageBox::MMBDS_Closed, false,
+                               kOpenTDUOptionsFlagBit );
+    }
+
+    open();
+    pMovie->setVariableValueNonLinked( kTitleVariable,
+                                       externalPageTitle.c_str() );
 }
 
 void MngOpenTDUOptions::tickOptionsEntry() {
@@ -369,9 +409,15 @@ void MngOpenTDUOptions::tickCategoryList() {
                               ( desc.bLoginOnly && !bLogin ) ? "1" : "0" );
         }
 
-        if ( bVideoPageRequested ) {
+        if ( bVideoPageRequested || pendingExternalPage ) {
             bVideoPageRequested = false;
             bDirectVideoPage = true;
+            // An external page borrows the video entry (it opens the
+            // controls page) and its label
+            if ( pendingExternalPage ) {
+                SetEntryVariable( pMovie, "name_", kVideoCategory + 1,
+                                  externalPageTitle.c_str() );
+            }
             // The page header names the list entry under the cursor
             const std::string cursorPath =
                 std::string( kListPath ) + ":num_ssm";
@@ -381,7 +427,14 @@ void MngOpenTDUOptions::tickCategoryList() {
                                            std::to_string( kVideoCategory + 1 );
             pMovie->showFrame( entryLabel.c_str(), kCategoryListOwnerClip,
                                true );
-            videoSettings.open( settingsPage, pMovie );
+            if ( pendingExternalPage ) {
+                std::function<void( OptionsWidgetPage & )> opener =
+                    std::move( pendingExternalPage );
+                pendingExternalPage = nullptr;
+                opener( settingsPage );
+            } else {
+                videoSettings.open( settingsPage, pMovie );
+            }
         }
         return;
     }
