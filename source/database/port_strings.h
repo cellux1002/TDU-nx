@@ -47,6 +47,18 @@ enum ePortString : uint32_t {
     PS_OpenTDUModsHelp,
     PS_ModStatus,
 
+    // Custom Race
+    PS_CustomRace,
+    PS_CustomRaceEventType,
+    PS_CustomRaceVehicleClass,
+    PS_CustomRaceLaps,
+    PS_CustomRaceOpponents,
+    PS_CustomRacePrompt,
+    PS_CustomRacePromptActive,
+    PS_CustomRaceTraffic,
+    PS_CustomRaceCops,
+    PS_CustomRaceHelpActive,
+
     PS_Count
 };
 

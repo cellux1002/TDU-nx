@@ -268,6 +268,7 @@ protected:
     int32_t sortParticipantsByScore( const bool bHighestFirst );
     bool showPlayerRecord( const uint64_t hashcode );
     void setExtraChallengeName();
+    void showCustomTimeTrialResults( FlashPlayer *pPlayer ); // OTDU_ADDITION
 
     bool processWaitingHUD( const eStateProcess process );
     bool processInstallingResources( const eStateProcess process );

@@ -85,6 +85,9 @@ namespace {
         return wrapper;
     }
 
+    // OTDU_ADDITION: drawn into by pages with a picture (CustomRace::OpenMenu)
+    constexpr const char *kSettingsPictureArea = "picture_area";
+
     // The scrollbar arrows: they send 'widg:<list msg>:scru' / ':scrd'
     constexpr uint16_t kSettingsShellKeptButtons[] = { 245, 246 };
 
@@ -103,6 +106,8 @@ namespace {
 
         std::vector<VMFPlacement> placements;
         uint16_t depth = 0;
+        VMFPlacement panel;
+        bool bPanelFound = false;
         for ( const VMFPlacement &placement : shell ) {
             depth = std::max<uint16_t>( depth, placement.Depth + 1 );
             const bool bKeptButton =
@@ -129,9 +134,24 @@ namespace {
                 // Shapes cannot be hidden by name: wrapped in a sprite
                 placements.push_back(
                     WrapInSprite( builder, { placement }, 0, "bg_list" ) );
+                panel = placement;
+                bPanelFound = true;
                 continue;
             }
             placements.push_back( placement );
+        }
+
+        // OTDU_ADDITION: an invisible copy of the panel, over the backgrounds
+        // and under the widgets, where a page may draw a picture (a Flash
+        // draw callback on its name)
+        if ( bPanelFound ) {
+            VMFPlacement pictureArea = panel;
+            pictureArea.Flags |= VMFPlacement::PF_HasColorTransform;
+            const uint16_t kTransparent[8] = { 256, 256, 256, 0, 0, 0, 0, 0 };
+            std::copy( std::begin( kTransparent ), std::end( kTransparent ),
+                       std::begin( pictureArea.ColorTransform ) );
+            placements.push_back( WrapInSprite(
+                builder, { pictureArea }, depth++, kSettingsPictureArea ) );
         }
 
         // The OPTIONS tab's two columns, for the split layout (list on the
@@ -191,6 +211,64 @@ namespace {
         return builder.setPlacement( "keymap", "open", list.Depth, &list );
     }
 
+    // OTDU_ADDITION: CRPROMPT (see GMLobby::tickCustomRace), the Custom Race
+    // entry of the race entry screen's help bar, in a movie of its own drawn
+    // over CHALLENG: the help bar arrow in a colour of its own and a copy of
+    // the CHANGE VEHICLE label, whose variable the game sets.
+    constexpr uint16_t kChallengeHelpArrow = 26;
+    constexpr uint16_t kChallengeChangeVehicleText = 136; // /:m_ChangeVehicle
+    constexpr uint16_t kCustomRaceArrowColor[3] = { 170, 110, 230 };
+    // Left of TEST RUN, one help bar entry apart (root space, twips)
+    constexpr float kCustomRacePromptPosition[2] = { 622.0f, 15419.0f };
+
+    bool BuildCustomRacePrompt( VMFMovieBuilder &builder ) {
+        if ( builder.getDefinitionTagId( kChallengeHelpArrow ) != 0x27 ||
+             builder.getDefinitionTagId( kChallengeChangeVehicleText ) !=
+                 0x25 ) {
+            OTDU_LOG_ALWAYS( "CHALLENG has no help bar arrow or label\n" );
+            return false;
+        }
+
+        constexpr uint16_t kPlacedFlags = VMFPlacement::PF_HasCharacter |
+                                          VMFPlacement::PF_HasMatrix |
+                                          VMFPlacement::PF_HasTranslate;
+
+        // As the help bar places them (arrow sprite, then its label)
+        VMFPlacement arrow;
+        arrow.Depth = 0;
+        arrow.Flags = kPlacedFlags | VMFPlacement::PF_HasColorTransform;
+        arrow.CharacterIndex = kChallengeHelpArrow;
+        arrow.Translate[0] = -108.0f;
+        arrow.Translate[1] = 355.0f - 264.0f;
+        const uint16_t colorTransform[8] = { 0,
+                                             0,
+                                             0,
+                                             256,
+                                             kCustomRaceArrowColor[0],
+                                             kCustomRaceArrowColor[1],
+                                             kCustomRaceArrowColor[2],
+                                             0 };
+        std::copy( std::begin( colorTransform ), std::end( colorTransform ),
+                   std::begin( arrow.ColorTransform ) );
+
+        VMFPlacement label;
+        label.Depth = 1;
+        label.Flags = kPlacedFlags;
+        label.CharacterIndex = kChallengeChangeVehicleText;
+        label.Translate[0] = 614.0f;
+        label.Translate[1] = 54.0f;
+
+        VMFPlacement prompt;
+        prompt.Depth = 1;
+        prompt.Flags = kPlacedFlags | VMFPlacement::PF_HasName;
+        prompt.CharacterIndex = builder.addSprite( { arrow, label } );
+        prompt.Translate[0] = kCustomRacePromptPosition[0];
+        prompt.Translate[1] = kCustomRacePromptPosition[1];
+        prompt.Name = "custom_race";
+        builder.addPlacement( prompt );
+        return true;
+    }
+
     // OPENTDU (see MngOpenTDUOptions): a validated options list entry sends
     // 'ss_menus' and 'help' to the label '<list owner>_<entry>' (and plays).
     // The OpenTDU list owner gets labels that leave the list in place and
@@ -207,6 +285,7 @@ namespace {
             { "menus/ss_menus", "options_stop", -1, "opentdu_", 5, 12 },
             { "help", "options_2", 0, "opentdu_", 1, 12 } },
          BuildOpenTDUSettingsPage },
+        { "CHALLENG.bnk", "CRPROMPT.bnk", {}, {}, {}, BuildCustomRacePrompt },
     };
 
     // Generated movies go to OpenTDU's own data, never next to the retail

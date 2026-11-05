@@ -7,6 +7,7 @@
 #include "database/gs_database.h"
 #include "flash/gs_flash.h"
 #include "flash/implementation/flash_player.h"
+#include "game/mission/custom_race.h"
 #include "game/scenaric/gs_scenaric.h"
 #include "game/scenaric/spots.h"
 #include "player_data/driver.h"
@@ -117,7 +118,12 @@ void LobbyListVehicles::populate() {
         }
 
         bool bAllowed = false;
-        if ( gpScenaric->isFromDriveIn() ) {
+        const SpotMap *pLobbySpot = pOwner->getOwner()->getSpot();
+        // OTDU_ADDITION: a custom race replaces the spot restriction
+        const bool bCustomRace =
+            pLobbySpot != nullptr &&
+            CustomRace::IsActive( pLobbySpot->Hashcode );
+        if ( gpScenaric->isFromDriveIn() || bCustomRace ) {
             bAllowed = IsCarAllowedByEventParameters( pCar );
         } else if ( IsSpotRestrictedToSolo( pOwner->getOwner()->getSpot() ) ) {
             bAllowed =

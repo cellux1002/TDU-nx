@@ -9,6 +9,7 @@
 #include "flash/implementation/flash_player.h"
 #include "flash/implementation/flash_sprite.h"
 #include "game/gm_world.h"
+#include "game/mission/custom_race.h"
 #include "game/mission/game_mech_time.h"
 #include "game/mng_hud.h"
 #include "game/scenaric/entity/entity_check_point.h"
@@ -913,8 +914,11 @@ bool GameMechRaceHUD::onMechStateProcess( const int32_t state,
                 gpPlayerData->getLoadedSave()->getRanking();
             const bool bLoaded = pRanking->getSplitTimes(
                 pMech->getSpotHashcode(), uint32_t( numSteps ), pRecordTimes );
-            if ( !bLoaded || pMech->getOwner()->getGameMechID() ==
-                                 EventParameters::EST_Multi ) {
+            // OTDU_ADDITION: a custom race has no record to compare with
+            if ( !bLoaded ||
+                 pMech->getOwner()->getGameMechID() ==
+                     EventParameters::EST_Multi ||
+                 CustomRace::IsMissionCustom() ) {
                 memset( pRecordTimes, 0,
                         size_t( numSteps ) * sizeof( uint32_t ) );
             }

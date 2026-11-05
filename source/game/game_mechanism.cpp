@@ -19,6 +19,7 @@
 #include "debug/ed_debug_text.h"
 #include "flash/implementation/flash_player.h"
 #include "flash/implementation/flash_sprite.h"
+#include "game/mission/custom_race.h"
 #include "game/mission/game_mech_penalty.h"
 #include "game/mission/game_mech_eliminator.h"
 #include "game/mission/game_mech_race_hud.h"
@@ -1629,14 +1630,21 @@ void GameMechanism::showResults() {
         }
     } else {
         SavedRanking *pRanking = gpPlayerData->getLoadedSave()->getRanking();
+        // OTDU_ADDITION: custom races leave the rankings alone
+        const bool bCustomRace = CustomRace::IsMissionCustom();
         if ( mechType == MT_TimeAttack ) {
             cup = pTime->fillResults( pPlayer );
             sortParticipantsByScore( false );
+            if ( bCustomRace ) {
+                // OTDU_ADDITION: custom time trials give no medal
+                cup = 0;
+                showCustomTimeTrialResults( pPlayer );
+            }
             if ( !gpScenaric->isFromDriveIn() ) {
                 rewardMoney =
                     int32_t( pEventParameters->getRewardMoney().getValue() );
                 const float finalTime = pTime->getFinalTime();
-                if ( finalTime > 0.0f ) {
+                if ( finalTime > 0.0f && !bCustomRace ) {
                     const float previousBest =
                         pRanking->getBestTime( spotHashcode );
                     pRanking->submitTimeResult( spotHashcode, cup, finalTime );
@@ -1659,7 +1667,7 @@ void GameMechanism::showResults() {
                 GameMechSpeedGauge *pGauge = static_cast<GameMechSpeedGauge *>(
                     pComponents[CS_SpeedGauge] );
                 cup = pGauge->fillResults( pPlayer );
-                if ( pGauge->getTopSpeed() > 0.0f ) {
+                if ( pGauge->getTopSpeed() > 0.0f && !bCustomRace ) {
                     pRanking->submitScoreResult( spotHashcode, cup,
                                                  pGauge->getTopSpeed() );
                 }
@@ -1668,7 +1676,7 @@ void GameMechanism::showResults() {
                     pComponents[CS_SpeedRadar] );
                 cup = pRadar->fillResults( pPlayer );
                 if ( pOwner->getGameMechID() == kSoloSpotType ) {
-                    if ( pRadar->getFinalScore() > 0.0f ) {
+                    if ( pRadar->getFinalScore() > 0.0f && !bCustomRace ) {
                         const float previousBest =
                             pRanking->getBestSpeed( spotHashcode );
                         pRanking->submitScoreResult( spotHashcode, cup,
@@ -1681,7 +1689,7 @@ void GameMechanism::showResults() {
                                 pRadar->getRadarRecords() );        // +0x24
                         }
                     }
-                } else if ( pRadar->getBaseScore() != 0 ) {
+                } else if ( pRadar->getBaseScore() != 0 && !bCustomRace ) {
                     pRanking->submitScoreResult(
                         spotHashcode, cup,
                         float( pRadar->getBaseScore() ) *
@@ -1705,7 +1713,7 @@ void GameMechanism::showResults() {
                 }
             }
             if ( pTime->getFinalTime() > 0.0f &&
-                 !gpScenaric->isInstantChallenge() ) {
+                 !gpScenaric->isInstantChallenge() && !bCustomRace ) {
                 pRanking->submitTimeResult( spotHashcode, cup,
                                             pTime->getFinalTime() );
             }
@@ -1724,7 +1732,11 @@ void GameMechanism::showResults() {
 
         if ( gpScenaric->isInstantChallenge() ||
              mechType != MT_ExtraChallenge ) {
-            if ( !gpScenaric->isInstantChallenge() ) {
+            if ( bCustomRace ) {
+                // OTDU_ADDITION: the record is the original event's
+                pPlayer->setVariableValueNonLinked( "/:Player_record", "--" );
+                pPlayer->setVariableValue( "/:MyCup", 0u );
+            } else if ( !gpScenaric->isInstantChallenge() ) {
                 showPlayerRecord( spotHashcode );
             }
             GameParticipant *pLocal = ( pGameSession != nullptr )
@@ -1733,7 +1745,7 @@ void GameMechanism::showResults() {
             if ( mechType != MT_ExtraChallenge &&
                  !gpScenaric->isInstantChallenge() && !bUnknown75C &&
                  !gpScenaric->isTrainingLevel() && pLocal != nullptr &&
-                 !pLocal->isRemote() ) {
+                 !pLocal->isRemote() && !bCustomRace ) {
                 OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (DAT_011e28d9 ranked
                                          // session flag)
                 gpPlayerData->getLoadedSave()
@@ -1778,6 +1790,18 @@ void GameMechanism::showResults() {
         }
     }
     OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_00882f70 leaderboards)
+}
+
+void GameMechanism::showCustomTimeTrialResults( FlashPlayer *pPlayer ) {
+    // OTDU_ADDITION: no medal, so no reference times either
+    pPlayer->setVariableValue( "/:WhatCup", 0u );
+    pPlayer->setVariableValue( "/:IsNotRefTime", 1 );
+    pPlayer->setVariableValueNonLinked( "/:TimeList_ref1", " " );
+    pPlayer->setVariableValueNonLinked( "/:TimeList_ref2", " " );
+    pPlayer->setVariableValueNonLinked( "/:TimeList_ref3", " " );
+    pPlayer->setVariableValueNonLinked( "/:PlayerRanking", "-" );
+    pPlayer->setVariableValueNonLinked( "/:Exposant", " " );
+    pPlayer->setVariableValueNonLinked( "/:Message", " " );
 }
 
 void GameMechanism::setExtraChallengeName() {
