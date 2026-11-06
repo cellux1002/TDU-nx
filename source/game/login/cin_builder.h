@@ -61,7 +61,7 @@ namespace CinBuilder {
     static constexpr const char *kLoginAttractBankPath =
         "opentdu_data/cinematics/login_attract.bnk";
     // Suffix of the generated cinematic's file name in the bank
-    static constexpr const char *kCinematicSuffix = "_M_VTOUR_E.CIN";
+    static constexpr const char *kCinematicSuffix = "login_attract.cin";
 
     void SamplePath( const std::vector<CinCameraKey> &keys,
                      const float time,
@@ -78,6 +78,10 @@ namespace CinBuilder {
 
     std::string GetAnchorPath( const char *pBankPath );
     bool LoadAnchor( const char *pBankPath, Eigen::Vector3f &outAnchor );
+
+    // The bank or its anchor is missing, or the bank was built from other keys
+    bool IsBankOutdated( const std::vector<CinCameraKey> &keys,
+                         const char *pBankPath );
 
     bool BuildCameraBank( const std::vector<CinCameraKey> &keys,
                           const char *pOutputPath,

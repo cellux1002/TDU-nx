@@ -8,12 +8,6 @@ static constexpr uint32_t kSpriteHeaderSize = 0x14;
 static constexpr uint32_t kTagHeaderSize = 8;
 static constexpr uint32_t kHeaderCRCSize = 0x44;
 
-template <typename T> static void Append( std::vector<uint8_t> &out, T value ) {
-    const size_t offset = out.size();
-    out.resize( offset + sizeof( T ) );
-    std::memcpy( out.data() + offset, &value, sizeof( T ) );
-}
-
 template <typename... Args>
 static std::string Format( const char *pFormat, Args... args ) {
     char buffer[256];

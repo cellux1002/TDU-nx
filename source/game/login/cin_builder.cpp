@@ -2,11 +2,10 @@
 #include "cin_builder.h"
 
 #include "game/cinematic/cinematic_format.h"
-#include "config/gs_config.h"
 #include "core/binary_helpers.h"
+#include "core/hash/crc32.h"
 #include "filesystem/bank.h"
 #include "filesystem/bank_writer.h"
-#include "filesystem/gs_file.h"
 #include "game/vehicle/car_state.h"
 #include "physics/gs_physics.h"
 
@@ -15,8 +14,11 @@
 #include <iomanip>
 #include <sstream>
 
-// Bank reference
-static constexpr const char *kTemplateBank = "Level/Hawai/Spots/eph_l3a.bnk";
+static constexpr const char *kCinematicEntryPath =
+    "cinematics\\login_attract.cin";
+static constexpr const char *kSceneEntryPath = "cinematics\\login_attract.sce";
+static constexpr int32_t kCinematicEntrySubType = 0x10;
+static constexpr int32_t kSceneEntrySubType = 0x11;
 
 static constexpr float kMaxSampleRate = 30.0f;
 static constexpr uint32_t kMaxTrackKeys = 4000u;
@@ -25,22 +27,77 @@ static constexpr uint32_t kPropPosition = 0xd7e2d8c4u;
 static constexpr uint32_t kPropHeading = 0x64c8d3b1u;
 static constexpr uint32_t kPropFov = 0x00766f46u;
 
-// Scene DATA header fields rewritten by the builder
-static constexpr size_t kSceneDurationOffset = 0x0;
-static constexpr size_t kSceneNumActorsOffset = 0xc;
+// Property subtypes read by CinResCollection::tickCameraMedia
+static constexpr int16_t kPositionAbsolute = 1;
+static constexpr int16_t kHeadingQuaternion = 0;
+static constexpr int16_t kFovScalar = 0;
+static constexpr int16_t kPropFlags = 1;
 
-static constexpr size_t kShotKeyDuration = 0;
-static constexpr size_t kShotKeyEnd = 4;
-static constexpr size_t kShotKeyFadeIn = 6;
-static constexpr size_t kShotKeyFadeOut = 11;
+static constexpr uint32_t kCameraId = 0x31305f63; // "c_01"
+static constexpr const char *kCameraName = "c_01";
+static constexpr int32_t kCameraNumProperties = 3;
 
-static constexpr size_t kMediaNumPropsOffset = 0x10;
-static constexpr size_t kPropHeaderSize = 0xc;
+static constexpr uint8_t kRefTypeSource = 3;
+static constexpr uint8_t kRefHasName = 2;
+static constexpr int32_t kSourceTypeScene = 1;
+static constexpr uint16_t kControllerShot = 1;
 
 static constexpr float kShowcaseCarGroundTolerance = 1.0f;
 static constexpr const char *kCarLineTag = "car";
 
-template <typename T> static void Append( std::vector<uint8_t> &out, T value ) {
+// Scene DATA header, followed by the media array
+struct CinSceneHeader {
+    float Duration;
+    int32_t NumMedia;
+    int32_t NumCameras;
+    int32_t NumActors;
+    int32_t Unknown0[3];
+    int32_t NumRefs;
+    int32_t Unknown1[2];
+    float Matrix[16];
+};
+OTDU_SIZE_MUST_MATCH( CinSceneHeader, kCinSceneMediaArrayOffset );
+
+struct CinCameraMediaHeader {
+    CinSceneMediaHeader Media; // Unknown = property array offset
+    int32_t NumProperties;
+    char Name[0x20];
+};
+OTDU_SIZE_MUST_MATCH( CinCameraMediaHeader, 0x34 );
+
+struct CinPropertyHeader {
+    int16_t SubType;
+    int16_t Flags;
+    uint32_t Size; // header included
+    uint32_t TypeHash;
+};
+OTDU_SIZE_MUST_MATCH( CinPropertyHeader, 0xc );
+
+// Shot controller key (see CinResCollection::tickController/onShotEvaluated)
+struct CinShotKey {
+    float Duration;
+    int32_t SourceIndex;
+    uint32_t MediaId;
+    float Start;
+    float End;
+    float Unknown;
+    float FadeInDuration;
+    float FadeInColor[4];
+    float FadeOutDuration;
+    float FadeOutColor[3];
+};
+OTDU_SIZE_MUST_MATCH( CinShotKey, 0x3c );
+
+struct CinControllerHeader {
+    uint16_t Type;
+    uint16_t Unknown;
+    uint32_t Size; // header included
+    uint32_t Unknown2;
+};
+OTDU_SIZE_MUST_MATCH( CinControllerHeader, 0xc );
+
+template <typename T>
+static void AppendStruct( std::vector<uint8_t> &out, const T &value ) {
     const uint8_t *pBytes = reinterpret_cast<const uint8_t *>( &value );
     out.insert( out.end(), pBytes, pBytes + sizeof( T ) );
 }
@@ -188,6 +245,33 @@ bool CinBuilder::LoadAnchor( const char *pBankPath,
     return bool( file );
 }
 
+static uint32_t HashKeys( const std::vector<CinCameraKey> &keys ) {
+    std::vector<uint8_t> bytes;
+    for ( const CinCameraKey &key : keys ) {
+        Append<float>( bytes, key.Time );
+        for ( int32_t i = 0; i < 3; i++ ) {
+            Append<float>( bytes, key.Position[i] );
+            Append<float>( bytes, key.Target[i] );
+        }
+        Append<float>( bytes, key.FovDegrees );
+        Append<uint8_t>( bytes, key.bCut ? 1 : 0 );
+    }
+    return TestDriveCRC32Unfolded( bytes.data(), bytes.size() );
+}
+
+bool CinBuilder::IsBankOutdated( const std::vector<CinCameraKey> &keys,
+                                 const char *pBankPath ) {
+    std::error_code errorCode;
+    if ( !std::filesystem::exists( pBankPath, errorCode ) ) {
+        return true;
+    }
+    std::ifstream file( GetAnchorPath( pBankPath ) );
+    Eigen::Vector3f anchor;
+    uint32_t keysHash = 0;
+    file >> anchor.x() >> anchor.y() >> anchor.z() >> keysHash;
+    return !file || keysHash != HashKeys( keys );
+}
+
 ShowcaseCarInstance::ShowcaseCarInstance() : bPending( false ) {}
 
 ShowcaseCarInstance::~ShowcaseCarInstance() { destroy(); }
@@ -330,19 +414,21 @@ static Eigen::Quaternionf ComputeHeading( const Eigen::Vector3d &position,
     return Eigen::Quaterniond( rotation ).normalized().cast<float>();
 }
 
-// Property = {i16 subtype, i16, i32 advance, u32 type hash}, then the track:
-// {u16 key count, u16 track size (bit 0 clear: float key times)}, key times,
-// key values
+// Property header, then the track: {u16 key count, u16 track size (bit 0
+// clear: float key times)}, key times, key values
 static void AppendProperty( std::vector<uint8_t> &out,
-                            const uint8_t *pTemplateHeader,
+                            const int16_t subType,
+                            const uint32_t typeHash,
                             const std::vector<float> &times,
                             const std::vector<float> &values ) {
     const uint32_t trackSize =
         uint32_t( 4 + ( times.size() + values.size() ) * sizeof( float ) );
-    const size_t start = out.size();
-    out.insert( out.end(), pTemplateHeader, pTemplateHeader + 4 );
-    Append<uint32_t>( out, uint32_t( kPropHeaderSize + trackSize ) );
-    out.insert( out.end(), pTemplateHeader + 8, pTemplateHeader + 12 );
+    CinPropertyHeader header{};
+    header.SubType = subType;
+    header.Flags = kPropFlags;
+    header.Size = uint32_t( sizeof( CinPropertyHeader ) + trackSize );
+    header.TypeHash = typeHash;
+    AppendStruct( out, header );
     Append<uint16_t>( out, uint16_t( times.size() ) );
     Append<uint16_t>( out, uint16_t( trackSize ) );
     for ( const float time : times ) {
@@ -351,60 +437,28 @@ static void AppendProperty( std::vector<uint8_t> &out,
     for ( const float value : values ) {
         Append<float>( out, value );
     }
-    OTDU_ASSERT( out.size() - start == kPropHeaderSize + trackSize );
 }
 
-static bool BuildScene( const std::vector<uint8_t> &templateScene,
-                        const std::vector<CinCameraKey> &keys,
+// REFS payload: {i32 count, refs}; ref = {u8 type, u8 flags, u16 size, name},
+// 4 bytes aligned
+static std::vector<uint8_t> BuildSourceRefs( const char *pSceneName ) {
+    const size_t nameSize = strlen( pSceneName ) + 1;
+    const uint16_t refSize = uint16_t( Align( 4 + nameSize, size_t( 4 ) ) );
+
+    std::vector<uint8_t> refs;
+    Append<int32_t>( refs, 1 );
+    Append<uint8_t>( refs, kRefTypeSource );
+    Append<uint8_t>( refs, kRefHasName );
+    Append<uint16_t>( refs, refSize );
+    refs.insert( refs.end(), pSceneName, pSceneName + nameSize );
+    refs.resize( Align( refs.size(), size_t( 4 ) ), 0 );
+    return refs;
+}
+
+static bool BuildScene( const std::vector<CinCameraKey> &keys,
                         const float duration,
                         std::vector<uint8_t> &outScene,
                         std::string &outError ) {
-    ChunkSpan version, data, refs;
-    if ( !FindChunk( templateScene, kCinematicSceneMagic, version ) ||
-         !FindChunk( templateScene, kCinematicDataMagic, data ) ||
-         !FindChunk( templateScene, kCinematicRefsMagic, refs ) ) {
-        outError = "template scene has no SCE!/DATA/REFS chunk";
-        return false;
-    }
-
-    const uint8_t *pData = templateScene.data() + data.Offset;
-    const uint8_t *pCamera = pData + kCinSceneMediaArrayOffset;
-    CinSceneMediaHeader camera;
-    std::memcpy( &camera, pCamera, sizeof( camera ) );
-    const uint32_t propOffset = Read<uint32_t>( pCamera, 4 );
-    if ( camera.TypeHash != kCinMediaCamera ||
-         Read<uint32_t>( pCamera, kMediaNumPropsOffset ) != 3 ) {
-        outError = "template scene does not start with a 3-track camera";
-        return false;
-    }
-
-    // Template property headers, by type
-    const uint8_t *pPositionHeader = nullptr;
-    const uint8_t *pHeadingHeader = nullptr;
-    const uint8_t *pFovHeader = nullptr;
-    const uint8_t *pProp = pCamera + propOffset;
-    for ( int32_t i = 0; i < 3; i++ ) {
-        switch ( Read<uint32_t>( pProp, 8 ) ) {
-        case kPropPosition:
-            pPositionHeader = pProp;
-            break;
-        case kPropHeading:
-            pHeadingHeader = pProp;
-            break;
-        case kPropFov:
-            pFovHeader = pProp;
-            break;
-        default:
-            break;
-        }
-        pProp += Read<uint32_t>( pProp, 4 );
-    }
-    if ( pPositionHeader == nullptr || pHeadingHeader == nullptr ||
-         pFovHeader == nullptr ) {
-        outError = "template camera lacks a position/heading/fov track";
-        return false;
-    }
-
     // Each cut is a pair of keys at the cut time (the shot it ends, then the
     // one it starts): the reader interpolates from the last key at or before
     // the time, so the camera jumps with no in-between frame
@@ -479,102 +533,87 @@ static bool BuildScene( const std::vector<uint8_t> &templateScene,
     }
 
     std::vector<uint8_t> properties;
-    AppendProperty( properties, pPositionHeader, times, positions );
-    AppendProperty( properties, pHeadingHeader, times, headings );
-    AppendProperty( properties, pFovHeader, times, fovs );
+    AppendProperty( properties, kPositionAbsolute, kPropPosition, times,
+                    positions );
+    AppendProperty( properties, kHeadingQuaternion, kPropHeading, times,
+                    headings );
+    AppendProperty( properties, kFovScalar, kPropFov, times, fovs );
 
-    // Scene DATA: header, then the camera alone (the template's door actors
-    // are dropped)
-    std::vector<uint8_t> sceneData( pData, pData + kCinSceneMediaArrayOffset );
-    Write<float>( sceneData.data(), kSceneDurationOffset, duration );
-    Write<int32_t>( sceneData.data(), kCinSceneMediaCountOffset, 1 );
-    Write<int32_t>( sceneData.data(), kSceneNumActorsOffset, 0 );
+    CinSceneHeader header{};
+    header.Duration = duration;
+    header.NumMedia = 1;
+    header.NumCameras = 1;
+    Eigen::Map<Eigen::Matrix4f>( header.Matrix ).setIdentity();
 
-    const size_t cameraStart = sceneData.size();
-    sceneData.insert( sceneData.end(), pCamera, pCamera + propOffset );
+    CinCameraMediaHeader camera{};
+    camera.Media.Size =
+        uint32_t( sizeof( CinCameraMediaHeader ) + properties.size() );
+    camera.Media.Unknown = sizeof( CinCameraMediaHeader );
+    camera.Media.TypeHash = kCinMediaCamera;
+    camera.Media.Id = kCameraId;
+    camera.NumProperties = kCameraNumProperties;
+    strncpy( camera.Name, kCameraName, sizeof( camera.Name ) - 1 );
+
+    std::vector<uint8_t> sceneData;
+    AppendStruct( sceneData, header );
+    AppendStruct( sceneData, camera );
     sceneData.insert( sceneData.end(), properties.begin(), properties.end() );
-    Write<uint32_t>( sceneData.data(), (uint32_t)cameraStart,
-                     uint32_t( sceneData.size() - cameraStart ) );
 
+    const uint32_t version[4] = { kCinematicSceneVersion, 0, 0, 0 };
+    const int32_t numRefs = 0;
     outScene.clear();
     AppendChunk( outScene, kCinematicSceneMagic,
-                 templateScene.data() + version.Offset, version.Size );
+                 reinterpret_cast<const uint8_t *>( version ),
+                 sizeof( version ) );
     AppendChunk( outScene, kCinematicDataMagic, sceneData.data(),
                  sceneData.size() );
     AppendChunk( outScene, kCinematicRefsMagic,
-                 templateScene.data() + refs.Offset, refs.Size );
+                 reinterpret_cast<const uint8_t *>( &numRefs ),
+                 sizeof( numRefs ) );
     return true;
 }
 
-static bool BuildCinematic( const std::vector<uint8_t> &templateCin,
-                            const float duration,
-                            std::vector<uint8_t> &outCin,
-                            std::string &outError ) {
-    ChunkSpan data;
-    if ( !FindChunk( templateCin, kCinematicDataMagic, data ) ||
-         data.Offset + data.Size != templateCin.size() ) {
-        outError = "template cinematic does not end with a DATA chunk";
-        return false;
-    }
-
-    outCin = templateCin;
-    uint8_t *pData = outCin.data() + data.Offset;
-    CinematicHeader header;
-    std::memcpy( &header, pData, sizeof( header ) );
-    if ( header.NumSources != 1 || header.NumMediaControllers != 1 ) {
-        outError = "template cinematic is not a single source cinematic";
-        return false;
-    }
-
-    // Shot controller (type 1): {u16 type, u16, u32 advance, u32}, then its
-    // track; the template has a single shot
-    uint8_t *pController = pData + sizeof( CinematicHeader ) +
-                           header.NumSources * sizeof( CinSourceEntry );
-    const uint16_t *pTrack =
-        reinterpret_cast<const uint16_t *>( pController + 0xc );
-    const uint32_t controllerSize = Read<uint32_t>( pController, 4 );
-    if ( Read<uint16_t>( pController, 0 ) != 1 || pTrack[0] != 1 ||
-         ( pTrack[1] & 1 ) != 0 || controllerSize == 0 ||
-         pController + controllerSize > outCin.data() + outCin.size() ) {
-        outError = "template cinematic does not have a single shot";
-        return false;
-    }
-    // Float key times: the values follow the single key time
-    float *pShotKey = reinterpret_cast<float *>( pController + 0xc + 4 + 4 );
-    pShotKey[kShotKeyDuration] = duration;
-    pShotKey[kShotKeyEnd] = duration;
-    pShotKey[kShotKeyFadeIn] = 0.0f;
-    pShotKey[kShotKeyFadeOut] = 0.0f;
-
-    // The camera is the only entity left, and the template's message tracks
-    // (the controllers past the shot) are dropped
+// A single shot of the scene's camera
+static void BuildCinematic( const float duration,
+                            std::vector<uint8_t> &outCin ) {
+    CinematicHeader header{};
     header.TotalLength[0] = duration;
     header.TotalLength[1] = duration;
-    header.NumSubAnimatedProps = 0;
-    header.NumMessageKeys = 0;
+    header.NumSources = 1;
+    header.NumMediaControllers = 1;
     header.NumEntities = 1;
-    header.NumActors = 0;
-    std::memcpy( pData, &header, sizeof( header ) );
+    header.NumCameras = 1;
+    header.NumRefs = 1;
 
-    const size_t dataSize = size_t( pController + controllerSize - pData );
-    outCin.resize( data.Offset + dataSize );
-    Write<uint32_t>( outCin.data(),
-                     (uint32_t)( data.Offset - sizeof( uint32_t ) ),
-                     uint32_t( dataSize ) );
-    return true;
-}
+    CinShotKey shot{};
+    shot.Duration = duration;
+    shot.MediaId = kCameraId;
+    shot.End = duration;
 
-static int32_t
-FindEntryIndex( BankInstance &bank,
-                const std::function<bool( ParsedBankEntry & )> &match ) {
-    for ( int32_t i = 0; i < bank.getNumElements(); i++ ) {
-        ParsedBankEntry entry;
-        bank.getEntry( i, entry );
-        if ( entry.pData != nullptr && match( entry ) ) {
-            return i;
-        }
-    }
-    return -1;
+    CinControllerHeader controller{};
+    controller.Type = kControllerShot;
+    controller.Size = uint32_t( sizeof( CinControllerHeader ) + 4 +
+                                sizeof( float ) + sizeof( CinShotKey ) );
+
+    std::vector<uint8_t> data;
+    AppendStruct( data, header );
+    AppendStruct( data, CinSourceEntry{ kSourceTypeScene, 0 } );
+    AppendStruct( data, controller );
+    Append<uint16_t>( data, 1 );
+    Append<uint16_t>( data, 0 );
+    Append<float>( data, 0.0f );
+    AppendStruct( data, shot );
+
+    const std::vector<uint8_t> refs = BuildSourceRefs( kSceneEntryPath );
+    const uint32_t version[2] = {
+        kCinematicVersion, uint32_t( 3 * sizeof( CinematicChunk ) +
+                                     2 * sizeof( uint32_t ) + refs.size() ) };
+    outCin.clear();
+    AppendChunk( outCin, kCinematicMagic,
+                 reinterpret_cast<const uint8_t *>( version ),
+                 sizeof( version ) );
+    AppendChunk( outCin, kCinematicRefsMagic, refs.data(), refs.size() );
+    AppendChunk( outCin, kCinematicDataMagic, data.data(), data.size() );
 }
 
 bool CinBuilder::BuildCameraBank( const std::vector<CinCameraKey> &keys,
@@ -590,99 +629,37 @@ bool CinBuilder::BuildCameraBank( const std::vector<CinCameraKey> &keys,
     }
     const float duration = keys.back().Time;
 
-    std::string templatePath = gpConfig->getResRootPath();
-    templatePath += kTemplateBank;
-    void *pTemplate = nullptr;
-    uint32_t templateSize = 0;
-    if ( !gpFile->loadBank( templatePath.c_str(), &pTemplate, &templateSize,
-                            0 ) ) {
-        outError = "cannot read " + templatePath;
-        return false;
-    }
-    std::vector<uint8_t> templateBank( static_cast<uint8_t *>( pTemplate ),
-                                       static_cast<uint8_t *>( pTemplate ) +
-                                           templateSize );
-    TestDrive::Free( pTemplate );
-
-    BankInstance bank;
-    if ( bank.load( templateBank.data(), uint32_t( templateBank.size() ),
-                    false ) != 0 ) {
-        outError = "cannot parse " + templatePath;
+    std::vector<BankWriterEntry> entries( 2 );
+    entries[0].Path = kCinematicEntryPath;
+    entries[0].SubType = kCinematicEntrySubType;
+    BuildCinematic( duration, entries[0].Content );
+    entries[1].Path = kSceneEntryPath;
+    entries[1].SubType = kSceneEntrySubType;
+    if ( !BuildScene( keys, duration, entries[1].Content, outError ) ) {
         return false;
     }
 
-    const int32_t cinIndex = FindEntryIndex( bank, []( ParsedBankEntry &e ) {
-        return e.Size >= 4 &&
-               *static_cast<const uint32_t *>( e.pData ) == kCinematicMagic &&
-               HasSuffixI( e.Filename, kCinematicSuffix );
-    } );
-    if ( cinIndex < 0 ) {
-        outError = "template bank has no house tour cinematic";
-        return false;
-    }
-    ParsedBankEntry cinEntry;
-    bank.getEntry( cinIndex, cinEntry );
-    const std::vector<uint8_t> templateCin(
-        static_cast<uint8_t *>( cinEntry.pData ),
-        static_cast<uint8_t *>( cinEntry.pData ) + cinEntry.Size );
-
-    // The scene is the cinematic's single source, referenced by file name
-    ChunkSpan refs;
-    if ( !FindChunk( templateCin, kCinematicRefsMagic, refs ) ) {
-        outError = "template cinematic has no REFS chunk";
-        return false;
-    }
-    std::string sceneName;
-    const uint8_t *pRef = templateCin.data() + refs.Offset + 4;
-    for ( int32_t i = 0;
-          i < Read<int32_t>( templateCin.data(), (uint32_t)refs.Offset );
-          i++ ) {
-        const uint8_t type = pRef[0];
-        const uint8_t flags = pRef[1];
-        if ( type == 3 && ( flags & 2 ) != 0 ) {
-            sceneName = reinterpret_cast<const char *>(
-                pRef + ( ( flags & 1 ) != 0 ? 0xc : 4 ) );
-        }
-        pRef += Read<uint16_t>( pRef, 2 );
-    }
-    const int32_t sceneIndex = FindEntryIndex( bank, [&]( ParsedBankEntry &e ) {
-        return StringCmpI( e.Filename.c_str(), sceneName.c_str() ) == 0;
-    } );
-    if ( sceneIndex < 0 ) {
-        outError = "template scene '" + sceneName + "' not found";
-        return false;
-    }
-    ParsedBankEntry sceneEntry;
-    bank.getEntry( sceneIndex, sceneEntry );
-    const std::vector<uint8_t> templateScene(
-        static_cast<uint8_t *>( sceneEntry.pData ),
-        static_cast<uint8_t *>( sceneEntry.pData ) + sceneEntry.Size );
-
-    std::vector<uint8_t> cin, scene;
-    if ( !BuildCinematic( templateCin, duration, cin, outError ) ||
-         !BuildScene( templateScene, keys, duration, scene, outError ) ) {
+    std::vector<uint8_t> bankData;
+    if ( !WriteBank( entries, bankData, outError ) ) {
         return false;
     }
 
-    std::vector<uint8_t> withCin, withScene;
-    if ( !ReplaceBankEntry( templateBank, cinIndex, cin, withCin, outError ) ||
-         !ReplaceBankEntry( withCin, sceneIndex, scene, withScene,
-                            outError ) ) {
-        return false;
-    }
-
-    // The reader finds them by name and content
+    // As LoginAttractCinematic and the cinematic player look them up
     BankInstance check;
     ParsedBankEntry checkCin, checkScene;
-    if ( check.load( withScene.data(), uint32_t( withScene.size() ), false ) !=
+    const std::vector<uint8_t> &cin = entries[0].Content;
+    const std::vector<uint8_t> &scene = entries[1].Content;
+    if ( check.load( bankData.data(), uint32_t( bankData.size() ), true ) !=
              0 ||
-         check.getEntry( cinIndex, checkCin ) != 0 ||
-         check.getEntry( sceneIndex, checkScene ) != 0 ||
+         check.getEntry( 0, checkCin ) != 0 ||
+         !HasSuffixI( checkCin.Filename, kCinematicSuffix ) ||
          size_t( checkCin.Size ) != cin.size() ||
          std::memcmp( checkCin.pData, cin.data(), cin.size() ) != 0 ||
+         check.getEntry( const_cast<char *>( kSceneEntryPath ), checkScene ) !=
+             0 ||
          size_t( checkScene.Size ) != scene.size() ||
          std::memcmp( checkScene.pData, scene.data(), scene.size() ) != 0 ) {
-        outError = "the rewritten bank does not read back";
+        outError = "the generated bank does not read back";
         return false;
     }
 
@@ -690,11 +667,11 @@ bool CinBuilder::BuildCameraBank( const std::vector<CinCameraKey> &keys,
     std::filesystem::create_directories(
         std::filesystem::path( pOutputPath ).parent_path(), errorCode );
     std::ofstream file( pOutputPath, std::ios::binary );
-    file.write( (const char *)withScene.data(), withScene.size() );
+    file.write( (const char *)bankData.data(), bankData.size() );
     std::ofstream anchorFile( GetAnchorPath( pOutputPath ) );
     anchorFile << std::setprecision( 9 ) << keys.front().Position.x() << ' '
                << keys.front().Position.y() << ' ' << keys.front().Position.z()
-               << '\n';
+               << ' ' << HashKeys( keys ) << '\n';
     if ( !file || !anchorFile ) {
         outError = std::string( "cannot write " ) + pOutputPath;
         return false;

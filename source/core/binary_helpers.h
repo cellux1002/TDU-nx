@@ -10,6 +10,12 @@ template <typename T> void Write( uint8_t *pData, uint32_t offset, T value ) {
     std::memcpy( pData + offset, &value, sizeof( T ) );
 }
 
+template <typename T> void Append( std::vector<uint8_t> &out, T value ) {
+    const size_t offset = out.size();
+    out.resize( offset + sizeof( T ) );
+    std::memcpy( out.data() + offset, &value, sizeof( T ) );
+}
+
 static inline float ReadFloat( const uint8_t *pData ) {
     return Read<float>( pData );
 }

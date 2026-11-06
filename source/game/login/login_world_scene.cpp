@@ -317,6 +317,14 @@ void LoginWorldScene::reset( FlashPlayer *pPlayer ) {
         showcaseCar.spawn( car );
     }
 
+    std::string error;
+    if ( !keys.empty() &&
+         CinBuilder::IsBankOutdated( keys, kAttractBankPath ) &&
+         !CinBuilder::BuildCameraBank( keys, kAttractBankPath, error ) ) {
+        OTDU_LOG_WARN( "Login attract: cannot build '%s' (%s)\n",
+                       kAttractBankPath, error.c_str() );
+    }
+
     std::error_code errorCode;
     if ( std::filesystem::exists( kAttractBankPath, errorCode ) &&
          attractCinematic.load( kAttractBankPath, kAttractCinematicSuffix ) ) {

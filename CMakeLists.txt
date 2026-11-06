@@ -1365,6 +1365,9 @@ add_custom_command(
     COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${OTDU_RSC_FOLDER}/controllers"
             "${OTDU_DATA_FOLDER}/controllers"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${OTDU_RSC_FOLDER}/cinematics"
+            "${OTDU_DATA_FOLDER}/cinematics"
     COMMENT "Copying OpenTDU built-in resources..."
 )
 
