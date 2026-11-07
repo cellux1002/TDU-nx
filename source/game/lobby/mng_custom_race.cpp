@@ -515,6 +515,8 @@ bool MngCustomRace::showPrompt( const bool bVisible, const bool bActive ) {
     FlashClip clip;
     if ( pPlayer == nullptr || !pPlayer->getClipPlayer( kPromptClip, &clip ) ||
          clip.pSprite == nullptr ) {
+        // The retail entries are still spread evenly
+        layoutHelpBar( nullptr, false );
         return false;
     }
 
@@ -540,16 +542,11 @@ bool MngCustomRace::layoutHelpBar( FlashPlayer *pPrompt,
         return false;
     }
 
-    if ( !bWithEntry ) {
-        for ( const HelpBarEntry &entry : kSoloHelpEntries ) {
-            MoveHelpBarEntry( pChallenge, entry, entry.AnchorX );
-        }
-        return true;
-    }
-
-    // Same gap between the entries and on both sides of the screen
-    float totalWidth = kPromptWidth;
-    int32_t numEntries = 1;
+    // Same gap between the entries and on both sides of the screen, with or
+    // without the Custom Race entry (and TEST RUN)
+    const bool bPromptEntry = bWithEntry && pPrompt != nullptr;
+    float totalWidth = bPromptEntry ? kPromptWidth : 0.0f;
+    int32_t numEntries = bPromptEntry ? 1 : 0;
     bool bShown[std::size( kSoloHelpEntries )] = {};
     for ( size_t i = 0; i < std::size( kSoloHelpEntries ); i++ ) {
         bShown[i] = IsHelpBarEntryShown( pChallenge, kSoloHelpEntries[i] );
@@ -563,10 +560,12 @@ bool MngCustomRace::layoutHelpBar( FlashPlayer *pPrompt,
 
     // '/help' space
     float left = gap - kHelpOriginX;
-    pPrompt->setClipProperty(
-        kPromptClip, eFlashProperty::FP_X,
-        ( left - kPromptLeftFromOrigin + kHelpOriginX ) / 20.0f );
-    left += kPromptWidth + gap;
+    if ( bPromptEntry ) {
+        pPrompt->setClipProperty(
+            kPromptClip, eFlashProperty::FP_X,
+            ( left - kPromptLeftFromOrigin + kHelpOriginX ) / 20.0f );
+        left += kPromptWidth + gap;
+    }
 
     for ( size_t i = 0; i < std::size( kSoloHelpEntries ); i++ ) {
         const HelpBarEntry &entry = kSoloHelpEntries[i];
