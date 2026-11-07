@@ -85,7 +85,7 @@ namespace {
         return wrapper;
     }
 
-    // OTDU_ADDITION: drawn into by pages with a picture (CustomRace::OpenMenu)
+    // OTDU_ADDITION: drawn into by pages with a picture (see MngCustomRace)
     constexpr const char *kSettingsPictureArea = "picture_area";
 
     // The scrollbar arrows: they send 'widg:<list msg>:scru' / ':scrd'
@@ -94,7 +94,7 @@ namespace {
     constexpr const char *kSettingsShellDroppedInstances[] = {
         "sur", "line", "barre", "avert", "test", "change_line" };
 
-    bool BuildOpenTDUSettingsPage( VMFMovieBuilder &builder ) {
+    bool BuildSettingsPage( VMFMovieBuilder &builder, const bool bPictureArea ) {
         // The list tabs' single panel, and the OPTIONS tab's widgets
         std::vector<VMFPlacement> shell;
         std::vector<VMFPlacement> optionsTab;
@@ -144,7 +144,7 @@ namespace {
         // OTDU_ADDITION: an invisible copy of the panel, over the backgrounds
         // and under the widgets, where a page may draw a picture (a Flash
         // draw callback on its name)
-        if ( bPanelFound ) {
+        if ( bPictureArea && bPanelFound ) {
             VMFPlacement pictureArea = panel;
             pictureArea.Flags |= VMFPlacement::PF_HasColorTransform;
             const uint16_t kTransparent[8] = { 256, 256, 256, 0, 0, 0, 0, 0 };
@@ -211,14 +211,25 @@ namespace {
         return builder.setPlacement( "keymap", "open", list.Depth, &list );
     }
 
-    // OTDU_ADDITION: CRPROMPT (see GMLobby::tickCustomRace), the Custom Race
+    bool BuildOpenTDUSettingsPage( VMFMovieBuilder &builder ) {
+        return BuildSettingsPage( builder, false );
+    }
+
+    // OTDU_ADDITION: CUSTRACE (see MngCustomRace), the Custom Race menu: the
+    // OPENTDU settings page in a movie of its own, with a picture area
+    bool BuildCustomRaceMenu( VMFMovieBuilder &builder ) {
+        return BuildSettingsPage( builder, true );
+    }
+
+    // OTDU_ADDITION: CRPROMPT (see MngCustomRace), the Custom Race
     // entry of the race entry screen's help bar, in a movie of its own drawn
     // over CHALLENG: the help bar arrow in a colour of its own and a copy of
     // the CHANGE VEHICLE label, whose variable the game sets.
     constexpr uint16_t kChallengeHelpArrow = 26;
     constexpr uint16_t kChallengeChangeVehicleText = 136; // /:m_ChangeVehicle
     constexpr uint16_t kCustomRaceArrowColor[3] = { 170, 110, 230 };
-    // Left of TEST RUN, one help bar entry apart (root space, twips)
+    // On the help bar's row, left of TEST RUN (root space, twips); its
+    // horizontal position is set at runtime (MngCustomRace::layoutHelpBar)
     constexpr float kCustomRacePromptPosition[2] = { 622.0f, 15419.0f };
 
     bool BuildCustomRacePrompt( VMFMovieBuilder &builder ) {
@@ -285,6 +296,14 @@ namespace {
             { "menus/ss_menus", "options_stop", -1, "opentdu_", 5, 12 },
             { "help", "options_2", 0, "opentdu_", 1, 12 } },
          BuildOpenTDUSettingsPage },
+        // OTDU_ADDITION: Custom Race. CUSTRACE has a single list entry,
+        // which opens the controls page (as OPENTDU's VIDEO)
+        { "ConfigPC.bnk",
+         "CUSTRACE.bnk", { "fond", "menus", "help", "keymap", "mouse" },
+         { 1 },
+         { { "menus/ss_menus", "options_3", 0, "custrace_", 1, 1 },
+            { "help", "options_2", 0, "custrace_", 1, 1 } },
+         BuildCustomRaceMenu },
         { "CHALLENG.bnk", "CRPROMPT.bnk", {}, {}, {}, BuildCustomRacePrompt },
     };
 

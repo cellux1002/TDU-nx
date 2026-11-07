@@ -218,6 +218,7 @@ GMLobby::GMLobby()
     registerManager( &mngTracRoadMap );
     registerManager( &mngCamGPS );
     registerManager( &mngChat );
+    registerManager( &mngCustomRace ); // OTDU_ADDITION
 
     mngTracRoadMap.setOwner( &mngSpots );
     mngLobby.setOwner( this );
@@ -456,7 +457,7 @@ void GMLobby::tick( float deltaTime, float totalTime ) {
 
     // OTDU_ADDITION
     tickCustomRace();
-    bCustomRacePromptInMovie = CustomRace::ShowPrompt(
+    bCustomRacePromptInMovie = mngCustomRace.showPrompt(
         bCustomRacePromptVisible,
         pSpot != nullptr && CustomRace::IsActive( pSpot->Hashcode ) );
 
@@ -1462,7 +1463,6 @@ void GMLobby::LurePictureDrawCallback( FlashRECT * /*pViewport*/,
 // Where the prompt sits, above the movie's help bar (fraction of the screen
 // height, from the bottom)
 static constexpr float kCustomRacePromptBottom = 0.12f;
-static constexpr const char *kChallengeMovieName = "CHALLENG";
 // Root label the solo screen's change vehicle button (X) goes to
 static constexpr const char *kSoloVehicleListLabel = "solo_vehicle";
 
@@ -1498,7 +1498,7 @@ void GMLobby::tickCustomRace() {
         return;
     }
 
-    if ( CustomRace::IsMenuOpen() || mngLobby.isVehicleListOpen() ||
+    if ( mngCustomRace.isMenuOpen() || mngLobby.isVehicleListOpen() ||
          gpScenaric->isLobbyMapOpened() || isMessageBoxVisible() ||
          ( gpPCOptions != nullptr && gpPCOptions->isMainMenuOpened() ) ) {
         return;
@@ -1515,12 +1515,11 @@ void GMLobby::tickCustomRace() {
         CustomRace::IsActive( spotHashcode )
             ? CustomRace::GetSettings()
             : CustomRace::CreateSettings( spotHashcode, eventParameters );
-    CustomRace::OpenMenu(
+    mngCustomRace.openMenu(
         settings, pLurePicture,
         [this]( bool bValidated, const CustomRace::Settings &newSettings ) {
             onCustomRaceMenuClosed( bValidated, newSettings );
-        },
-        kChallengeMovieName );
+        } );
 }
 
 void GMLobby::drawCustomRacePrompt() {

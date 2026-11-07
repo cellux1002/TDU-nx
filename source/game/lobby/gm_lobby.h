@@ -13,12 +13,10 @@
 #include "render/mng_cam_gps.h"
 
 #include "lobby_cameras.h"
+#include "mng_custom_race.h"
 #include "mng_lobby.h"
 
 class EntityCheckPoint;
-namespace CustomRace {
-struct Settings;
-}
 class FlashPlayer;
 struct Material;
 
@@ -193,6 +191,7 @@ private:
     bool bQuickmatchJoin;
 
     // OTDU_ADDITION: Custom Race
+    MngCustomRace mngCustomRace;
     bool bCustomRacePromptVisible = false;
     bool bCustomRacePromptInMovie = false;
     // The vehicle list was opened to start the custom race
