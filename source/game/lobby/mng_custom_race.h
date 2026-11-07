@@ -48,6 +48,8 @@ public:
     // The help bar entries are spread evenly, with it when shown. False when
     // CRPROMPT is not available (generated movies out of date).
     bool showPrompt( const bool bVisible, const bool bActive );
+    // The prompt was clicked since the last call
+    bool consumePromptClick();
 
 private:
     enum eMenuState : uint8_t {
@@ -69,6 +71,7 @@ private:
     void keepMoviesRunning();
     bool setMovieActive( const bool bActive );
     bool layoutHelpBar( FlashPlayer *pPrompt, const bool bWithEntry );
+    void tickPromptMouse( FlashPlayer *pPrompt, const bool bShown );
     void tickList();
     void close();
     void finishClose();
@@ -77,6 +80,8 @@ private:
 
 private:
     FlashPlayer *pMovie;
+    // Bound for its highlight's sounds
+    FlashPlayer *pPromptMovie;
     OptionsWidgetPage settingsPage;
     CustomRace::Settings editSettings;
     CloseCallback_t onClose;
@@ -86,4 +91,7 @@ private:
     uint8_t bValidated : 1;
     uint8_t bBackLatched : 1;
     uint8_t bPageHidden : 1;
+    uint8_t bPromptHovered : 1;
+    uint8_t bPromptClicked : 1;
+    uint8_t bMouseDown : 1;
 };

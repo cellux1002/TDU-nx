@@ -4,6 +4,7 @@
 #include "database/gs_database.h"
 #include "flash/flash_callbacks_register.h"
 #include "flash/gs_flash.h"
+#include "flash/implementation/ed_flash.h"
 #include "flash/implementation/flash_player.h"
 #include "flash/implementation/flash_sprite.h"
 #include "flash/movie_player.h"
@@ -56,11 +57,16 @@ static constexpr float kPictureBottom = 0.92f;
 static constexpr float kPictureAspect = 400.0f / 340.0f;
 
 static constexpr const char *kPromptClip = "/custom_race";
+// Its highlight, a copy of the retail entries' one, which also bounds the
+// entry (AssetExtractor BuildCustomRacePrompt)
+static constexpr const char *kPromptGlowClip = "/custom_race/glow";
 // The CHANGE VEHICLE label the entry is a copy of
 static constexpr const char *kPromptLabelVariable = "/:m_ChangeVehicle";
 
 // CHALLENG's help bar: the prompt only shows with its solo state (TEST RUN,
-// START, CHANGE VEHICLE, EXIT), whose entries are moved to make room
+// START, CHANGE VEHICLE, EXIT), whose entries are moved to make room. Each
+// entry is drawn in '/help'; its mouse area is a button of the root.
+static constexpr const char *kRootPath = "/";
 static constexpr const char *kHelpPath = "/help";
 static constexpr const char *kHelpStateVariable = "/help:last_help";
 static constexpr const char *kSoloHelpState = "solo";
@@ -72,13 +78,21 @@ static constexpr float kStageWidth = 25600.0f;
 static constexpr float kPromptLeftFromOrigin = -84.0f;
 static constexpr float kPromptWidth = 3430.0f;
 
+// Where the mouse area of a hidden entry goes
+static constexpr float kHiddenOffsetX = -40000.0f;
+
+struct HelpBarObject {
+    bool bRoot; // else in '/help'
+    uint16_t Depth;
+    // In the retail layout (twips)
+    float RetailX;
+};
+
 struct HelpBarEntry {
-    // Objects of the entry in '/help' at its solo state, the first one (its
-    // anchor) at 'AnchorX' in the retail layout
-    uint16_t Depths[3];
-    int32_t NumDepths;
-    float AnchorX;
-    // Visual left edge of the icon, from the anchor
+    // The first one positions the entry
+    HelpBarObject Objects[4];
+    int32_t NumObjects;
+    // Visual left edge of the icon, from the first object
     float LeftFromAnchor;
     // Icon to the end of the English label
     float Width;
@@ -86,33 +100,55 @@ struct HelpBarEntry {
     const char *pVisibilityClip;
 };
 
-// TEST RUN, START, CHANGE VEHICLE, EXIT
+// TEST RUN, START, CHANGE VEHICLE, EXIT: icon (or icon and label), label,
+// '/help' button (its highlight) and root button (mouse area)
 static constexpr HelpBarEntry kSoloHelpEntries[] = {
-    {{ 70, 29, 0 },  2, 6372.0f,  -54.0f, 2560.0f, "/help/training"},
-    { { 61, 69, 22 }, 3, 11010.0f, -84.0f, 1946.0f, nullptr          },
-    { { 54, 60, 39 }, 3, 15496.0f, -90.0f, 3942.0f, nullptr          },
-    { { 85, 15, 0 },  2, 20687.0f, 69.0f,  1460.0f, nullptr          },
+    { { { false, 70, 6372.0f },
+        { false, 29, 6250.0f },
+        { true, 1243, 5397.0f } },
+     3, -54.0f, 2560.0f, "/help/training" },
+    { { { false, 61, 11010.0f },
+        { false, 69, 11699.0f },
+        { false, 22, 10850.0f },
+        { true, 1242, 9841.0f } },
+     4, -84.0f, 1946.0f, nullptr },
+    { { { false, 54, 15496.0f },
+        { false, 60, 16110.0f },
+        { false, 39, 15370.0f },
+        { true, 859, 14441.0f } },
+     4, -90.0f, 3942.0f, nullptr },
+    { { { false, 85, 20687.0f },
+        { false, 15, 20690.0f },
+        { true, 858, 19841.0f } },
+     3, 69.0f, 1460.0f, nullptr },
 };
 
+static void MoveHelpBarObject( FlashPlayer *pChallenge,
+                               const HelpBarObject &object,
+                               const float x ) {
+    const char *pParentPath = object.bRoot ? kRootPath : kHelpPath;
+    float matrix[6] = {};
+    if ( !pChallenge->getObjectMatrix( pParentPath, object.Depth, matrix ) ||
+         std::abs( matrix[4] - x ) < 0.5f ) {
+        return;
+    }
+
+    matrix[4] = x;
+    pChallenge->setObjectMatrix( pParentPath, object.Depth, matrix );
+}
+
+// 'offset' from the retail layout; the mouse area of a hidden entry is moved
+// away (its retail spot may now be another entry's)
 static void MoveHelpBarEntry( FlashPlayer *pChallenge,
                               const HelpBarEntry &entry,
-                              const float anchorX ) {
-    float matrix[6] = {};
-    if ( !pChallenge->getObjectMatrix( kHelpPath, entry.Depths[0], matrix ) ) {
-        return;
-    }
-
-    const float offset = anchorX - matrix[4];
-    if ( std::abs( offset ) < 0.5f ) {
-        return;
-    }
-
-    for ( int32_t i = 0; i < entry.NumDepths; i++ ) {
-        if ( pChallenge->getObjectMatrix( kHelpPath, entry.Depths[i],
-                                          matrix ) ) {
-            matrix[4] += offset;
-            pChallenge->setObjectMatrix( kHelpPath, entry.Depths[i], matrix );
-        }
+                              const float offset,
+                              const bool bShown ) {
+    for ( int32_t i = 0; i < entry.NumObjects; i++ ) {
+        const HelpBarObject &object = entry.Objects[i];
+        const float hiddenOffset =
+            ( !bShown && object.bRoot ) ? kHiddenOffsetX : 0.0f;
+        MoveHelpBarObject( pChallenge, object,
+                           object.RetailX + offset + hiddenOffset );
     }
 }
 
@@ -187,6 +223,7 @@ MngCustomRace::MngCustomRace()
     : Manager(),
       FlashEntity(),
       pMovie( nullptr ),
+      pPromptMovie( nullptr ),
       settingsPage(),
       editSettings(),
       onClose(),
@@ -195,7 +232,10 @@ MngCustomRace::MngCustomRace()
       bPageRequested( false ),
       bValidated( false ),
       bBackLatched( false ),
-      bPageHidden( false ) {}
+      bPageHidden( false ),
+      bPromptHovered( false ),
+      bPromptClicked( false ),
+      bMouseDown( false ) {}
 
 MngCustomRace::~MngCustomRace() { unbind(); }
 
@@ -255,6 +295,9 @@ bool MngCustomRace::bind() {
 }
 
 void MngCustomRace::unbind() {
+    pPromptMovie = nullptr;
+    bPromptHovered = false;
+    bPromptClicked = false;
     if ( pMovie == nullptr ) {
         return;
     }
@@ -445,11 +488,11 @@ bool MngCustomRace::onMessage( FlashMessage *pMessage,
                                FlashPlayer * /*pPlayer*/ ) {
     static constexpr FlashMessage kPlaySound = FlashMessage( "sndp" );
 
-    if ( pMessage == nullptr || state == MS_Closed ) {
+    if ( pMessage == nullptr ) {
         return false;
     }
 
-    if ( settingsPage.onMessage( pMessage ) ) {
+    if ( state != MS_Closed && settingsPage.onMessage( pMessage ) ) {
         return true;
     }
 
@@ -520,6 +563,11 @@ bool MngCustomRace::showPrompt( const bool bVisible, const bool bActive ) {
         return false;
     }
 
+    if ( pPlayer != pPromptMovie ) {
+        gpFlash->bindPlayerEntity( this, kPromptMovieName );
+        pPromptMovie = pPlayer;
+    }
+
     const bool bShown = layoutHelpBar( pPlayer, bVisible ) && bVisible;
     if ( bShown ) {
         pPlayer->setVariableValueNonLinked(
@@ -529,7 +577,47 @@ bool MngCustomRace::showPrompt( const bool bVisible, const bool bActive ) {
     }
     clip.setProperty( eFlashProperty::FP_Visible, bShown );
     gpFlash->setMovieDrawnOnTop( kPromptMovieName, bShown );
+    tickPromptMouse( pPlayer, bShown );
     return true;
+}
+
+bool MngCustomRace::consumePromptClick() {
+    const bool bClicked = bPromptClicked;
+    bPromptClicked = false;
+    return bClicked;
+}
+
+void MngCustomRace::tickPromptMouse( FlashPlayer *pPrompt, const bool bShown ) {
+    const bool bButtonDown = gEdFlash.Input.bMouseButton0Down != 0;
+    const bool bPressed = bButtonDown && !bMouseDown;
+    bMouseDown = bButtonDown;
+
+    bool bHovered = false;
+    FlashClip hitArea;
+    if ( bShown && pPrompt->getClipPlayer( kPromptGlowClip, &hitArea ) &&
+         hitArea.pSprite != nullptr ) {
+        FlashRECT viewport;
+        hitArea.getPropertyViewport( eFlashProperty::FP_Viewport, viewport );
+        const float mouseX = gEdFlash.Input.MouseCoordinates[0];
+        const float mouseY = gEdFlash.Input.MouseCoordinates[1];
+        bHovered = viewport.X <= mouseX &&
+                   mouseX <= viewport.X + viewport.Width &&
+                   viewport.Y <= mouseY &&
+                   mouseY <= viewport.Y + viewport.Height;
+    }
+
+    // As the retail entries: the hand cursor, the highlight in and out
+    if ( bHovered ) {
+        gEdFlash.Input.field6_0x10 = 1;
+    }
+    if ( bHovered != bPromptHovered ) {
+        bPromptHovered = bHovered;
+        pPrompt->showFrame( bHovered ? "in" : "out", kPromptGlowClip, true );
+    }
+    if ( bHovered && bPressed ) {
+        bPromptClicked = true;
+        gpFlash->getFlashSound()->playFrontEndSound( "valid", 0, false );
+    }
 }
 
 bool MngCustomRace::layoutHelpBar( FlashPlayer *pPrompt,
@@ -570,10 +658,12 @@ bool MngCustomRace::layoutHelpBar( FlashPlayer *pPrompt,
     for ( size_t i = 0; i < std::size( kSoloHelpEntries ); i++ ) {
         const HelpBarEntry &entry = kSoloHelpEntries[i];
         if ( !bShown[i] ) {
-            MoveHelpBarEntry( pChallenge, entry, entry.AnchorX );
+            MoveHelpBarEntry( pChallenge, entry, 0.0f, false );
             continue;
         }
-        MoveHelpBarEntry( pChallenge, entry, left - entry.LeftFromAnchor );
+        MoveHelpBarEntry(
+            pChallenge, entry,
+            left - entry.LeftFromAnchor - entry.Objects[0].RetailX, true );
         left += entry.Width + gap;
     }
     return true;

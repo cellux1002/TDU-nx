@@ -1467,6 +1467,8 @@ static constexpr float kCustomRacePromptBottom = 0.12f;
 static constexpr const char *kSoloVehicleListLabel = "solo_vehicle";
 
 void GMLobby::tickCustomRace() {
+    // The help bar entry clicked (while shown, last tick)
+    const bool bPromptClicked = mngCustomRace.consumePromptClick();
     bCustomRacePromptVisible = false;
 
     if ( bCustomRaceVehiclePending ) {
@@ -1505,8 +1507,10 @@ void GMLobby::tickCustomRace() {
     }
     bCustomRacePromptVisible = true;
 
-    if ( gpConfig == nullptr || gpConfig->pPlayerConfig == nullptr ||
-         !IsActionPressed( gpConfig->pPlayerConfig->pMap ) ) {
+    const bool bSelectPressed =
+        gpConfig != nullptr && gpConfig->pPlayerConfig != nullptr &&
+        IsActionPressed( gpConfig->pPlayerConfig->pMap );
+    if ( !bSelectPressed && !bPromptClicked ) {
         return;
     }
 
