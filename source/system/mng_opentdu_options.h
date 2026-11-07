@@ -19,12 +19,6 @@ public:
 
     static void RegisterMovie();
 
-    // Opens a settings page straight away, from outside the options menu:
-    // 'pBlockedMovie' (optional) gets no input while the page is up
-    void openExternalPage( const char *pTitle,
-                           std::function<void( OptionsWidgetPage & )> &&opener,
-                           const char *pBlockedMovie );
-
     // Binds itself once both movies are loaded
     void unbind();
 
@@ -65,11 +59,6 @@ private:
     uint8_t bVideoPageRequested : 1;
     uint8_t bDirectVideoPage : 1;
     uint8_t bPageHidden : 1;
-    // Opened by openExternalPage
-    uint8_t bExternalPage : 1;
-    std::function<void( OptionsWidgetPage & )> pendingExternalPage;
-    std::string externalPageTitle;
-    std::string externalBlockedMovie;
 };
 
 extern MngOpenTDUOptions *gpOpenTDUOptions;

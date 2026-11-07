@@ -2,7 +2,7 @@
 #include "gs_flash.h"
 
 #include "system/mng_opentdu_options.h"
-#include "game/mission/custom_race.h"
+#include "game/lobby/mng_custom_race.h"
 
 #include "movie_player.h"
 
@@ -379,7 +379,7 @@ void GSFlash::initGameMode( const eGameMode gameMode,
                             const bool param_4 ) {
     // FUN_0099c9a0
     MngOpenTDUOptions::RegisterMovie();
-    CustomRace::RegisterPromptMovie(); // OTDU_ADDITION
+    MngCustomRace::RegisterMovies(); // OTDU_ADDITION
 
     if ( currentLevel == 0 ) {
         initLevel( nullptr );

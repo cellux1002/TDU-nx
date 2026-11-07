@@ -11,7 +11,7 @@
 // The movie generated last: older generations lack it (and the
 // changes made since to the others), so all of them are built again
 static constexpr const char *kGeneratedMoviesMarker =
-    "/opentdu_data/flash/HiRes/CRPROMPT.bnk";
+    "/opentdu_data/flash/HiRes/CUSTRACE.bnk";
 
 // Frame time spent building PSOs (keeps the window responsive)
 static constexpr double kPSOBuildBudgetMs = 33.0;
