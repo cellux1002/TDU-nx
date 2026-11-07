@@ -45,7 +45,9 @@ public:
     void openMenu( const CustomRace::Settings &settings,
                    Material *pPicture,
                    CloseCallback_t &&onClose );
-    // False when CRPROMPT is not available (generated movies out of date)
+    // Spreads the help bar entries evenly with it (back to the retail layout
+    // when hidden). False when CRPROMPT is not available (generated movies
+    // out of date).
     bool showPrompt( const bool bVisible, const bool bActive );
 
 private:
@@ -67,6 +69,7 @@ private:
     void unbind();
     void keepMoviesRunning();
     bool setMovieActive( const bool bActive );
+    bool layoutHelpBar( FlashPlayer *pPrompt, const bool bWithEntry );
     void tickList();
     void close();
     void finishClose();

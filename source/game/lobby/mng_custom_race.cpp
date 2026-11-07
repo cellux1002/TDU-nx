@@ -59,6 +59,75 @@ static constexpr const char *kPromptClip = "/custom_race";
 // The CHANGE VEHICLE label the entry is a copy of
 static constexpr const char *kPromptLabelVariable = "/:m_ChangeVehicle";
 
+// CHALLENG's help bar: the prompt only shows with its solo state (TEST RUN,
+// START, CHANGE VEHICLE, EXIT), whose entries are moved to make room
+static constexpr const char *kHelpPath = "/help";
+static constexpr const char *kHelpStateVariable = "/help:last_help";
+static constexpr const char *kSoloHelpState = "solo";
+// Root position of CHALLENG's '/help', and stage width (twips)
+static constexpr float kHelpOriginX = -878.0f;
+static constexpr float kStageWidth = 25600.0f;
+// Prompt (CRPROMPT '/custom_race') visual left edge and width (twips, as the
+// TEST RUN... entries below)
+static constexpr float kPromptLeftFromOrigin = -84.0f;
+static constexpr float kPromptWidth = 3430.0f;
+
+struct HelpBarEntry {
+    // Objects of the entry in '/help' at its solo state, the first one (its
+    // anchor) at 'AnchorX' in the retail layout
+    uint16_t Depths[3];
+    int32_t NumDepths;
+    float AnchorX;
+    // Visual left edge of the icon, from the anchor
+    float LeftFromAnchor;
+    // Icon to the end of the English label
+    float Width;
+    // Shown only with this clip (nullptr: always)
+    const char *pVisibilityClip;
+};
+
+// TEST RUN, START, CHANGE VEHICLE, EXIT
+static constexpr HelpBarEntry kSoloHelpEntries[] = {
+    {{ 70, 29, 0 },  2, 6372.0f,  -54.0f, 2560.0f, "/help/training"},
+    { { 61, 69, 22 }, 3, 11010.0f, -84.0f, 1946.0f, nullptr          },
+    { { 54, 60, 39 }, 3, 15496.0f, -90.0f, 3942.0f, nullptr          },
+    { { 85, 15, 0 },  2, 20687.0f, 69.0f,  1460.0f, nullptr          },
+};
+
+static void MoveHelpBarEntry( FlashPlayer *pChallenge,
+                              const HelpBarEntry &entry,
+                              const float anchorX ) {
+    float matrix[6] = {};
+    if ( !pChallenge->getObjectMatrix( kHelpPath, entry.Depths[0], matrix ) ) {
+        return;
+    }
+
+    const float offset = anchorX - matrix[4];
+    if ( std::abs( offset ) < 0.5f ) {
+        return;
+    }
+
+    for ( int32_t i = 0; i < entry.NumDepths; i++ ) {
+        if ( pChallenge->getObjectMatrix( kHelpPath, entry.Depths[i],
+                                          matrix ) ) {
+            matrix[4] += offset;
+            pChallenge->setObjectMatrix( kHelpPath, entry.Depths[i], matrix );
+        }
+    }
+}
+
+static bool IsHelpBarEntryShown( FlashPlayer *pChallenge,
+                                 const HelpBarEntry &entry ) {
+    if ( entry.pVisibilityClip == nullptr ) {
+        return true;
+    }
+
+    FlashClip clip;
+    return pChallenge->getClipPlayer( entry.pVisibilityClip, &clip ) &&
+           clip.pSprite != nullptr &&
+           clip.getProperty( eFlashProperty::FP_Visible );
+}
+
 static bool
 SetClipVisible( FlashPlayer *pPlayer, const char *pPath, const bool bVisible ) {
     FlashClip clip;
@@ -449,14 +518,65 @@ bool MngCustomRace::showPrompt( const bool bVisible, const bool bActive ) {
         return false;
     }
 
-    if ( bVisible ) {
+    const bool bShown = layoutHelpBar( pPlayer, bVisible ) && bVisible;
+    if ( bShown ) {
         pPlayer->setVariableValueNonLinked(
             kPromptLabelVariable,
             GetPortString( bActive ? PS_CustomRaceHelpActive
                                    : PS_CustomRace ) );
     }
-    clip.setProperty( eFlashProperty::FP_Visible, bVisible );
-    gpFlash->setMovieDrawnOnTop( kPromptMovieName, bVisible );
+    clip.setProperty( eFlashProperty::FP_Visible, bShown );
+    gpFlash->setMovieDrawnOnTop( kPromptMovieName, bShown );
+    return true;
+}
+
+bool MngCustomRace::layoutHelpBar( FlashPlayer *pPrompt,
+                                   const bool bWithEntry ) {
+    FlashPlayer *pChallenge = gpFlash->getFlashPlayer( kChallengeMovieName );
+    char helpState[64] = {};
+    if ( pChallenge == nullptr ||
+         !pChallenge->getVariableAsString( kHelpStateVariable, helpState ) ||
+         strcmp( helpState, kSoloHelpState ) != 0 ) {
+        return false;
+    }
+
+    if ( !bWithEntry ) {
+        for ( const HelpBarEntry &entry : kSoloHelpEntries ) {
+            MoveHelpBarEntry( pChallenge, entry, entry.AnchorX );
+        }
+        return true;
+    }
+
+    // Same gap between the entries and on both sides of the screen
+    float totalWidth = kPromptWidth;
+    int32_t numEntries = 1;
+    bool bShown[std::size( kSoloHelpEntries )] = {};
+    for ( size_t i = 0; i < std::size( kSoloHelpEntries ); i++ ) {
+        bShown[i] = IsHelpBarEntryShown( pChallenge, kSoloHelpEntries[i] );
+        if ( bShown[i] ) {
+            totalWidth += kSoloHelpEntries[i].Width;
+            numEntries++;
+        }
+    }
+    const float gap =
+        std::max( kStageWidth - totalWidth, 0.0f ) / float( numEntries + 1 );
+
+    // '/help' space
+    float left = gap - kHelpOriginX;
+    pPrompt->setClipProperty(
+        kPromptClip, eFlashProperty::FP_X,
+        ( left - kPromptLeftFromOrigin + kHelpOriginX ) / 20.0f );
+    left += kPromptWidth + gap;
+
+    for ( size_t i = 0; i < std::size( kSoloHelpEntries ); i++ ) {
+        const HelpBarEntry &entry = kSoloHelpEntries[i];
+        if ( !bShown[i] ) {
+            MoveHelpBarEntry( pChallenge, entry, entry.AnchorX );
+            continue;
+        }
+        MoveHelpBarEntry( pChallenge, entry, left - entry.LeftFromAnchor );
+        left += entry.Width + gap;
+    }
     return true;
 }
 

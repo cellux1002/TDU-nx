@@ -228,7 +228,8 @@ namespace {
     constexpr uint16_t kChallengeHelpArrow = 26;
     constexpr uint16_t kChallengeChangeVehicleText = 136; // /:m_ChangeVehicle
     constexpr uint16_t kCustomRaceArrowColor[3] = { 170, 110, 230 };
-    // Left of TEST RUN, one help bar entry apart (root space, twips)
+    // On the help bar's row, left of TEST RUN (root space, twips); its
+    // horizontal position is set at runtime (MngCustomRace::layoutHelpBar)
     constexpr float kCustomRacePromptPosition[2] = { 622.0f, 15419.0f };
 
     bool BuildCustomRacePrompt( VMFMovieBuilder &builder ) {
