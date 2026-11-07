@@ -8,10 +8,7 @@
 #include "render/text_renderer.h"
 
 #include <chrono>
-// The movie generated last: older generations lack it (and the
-// changes made since to the others), so all of them are built again
-static constexpr const char *kGeneratedMoviesMarker =
-    "/opentdu_data/flash/HiRes/CUSTRACE.bnk";
+static constexpr const char *kGeneratedMoviesFolder = "/opentdu_data/flash/";
 
 // Frame time spent building PSOs (keeps the window responsive)
 static constexpr double kPSOBuildBudgetMs = 33.0;
@@ -20,8 +17,17 @@ static constexpr float kDisplayDelay = 0.5f;
 static constexpr ColorRGBA kProgressBarBackground( 0x30, 0x30, 0x30, 0xff );
 static constexpr ColorRGBA kProgressBarFill( 0xd0, 0xd0, 0xd0, 0xff );
 
+// OTDU_ADDITION: generated movies of an older build are built again (see
+// AssetExtractor::AreGeneratedMoviesUpToDate)
+static bool AreGeneratedMoviesUpToDate() {
+    char pWorkingDir[OTDU_MAX_PATH];
+    TestDrive::GetWorkingDir( pWorkingDir, OTDU_MAX_PATH );
+    return gpFile->fileExists( kGeneratedMoviesFolder ) &&
+           AssetExtractor::AreGeneratedMoviesUpToDate( pWorkingDir );
+}
+
 bool GMFirstRunSetup::IsRequired() {
-    return !gpFile->fileExists( kGeneratedMoviesMarker ) ||
+    return !AreGeneratedMoviesUpToDate() ||
            gEdRender.pRenderDevice->getNumRecordedPSOs() != 0;
 }
 
@@ -50,7 +56,7 @@ void GMFirstRunSetup::tick( float deltaTime, float totalTime ) {
     elapsedTime += deltaTime;
 
     if ( !bGeneratedMoviesBuilt ) {
-        if ( !gpFile->fileExists( kGeneratedMoviesMarker ) ) {
+        if ( !AreGeneratedMoviesUpToDate() ) {
             char pWorkingDir[OTDU_MAX_PATH];
             TestDrive::GetWorkingDir( pWorkingDir, OTDU_MAX_PATH );
             if ( !AssetExtractor::BuildGeneratedMovies( pWorkingDir ) ) {

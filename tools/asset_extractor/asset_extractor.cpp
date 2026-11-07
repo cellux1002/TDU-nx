@@ -226,6 +226,9 @@ namespace {
     // over CHALLENG: the help bar arrow in a colour of its own and a copy of
     // the CHANGE VEHICLE label, whose variable the game sets.
     constexpr uint16_t kChallengeHelpArrow = 26;
+    // The help bar buttons' highlight ('off', 'in', 'out'); its 'off' frame
+    // also bounds an entry
+    constexpr uint16_t kChallengeHelpHighlight = 19;
     constexpr uint16_t kChallengeChangeVehicleText = 136; // /:m_ChangeVehicle
     constexpr uint16_t kCustomRaceArrowColor[3] = { 170, 110, 230 };
     // On the help bar's row, left of TEST RUN (root space, twips); its
@@ -234,6 +237,7 @@ namespace {
 
     bool BuildCustomRacePrompt( VMFMovieBuilder &builder ) {
         if ( builder.getDefinitionTagId( kChallengeHelpArrow ) != 0x27 ||
+             builder.getDefinitionTagId( kChallengeHelpHighlight ) != 0x27 ||
              builder.getDefinitionTagId( kChallengeChangeVehicleText ) !=
                  0x25 ) {
             OTDU_LOG_ALWAYS( "CHALLENG has no help bar arrow or label\n" );
@@ -244,9 +248,17 @@ namespace {
                                           VMFPlacement::PF_HasMatrix |
                                           VMFPlacement::PF_HasTranslate;
 
-        // As the help bar places them (arrow sprite, then its label)
+        // As the help bar places them (highlight, arrow sprite, label)
+        VMFPlacement highlight;
+        highlight.Depth = 0;
+        highlight.Flags = kPlacedFlags | VMFPlacement::PF_HasName;
+        highlight.CharacterIndex = kChallengeHelpHighlight;
+        highlight.Translate[0] = -126.0f;
+        highlight.Translate[1] = -1.0f;
+        highlight.Name = "glow";
+
         VMFPlacement arrow;
-        arrow.Depth = 0;
+        arrow.Depth = 1;
         arrow.Flags = kPlacedFlags | VMFPlacement::PF_HasColorTransform;
         arrow.CharacterIndex = kChallengeHelpArrow;
         arrow.Translate[0] = -108.0f;
@@ -263,7 +275,7 @@ namespace {
                    std::begin( arrow.ColorTransform ) );
 
         VMFPlacement label;
-        label.Depth = 1;
+        label.Depth = 2;
         label.Flags = kPlacedFlags;
         label.CharacterIndex = kChallengeChangeVehicleText;
         label.Translate[0] = 614.0f;
@@ -272,7 +284,8 @@ namespace {
         VMFPlacement prompt;
         prompt.Depth = 1;
         prompt.Flags = kPlacedFlags | VMFPlacement::PF_HasName;
-        prompt.CharacterIndex = builder.addSprite( { arrow, label } );
+        prompt.CharacterIndex =
+            builder.addSprite( { highlight, arrow, label } );
         prompt.Translate[0] = kCustomRacePromptPosition[0];
         prompt.Translate[1] = kCustomRacePromptPosition[1];
         prompt.Name = "custom_race";
@@ -1070,6 +1083,16 @@ namespace AssetExtractor {
         return result;
     }
 
+    // OTDU_ADDITION: bumped whenever a generated movie changes, so existing
+    // installs build them again
+    constexpr int32_t kGeneratedMoviesVersion = 2;
+    constexpr const char *kGeneratedMoviesVersionFile =
+        "opentdu_data/flash/version";
+
+    std::string GetGeneratedMoviesVersionPath( const char *pOutputPath ) {
+        return std::string( pOutputPath ) + "/" + kGeneratedMoviesVersionFile;
+    }
+
     bool BuildGeneratedMovies( const char *pOutputPath ) {
         bool bSuccess = true;
         for ( const GeneratedMovieFolders &folders : kGeneratedMovieFolders ) {
@@ -1080,7 +1103,20 @@ namespace AssetExtractor {
                                          root + folders.pOutputFolder, movie );
             }
         }
+
+        if ( bSuccess ) {
+            std::ofstream version(
+                GetGeneratedMoviesVersionPath( pOutputPath ) );
+            version << kGeneratedMoviesVersion;
+        }
         return bSuccess;
+    }
+
+    bool AreGeneratedMoviesUpToDate( const char *pOutputPath ) {
+        std::ifstream version( GetGeneratedMoviesVersionPath( pOutputPath ) );
+        int32_t builtVersion = 0;
+        return static_cast<bool>( version >> builtVersion ) &&
+               builtVersion == kGeneratedMoviesVersion;
     }
 
     bool AreIniFilesExtracted( const char *pOutputPath ) {
