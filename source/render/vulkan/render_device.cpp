@@ -4809,8 +4809,25 @@ bool RenderDevice::createSwapchain() {
     }
 
     VkExtent2D swapchainDimension = capabilities.currentExtent;
+    if ( swapchainDimension.width == std::numeric_limits<uint32_t>::max() ) {
+        int pixelWidth = 0;
+        int pixelHeight = 0;
+#if defined( OTDU_USE_SDL )
+        SDL_GetWindowSizeInPixels( (SDL_Window *)gEdSys.getWindow(),
+                                   &pixelWidth, &pixelHeight );
+#endif
+        swapchainDimension.width =
+            std::clamp( static_cast<uint32_t>( pixelWidth ),
+                        capabilities.minImageExtent.width,
+                        capabilities.maxImageExtent.width );
+        swapchainDimension.height =
+            std::clamp( static_cast<uint32_t>( pixelHeight ),
+                        capabilities.minImageExtent.height,
+                        capabilities.maxImageExtent.height );
+    }
 
-    uint32_t imageCount = PendingFrameCount;
+    uint32_t imageCount =
+        std::max<uint32_t>( PendingFrameCount, capabilities.minImageCount );
     if ( capabilities.maxImageCount > 0 &&
          imageCount > capabilities.maxImageCount ) {
         imageCount = capabilities.maxImageCount;
@@ -4832,7 +4849,10 @@ bool RenderDevice::createSwapchain() {
     }
     createInfo.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
     createInfo.preTransform = capabilities.currentTransform;
-    createInfo.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    createInfo.compositeAlpha = ( capabilities.supportedCompositeAlpha &
+                                  VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR )
+                                    ? VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR
+                                    : VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
     createInfo.presentMode = presentMode;
     createInfo.clipped = VK_TRUE;
     createInfo.oldSwapchain = VK_NULL_HANDLE;
