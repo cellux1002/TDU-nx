@@ -220,6 +220,9 @@ void Apply( EventParameters &eventParameters ) {
     eventParameters.getLevel().setValue( 0, false );
     // The original time limit is for the original route, laps and class
     eventParameters.getCountdownMode().setValue( 0, false );
+    // No driving meter (see GameMechanism's loop races)
+    eventParameters.getOffRoad().setValue( 0, false );
+    eventParameters.getCollisions().setValue( 0, false );
 
     if ( gSettings.bCircuit ) {
         eventParameters.getNumLaps().setValue( gSettings.NumLaps, false );
