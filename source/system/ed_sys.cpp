@@ -64,8 +64,10 @@ int32_t edSys::initialize() {
         return state;
     }
     if ( bCreateWindow ) {
+        // OTDU_ADDITION: render at native resolution on HiDPI displays
         pWindow = SDL_CreateWindow( "OpenTDU", 1280, 720,
-                                    SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE );
+                                    SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE |
+                                        SDL_WINDOW_HIGH_PIXEL_DENSITY );
         if ( pWindow == nullptr ) {
             OTDU_LOG_ERROR( "Failed to create SDL window: '%s'!\n",
                             SDL_GetError() );
@@ -224,16 +226,27 @@ void edSys::resizeGameWindow( const uint32_t width,
         if ( SDL_GetWindowFlags( pWindow ) & SDL_WINDOW_MAXIMIZED ) {
             SDL_RestoreWindow( pWindow );
         }
-        SDL_SetWindowSize( pWindow, width, height );
+        // OTDU_ADDITION: requested size is in pixels; SDL sizes are in points
+        const float density = SDL_GetWindowPixelDensity( pWindow );
+        const float scale = density > 0.0f ? density : 1.0f;
+        SDL_SetWindowSize( pWindow, int( width / scale + 0.5f ),
+                           int( height / scale + 0.5f ) );
         centerWindow();
     } else {
         SDL_DisplayID mainDisplay = SDL_GetPrimaryDisplay();
         switch ( fullscreenMode ) {
         case eFullscreenMode::FM_Manual: {
             SDL_DisplayMode displayMode = {};
+            const SDL_DisplayMode *pDesktop =
+                SDL_GetDesktopDisplayMode( mainDisplay );
+            const float modeDensity =
+                ( pDesktop != nullptr && pDesktop->pixel_density > 0.0f )
+                    ? pDesktop->pixel_density
+                    : 1.0f;
 
             bool bFoundDisplayMode = SDL_GetClosestFullscreenDisplayMode(
-                mainDisplay, width, height,
+                mainDisplay, int( width / modeDensity + 0.5f ),
+                int( height / modeDensity + 0.5f ),
                 static_cast<float>( gPickedRefreshRate ), true, &displayMode );
             if ( !bFoundDisplayMode ) {
                 OTDU_LOG_WARN( "No fullscreen mode matches %ux%u; using "
@@ -299,8 +312,11 @@ void edSys::retrieveCursorClientPos( double &cursorX, double &cursorY ) {
     int32_t windowX, windowY;
     SDL_GetWindowPosition( pWindow, &windowX, &windowY );
 
-    cursorX = screenX - windowX;
-    cursorY = screenY - windowY;
+    // OTDU_ADDITION: mouse is in points, the render target in pixels (HiDPI)
+    const float density = SDL_GetWindowPixelDensity( pWindow );
+    const float scale = density > 0.0f ? density : 1.0f;
+    cursorX = ( screenX - windowX ) * scale;
+    cursorY = ( screenY - windowY ) * scale;
 #endif
 }
 
@@ -335,8 +351,11 @@ void edSys::enumerateDisplayModes( std::vector<DisplayMode> &outModes ) {
         }
 
         DisplayMode mode = {};
-        mode.Width = uint32_t( pMode->w );
-        mode.Height = uint32_t( pMode->h );
+        // OTDU_ADDITION: SDL modes are in points; list them in pixels (HiDPI)
+        const float density =
+            pMode->pixel_density > 0.0f ? pMode->pixel_density : 1.0f;
+        mode.Width = uint32_t( pMode->w * density + 0.5f );
+        mode.Height = uint32_t( pMode->h * density + 0.5f );
         mode.RefreshRate = uint32_t( pMode->refresh_rate + 0.5f );
 
         const bool bAlreadyListed =
