@@ -132,25 +132,19 @@ void FlashTransform::FUN_00442d40( float param_1 ) {
 
 float FlashTransform::FUN_00442c70() {
     // FUN_00442c70
-    float fVar2;
-    float fVar3;
-
-    fVar3 = sqrt( ScalarsFloat[2] * ScalarsFloat[2] +
-                  ScalarsFloat[0] * ScalarsFloat[0] );
-    if ( fVar3 == 0.0f ) {
-        fVar2 = *ScalarsFloat;
-    } else {
-        fVar3 = sqrt( ScalarsFloat[3] * ScalarsFloat[3] +
-                      ScalarsFloat[1] * ScalarsFloat[1] );
-        if ( fVar3 == 0.0f ) {
+    float cosTerm = ScalarsFloat[0];
+    float scale = sqrtf( ScalarsFloat[2] * ScalarsFloat[2] +
+                         ScalarsFloat[0] * ScalarsFloat[0] );
+    if ( scale == 0.0f ) {
+        scale = sqrtf( ScalarsFloat[3] * ScalarsFloat[3] +
+                       ScalarsFloat[1] * ScalarsFloat[1] );
+        if ( scale == 0.0f ) {
             return 0.0f;
         }
-
-        fVar2 = ScalarsFloat[1];
+        cosTerm = ScalarsFloat[1];
     }
 
-    float fVar1 = acos( fVar2 / fVar3 );
-    return fVar1 * 57.295776f;
+    return acosf( cosTerm / scale ) * 57.295776f;
 }
 
 void FlashTransform::FUN_00442d00( float param_1 ) {
