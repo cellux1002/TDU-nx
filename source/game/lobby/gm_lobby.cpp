@@ -1477,8 +1477,8 @@ void GMLobby::tickCustomRace() {
         if ( mngLobby.isVehicleListOpen() ) {
             bCustomRaceVehicleListSeen = true;
         } else if ( bCustomRaceVehicleListSeen ) {
-            const bool bStart = bCustomRaceVehicleAccepted && pSpot != nullptr &&
-                                !bExitRequested;
+            const bool bStart = bCustomRaceVehicleAccepted &&
+                                pSpot != nullptr && !bExitRequested;
             bCustomRaceVehiclePending = false;
             bCustomRaceVehicleListSeen = false;
             bCustomRaceVehicleAccepted = false;
@@ -1539,12 +1539,12 @@ void GMLobby::drawCustomRacePrompt() {
                                                : PS_CustomRacePrompt );
     const float width = gTextRenderer.measureTextWidth( pText );
     const float x = ( float( gpRender->getWidth() ) - width ) * 0.5f;
-    const float y = float( gpRender->getHeight() ) *
-                        ( 1.0f - kCustomRacePromptBottom ) -
-                    float( gTextRenderer.getLineHeight() );
+    const float y =
+        float( gpRender->getHeight() ) * ( 1.0f - kCustomRacePromptBottom ) -
+        float( gTextRenderer.getLineHeight() );
 
-    gTextRenderer.setColor( RetrieveDebugTextColor(
-        bActive ? DDC_Yellow : DDC_White ) );
+    gTextRenderer.setColor(
+        RetrieveDebugTextColor( bActive ? DDC_Yellow : DDC_White ) );
     DrawDebugText( uint32_t( std::max( x, 0.0f ) ),
                    uint32_t( std::max( y, 0.0f ) ), pText );
 }

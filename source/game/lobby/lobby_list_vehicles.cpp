@@ -120,9 +120,8 @@ void LobbyListVehicles::populate() {
         bool bAllowed = false;
         const SpotMap *pLobbySpot = pOwner->getOwner()->getSpot();
         // OTDU_ADDITION: a custom race replaces the spot restriction
-        const bool bCustomRace =
-            pLobbySpot != nullptr &&
-            CustomRace::IsActive( pLobbySpot->Hashcode );
+        const bool bCustomRace = pLobbySpot != nullptr &&
+                                 CustomRace::IsActive( pLobbySpot->Hashcode );
         if ( gpScenaric->isFromDriveIn() || bCustomRace ) {
             bAllowed = IsCarAllowedByEventParameters( pCar );
         } else if ( IsSpotRestrictedToSolo( pOwner->getOwner()->getSpot() ) ) {
