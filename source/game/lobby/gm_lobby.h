@@ -13,6 +13,7 @@
 #include "render/mng_cam_gps.h"
 
 #include "lobby_cameras.h"
+#include "mng_custom_race.h"
 #include "mng_lobby.h"
 
 class EntityCheckPoint;
@@ -95,6 +96,12 @@ public:
     inline MngLobby &getMngLobby() { return mngLobby; }
     void updateLevelAndCarLocks();
 
+    // OTDU_ADDITION: Custom Race (see game/mission/custom_race.h)
+    void applyCustomRace( const bool bEnabled,
+                          const CustomRace::Settings &settings );
+    // A vehicle was picked from the vehicle list
+    void onVehicleChanged();
+
 private:
     static constexpr int32_t kNumGridSlots = 8;
 
@@ -126,6 +133,13 @@ private:
     void updateLurePicture();
     void onLurePictureLoaded();
     void releaseLurePictures();
+
+    // OTDU_ADDITION: Custom Race
+    void tickCustomRace();
+    void drawCustomRacePrompt();
+    void refreshCustomRaceInfos();
+    void onCustomRaceMenuClosed( const bool bValidated,
+                                 const CustomRace::Settings &settings );
 
 private:
     int32_t curState;
@@ -175,4 +189,13 @@ private:
     uint32_t spotChangeTimeout;
     bool bSpotChangeAllowed;
     bool bQuickmatchJoin;
+
+    // OTDU_ADDITION: Custom Race
+    MngCustomRace mngCustomRace;
+    bool bCustomRacePromptVisible = false;
+    bool bCustomRacePromptInMovie = false;
+    // The vehicle list was opened to start the custom race
+    bool bCustomRaceVehiclePending = false;
+    bool bCustomRaceVehicleListSeen = false;
+    bool bCustomRaceVehicleAccepted = false;
 };

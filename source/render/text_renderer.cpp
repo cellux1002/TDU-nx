@@ -250,6 +250,21 @@ void TextRenderer::pushCommand( int32_t x, int32_t y, const char *pText ) {
     }
 }
 
+float TextRenderer::measureTextWidth( const char *pText ) const {
+    // Same metrics as submitDrawCommand's horizontal centering
+    float textWidth = 0.0f;
+    for ( const char *p = pText; *p != '\0' && *p != '\n'; ++p ) {
+        const int32_t idx = (int32_t)(uint8_t)*p - 0x20;
+        if ( idx >= 0 && idx < 0x60 ) {
+            const float u0 = kGlyphLUT[idx * 4 + 0];
+            const float u1 = kGlyphLUT[idx * 4 + 2];
+            textWidth += (float)glyphAtlasWidth * ( u1 - u0 ) / fontScale -
+                         (float)( minGlyphDimension * 2 );
+        }
+    }
+    return textWidth;
+}
+
 void TextRenderer::setColor( const ColorRGBA &param_1 ) {
     // FUN_00507020
     activeColor = param_1;

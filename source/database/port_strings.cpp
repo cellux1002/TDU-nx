@@ -53,6 +53,17 @@ static constexpr PortStringDesc kPortStrings[PS_Count] = {
     {2026000312ull, "MODS"                                                  },
     {2026000313ull, "Enable or disable mod packs"                           },
     {2026000314ull, "Status"                                                },
+
+    {2026000401ull, "CUSTOM RACE"                                           },
+    {2026000402ull, "EVENT TYPE"                                            },
+    {2026000403ull, "VEHICLE CLASS"                                         },
+    {2026000404ull, "LAPS"                                                  },
+    {2026000405ull, "AI OPPONENTS"                                          },
+    {2026000406ull, "SELECT: CUSTOM RACE"                                   },
+    {2026000407ull, "SELECT: CUSTOM RACE (ON)"                              },
+    {2026000408ull, "TRAFFIC"                                               },
+    {2026000409ull, "COPS"                                                  },
+    {2026000410ull, "CUSTOM RACE: ON"                                       },
 };
 
 const char *GetPortString( const ePortString id ) {
