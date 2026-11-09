@@ -90,7 +90,7 @@ struct HelpBarObject {
 
 struct HelpBarEntry {
     // The first one positions the entry
-    HelpBarObject Objects[4];
+    const HelpBarObject *pObjects;
     int32_t NumObjects;
     // Visual left edge of the icon, from the first object
     float LeftFromAnchor;
@@ -102,25 +102,34 @@ struct HelpBarEntry {
 
 // TEST RUN, START, CHANGE VEHICLE, EXIT: icon (or icon and label), label,
 // '/help' button (its highlight) and root button (mouse area)
+static constexpr HelpBarObject kTestRunObjects[] = {
+    {false, 70,   6372.0f},
+    {false, 29,   6250.0f},
+    {true,  1243, 5397.0f},
+};
+static constexpr HelpBarObject kStartObjects[] = {
+    {false, 61,   11010.0f},
+    {false, 69,   11699.0f},
+    {false, 22,   10850.0f},
+    {true,  1242, 9841.0f },
+};
+static constexpr HelpBarObject kChangeVehicleObjects[] = {
+    {false, 54,  15496.0f},
+    {false, 60,  16110.0f},
+    {false, 39,  15370.0f},
+    {true,  859, 14441.0f},
+};
+static constexpr HelpBarObject kExitObjects[] = {
+    {false, 85,  20687.0f},
+    {false, 15,  20690.0f},
+    {true,  858, 19841.0f},
+};
+
 static constexpr HelpBarEntry kSoloHelpEntries[] = {
-    { { { false, 70, 6372.0f },
-        { false, 29, 6250.0f },
-        { true, 1243, 5397.0f } },
-     3, -54.0f, 2560.0f, "/help/training" },
-    { { { false, 61, 11010.0f },
-        { false, 69, 11699.0f },
-        { false, 22, 10850.0f },
-        { true, 1242, 9841.0f } },
-     4, -84.0f, 1946.0f, nullptr },
-    { { { false, 54, 15496.0f },
-        { false, 60, 16110.0f },
-        { false, 39, 15370.0f },
-        { true, 859, 14441.0f } },
-     4, -90.0f, 3942.0f, nullptr },
-    { { { false, 85, 20687.0f },
-        { false, 15, 20690.0f },
-        { true, 858, 19841.0f } },
-     3, 69.0f, 1460.0f, nullptr },
+    {kTestRunObjects,       3, -54.0f, 2560.0f, "/help/training"},
+    {kStartObjects,         4, -84.0f, 1946.0f, nullptr         },
+    {kChangeVehicleObjects, 4, -90.0f, 3942.0f, nullptr         },
+    {kExitObjects,          3, 69.0f,  1460.0f, nullptr         },
 };
 
 static void MoveHelpBarObject( FlashPlayer *pChallenge,
@@ -144,7 +153,7 @@ static void MoveHelpBarEntry( FlashPlayer *pChallenge,
                               const float offset,
                               const bool bShown ) {
     for ( int32_t i = 0; i < entry.NumObjects; i++ ) {
-        const HelpBarObject &object = entry.Objects[i];
+        const HelpBarObject &object = entry.pObjects[i];
         const float hiddenOffset =
             ( !bShown && object.bRoot ) ? kHiddenOffsetX : 0.0f;
         MoveHelpBarObject( pChallenge, object,
@@ -600,10 +609,9 @@ void MngCustomRace::tickPromptMouse( FlashPlayer *pPrompt, const bool bShown ) {
         hitArea.getPropertyViewport( eFlashProperty::FP_Viewport, viewport );
         const float mouseX = gEdFlash.Input.MouseCoordinates[0];
         const float mouseY = gEdFlash.Input.MouseCoordinates[1];
-        bHovered = viewport.X <= mouseX &&
-                   mouseX <= viewport.X + viewport.Width &&
-                   viewport.Y <= mouseY &&
-                   mouseY <= viewport.Y + viewport.Height;
+        bHovered =
+            viewport.X <= mouseX && mouseX <= viewport.X + viewport.Width &&
+            viewport.Y <= mouseY && mouseY <= viewport.Y + viewport.Height;
     }
 
     // As the retail entries: the hand cursor, the highlight in and out
@@ -663,7 +671,7 @@ bool MngCustomRace::layoutHelpBar( FlashPlayer *pPrompt,
         }
         MoveHelpBarEntry(
             pChallenge, entry,
-            left - entry.LeftFromAnchor - entry.Objects[0].RetailX, true );
+            left - entry.LeftFromAnchor - entry.pObjects[0].RetailX, true );
         left += entry.Width + gap;
     }
     return true;
@@ -712,10 +720,9 @@ std::vector<OptionsTab> MngCustomRace::buildTabs() {
         return CustomRace::GetVehicleClassName( editSettings.VehicleClass );
     };
     classRow.Step = [this]( int32_t direction ) {
-        editSettings.VehicleClass =
-            ( editSettings.VehicleClass + direction +
-              CustomRace::kNumVehicleClasses ) %
-            CustomRace::kNumVehicleClasses;
+        editSettings.VehicleClass = ( editSettings.VehicleClass + direction +
+                                      CustomRace::kNumVehicleClasses ) %
+                                    CustomRace::kNumVehicleClasses;
     };
     rows.push_back( classRow );
 
@@ -746,10 +753,9 @@ std::vector<OptionsTab> MngCustomRace::buildTabs() {
             return std::to_string( editSettings.NumOpponents );
         };
         opponentsRow.Step = [this]( int32_t direction ) {
-            editSettings.NumOpponents =
-                std::clamp( editSettings.NumOpponents + direction,
-                            CustomRace::kMinOpponents,
-                            CustomRace::kMaxOpponents );
+            editSettings.NumOpponents = std::clamp(
+                editSettings.NumOpponents + direction,
+                CustomRace::kMinOpponents, CustomRace::kMaxOpponents );
         };
         opponentsRow.IsEnabled = [this]() {
             return editSettings.GameType == EventParameters::EGT_Race;

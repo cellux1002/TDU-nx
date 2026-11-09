@@ -97,7 +97,8 @@ namespace {
     constexpr const char *kSettingsShellDroppedInstances[] = {
         "sur", "line", "barre", "avert", "test", "change_line" };
 
-    bool BuildSettingsPage( VMFMovieBuilder &builder, const bool bPictureArea ) {
+    bool BuildSettingsPage( VMFMovieBuilder &builder,
+                            const bool bPictureArea ) {
         // The list tabs' single panel, and the OPTIONS tab's widgets
         std::vector<VMFPlacement> shell;
         std::vector<VMFPlacement> optionsTab;
