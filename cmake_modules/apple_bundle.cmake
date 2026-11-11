@@ -2,6 +2,7 @@
 set( OTDU_APPLE_BUNDLE_ID "org.opentdu.OpenTDU" CACHE STRING "Apple bundle identifier" )
 set( OTDU_APPLE_BUNDLE_VERSION "0.2.0" CACHE STRING "CFBundleShortVersionString" )
 set( OTDU_APPLE_CODESIGN_IDENTITY "-" CACHE STRING "codesign identity used for the bundle ('-' = ad-hoc)" )
+set( OTDU_APPLE_PROVISIONING_PROFILE "" CACHE FILEPATH "Provisioning profile embedded in the bundle; its entitlements are used for signing (iOS device installs)" )
 
 if ( CMAKE_SYSTEM_NAME STREQUAL "iOS" )
     set( OTDU_APPLE_BUNDLE_IS_FLAT TRUE )
@@ -38,7 +39,60 @@ function( otdu_apple_bundle TARGET )
     set( OTDU_BUNDLE_VERSION "${OTDU_APPLE_BUNDLE_VERSION}" )
 
     if ( OTDU_APPLE_BUNDLE_IS_FLAT )
-        set( OTDU_BUNDLE_PLATFORM_KEYS "" )
+        if ( CMAKE_OSX_DEPLOYMENT_TARGET )
+            set( OTDU_BUNDLE_MIN_OS "${CMAKE_OSX_DEPLOYMENT_TARGET}" )
+        else()
+            set( OTDU_BUNDLE_MIN_OS "16.0" )
+        endif()
+        if ( CMAKE_OSX_SYSROOT MATCHES "[Ss]imulator" )
+            set( OTDU_BUNDLE_PLATFORM "iPhoneSimulator" )
+        else()
+            set( OTDU_BUNDLE_PLATFORM "iPhoneOS" )
+        endif()
+        set( OTDU_BUNDLE_PLATFORM_KEYS
+"    <key>MinimumOSVersion</key>
+    <string>${OTDU_BUNDLE_MIN_OS}</string>
+    <key>CFBundleSupportedPlatforms</key>
+    <array>
+        <string>${OTDU_BUNDLE_PLATFORM}</string>
+    </array>
+    <key>UIDeviceFamily</key>
+    <array>
+        <integer>1</integer>
+        <integer>2</integer>
+    </array>
+    <key>UIRequiredDeviceCapabilities</key>
+    <array>
+        <string>arm64</string>
+        <string>metal</string>
+    </array>
+    <key>UILaunchScreen</key>
+    <dict/>
+    <key>UIRequiresFullScreen</key>
+    <true/>
+    <key>UIStatusBarHidden</key>
+    <true/>
+    <key>UISupportedInterfaceOrientations</key>
+    <array>
+        <string>UIInterfaceOrientationLandscapeLeft</string>
+        <string>UIInterfaceOrientationLandscapeRight</string>
+    </array>
+    <key>UISupportedInterfaceOrientations~ipad</key>
+    <array>
+        <string>UIInterfaceOrientationLandscapeLeft</string>
+        <string>UIInterfaceOrientationLandscapeRight</string>
+    </array>
+    <key>UIFileSharingEnabled</key>
+    <true/>
+    <key>LSSupportsOpeningDocumentsInPlace</key>
+    <true/>
+    <key>GCSupportedGameControllers</key>
+    <array>
+        <dict>
+            <key>ProfileName</key>
+            <string>ExtendedGamepad</string>
+        </dict>
+    </array>" )
     else()
         if ( CMAKE_OSX_DEPLOYMENT_TARGET )
             set( OTDU_BUNDLE_MIN_OS "${CMAKE_OSX_DEPLOYMENT_TARGET}" )
@@ -80,21 +134,46 @@ function( otdu_apple_bundle_sign TARGET )
     find_program( OTDU_CODESIGN codesign REQUIRED )
     otdu_apple_bundle_dirs( ${TARGET} OTDU_SIGN )
 
+    if ( OTDU_APPLE_PROVISIONING_PROFILE )
+        if ( OTDU_APPLE_CODESIGN_IDENTITY STREQUAL "-" )
+            message( FATAL_ERROR "OTDU_APPLE_PROVISIONING_PROFILE requires a real OTDU_APPLE_CODESIGN_IDENTITY (not ad-hoc)" )
+        endif()
+        if ( OTDU_APPLE_BUNDLE_IS_FLAT )
+            set( OTDU_SIGN_PROFILE_DEST "embedded.mobileprovision" )
+        else()
+            set( OTDU_SIGN_PROFILE_DEST "Contents/embedded.provisionprofile" )
+        endif()
+    endif()
+
     set( OTDU_SIGN_SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/${TARGET}_codesign.cmake" )
     file( WRITE "${OTDU_SIGN_SCRIPT}"
-"function( otdu_sign OTDU_ITEM )
-    execute_process( COMMAND \"${OTDU_CODESIGN}\" --force --sign \"${OTDU_APPLE_CODESIGN_IDENTITY}\" --timestamp=none \"\${OTDU_ITEM}\"
-                     RESULT_VARIABLE OTDU_RESULT )
+"function( otdu_run )
+    execute_process( COMMAND \${ARGN} RESULT_VARIABLE OTDU_RESULT )
     if ( NOT OTDU_RESULT EQUAL 0 )
-        message( FATAL_ERROR \"codesign failed for '\${OTDU_ITEM}'\" )
+        message( FATAL_ERROR \"Command failed: \${ARGN}\" )
     endif()
 endfunction()
 
+set( OTDU_IDENTITY \"${OTDU_APPLE_CODESIGN_IDENTITY}\" )
+set( OTDU_PROFILE \"${OTDU_APPLE_PROVISIONING_PROFILE}\" )
+set( OTDU_BUNDLE_ARGS )
+if ( OTDU_PROFILE )
+    set( OTDU_ENTITLEMENTS \"\${BUNDLE_DIR}/../\${TARGET_NAME}_entitlements.plist\" )
+    otdu_run( security cms -D -i \"\${OTDU_PROFILE}\" -o \"\${OTDU_ENTITLEMENTS}.profile\" )
+    otdu_run( plutil -extract Entitlements xml1 -o \"\${OTDU_ENTITLEMENTS}\" \"\${OTDU_ENTITLEMENTS}.profile\" )
+    file( REMOVE \"\${OTDU_ENTITLEMENTS}.profile\" )
+    otdu_run( \"\${CMAKE_COMMAND}\" -E copy \"\${OTDU_PROFILE}\" \"\${BUNDLE_DIR}/${OTDU_SIGN_PROFILE_DEST}\" )
+    set( OTDU_BUNDLE_ARGS --entitlements \"\${OTDU_ENTITLEMENTS}\" )
+endif()
+
 file( GLOB OTDU_NESTED \"\${FRAMEWORKS_DIR}/*.dylib\" \"\${FRAMEWORKS_DIR}/*.framework\" )
 foreach( OTDU_ITEM \${OTDU_NESTED} )
-    otdu_sign( \"\${OTDU_ITEM}\" )
+    otdu_run( \"${OTDU_CODESIGN}\" --force --sign \"\${OTDU_IDENTITY}\" --timestamp=none \"\${OTDU_ITEM}\" )
 endforeach()
-otdu_sign( \"\${BUNDLE_DIR}\" )
+otdu_run( \"${OTDU_CODESIGN}\" --force --sign \"\${OTDU_IDENTITY}\" --timestamp=none \${OTDU_BUNDLE_ARGS} \"\${BUNDLE_DIR}\" )
+if ( OTDU_PROFILE )
+    file( REMOVE \"\${OTDU_ENTITLEMENTS}\" )
+endif()
 " )
 
     add_custom_command(
@@ -103,6 +182,7 @@ otdu_sign( \"\${BUNDLE_DIR}\" )
         COMMAND ${CMAKE_COMMAND}
                 "-DFRAMEWORKS_DIR=${OTDU_SIGN_FRAMEWORKS_DIR}"
                 "-DBUNDLE_DIR=$<TARGET_BUNDLE_DIR:${TARGET}>"
+                "-DTARGET_NAME=${TARGET}"
                 -P "${OTDU_SIGN_SCRIPT}"
         COMMENT "Signing ${TARGET} bundle (identity '${OTDU_APPLE_CODESIGN_IDENTITY}')..."
         VERBATIM )

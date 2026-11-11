@@ -1,8 +1,26 @@
 #include "shared.h"
 #include "tdu_instance.h"
 
+#ifdef OTDU_IOS
+#include <SDL3/SDL_main.h>
+#endif
+
 #ifdef OTDU_UNIX
-#ifdef OTDU_MACOS
+#if defined( OTDU_IOS )
+// Game fs root is the app Documents folder (the bundle itself is read-only)
+static void ChangeWorkingDirToDocuments() {
+    const char *pHome = getenv( "HOME" );
+    if ( pHome == nullptr ) {
+        return;
+    }
+
+    const std::filesystem::path documentsPath =
+        std::filesystem::path( pHome ) / "Documents";
+    std::error_code errorCode;
+    std::filesystem::create_directories( documentsPath, errorCode );
+    std::filesystem::current_path( documentsPath, errorCode );
+}
+#elif defined( OTDU_MACOS )
 // Find game fs root (app bundles set working dir as '/')
 static void ChangeWorkingDirToBundleParent() {
     std::error_code errorCode;
@@ -38,10 +56,17 @@ static void ChangeWorkingDirToBundleParent() {
 }
 #endif
 
+#ifdef OTDU_IOS
+int main( int argc, char *argv[] ) {
+    ChangeWorkingDirToDocuments();
+    return TestDrive::InitAndRun( const_cast<const char **>( argv ), argc );
+}
+#else
 int main( int argc, const char **argv ) {
 #ifdef OTDU_MACOS
     ChangeWorkingDirToBundleParent();
 #endif
     return TestDrive::InitAndRun( argv, argc );
 }
+#endif
 #endif

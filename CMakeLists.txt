@@ -6,7 +6,19 @@ project( OpenTestDriveUnlimited )
 set_property( GLOBAL PROPERTY USE_FOLDERS ON )
 
 set( OTDU_BASE_FOLDER "${CMAKE_SOURCE_DIR}" )
-set( OTDU_BIN_FOLDER "${OTDU_BASE_FOLDER}/build/bin" )
+if ( CMAKE_SYSTEM_NAME STREQUAL "iOS" )
+    set( OTDU_IOS TRUE )
+    if ( CMAKE_OSX_SYSROOT MATCHES "[Ss]imulator" )
+        set( OTDU_IOS_SDK "iphonesimulator" )
+    else()
+        set( OTDU_IOS_SDK "iphoneos" )
+    endif()
+    set( OTDU_BIN_FOLDER "${OTDU_BASE_FOLDER}/build/bin_${OTDU_IOS_SDK}" )
+    set( OTDU_HOST_TOOLS_FOLDER "${OTDU_BASE_FOLDER}/build/bin" CACHE PATH "Folder holding the host build of the OpenTDU tools" )
+else()
+    set( OTDU_IOS FALSE )
+    set( OTDU_BIN_FOLDER "${OTDU_BASE_FOLDER}/build/bin" )
+endif()
 set( OTDU_SRC_FOLDER "${OTDU_BASE_FOLDER}/source" )
 set( OTDU_RSC_FOLDER "${OTDU_BASE_FOLDER}/resources" )
 set( OTDU_THIRDPARTY_FOLDER "${OTDU_BASE_FOLDER}/third_party" )
@@ -30,6 +42,9 @@ set( OTDU_USE_JOLT ON CACHE BOOL "Use Jolt for physics" )
 set( OTDU_TARGET_WIN7 OFF CACHE BOOL "Target legacy Windows 7 (Win32/x64) API level" )
 if ( APPLE )
     set( OTDU_APPLE_BUNDLE ON CACHE BOOL "Build OpenTDU as an application bundle (OpenTDU.app)" )
+    if ( OTDU_IOS AND NOT OTDU_APPLE_BUNDLE )
+        message( FATAL_ERROR "iOS builds require OTDU_APPLE_BUNDLE" )
+    endif()
 endif()
 
 if ( ${OTDU_DEVBUILD} )
@@ -1415,6 +1430,8 @@ add_definitions( -DASIO_STANDALONE -DASIO_NO_DEPRECATED )
 if ( WIN32 )
     target_link_libraries(opentdu debug "${OTDU_THIRDPARTY_FOLDER}/zlib/lib/Debug/zsd.lib"
                                   optimized "${OTDU_THIRDPARTY_FOLDER}/zlib/lib/Release/zs.lib" )
+elseif ( OTDU_IOS )
+    target_link_libraries(opentdu "${OTDU_THIRDPARTY_FOLDER}/zlib/lib/${OTDU_IOS_SDK}/libz.a")
 elseif ( UNIX )
     target_link_libraries(opentdu "${OTDU_THIRDPARTY_FOLDER}/zlib/lib/libz.a")
 else()
@@ -1427,6 +1444,8 @@ if ( ${OTDU_USE_LIBBINKDEC} )
     if ( WIN32 )
         target_link_libraries( opentdu debug "${OTDU_THIRDPARTY_FOLDER}/libbinkdec/lib/Debug/binkdecs-d.lib"
                                        optimized "${OTDU_THIRDPARTY_FOLDER}/libbinkdec/lib/Release/binkdecs.lib" )
+    elseif( OTDU_IOS )
+        target_link_libraries( opentdu "${OTDU_THIRDPARTY_FOLDER}/libbinkdec/lib/${OTDU_IOS_SDK}/libbinkdec.a" )
     elseif( UNIX )
         target_link_libraries( opentdu "${OTDU_THIRDPARTY_FOLDER}/libbinkdec/lib/libbinkdec.a" )
     endif ( WIN32 )
@@ -1434,14 +1453,36 @@ endif ( ${OTDU_USE_LIBBINKDEC} )
 
 # Graphics API
 if (${OTDU_GFX_API} STREQUAL "OTDU_VULKAN")
-    find_package(Vulkan REQUIRED)
+    if ( OTDU_IOS )
+        find_path( Vulkan_INCLUDE_DIR
+                   NAMES "vulkan/vulkan.h"
+                   HINTS "$ENV{VULKAN_SDK}/../iOS/include" "$ENV{VULKAN_SDK}/include"
+                   NO_CMAKE_FIND_ROOT_PATH REQUIRED )
+        find_path( OTDU_MOLTENVK_XCFRAMEWORK_FOLDER
+                   NAMES "MoltenVK.xcframework"
+                   HINTS "$ENV{VULKAN_SDK}/../iOS/lib" "$ENV{VULKAN_SDK}/lib"
+                   NO_CMAKE_FIND_ROOT_PATH REQUIRED )
+        if ( OTDU_IOS_SDK STREQUAL "iphonesimulator" )
+            set( OTDU_MOLTENVK_SLICE "ios-arm64_x86_64-simulator" )
+        else()
+            set( OTDU_MOLTENVK_SLICE "ios-arm64" )
+        endif()
+        set( OTDU_MOLTENVK_FRAMEWORK "${OTDU_MOLTENVK_XCFRAMEWORK_FOLDER}/MoltenVK.xcframework/${OTDU_MOLTENVK_SLICE}/MoltenVK.framework" )
 
-    target_include_directories( opentdu PUBLIC ${Vulkan_INCLUDE_DIRS} )
-    target_link_libraries( opentdu Vulkan::Vulkan )
+        set( Vulkan_INCLUDE_DIRS "${Vulkan_INCLUDE_DIR}" )
+        target_include_directories( opentdu PUBLIC ${Vulkan_INCLUDE_DIRS} )
+        target_link_libraries( opentdu "${OTDU_MOLTENVK_FRAMEWORK}" )
+    else()
+        find_package(Vulkan REQUIRED)
+
+        target_include_directories( opentdu PUBLIC ${Vulkan_INCLUDE_DIRS} )
+        target_link_libraries( opentdu Vulkan::Vulkan )
+    endif()
 
     find_program( OTDU_GLSLANG_VALIDATOR
                   NAMES glslangValidator
-                  HINTS "${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE}" "$ENV{VULKAN_SDK}/bin" "$ENV{VULKAN_SDK}/Bin" )
+                  HINTS "${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE}" "$ENV{VULKAN_SDK}/bin" "$ENV{VULKAN_SDK}/Bin"
+                  NO_CMAKE_FIND_ROOT_PATH )
     if ( OTDU_GLSLANG_VALIDATOR )
         set( OTDU_SHADER_SRC_FOLDER "${OTDU_RSC_FOLDER}/shaders" )
         set( OTDU_SHADER_MANIFEST "${OTDU_SHADER_SRC_FOLDER}/manifest.txt" )
@@ -1534,53 +1575,64 @@ if (${OTDU_GFX_API} STREQUAL "OTDU_VULKAN")
             set( OTDU_MOLTENVK_ICD_LIBRARY_PATH "../../libMoltenVK.dylib" )
         endif()
 
-        get_filename_component( OTDU_VULKAN_LOADER_LIB "${Vulkan_LIBRARY}" REALPATH )
-        get_filename_component( OTDU_VULKAN_LIB_FOLDER "${Vulkan_LIBRARY}" DIRECTORY )
-
-        find_file( OTDU_MOLTENVK_LIB
-                   NAMES "libMoltenVK.dylib"
-                   HINTS "${OTDU_VULKAN_LIB_FOLDER}"
-                         "$ENV{VULKAN_SDK}/lib"
-                         "$ENV{VULKAN_SDK}/macOS/lib"
-                         "/usr/local/lib"
-                   NO_DEFAULT_PATH )
-
-        add_custom_command(
-            TARGET opentdu
-            POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E make_directory "${OTDU_VULKAN_LIBS_FOLDER}"
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                    "${OTDU_VULKAN_LOADER_LIB}"
-                    "${OTDU_VULKAN_LIBS_FOLDER}/libvulkan.1.dylib"
-            COMMENT "Copying Vulkan loader next to the executable..."
-        )
-
-        if ( OTDU_MOLTENVK_LIB )
+        if ( OTDU_IOS )
             add_custom_command(
                 TARGET opentdu
                 POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                        "${OTDU_MOLTENVK_LIB}"
-                        "${OTDU_VULKAN_LIBS_FOLDER}/libMoltenVK.dylib"
-                COMMENT "Copying MoltenVK driver next to the executable..."
+                COMMAND ${CMAKE_COMMAND} -E make_directory "${OTDU_VULKAN_LIBS_FOLDER}/MoltenVK.framework"
+                COMMAND ${CMAKE_COMMAND} -E copy_directory
+                        "${OTDU_MOLTENVK_FRAMEWORK}"
+                        "${OTDU_VULKAN_LIBS_FOLDER}/MoltenVK.framework"
+                COMMENT "Embedding MoltenVK.framework..."
             )
+        else()
+            get_filename_component( OTDU_VULKAN_LOADER_LIB "${Vulkan_LIBRARY}" REALPATH )
+            get_filename_component( OTDU_VULKAN_LIB_FOLDER "${Vulkan_LIBRARY}" DIRECTORY )
 
-            find_file( OTDU_MOLTENVK_ICD
-                       NAMES "MoltenVK_icd.json"
-                       HINTS "${OTDU_VULKAN_LIB_FOLDER}/../share/vulkan/icd.d"
-                             "$ENV{VULKAN_SDK}/share/vulkan/icd.d"
-                             "$ENV{VULKAN_SDK}/macOS/share/vulkan/icd.d"
-                             "/usr/local/share/vulkan/icd.d"
+            find_file( OTDU_MOLTENVK_LIB
+                       NAMES "libMoltenVK.dylib"
+                       HINTS "${OTDU_VULKAN_LIB_FOLDER}"
+                             "$ENV{VULKAN_SDK}/lib"
+                             "$ENV{VULKAN_SDK}/macOS/lib"
+                             "/usr/local/lib"
                        NO_DEFAULT_PATH )
 
-            if ( OTDU_MOLTENVK_ICD )
-                file( READ "${OTDU_MOLTENVK_ICD}" OTDU_MOLTENVK_ICD_CONTENT )
-                string( REGEX REPLACE "\"library_path\"[ \t]*:[ \t]*\"[^\"]*\""
-                        "\"library_path\": \"${OTDU_MOLTENVK_ICD_LIBRARY_PATH}\""
-                        OTDU_MOLTENVK_ICD_CONTENT "${OTDU_MOLTENVK_ICD_CONTENT}" )
-            else()
-                message( WARNING "MoltenVK_icd.json not found in the Vulkan SDK; falling back to a generated driver manifest." )
-                set( OTDU_MOLTENVK_ICD_CONTENT
+            add_custom_command(
+                TARGET opentdu
+                POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E make_directory "${OTDU_VULKAN_LIBS_FOLDER}"
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                        "${OTDU_VULKAN_LOADER_LIB}"
+                        "${OTDU_VULKAN_LIBS_FOLDER}/libvulkan.1.dylib"
+                COMMENT "Copying Vulkan loader next to the executable..."
+            )
+
+            if ( OTDU_MOLTENVK_LIB )
+                add_custom_command(
+                    TARGET opentdu
+                    POST_BUILD
+                    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                            "${OTDU_MOLTENVK_LIB}"
+                            "${OTDU_VULKAN_LIBS_FOLDER}/libMoltenVK.dylib"
+                    COMMENT "Copying MoltenVK driver next to the executable..."
+                )
+
+                find_file( OTDU_MOLTENVK_ICD
+                           NAMES "MoltenVK_icd.json"
+                           HINTS "${OTDU_VULKAN_LIB_FOLDER}/../share/vulkan/icd.d"
+                                 "$ENV{VULKAN_SDK}/share/vulkan/icd.d"
+                                 "$ENV{VULKAN_SDK}/macOS/share/vulkan/icd.d"
+                                 "/usr/local/share/vulkan/icd.d"
+                           NO_DEFAULT_PATH )
+
+                if ( OTDU_MOLTENVK_ICD )
+                    file( READ "${OTDU_MOLTENVK_ICD}" OTDU_MOLTENVK_ICD_CONTENT )
+                    string( REGEX REPLACE "\"library_path\"[ \t]*:[ \t]*\"[^\"]*\""
+                            "\"library_path\": \"${OTDU_MOLTENVK_ICD_LIBRARY_PATH}\""
+                            OTDU_MOLTENVK_ICD_CONTENT "${OTDU_MOLTENVK_ICD_CONTENT}" )
+                else()
+                    message( WARNING "MoltenVK_icd.json not found in the Vulkan SDK; falling back to a generated driver manifest." )
+                    set( OTDU_MOLTENVK_ICD_CONTENT
 "{
     \"file_format_version\": \"1.0.0\",
     \"ICD\": {
@@ -1589,21 +1641,22 @@ if (${OTDU_GFX_API} STREQUAL "OTDU_VULKAN")
         \"is_portability_driver\": true
     }
 }" )
-            endif()
+                endif()
 
-            set( OTDU_MOLTENVK_ICD_STAGED "${CMAKE_BINARY_DIR}/vulkan/icd.d/MoltenVK_icd.json" )
-            file( WRITE "${OTDU_MOLTENVK_ICD_STAGED}" "${OTDU_MOLTENVK_ICD_CONTENT}" )
-            add_custom_command(
-                TARGET opentdu
-                POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E make_directory "${OTDU_VULKAN_ICD_FOLDER}"
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                        "${OTDU_MOLTENVK_ICD_STAGED}"
-                        "${OTDU_VULKAN_ICD_FOLDER}/MoltenVK_icd.json"
-                COMMENT "Copying MoltenVK driver manifest..."
-            )
-        else()
-            message( WARNING "libMoltenVK.dylib was not found next to the Vulkan loader: the resulting build will only run on a machine that has the Vulkan SDK installed." )
+                set( OTDU_MOLTENVK_ICD_STAGED "${CMAKE_BINARY_DIR}/vulkan/icd.d/MoltenVK_icd.json" )
+                file( WRITE "${OTDU_MOLTENVK_ICD_STAGED}" "${OTDU_MOLTENVK_ICD_CONTENT}" )
+                add_custom_command(
+                    TARGET opentdu
+                    POST_BUILD
+                    COMMAND ${CMAKE_COMMAND} -E make_directory "${OTDU_VULKAN_ICD_FOLDER}"
+                    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                            "${OTDU_MOLTENVK_ICD_STAGED}"
+                            "${OTDU_VULKAN_ICD_FOLDER}/MoltenVK_icd.json"
+                    COMMENT "Copying MoltenVK driver manifest..."
+                )
+            else()
+                message( WARNING "libMoltenVK.dylib was not found next to the Vulkan loader: the resulting build will only run on a machine that has the Vulkan SDK installed." )
+            endif()
         endif()
     else()
         set_target_properties( opentdu PROPERTIES OUTPUT_NAME "OpenTDU")
@@ -1620,6 +1673,9 @@ if ( WIN32 )
         set_target_properties( opentdu PROPERTIES LINK_FLAGS "/SUBSYSTEM:WINDOWS" )
     endif()
     add_definitions( -DOTDU_WIN32 )
+elseif ( OTDU_IOS )
+    target_link_libraries( opentdu "-framework QuartzCore -framework Metal -framework UIKit -framework Foundation -framework IOSurface -framework CoreVideo" )
+    add_definitions( -DOTDU_UNIX -DOTDU_MACOS -DOTDU_IOS )
 elseif ( APPLE )
     target_link_libraries( opentdu "-framework QuartzCore -framework Metal -framework Cocoa -framework IOKit -framework IOSurface -framework CoreVideo" )
     add_definitions( -DOTDU_UNIX -DOTDU_MACOS )
@@ -1702,9 +1758,22 @@ endif()
 
 # Tools subprojects
 add_subdirectory( tools/asset_extractor )
-add_subdirectory( tools/mod_packer )
-add_subdirectory( tools/vmf_tool )
-add_subdirectory( tools/shader_packer )
+if ( OTDU_IOS )
+    foreach( OTDU_HOST_TOOL opentdu_shaderPacker:opentdu_shaderpacker_darwin opentdu_modPacker:opentdu_modpacker_darwin )
+        string( REPLACE ":" ";" OTDU_HOST_TOOL "${OTDU_HOST_TOOL}" )
+        list( GET OTDU_HOST_TOOL 0 OTDU_HOST_TOOL_TARGET )
+        list( GET OTDU_HOST_TOOL 1 OTDU_HOST_TOOL_NAME )
+        if ( NOT EXISTS "${OTDU_HOST_TOOLS_FOLDER}/${OTDU_HOST_TOOL_NAME}" )
+            message( FATAL_ERROR "'${OTDU_HOST_TOOL_NAME}' not found in '${OTDU_HOST_TOOLS_FOLDER}': build the host tools first (see build_ios.sh)" )
+        endif()
+        add_executable( ${OTDU_HOST_TOOL_TARGET} IMPORTED )
+        set_target_properties( ${OTDU_HOST_TOOL_TARGET} PROPERTIES IMPORTED_LOCATION "${OTDU_HOST_TOOLS_FOLDER}/${OTDU_HOST_TOOL_NAME}" )
+    endforeach()
+else()
+    add_subdirectory( tools/mod_packer )
+    add_subdirectory( tools/vmf_tool )
+    add_subdirectory( tools/shader_packer )
+endif()
 
 # OpenTDU Mod Packs (TODO: add cmake option to enable mod packing)
 function( otdu_add_mod_pack OTDU_PACK_TARGET OTDU_PACK_SOURCE OTDU_PACK_NAME )
@@ -1730,9 +1799,11 @@ if ( APPLE AND OTDU_APPLE_BUNDLE )
     otdu_apple_bundle_sign( opentdu )
 endif()
 
-add_subdirectory( tools/save_decryptor )
-add_subdirectory( tools/zc_uncompressor )
-add_subdirectory( server )
+if ( NOT OTDU_IOS )
+    add_subdirectory( tools/save_decryptor )
+    add_subdirectory( tools/zc_uncompressor )
+    add_subdirectory( server )
+endif()
 
 if( MSVC AND OTDU_TARGET_WIN7 )
     foreach( OTDU_WIN7_TOOL opentdu_assetExtractor opentdu_modPacker opentdu_shaderPacker opentdu_savedecryptor opentdu_zcuncompressor opentdu_vmfTool )

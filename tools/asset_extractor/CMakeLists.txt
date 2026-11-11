@@ -13,6 +13,10 @@ set_property(TARGET otdu_extractor PROPERTY FOLDER "Tools")
 target_include_directories( otdu_extractor PUBLIC "${OTDU_BASE_FOLDER}/tools" )
 target_include_directories( otdu_extractor PRIVATE ${Vulkan_INCLUDE_DIRS} )
 
+if ( OTDU_IOS )
+    return()
+endif()
+
 file( GLOB OTDU_EAE_SRC "${OTDU_BASE_FOLDER}/tools/asset_extractor/main.cpp"
                         "${OTDU_SRC_FOLDER}/core/arg_parser.cpp"
                         "${OTDU_SRC_FOLDER}/core/logger.cpp")
