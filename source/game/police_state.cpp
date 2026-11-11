@@ -320,7 +320,7 @@ void PoliceState::onPoliceCollision( const uint8_t collisionType,
     ReduceInfBaseTime = now;
     LastInfTimeWitness = now;
 
-    static constexpr bool bOnlineSession = false;
+    const bool bOnlineSession = gpAI->isOnlineSession();
     if ( !bWasWanted && computeOffenceLevel() >= gAIConfig.InfLimit ) {
         if ( !bOnlineSession && IsCopVoiceAllowed( true ) ) {
             gAiCopMng.onVoiceEvent( eCopVoiceEvent::CVE_InfLimitReached );

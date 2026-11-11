@@ -15,3 +15,7 @@ public:
 };
 
 extern GSPub *gpPub;
+
+extern int32_t gPubBandwidth;
+extern int32_t gPubVisibilityMax;
+extern float gPubVisibilityMaxSquared;

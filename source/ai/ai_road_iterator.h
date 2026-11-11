@@ -2,6 +2,8 @@
 
 #include "ai/ai_road_map.h"
 
+class edStore;
+
 // Position on a road curve
 struct AiRoadIt {
     AiRoadMap::Road *pRoad = nullptr;
@@ -60,6 +62,9 @@ struct AiRoadIt {
     float computeSlope() const;
 
     static AiRoadIt Lerp( const AiRoadIt &a, const AiRoadIt &b, const float t );
+
+    void netWrite( edStore &store ) const;
+    void netRead( edStore &store );
 };
 
 // Waypoint (curve end point) of a road

@@ -2,6 +2,8 @@
 #include "ai_road_iterator.h"
 
 #include "ai/ai_road_shape.h"
+#include "ai/gs_ai.h"
+#include "core/ed_store.h"
 #include "core/cubic_bezier.h"
 #include "core/maths_helper.h"
 
@@ -895,4 +897,46 @@ bool AiRoadIt::computeFrame( Matrix4x4f_t &outFrame,
     outFrame.row( 2 ) = direction.transpose();
     outFrame.row( 3 ) = computePosition( lane ).transpose();
     return true;
+}
+
+void AiRoadIt::netWrite( edStore &store ) const {
+    // FUN_00933b10
+    static constexpr uint16_t kWayBit = 0x8000;
+
+    if ( pRoad == nullptr ) {
+        store.writeUShort( 0 );
+        store.writeByte( 0 );
+        store.writeByte( 0 );
+        store.writeFloat( 0.0f );
+        return;
+    }
+    const uint16_t id = bWay ? uint16_t( pRoad->ID | kWayBit )
+                             : uint16_t( pRoad->ID & ~uint32_t( kWayBit ) );
+    store.writeUShort( id );
+    store.writeByte( uint8_t( IndEntity ) );
+    store.writeByte( uint8_t( IndWay ) );
+    store.writeFloat( T );
+}
+
+void AiRoadIt::netRead( edStore &store ) {
+    // FUN_00933c30
+    static constexpr uint16_t kWayBit = 0x8000;
+
+    const uint16_t packed = store.readUShort();
+    bWay = ( packed & kWayBit ) != 0;
+    const uint32_t roadID = packed & ~uint32_t( kWayBit );
+    IndEntity = store.readByte();
+    IndWay = store.readByte();
+    T = store.readFloat();
+    if ( roadID == 0u ) {
+        pRoad = nullptr;
+        return;
+    }
+    pRoad = gpAI->getRoadMap().getRoad( roadID );
+    if ( pRoad == nullptr ) {
+        IndEntity = 0;
+        IndWay = 0;
+        bWay = true;
+        T = 0.0f;
+    }
 }

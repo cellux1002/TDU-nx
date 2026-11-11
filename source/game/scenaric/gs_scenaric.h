@@ -307,6 +307,10 @@ public:
     inline bool isModifiedIGE() const { return bModifiedIGE; }
     inline void setModifiedIGE( const bool value ) { bModifiedIGE = value; }
     inline bool isFromGameInvite() const { return bFromGameInvite; }
+    inline bool isP2PLoginFromInvite() const { return bP2PLoginFromInvite; }
+    inline void setP2PLoginFromInvite( const bool bValue ) {
+        bP2PLoginFromInvite = bValue;
+    }
     inline void setFromGameInvite( const bool value ) {
         bFromGameInvite = value;
     }
@@ -383,7 +387,8 @@ private:
     bool bModifiedIGE = false;                                  // DAT_0120bdd8
     bool bFromGameInvite = false;                               // DAT_012164dc
     bool bLobbyMapOpened = false;                               // DAT_012164dd
-    int32_t clubChallengeKind = 0; // DAT_012164e4 (0: none, 1/2: club)
+    int32_t clubChallengeKind = 0;    // DAT_012164e4 (0: none, 1/2: club)
+    bool bP2PLoginFromInvite = false; // DAT_012164e8
     ScenaricBank *pCheckpointBank = nullptr; // DAT_012147b8
     void *pIGEBuffer = nullptr;              // DAT_0120bdf0
     uint32_t testIGESize = 0u;               // DAT_0120bddc

@@ -1,5 +1,7 @@
 #pragma once
 
+class edStore;
+
 class AiFsm {
 public:
     enum eEvent : int32_t {
@@ -20,6 +22,9 @@ public:
 
     void process( const int32_t event );
     void restart( const int32_t state );
+
+    void netWriteState( edStore &store ) const;
+    void netReadState( edStore &store );
 
 protected:
     int32_t currentState;

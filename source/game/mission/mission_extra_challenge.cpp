@@ -167,7 +167,7 @@ void MissionExtraChallenge::configureTrafficAndCops() {
     pEventParameters->getTraffic().setValue( 1, false );
     pEventParameters->getTrafficDensity().setValue( -1, false );
     gpAI->setDisableCops( false );
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (GSAI bOnlineSession DAT_013d1a74 = 0)
+    gpAI->setOnlineSession( false );
 }
 
 bool MissionExtraChallenge::findRouteEntities() {

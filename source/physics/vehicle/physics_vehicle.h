@@ -269,6 +269,9 @@ public:
     bool isSimuMode() const { return bSimuMode; }
     float getVirtualSpeed() const { return virtualSpeed; }
     void setVirtualSpeed( float speed ) { virtualSpeed = speed; }
+    bool isNetInterpolated() const { return bNetInterpolated; }
+    void setNetInterpolated( const bool bState ) { bNetInterpolated = bState; }
+    void setNetDisplaySourceMatrix( const Matrix4x4f_t &matrix );
     void resetAutomaticGearbox();
     void applyDrivingOptions( const DrivingOptions &options );
     void applyAIDrivingOptions();
@@ -359,6 +362,26 @@ public:
     bool isInInstantReplay() const { return bInInstantReplay; }
     void setPostponedPause( uint8_t request ) { postponedPause = request; }
     uint8_t getPostponedPause() const { return postponedPause; }
+    void requestPostponedMatrix( const Matrix4x4f_t &worldTransform ) {
+        postponedMatrix = worldTransform;
+        bPostponedMatrix = true;
+    }
+    void requestPostponedVelocity( const Eigen::Vector3f &linearVelocity ) {
+        postponedLinearVelocity = linearVelocity;
+        bPostponedVelocity = true;
+    }
+    void requestPostponedSyncedVelocity( const Eigen::Vector3f &linearVelocity,
+                                         const int32_t gear ) {
+        postponedLinearVelocity = linearVelocity;
+        postponedVelocityGear = gear;
+        bPostponedVelocity = true;
+        bPostponedVelocitySync = true;
+    }
+    void requestPostponedAngularVelocity( const Eigen::Vector3f &velocity ) {
+        postponedAngularVelocity = velocity;
+        bPostponedAngularVelocity = true;
+    }
+    bool hasBeenReset() const { return bRollLimitRestoreRequest; }
     bool isAnyWheelOnSurface( const uint32_t surface ) const {
         for ( int32_t i = 0; i < vehicle.NumWheels; i++ ) {
             if ( wheelSurface[i] == surface ) {
@@ -525,6 +548,33 @@ public:
     void requestUpshift();
     void requestDownshift();
     void setClutchInput( float clutch ) { clutchPedal = clutch; }
+    void setRawHandbrake( float handbrake ) { inputHandbrake = handbrake; }
+    void setLiveGearRequests( bool bUp, bool bDown ) {
+        bGearUpRequest = bUp;
+        bGearDownRequest = bDown;
+    }
+    void setGearboxMode( bool bAutomatic );
+    bool isAutomaticGearbox() const { return vehicle.GearBox.bAutomatic; }
+    bool isGearboxShiftIdle() const {
+        return vehicle.GearBox.ShiftState == PhysicsGearboxSim::SS_Settle ||
+               vehicle.GearBox.ShiftState == PhysicsGearboxSim::SS_InGear;
+    }
+    int32_t getRawCurrentGear() const { return vehicle.GearBox.CurrentGear; }
+    void setSteerSensitivity( float sensitivity ) {
+        steerSensitivity = sensitivity;
+    }
+    void setWheelieDisplay( float pitch, float pitchRate ) {
+        displayPitch = pitch;
+        displayPitchRate = pitchRate;
+    }
+    void setWheelieDisplayRate( float pitchRate ) {
+        displayPitchRate = pitchRate;
+    }
+    void resetWheelieDisplay() {
+        displayPitch = 0.0f;
+        displayPitchRate = 0.0f;
+        displayYaw = 0.0f;
+    }
     void setGearRequests( bool bUp, bool bDown, int32_t select ) {
         bPendingGearUpRequest |= bUp;
         bPendingGearDownRequest |= bDown;
@@ -545,9 +595,14 @@ public:
     void setVelocity( const Eigen::Vector3f &linearVelocity,
                       bool bSyncPowertrain,
                       int32_t preferredGear );
+    void setVelocity( const Eigen::Vector3f &linearVelocity,
+                      const Eigen::Vector3f *pAngularVelocity,
+                      bool bSyncPowertrain,
+                      int32_t preferredGear );
     void updateKeyframedWheels( float deltaTime );
     void resetSimulationState();
     void setVirtual( bool bInVirtual );
+    void stepVirtual( float deltaTime );
     void pauseSimulation();
     void resumeSimulation();
     void setChassisPose( const JPH::RMat44 &world, bool bActivate );
@@ -669,6 +724,7 @@ public:
     void applyImpactWheelDamage();
     bool isInWater() const;
     void updatePhantomMode( float dt );
+    void applyPostponedRequests();
     void applyPhantomRequest();
 
     void pushCollisionEvent( const CollisionEvent &event );
@@ -719,7 +775,6 @@ private:
     void setVirtualWheelContact( const JPH::Body &chassis,
                                  int wheelIndex,
                                  float deltaTime );
-    void stepVirtual( float deltaTime );
 
     float filterSteering( float rawTarget,
                           const JPH::Body &chassis,
@@ -821,6 +876,19 @@ private:
     float baseMass = 0.0f;          // +0x2d4
     bool bInInstantReplay = false;
     ReplayPlayback replayPlayback;
+
+    Matrix4x4f_t postponedMatrix = Matrix4x4f_t::Identity(); // +0x870
+    Eigen::Vector3f postponedLinearVelocity = Eigen::Vector3f::Zero();
+    Eigen::Vector3f postponedAngularVelocity = Eigen::Vector3f::Zero();
+    int32_t postponedVelocityGear = 0;      // +0x8d0
+    bool bPostponedMatrix = false;          // +0x8d6
+    bool bPostponedVelocity = false;        // +0x8d7
+    bool bPostponedAngularVelocity = false; // +0x8d8
+    bool bPostponedVelocitySync = false;    // +0x8d9
+    bool bDeferredChassisPose = false;
+    bool bDeferredChassisPoseActivate = false;
+    JPH::RMat44 deferredChassisPose = JPH::RMat44::sIdentity();
+
     bool bRollLimitRestoreRequest = false;          // +0xd31
     bool bBackOnTrackPlaced = false;                // +0xd32
     JPH::Ref<JPH::Constraint> pRollLimitConstraint; // +0x3f1c
@@ -901,6 +969,7 @@ private:
     bool bVirtual;
     bool bWheelsActive;
     float virtualSpeed;
+    bool bNetInterpolated = false; // +0xae4
     bool bKeyframed;
     bool bForceKeyframeMatrix;
     Matrix4x4f_t keyframeMatrix;

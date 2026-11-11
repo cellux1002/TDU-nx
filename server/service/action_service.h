@@ -18,15 +18,14 @@ struct ClientSession;
 // (a_callaction_with_netbufferid).
 struct RPCCall {
     ClientSession &Session;
+    const edNetAddress &Endpoint;
     edStore &Request;
     edStore &Reply;
     std::vector<uint8_t> NetBuffer;
     bool bUseNetBuffer = false;
 };
 
-// Server side of edNetServiceHandlerAction, Echo and NetBuffer
-// (docs/online_wire_spec.md §3-5). r_callaction carries the actual RPC as a
-// nested edStore whose own header CRC is the RPC signature.
+// Server side of edNetServiceHandlerAction
 class ActionService {
 public:
     // Returns true to answer, false to leave the call unanswered (the client
@@ -43,6 +42,9 @@ public:
                       const char *pName,
                       RPCHandler_t handler );
     void registerRPC( const char *pSignature, RPCHandler_t handler );
+    bool sendUnreliable( ClientSession &session,
+                         const edNetAddress &sourceEndpoint,
+                         const edStore &message );
 
     void onMessage( ClientSession &session,
                     const edNetAddress &endpoint,

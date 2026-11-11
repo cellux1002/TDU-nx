@@ -56,6 +56,8 @@ struct SpotIconInfo {
     uint32_t Unknown0x10 = 0u;
 };
 
+static constexpr uint8_t kMapFilterFreeMode = 0x10;
+
 extern uint8_t gMapActiveFilterMode;
 extern uint32_t gMapChallengeFilterMask;
 extern uint32_t gMapServiceFilterMask;

@@ -5,6 +5,7 @@
 #include "ai/ai_vehicle.h"
 #include "ai/gs_ai.h"
 #include "core/cubic_bezier.h"
+#include "core/ed_store.h"
 #include "core/maths_helper.h"
 #include "game/game_object.h"
 #include "game/vehicle/car_state.h"
@@ -1569,4 +1570,65 @@ void NavPathOpponent::computeSpeedProfile( int32_t &outCount,
             outCount++;
         }
     }
+}
+
+void NavPath::netWriteSpans( edStore &store ) const {
+    // FUN_00940250
+    store.writeByte( uint8_t( spans.Count ) );
+    for ( int32_t i = 0; i < spans.Count; i++ ) {
+        const Span &span = spans.at( i );
+        store.writeByte( uint8_t( span.Type ) );
+        if ( span.Type == PT_Road ) {
+            store.writeUShort( uint16_t( span.pRoad->ID ) );
+        } else if ( span.Type == PT_Junction ) {
+            store.writeUShort( uint16_t( span.pJunction->ID ) );
+        }
+        store.writeInteger( span.FirstPointIndex );
+        store.writeInteger( span.LastPointIndex );
+        store.writeByte( uint8_t( span.SampleFirst ) );
+        store.writeByte( uint8_t( span.SampleLast ) );
+        store.writeFloat( span.SpeedLimit );
+        store.writeFloat( span.EndSpeedLimit );
+        for ( const Eigen::Vector2f &key : span.Keys ) {
+            store.writeFloat( key.x() );
+            store.writeFloat( key.y() );
+        }
+    }
+}
+
+void NavPath::netReadSpans( edStore &store ) {
+    // FUN_00940b70
+    reset( true );
+    AiRoadMap &roadMap = gpAI->getRoadMap();
+    const int32_t numSpans = store.readByte();
+    Span span;
+    for ( int32_t i = 0; i < numSpans; i++ ) {
+        span.Type = ePointType( store.readByte() );
+        if ( span.Type == PT_Junction ) {
+            span.pJunction = roadMap.getJunction( store.readUShort() );
+            span.pRoad = nullptr;
+        } else if ( span.Type != PT_End ) {
+            span.pRoad = roadMap.getRoad( store.readUShort() );
+            span.pJunction = nullptr;
+        }
+        span.FirstPointIndex = store.readInteger();
+        span.LastPointIndex = store.readInteger();
+        span.SampleFirst = store.readByte();
+        span.SampleLast = store.readByte();
+        span.SpeedLimit = store.readFloat();
+        span.EndSpeedLimit = store.readFloat();
+        for ( Eigen::Vector2f &key : span.Keys ) {
+            key.x() = store.readFloat();
+            key.y() = store.readFloat();
+        }
+
+        const bool bValidType = span.Type == PT_Road ||
+                                span.Type == PT_Junction || span.Type == PT_End;
+        if ( bValidType && generatePoints( false, span ) &&
+             spans.Count < spans.Capacity ) {
+            spans.pushBack( span );
+        }
+    }
+    nearestIndex = 0;
+    progress = 0.0f;
 }

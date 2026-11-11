@@ -280,7 +280,7 @@ void GMLogin::reset() {
     gpTestDriveInstance->clearGMChangeInProgressFlag();
 
     gpOnline->clearFieldA713();
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (CP2PFreeRideMgr +0x154ac = 1)
+    gpCP2PGameService->setRemoteCarInstallAllowed( true );
 
     gpFlash->setLocalizedStrings();
 

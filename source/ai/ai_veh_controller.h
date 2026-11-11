@@ -8,6 +8,7 @@
 class AiVehicle;
 class CarState;
 class DrawList;
+class edStore;
 
 // Feeds the navigation with the roads to drive on
 class AiVehController {
@@ -31,6 +32,8 @@ public:
                                  AiRoadIt &outFrom,
                                  AiRoadIt &outTo ) = 0;
     virtual void onRaceMessage( const AiRaceMessage &message ) {}
+    virtual void netWrite( edStore &store ) const {}
+    virtual void netRead( edStore &store ) {}
 };
 
 // Controller type 0: random route through the road network (traffic)
@@ -59,6 +62,8 @@ public:
     bool chooseNextRoad( const AiRoadIt &last,
                          AiRoadIt &outFrom,
                          AiRoadIt &outTo ) override;
+    void netWrite( edStore &store ) const override;
+    void netRead( edStore &store ) override;
 
 protected:
     AiVehicle *pVehicle;

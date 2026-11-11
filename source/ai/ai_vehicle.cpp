@@ -9,12 +9,15 @@
 #include "ai/ai_road_shape.h"
 #include "ai/ai_sim_bubble.h"
 #include "ai/gs_ai.h"
+#include "core/ed_store.h"
+#include "core/maths_helper.h"
 #include "database/gs_database.h"
 #include "game/game_object.h"
 #include "game/scenaric/gs_scenaric.h"
 #include "game/vehicle/car_state.h"
 #include "game/vehicle/gs_car_state.h"
 #include "gs_timer.h"
+#include "physics/gs_physics.h"
 #include "physics/vehicle/physics_vehicle.h"
 #include "world/otdu_lights.h"
 
@@ -27,12 +30,6 @@ static constexpr float kFadeDistanceMin = 100.0f;  // DAT_00faa9c0
 static constexpr float kFadeDistanceMax = 200.0f;  // DAT_00faa9bc
 static constexpr float kWarningBlinkPeriod = 0.5f; // FLOAT_00f41674
 static float gDebugAlphaOverride = -1.0f;          // DAT_00faa9b8
-
-bool IsLocallyOwned( CarState *pCarState ) {
-    // FUN_0096a700
-    (void)pCarState;
-    return true; // TODO: ONLINE
-}
 
 AiVehicleInfo::AiVehicleInfo()
     : GroundMatrix( Matrix4x4f_t::Identity() ),
@@ -71,6 +68,61 @@ void AiVehicleInfo::reset() {
     bHandbrake = false;
     BlockedTime = 0.0f;
     bCrashed = false;
+}
+
+void AiVehicleInfo::netWrite( edStore &store ) const {
+    // FUN_00924f50
+    if ( !bValid ) {
+        store.writeByte( 0 );
+        return;
+    }
+    uint8_t flags = 1;
+    flags |= bHandbrake ? 2 : 0;
+    flags |= bCrashed ? 4 : 0;
+    const Eigen::Quaternionf rotation =
+        BuildQuaternionFromMatrix( GroundMatrix );
+    store.writeByte( flags );
+    for ( int32_t i = 0; i < 4; i++ ) {
+        store.writeFloat( rotation.coeffs()[i] );
+    }
+    store.writeFloat( GroundMatrix( 3, 0 ) );
+    store.writeFloat( GroundMatrix( 3, 1 ) );
+    store.writeFloat( GroundMatrix( 3, 2 ) );
+    store.writeFloat( Speed );
+    store.writeFloat( SmoothedSpeed );
+    LastRoadPos.netWrite( store );
+}
+
+void AiVehicleInfo::netRead( edStore &store ) {
+    // FUN_00925cd0
+    static constexpr float kMinNetSpeed = 0.1f; // DAT_00f41668
+
+    reset();
+    const uint8_t flags = store.readByte();
+    bValid = ( flags & 1 ) != 0;
+    if ( !bValid ) {
+        return;
+    }
+    Eigen::Quaternionf rotation;
+    for ( int32_t i = 0; i < 4; i++ ) {
+        rotation.coeffs()[i] = store.readFloat();
+    }
+    Eigen::Vector4f position( 0.0f, 0.0f, 0.0f, 1.0f );
+    position.x() = store.readFloat();
+    position.y() = store.readFloat();
+    position.z() = store.readFloat();
+    const float speed = store.readFloat();
+    const float smoothedSpeed = store.readFloat();
+    AiRoadIt roadPos;
+    roadPos.netRead( store );
+
+    bHandbrake = ( ( flags >> 1 ) & 1 ) != 0;
+    bCrashed = ( ( flags >> 2 ) & 1 ) != 0;
+    Speed = ( speed < kMinNetSpeed ) ? 0.0f : speed;
+    LastRoadPos = roadPos;
+    SmoothedSpeed = smoothedSpeed;
+    GroundMatrix = BuildRotationMatrix( rotation );
+    GroundMatrix.row( 3 ) = position.transpose();
 }
 
 AiVehSignals::AiVehSignals()
@@ -227,6 +279,7 @@ AiVehicle::AiVehicle()
       netSendTime( 0.0f ),
       netReceiveTime( 0.0f ),
       random(),
+      pNetSlot( nullptr ),
       removalReason{} {
     // FUN_00926690
     OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
@@ -1198,8 +1251,7 @@ void AiVehicle::reset( const bool bFull, const bool bKeepSecondary ) {
     netReceiveTime = netSendTime;
     bFadeActive = false;
     bFadeByDistance = false;
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (net interpolation slot +0x2308
-                             // release, FUN_00927a10 allocates it)
+    releaseNetSlot();
     if ( !bFull ) {
         return;
     }
@@ -1410,6 +1462,7 @@ void AiVehicle::initialize( const eAiVehicleCategory newCategory,
     netReceiveTime = gpTimer->GameTotalTime;
     bFadeActive = false;
     bFadeByDistance = false;
+    releaseNetSlot();
 
     infos.reset();
     signals.pCarState = pCarState;
@@ -1533,6 +1586,18 @@ void AiVehicle::release() {
     bFlashFade = false;
     bFlashStarted = false;
     flashStartTime = 0.0f;
+    releaseNetSlot();
+}
+
+void AiVehicle::releaseNetSlot() {
+    // FUN_00924e40 (inlined)
+    if ( pNetSlot == nullptr ) {
+        return;
+    }
+    if ( pNetSlot->pCar != nullptr ) {
+        pNetSlot->release();
+    }
+    pNetSlot = nullptr;
 }
 
 void AiVehicle::detachCarState() {
@@ -1577,9 +1642,17 @@ void AiVehicle::tick( const float deltaTime, const float totalTime ) {
     if ( pLoco != nullptr ) {
         pLoco->tick( deltaTime, totalTime );
     }
-    // TODO: ONLINE - feed the net interpolation slot (+0x2308, GSAI+0x1398
-    // pool, allocated by the network update FUN_00927a10) with the ground
-    // matrix and centre (FUN_00924530 + FUN_00921a20)
+    if ( pNetSlot == nullptr ) {
+        return;
+    }
+    if ( pNetSlot->pCar != pCarState ) {
+        pNetSlot = nullptr;
+        return;
+    }
+    Matrix4x4f_t center = infos.GroundMatrix;
+    center.row( 3 ) = computeCenterPosition().transpose();
+    pNetSlot->retarget( center, pCarState->getBody()->LinearVelocity,
+                        totalTime );
 }
 
 void AiVehicle::debugDraw( DrawList *pDrawList ) {
@@ -1716,16 +1789,16 @@ void AiVehicle::onEvent( CarState *pCar, float deltaTime, void *pData ) {
     infos.GroundMatrix = pCar->getWorldMatrix();
 }
 
-Eigen::Vector4f AiVehicle::computeCenterPosition() const {
-    // FUN_00924530
-    const float halfHeight = pCarState->getBody()->BodyDimensions.y() * 0.5f;
-    return infos.GroundMatrix.row( 3 ) +
-           infos.GroundMatrix.row( 1 ) * halfHeight;
-}
-
 static float GetFrontWheelRadius( CarState *pCarState ) {
     PhysicsVehicle *pPhysics = pCarState->getPhysicsVehicle();
     return ( pPhysics != nullptr ) ? pPhysics->getWheelState( 0 ).Radius : 0.0f;
+}
+
+Eigen::Vector4f AiVehicle::computeCenterPosition() const {
+    // FUN_00924530
+    const float height = pCarState->getBody()->BodyDimensions.y() * 0.5f +
+                         GetFrontWheelRadius( pCarState );
+    return infos.GroundMatrix.row( 3 ) + infos.GroundMatrix.row( 1 ) * height;
 }
 
 void AiVehicle::setGroundMatrixFromCenter( const Matrix4x4f_t &center ) {
@@ -1749,4 +1822,222 @@ void AiVehicle::teleport( const Matrix4x4f_t &frame, const bool bSnapToRoad ) {
     ProjectOnRoadShape( frame, infos.LastRoadPos, nullptr, false,
                         pRoad->getShape() );
     infos.LastRoadLane = 0;
+}
+
+// Correction error statistics of the received states (DAT_016a2c3c..44)
+struct NetCorrectionStats {
+    int32_t Method = -1; // DAT_00faa9a4
+    int32_t Count = 0;
+    float Sum = 0.0f;
+    float Mean = 0.0f;
+};
+
+static NetCorrectionStats gNetCorrectionStats;
+
+float GetNetCorrectionErrorMean() { return gNetCorrectionStats.Mean; }
+
+void AiVehicle::writeNetState( edStore &store ) const {
+    // FUN_00925290
+    static constexpr uint32_t kNetStateMarker = 0x4348434b; // 'KCHC'
+
+    infos.netWrite( store );
+    store.writeByte( uint8_t( locoType ) );
+    store.writeByte( uint8_t( navType ) );
+    store.writeByte( uint8_t( controllerType ) );
+    store.writeByte( bPendingRemoval ? 1 : 0 );
+    if ( pLoco != nullptr ) {
+        pLoco->netWrite( store );
+    }
+    if ( pNav != nullptr ) {
+        pNav->netWrite( store );
+    }
+    if ( pController != nullptr ) {
+        pController->netWrite( store );
+    }
+    if ( pBehaviour != nullptr ) {
+        pBehaviour->netWrite( store );
+    }
+    store.writeInteger( int32_t( random.getSeed() ) );
+    store.writeInteger( int32_t( kNetStateMarker ) );
+}
+
+bool AiVehicle::sendNetState( const float totalTime ) {
+    // FUN_00925a10
+    if ( pCarState == nullptr || pCarState->getNetID() == 0u || locoType == 2 ||
+         behaviourType == 0 ) {
+        return false;
+    }
+    const float sinceLastSend = totalTime - netSendTime;
+    if ( !( sinceLastSend > gAIConfig.NetSendPeriod ) ) {
+        return false;
+    }
+
+    edStore &message = gGameObjectDico.beginNetMessage();
+    message.writeInteger( int32_t( pCarState->getNetID() ) );
+    message.writeByte( GameObjectDico::NA_AIState );
+    message.writeInteger( pCarState->getCarID() );
+    message.writeInteger( pCarState->getColorID() );
+    message.writeFloat( sinceLastSend );
+    writeNetState( message );
+    gGameObjectDico.sendNetMessage( nullptr );
+    gGameObjectDico.getNetCounters().StatesSent++;
+    netSendTime = totalTime;
+    return true;
+}
+
+void AiVehicle::applyNetState( edStore &store,
+                               const float latency,
+                               const float sinceLastSend ) {
+    // FUN_00927a10
+    static constexpr float kMaxFastForward = 10.0f;       // DAT_00f4166c
+    static constexpr float kMaxStatsError = 200.0f;       // DAT_00f4170c
+    static constexpr float kMinInterpolatedError = 0.01f; // DAT_00f416d4
+
+    PhysicsLock lock;
+
+    PhysicsVehicle *pPhysics = pCarState->getPhysicsVehicle();
+    Matrix4x4f_t oldMatrix;
+    bool bHadPose;
+    if ( pNetSlot != nullptr && pNetSlot->pCar == pCarState &&
+         pPhysics != nullptr && pPhysics->isNetInterpolated() ) {
+        oldMatrix = pPhysics->getReplaySourceMatrix();
+        oldMatrix.row( 3 ) += GSPhysics::GetShiftOrigin().transpose();
+        bHadPose = true;
+    } else {
+        oldMatrix = infos.GroundMatrix;
+        oldMatrix.row( 3 ) = computeCenterPosition().transpose();
+        bHadPose = infos.bValid;
+    }
+    const Eigen::Vector4f oldPosition = infos.GroundMatrix.row( 3 ).transpose();
+    const Eigen::Vector4f oldVelocity =
+        oldMatrix.row( 2 ).transpose() * infos.Speed;
+
+    infos.netRead( store );
+    const int32_t newLocoType = store.readByte();
+    const int32_t newNavType = store.readByte();
+    const int32_t newControllerType = store.readByte();
+    bPendingRemoval = store.readByte() != 0;
+    if ( newLocoType != locoType ) {
+        setLocomotion( newLocoType, false, false );
+    }
+    if ( newNavType != navType ) {
+        setNavigation( newNavType );
+    }
+    if ( newControllerType != controllerType ) {
+        setController( newControllerType );
+    }
+    if ( pLoco != nullptr ) {
+        pLoco->netRead( store );
+    }
+    if ( pNav != nullptr ) {
+        pNav->netRead( store );
+    }
+    if ( pController != nullptr ) {
+        pController->netRead( store );
+    }
+    if ( pBehaviour != nullptr ) {
+        pBehaviour->netRead( store );
+    }
+    random.setSeed( store.readUInteger() );
+    store.readUInteger();
+    gGameObjectDico.locate( pCarState, nullptr, nullptr );
+
+    const float now = gpTimer->GameTotalTime;
+    const int32_t method = gAIConfig.NetTimeCorrectionMethod;
+    float extraLatency = 0.0f;
+    if ( method == 4 || method == 5 ) {
+        extraLatency = now - netReceiveTime - sinceLastSend;
+        if ( extraLatency > gAIConfig.NetSendPeriod ) {
+            extraLatency = 0.0f;
+        }
+    }
+    const float totalLatency = extraLatency + latency;
+    float duration = 0.0f;
+    if ( totalLatency >= 0.0f ) {
+        duration = std::min( totalLatency, kMaxFastForward );
+    }
+    fastForward( duration, now );
+
+    float error =
+        ( infos.GroundMatrix.row( 3 ).transpose() - oldPosition ).norm();
+    if ( !bHadPose ) {
+        error = 0.0f;
+    }
+    if ( gNetCorrectionStats.Method != method ) {
+        gNetCorrectionStats = NetCorrectionStats();
+        gNetCorrectionStats.Method = method;
+    }
+    if ( error < kMaxStatsError && bHadPose ) {
+        gNetCorrectionStats.Count++;
+        gNetCorrectionStats.Sum += error;
+        gNetCorrectionStats.Mean =
+            gNetCorrectionStats.Sum / float( gNetCorrectionStats.Count );
+    }
+    if ( gAIConfig.NetInterpolationMethod > 0 && bHadPose &&
+         error > kMinInterpolatedError ) {
+        Matrix4x4f_t newMatrix = infos.GroundMatrix;
+        newMatrix.row( 3 ) = computeCenterPosition().transpose();
+        const Eigen::Vector4f newVelocity =
+            newMatrix.row( 2 ).transpose() * infos.SmoothedSpeed;
+        pNetSlot = gpAI->getNetInterpolationPool().acquire(
+            pCarState, oldMatrix, oldVelocity, newMatrix, newVelocity, 0.0f );
+    }
+    netReceiveTime = now;
+}
+
+void AiVehicle::fastForward( const float duration, const float totalTime ) {
+    // FUN_009278e0
+    static constexpr float kStep = 0.1f; // DAT_00faa9a0
+
+    if ( std::isnan( duration ) || std::isnan( totalTime ) ||
+         !( duration > 0.0f ) ) {
+        return;
+    }
+
+    PhysicsLock lock;
+    bool bWasPhysicsActive = false;
+    if ( pLoco != nullptr ) {
+        bWasPhysicsActive = pLoco->isPhysicsDriven();
+        pLoco->setPhysicsActive( false, false );
+    }
+    PhysicsVehicle *pPhysics = pCarState->getPhysicsVehicle();
+    float elapsed = 0.0f;
+    while ( elapsed < duration ) {
+        const float step = std::min( kStep, duration - elapsed );
+        elapsed += step;
+        tick( step, totalTime + elapsed );
+        if ( pPhysics != nullptr && pPhysics->isVirtual() ) {
+            // OpenTDU: the port forwards the AI driving inputs from the
+            // physics step, FUN_00840640 runs after the controls in retail
+            pPhysics->forwardDrivingInput( step );
+            pPhysics->stepVirtual( step );
+        }
+    }
+    if ( pLoco != nullptr ) {
+        pLoco->setPhysicsActive( bWasPhysicsActive, false );
+    }
+}
+
+void AiVehicle::initNetwork( CarState *pCar,
+                             edStore &store,
+                             const bool bSpawnMessage ) {
+    // FUN_009289b0
+    AiRoadIt location;
+    int32_t lane = 0;
+    Matrix4x4f_t frame = Matrix4x4f_t::Identity();
+    if ( bSpawnMessage ) {
+        location.netRead( store );
+        lane = store.readInteger();
+        random.setSeed( store.readUInteger() );
+        if ( location.pRoad != nullptr && location.pRoad->pDetail != nullptr ) {
+            location.computeFrame( frame, lane );
+        }
+    }
+    pCar->getWorldMatrix() = frame;
+    initialize( eAiVehicleCategory::AVC_Traffic, pCar, location, lane, 2, 0, 0,
+                0, false );
+    if ( !bSpawnMessage ) {
+        applyNetState( store, 0.0f, 0.0f );
+    }
+    netReceiveTime = gpTimer->GameTotalTime;
 }

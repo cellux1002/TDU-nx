@@ -232,7 +232,7 @@ void MngMapScreenshot::tick( float deltaTime, float ) {
 
         CurrentWaitTime = 0.0f;
         EntityCinematic::ShowSpots( false );
-        gpCP2PGameService->FreeRideMgr.bUnknownBool1 = false;
+        gpCP2PGameService->bNameTagGateScreenshot = false;
         ShowPlayerCar( false );
         State = MSS_Screenshot;
         return;
@@ -278,7 +278,7 @@ void MngMapScreenshot::finishScreenshots() {
     gpCamera->setNextCamera( pOldCamera, 0, kCameraTransitionTime );
     SetHudMoviesHidden( false );
     SetSectorNamesEnabled( true );
-    gpCP2PGameService->FreeRideMgr.bUnknownBool1 = bSavedFreeRideFlag;
+    gpCP2PGameService->bNameTagGateScreenshot = bSavedFreeRideFlag;
     mngScreenshots.destroy();
     gpCamera->setUseBlur( false );
     EntityCinematic::ShowSpots( true );
@@ -359,8 +359,8 @@ bool MngMapScreenshot::buildScreenshots( const int32_t category,
     ShowPlayerCar( false );
     SetHudMoviesHidden( true );
     SetSectorNamesEnabled( false );
-    bSavedFreeRideFlag = gpCP2PGameService->FreeRideMgr.bUnknownBool1;
-    gpCP2PGameService->FreeRideMgr.bUnknownBool1 = false;
+    bSavedFreeRideFlag = gpCP2PGameService->bNameTagGateScreenshot;
+    gpCP2PGameService->bNameTagGateScreenshot = false;
     gpAI->setTrafficCategories( false, 2u );
     SetPapersDetailEnabled( false );
 

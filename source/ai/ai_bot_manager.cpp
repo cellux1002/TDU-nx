@@ -369,11 +369,9 @@ void AiBotManager::tick() {
 
 bool AiBotManager::canSpawn() const {
     // FUN_0090c710
-    static constexpr bool bOnlineSession = false; // TODO: ONLINE
-
     const bool bForced = gbForceBotsEnabled;
     if ( !bActive || ( !gAIConfig.bEnableBots && !bForced ) ||
-         bOnlineSession ) {
+         gpAI->isOnlineSession() ) {
         return false;
     }
     const int32_t tutorialStep = gpScenaric->getIntroTutorial().getStep();

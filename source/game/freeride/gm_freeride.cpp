@@ -16,6 +16,7 @@
 #include "database/db_brand.h"
 #include "database/db_car_physics_data.h"
 #include "game/game_mechanism_player.h"
+#include "online/p2p_game_service.h"
 #include "game/gs_tutorial.h"
 #include "game/cinematic/mng_cinematics.h"
 #include "game/mng_hud.h"
@@ -229,8 +230,7 @@ void GMFreeride::initialize() {
     }
 
     if ( gpMngFontPlayers != nullptr ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (reset the 16 P2P player name
-                                 // tags at CP2PGameService+0x2e0d0)
+        gpCP2PGameService->clearTrackUsers();
     }
 
     if ( nextIntro.bIsActive && nextIntro.NextGameMode == GM_FreeRide ) {
@@ -1720,8 +1720,9 @@ void GMFreeride::OnExtraChallengeIntroFadeOut( void *pData,
     gpMngFade->setTransitionFlags( gpMngFade->getTransitionFlags() | 8u );
     gpMngFade->setRenderLogo( true );
     gpAI->setTrafficCategories( false, 2u );
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FreeRideMgr scanning reset,
-                             // ChangeSessionMode(-1))
+    if ( gpCP2PGameService->FreeRideMgr.isActive() ) {
+        gpCP2PGameService->FreeRideMgr.deactivate();
+    }
     pFreeride->pExtraChallengeIntroCine->start( true );
 }
 
@@ -1746,7 +1747,10 @@ void GMFreeride::resolveExtraChallengeAnswer() {
                                            pNearestExtraChallenge );
         }
         releaseExtraChallengeProp();
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_00737ca0)
+        if ( getPlayerGameMech()->isOnlineSession() &&
+             !gpCP2PGameService->FreeRideMgr.isActive() ) {
+            ActivateFreeRideOnline();
+        }
     } else {
         gpScenaric->setActiveExtraChallenge( pNearestExtraChallenge );
         transitionFlags |= 0x30;
@@ -1785,7 +1789,10 @@ void GMFreeride::OnExtraChallengeCancelFadeOut( void *pData,
     if ( pFreeride->pExtraChallengeMarker != nullptr ) {
         pFreeride->pExtraChallengeMarker->setVisible( true );
     }
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_00737ca0)
+    if ( pFreeride->getPlayerGameMech()->isOnlineSession() &&
+         !gpCP2PGameService->FreeRideMgr.isActive() ) {
+        ActivateFreeRideOnline();
+    }
     gpAudio->requestMixStateResync();
     MngFade &fade = pFreeride->mngFade;
     fade.startTransition( ( ( fade.getTransitionFlags() | 4u ) & ~8u ) | 1u,

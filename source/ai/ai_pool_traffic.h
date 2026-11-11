@@ -1,6 +1,7 @@
 #pragma once
 
 class RandomGen;
+class edStore;
 struct VehicleBaseResources;
 
 // Traffic vehicle templates
@@ -9,6 +10,7 @@ public:
     static constexpr int32_t kMaxTotalTemplates = 0x22;
     static constexpr int32_t kMaxLoadedTemplates = 8;
     static constexpr int32_t kMandatoryCarID = 0x7f0;
+    static constexpr size_t kMaxTemplatesListEntries = 16;
 
     struct Template {
         Template *pNext = nullptr;
@@ -34,6 +36,13 @@ public:
         bool bMarkedForChange = false;
         Template *pRelatedTemplate = nullptr;
         int32_t ActionToDo = 0;
+    };
+
+    enum eListAction : int32_t {
+        TLA_None = 0,
+        TLA_Keep = 1,
+        TLA_Remove = 2,
+        TLA_Load = 3,
     };
 
     enum eListState : int32_t {
@@ -74,6 +83,8 @@ public:
     void markTemplateForChange( const bool bMark,
                                 Template *pTemplate,
                                 const float delay );
+    void writeLoadedTemplates( edStore &message ) const;
+    void applyLeaderTemplates( edStore &message );
 
 private:
     RandomGen *pRandom;
@@ -102,6 +113,7 @@ private:
     void updateLoadingTemplates();
     void updateListState();
     void processTemplateAction( const AiTemplatesData &data );
+    void readTemplatesList( edStore &message );
     void diffTemplateList();
     void processRemovals();
     Template *pickRandomTemplateToLoad();

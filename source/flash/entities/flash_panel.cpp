@@ -10,6 +10,8 @@
 #include "flash/implementation/flash_player.h"
 #include "game/mng_logo_display.h"
 #include "game/vehicle/car_desc.h"
+#include "online/gs_online.h"
+#include "online/p2p_game_service.h"
 #include "player_data/driver.h"
 #include "player_data/gs_playerdata.h"
 #include "player_data/player_data_interface.h"
@@ -23,7 +25,7 @@ FlashPanelOnline *gpFlashPanelOnline = nullptr; // DAT_010e7ee8
 
 static char gFreeMessage[0x80] = "ERROR"; // s_ERROR_00fab990
 
-void FUN_00719350( FlashPlayer *param_1, bool param_2 ) {
+void UpdateFreeRideMessage( FlashPlayer *param_1, bool param_2 ) {
     // FUN_00719350
     if ( gpMngFlashLocalize == nullptr ) {
         return;
@@ -36,12 +38,12 @@ void FUN_00719350( FlashPlayer *param_1, bool param_2 ) {
 
     int32_t numPlayers = 0;
     if ( param_2 ) {
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (free ride player count)
+        // NOTE: retail lets a debug global (DAT_016a6a60) override the count
+        numPlayers = int32_t( gpCP2PGameService->getDensityMapNumPlayers() );
     }
 
     FlashPlayer *pConfigPlayer = gpFlash->getFlashPlayer( "CONFIGPC" );
-    // TODO: ONLINE: also requires a valid GPS tracker IP address
-    if ( numPlayers < 1 ) {
+    if ( numPlayers < 1 || gpOnline->getServices().GPSTracker.IP == 0u ) {
         if ( pMessage == nullptr ) {
             param_1->setVariableValueNonLinked( "/:FreeMessage", " " );
             if ( pConfigPlayer != nullptr ) {
@@ -94,7 +96,7 @@ FlashPanelOnline::~FlashPanelOnline() {
 
 void FlashPanelOnline::tick() {
     // FUN_00719660
-    FUN_00719350( pMovie, false );
+    UpdateFreeRideMessage( pMovie, false );
 
     uint32_t onlineState = ( gpPlayerData->isOnline() ? 1u : 0u );
     pMovie->setVariableValue( "/:state_Online", onlineState );

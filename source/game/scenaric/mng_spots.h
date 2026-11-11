@@ -37,6 +37,7 @@ struct HouseGaragePanel {
 // Map spot icon
 struct MapSpotRecord {
     static constexpr uint8_t kKindSpot = 2;
+    static constexpr uint8_t kKindPlayer = 4;
     static constexpr uint8_t kKindBookmark = 8;
     static constexpr int32_t kMaxBrandLogos = 16;
 
@@ -110,6 +111,7 @@ public:
     const char *getName() const override { return "Spots"; }
 
     inline void setOwner( GMMap *pMap ) { pOwner = pMap; }
+    inline GMMap *getOwner() const { return pOwner; }
     inline void setIconsEnabled( const bool bEnabled ) {
         bIconsEnabled = bEnabled;
     }
@@ -187,6 +189,7 @@ public:
     void applyFilterCheckboxes();
     void cycleFilterRow( bool bNext );
     void refreshSelectionCart();
+    void refreshPlayerCart( const MapSpotRecord *pRecord );
     void openInfoCart();
     void closeInfoCart();
     void refreshCursorMode();
@@ -206,6 +209,7 @@ private:
     void fillRecords();
     void latchMapRects();
     void updateSelection();
+    void refreshPlayerNameTags();
     bool isOnMapPage( const MapSpotRecord *pRecord ) const;
     float computeSpotHeight( float x, float z ) const;
     uint32_t computeIconColor( const MapSpotRecord *pRecord ) const;
@@ -335,3 +339,4 @@ private:
 extern MngSpots *gpMngSpots;
 
 bool IsMapRecordVisible( const MapSpotRecord *pRecord, bool bMinimap );
+int32_t GetSpotOnlineGameCount( int32_t worldIndex );

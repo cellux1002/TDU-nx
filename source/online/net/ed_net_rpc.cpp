@@ -72,6 +72,161 @@ namespace edNetRPC {
     OTDU_NET_MESSAGE_ID( UserStatisticsExtraDatasV1,
                          "Stats::user_statistics_extra_datas_v1()" )
 
+    OTDU_NET_MESSAGE_ID(
+        PlayerDesc,
+        "CP2PGameService::playerwith_userid_color_paint_rim_interior_lockTable_"
+        "avatar_windows_deluxe3_networkedstate_nattype_packhcode_level_country_"
+        "stateflags_deluxesec2_score_carname_groupname_upgrade_icr_"
+        "gamespyinfos()" )
+    OTDU_NET_MESSAGE_ID( ExtendedInfoGamespy,
+                         "CExtendedInfoGamespy::CExtendedInfoGamespy()" )
+    OTDU_NET_MESSAGE_ID( SessionClientV3,
+                         "edNetSessionClient::edNetSessionClientV3()" )
+    OTDU_NET_MESSAGE_ID(
+        RP2PLogin,
+        "CP2GameAction::r_p2plogin(object session, uint gameId, "
+        "uint userID, object player with windows)v9" )
+    OTDU_NET_MESSAGE_ID( AP2PLogin, "CP2GameAction::a_p2plogin(int index)v8" )
+    OTDU_NET_MESSAGE_ID(
+        CurrentSessionInfos,
+        "CP2GameAction::crc_current_session_infos(int your_index,byte "
+        "islobbying,int nettime,[byte object_index,object player]=NULL,...)v7" )
+    OTDU_NET_MESSAGE_ID( EIncomingPlayer,
+                         "CP2GameAction::e_incoming_player(uint gameid,int "
+                         "player index,object p2player)" )
+    OTDU_NET_MESSAGE_ID(
+        EKeepAlive,
+        "CP2GameAction::e_keepalive(uint gameId, int player_index)" )
+    OTDU_NET_MESSAGE_ID( ELeavingPlayer,
+                         "CP2GameAction::e_leaving_player(int player_index)" )
+    OTDU_NET_MESSAGE_ID(
+        EP2PPlayerState,
+        "CP2GameAction::e_p2p_player_state(int player_index,ubyte state)" )
+    OTDU_NET_MESSAGE_ID(
+        ENewConfig,
+        "CP2GameAction::e_new_config(byte index,float qos_retime,float "
+        "qos_gameobjects,float,float,float,float,int localcorrection,int "
+        "debugmode,float correction_range)" )
+    OTDU_NET_MESSAGE_ID(
+        EPlayerPos, "CP2GameAction::e_player_pos(byte index,edMatrix pos)" )
+    OTDU_NET_MESSAGE_ID(
+        EPlayerPosLobby,
+        "CP2GameAction::e_player_pos_lobby(byte index,edMatrix "
+        "pos,uint score)" )
+    OTDU_NET_MESSAGE_ID( ECarHasChanged,
+                         "CP2GameAction::e_car_has_changed(byte index,int "
+                         "car_id,int car_color,int rimIndice,int "
+                         "interiorIndice)" )
+    OTDU_NET_MESSAGE_ID( EPlayerHonking,
+                         "CP2GameAction::e_player_honking(byte index)" )
+    OTDU_NET_MESSAGE_ID(
+        EPlayerWindows,
+        "CP2GameAction::e_player_windows(byte index,byte direction)" )
+    OTDU_NET_MESSAGE_ID(
+        RRetimePhysicVariable,
+        "CP2GameAction::r_retime_physic_variable(byte playerindex,edU32 "
+        "timestamp,byte carstateflags,edvector3 pos,edvector3 at,edvector3 "
+        "up,\t\t\t\t\t\t   float accel,float brake,float handbrake,float "
+        "steer,float clutch ,\t\t\t\t\t\t   ushort gear,edvector3 "
+        "angularvelocity,edvector linearvelocity,\t\t\t\t\t\t   float "
+        "lean,edU16 wheeling)" )
+    OTDU_NET_MESSAGE_ID( RMinimalUpdate,
+                         "CP2GameAction::r_minimal_update(byte "
+                         "playerindexindex,byte carstateflags,edVector3 pos)" )
+    OTDU_NET_MESSAGE_ID( EIamTheNewGameMaster,
+                         "CP2GameAction::e_iam_the_newgamemaster(byte player "
+                         "index,uint gameid)" )
+    OTDU_NET_MESSAGE_ID(
+        RRoundTripUpdate,
+        "CP2GameAction::r_roundtrip_update(byte idx,byte reqid)" )
+    OTDU_NET_MESSAGE_ID( ARoundTripUpdate,
+                         "CP2GameAction::a_roundtrip_update(byte idx,byte "
+                         "reqid,edF32 t2,edF32 t3)" )
+    OTDU_NET_MESSAGE_ID( EGameObjectDico,
+                         "CP2GameAction::e_gameobject_dico_v18(uint gameid)" )
+
+    OTDU_NET_MESSAGE_ID( EFreeRideElectConfirm,
+                         "CP2FreeRide::e_freeride_elect_confirm(byte "
+                         "index,byte group_index)" )
+    // The exe string has no closing parenthesis
+    OTDU_NET_MESSAGE_ID( EFreeRideElectCreateFromThisSession,
+                         "CP2FreeRide::e_freeride_elect_createfromthissession("
+                         "uint userid,uint gameid,buffer keys,[uint "
+                         "userid]=NULL" )
+    OTDU_NET_MESSAGE_ID( RLockStateWith,
+                         "CP2GameAction::r_lock_state_with(uint gameid,byte "
+                         "index, byte locked)" )
+
+    OTDU_NET_MESSAGE_ID(
+        RCreateOrJoinFreeRideEx,
+        "SessionMaster::r_createorjoin_freeride_ex(object "
+        "edNetSessionClient,object edNetSessionMasterBlackList,object "
+        "edNetSessionFreeRide,object extraproperties=NULL)" )
+    OTDU_NET_MESSAGE_ID( ACreateOrJoinFreeRide,
+                         "SessionMaster::a_createorjoin_freeride(byte "
+                         "errcode,[object edNetSessionFreeRide])" )
+    OTDU_NET_MESSAGE_ID(
+        RUpdateFreeRide,
+        "SessionMaster::r_update_freeride(object edNetSessionFreeRide)" )
+    OTDU_NET_MESSAGE_ID( ENotify, "SessionMaster::e_notify(uint,byte,uint)" )
+    OTDU_NET_MESSAGE_ID( RGetSessionInfos,
+                         "SessionMaster::r_GetSessionInfos(uint)" )
+    OTDU_NET_MESSAGE_ID( AGetSessionInfos,
+                         "SessionMaster::a_GetSessionInfos(uint,object=NULL)" )
+    OTDU_NET_MESSAGE_ID( RSessionDensity, "SessioMaster::r_sessiondensity()" )
+    OTDU_NET_MESSAGE_ID( ASessionDensity, "SessioMaster::a_sessiondensity()" )
+    OTDU_NET_MESSAGE_ID( EUpdateSpotDensityByID,
+                         "SessioMaster::e_update_spotdensity_by_id(edU64 "
+                         "hashcode, int nbPlayer)" )
+    OTDU_NET_MESSAGE_ID(
+        EUpdateUser,
+        "coreresquests::e_update_user(uint user_id_in, uint team_id_in, string "
+        "gamertag_in, int nat_type, ULONGLONG xuid, short client_type, float "
+        "coord_x_in, float coord_z_in, int level_in, int car_type_in, uint "
+        "game_id_in, edU64 car_cat)" )
+    OTDU_NET_MESSAGE_ID(
+        RTrackUsers,
+        "gpstracker::r_track_users(short client type, uint userID,uint "
+        "teamID,uint gameID, uint nbusers,float PosX, float PosY, float PosZ, "
+        "object pref = NULL v5)" )
+    OTDU_NET_MESSAGE_ID(
+        ATrackUsers,
+        "gpstracker::a_track_users(uint nbusers,{float PosX, float PosY, float "
+        "PosZ, string name,uint gid,ushort type, ubyte level, long uid, "
+        "longlong xuid, byte friend, byte clubv4})" )
+    OTDU_NET_MESSAGE_ID( RGetDensityMapByLevelEx2Plus,
+                         "gpstracker::r_get_density_map_by_level_ex2_plus("
+                         "ushort client_type,byte level,uint current_filter)" )
+    OTDU_NET_MESSAGE_ID( AGetDensityMapByLevelEx2Plus,
+                         "gpstracker::a_get_density_map_by_level_ex2_plus("
+                         "buffer map,uint players)" )
+    OTDU_NET_MESSAGE_ID( ERequestNatForward,
+                         "coreresquests::e_request_nat_forward(uint gameid, "
+                         "uint userid, int index, int cookie)" )
+    OTDU_NET_MESSAGE_ID( EUpdateGameSessionPlayerInfosEx,
+                         "coreresquests::e_updategamesession_playerinfos_ex("
+                         "uint gameID,edU8 client_index,object "
+                         "createorjoin_extrainfos_ex)" )
+    OTDU_NET_MESSAGE_ID( SessionFreeRide,
+                         "edNetSessionFreeRide(longlong,uint,uint,uint,string,"
+                         "string,byte,byte,byte,float,float,float,float,"
+                         "buffer)" )
+    OTDU_NET_MESSAGE_ID(
+        SessionMasterBlackList,
+        "ednetgamemaster::blacklist([uint gameid,float timeout_relative],...)" )
+    OTDU_NET_MESSAGE_ID(
+        CreateOrJoinExtraInfosEx,
+        "coreresquests::createorjoin_extrainfos_ex(uint32 localuserID,byte "
+        "clientnat_type,short client_type,byte language,int DBcarID,byte "
+        "level,byte reputation,uint userID,uint userID,uint userID,uint "
+        "userID,uint userID,uint userID,uint userID,uint teamID,uint "
+        "FilterSubcat,uint friendID[100])" )
+    OTDU_NET_MESSAGE_ID(
+        GameSessionExtraInfos,
+        "coreresquests::gamesession_extra_infos({byte clientnat_type,uint "
+        "userID,short client_type,byte language,int DBcarID,byte "
+        "level}=NULL)" )
+
     OTDU_NET_MESSAGE_ID( REcho, "edNetServiceHandlerEcho::r_echo()" )
     OTDU_NET_MESSAGE_ID( AEcho, "edNetServiceHandlerEcho::a_echo()" )
 

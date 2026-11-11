@@ -21,6 +21,13 @@ public:
     inline float getCurrentValue() const { return currentValue; }
     inline float getWantedValue() const { return wantedValue; }
     inline void setType( const int32_t newType ) { type = newType; }
+    inline void setValues( const float current,
+                           const float wanted,
+                           const float newOutput ) {
+        currentValue = current;
+        wantedValue = wanted;
+        output = newOutput;
+    }
 
 public:
     PIDCtrl();

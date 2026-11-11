@@ -136,3 +136,94 @@ void edNetNetBufferClient::tick( const uint64_t nowMs ) {
 }
 
 void edNetNetBufferClient::cancelAll() { downloads.clear(); }
+
+edNetNetBufferBank::edNetNetBufferBank( edNetProxy &transport )
+    : transport( transport ), buffers(), nextBufferID( 1u ) {}
+
+uint32_t edNetNetBufferBank::addBuffer( const uint8_t *pData,
+                                        const uint32_t size,
+                                        const uint32_t lifetimeMs,
+                                        const uint64_t nowMs ) {
+    // FUN_00625800
+    if ( buffers.size() >= kMaxBuffers || size > kMaxBufferSize ) {
+        OTDU_LOG_WARN( "edNetBufferBank: no buffer available (%u bytes)\n",
+                       size );
+        return 0u;
+    }
+
+    Buffer buffer;
+    buffer.ID = nextBufferID++;
+    if ( nextBufferID == 0u ) {
+        nextBufferID = 1u;
+    }
+    buffer.Data.assign( pData, pData + size );
+    buffer.ExpireMs = nowMs + lifetimeMs;
+    buffers.push_back( std::move( buffer ) );
+    return buffers.back().ID;
+}
+
+bool edNetNetBufferBank::onMessage( const edNetAddress &sender,
+                                    edStore &message ) {
+    const uint16_t messageID = message.getStreamCRC();
+    if ( messageID == edNetRPC::RGetNetBuffer() ) {
+        onGetNetBuffer( sender, message );
+        return true;
+    }
+    if ( messageID == edNetRPC::EGetNetBufferAck() ) {
+        release( message.readUInteger() );
+        return true;
+    }
+    return false;
+}
+
+void edNetNetBufferBank::onGetNetBuffer( const edNetAddress &sender,
+                                         edStore &message ) {
+    // FUN_006252c0
+    const uint32_t bufferID = message.readUInteger();
+    const uint32_t offset = message.readUInteger();
+
+    edStore answer;
+    answer.updateCRC( edNetRPC::AGetNetBuffer() );
+    answer.writeInteger( int32_t( bufferID ) );
+
+    auto it = std::find_if(
+        buffers.begin(), buffers.end(),
+        [&]( const Buffer &buffer ) { return buffer.ID == bufferID; } );
+    if ( it == buffers.end() || offset > it->Data.size() ) {
+        answer.writeByte( 0 );
+        answer.writeInteger( int32_t( offset ) );
+        transport.send( sender, answer );
+        return;
+    }
+
+    const uint32_t totalSize = uint32_t( it->Data.size() );
+    const uint32_t chunkSize =
+        std::min( totalSize - offset, edNetNetBufferClient::kChunkSize );
+    const uint8_t *pChunk = it->Data.data() + offset;
+
+    answer.writeByte( 1 );
+    answer.writeInteger( int32_t( offset ) );
+    answer.writeInteger( int32_t( totalSize ) );
+    answer.writeUShort( uint16_t( TestDriveCRC32( pChunk, chunkSize ) ) );
+    answer.writeBuffer( pChunk, chunkSize );
+    transport.send( sender, answer );
+}
+
+void edNetNetBufferBank::tick( const uint64_t nowMs ) {
+    // FUN_006257a0
+    buffers.erase( std::remove_if( buffers.begin(), buffers.end(),
+                                   [&]( const Buffer &buffer ) {
+                                       return buffer.ExpireMs <= nowMs;
+                                   } ),
+                   buffers.end() );
+}
+
+void edNetNetBufferBank::release( const uint32_t bufferID ) {
+    buffers.erase( std::remove_if( buffers.begin(), buffers.end(),
+                                   [&]( const Buffer &buffer ) {
+                                       return buffer.ID == bufferID;
+                                   } ),
+                   buffers.end() );
+}
+
+void edNetNetBufferBank::releaseAll() { buffers.clear(); }

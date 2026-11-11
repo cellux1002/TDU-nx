@@ -11,6 +11,7 @@
 #include "ai/ai_vehicle.h"
 #include "ai/ai_veh_nav_opponent.h"
 #include "ai/gs_ai.h"
+#include "core/ed_store.h"
 #include "core/maths_helper.h"
 #include "core/random/bcpl.h"
 #include "core/color.h"
@@ -124,6 +125,31 @@ void AiVehCtrlRoute::pushBack( const RouteElem &elem ) {
     route[back] = elem;
     back = ( back + 1 ) % capacity;
     count++;
+}
+
+void AiVehCtrlRoute::netWrite( edStore &store ) const {
+    // FUN_00961910
+    RouteElem first;
+    RouteElem second;
+    getFront( first.From, first.To );
+    getSecond( second.From, second.To );
+    first.From.netWrite( store );
+    first.To.netWrite( store );
+    second.From.netWrite( store );
+    second.To.netWrite( store );
+}
+
+void AiVehCtrlRoute::netRead( edStore &store ) {
+    // FUN_009619d0
+    RouteElem first;
+    RouteElem second;
+    first.From.netRead( store );
+    first.To.netRead( store );
+    second.From.netRead( store );
+    second.To.netRead( store );
+    clear();
+    pushBack( first );
+    pushBack( second );
 }
 
 void AiVehCtrlRoute::attach( AiVehicle *pOwner ) {

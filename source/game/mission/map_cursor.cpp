@@ -12,7 +12,6 @@
 #include "render/camera/camera_gps.h"
 #include "render/camera/gs_camera.h"
 
-static constexpr uint8_t kMapFilterFreeMode = 0x10;
 static constexpr float kMapFocusDefault = 0.5f; // FLOAT_00f41674
 static constexpr float kNoZoomCursor = -1.0f;   // FLOAT_00f41664
 static constexpr float kCursorPadSpeedY = 0.5f; // DAT_00fab960

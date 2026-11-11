@@ -55,6 +55,7 @@ public:
     bool enterSpot( struct SpotMap *pSpot );
     bool enterExtraChallenge( EntityExtraChallenge *pChallenge );
     inline bool isNextIntroActive() const { return nextIntro.bIsActive; }
+    inline bool isIntroCineDone() const { return bIntroCineDone; }
     inline EntityExtraChallenge *getNearestExtraChallenge() const {
         return pNearestExtraChallenge;
     }

@@ -20,6 +20,8 @@
 #include "game/vehicle/paint.h"
 #include "game/vehicle/vehicle_base.h"
 #include "filesystem/gs_file.h"
+#include "gs_timer.h"
+#include "online/p2p_game_service.h"
 #include "physics/gs_physics.h"
 #include "physics/vehicle/physics_vehicle.h"
 
@@ -46,7 +48,13 @@ AiSpawnRequest::AiSpawnRequest()
       botDBIndex( -1 ),
       colorIndex( 0 ),
       pParkedOwner( nullptr ),
-      pBotResource( nullptr ) {
+      pBotResource( nullptr ),
+      netMessageBuffer{},
+      netMessage(),
+      netLatency( 0.0f ),
+      bNetSpawnMessage( false ),
+      pNetOwner( nullptr ),
+      netID( 0u ) {
     // FUN_00921f80
 }
 
@@ -129,6 +137,36 @@ bool AiSpawnRequest::fillBot( AiVehicle *pVehicle,
         return false;
     }
     return true;
+}
+
+void AiSpawnRequest::fillNetwork( AiVehicle *pVehicle,
+                                  const edStore &message,
+                                  const float latency,
+                                  const bool bSpawnMessage,
+                                  P2PPlayer *pOwner,
+                                  const uint32_t newNetID ) {
+    // FUN_00921ee0
+    if ( state != ASS_Idle ) {
+        gpAI->getAIPool()->releaseVehicleSlot( pVehicle );
+        return;
+    }
+
+    pAiVehicle = pVehicle;
+    kind = ASK_Network;
+    state = ASS_Ready;
+    // FUN_0040b8b0
+    const uint32_t size =
+        std::min( message.getWrittenSize(), kNetMessageCapacity );
+    memcpy( netMessageBuffer.data(), message.getBuffer(), size );
+    netMessage.bindExternalBuffer( netMessageBuffer.data(),
+                                   kNetMessageCapacity );
+    netMessage.setWrittenSize( size );
+    netMessage.seek( message.getReadCursor() );
+    netLatency = latency;
+    bNetSpawnMessage = bSpawnMessage;
+    pNetOwner = pOwner;
+    netID = newNetID;
+    execute();
 }
 
 bool AiSpawnRequest::loadBotResource() {
@@ -339,7 +377,7 @@ void AiSpawnRequest::execute() {
         bSuccess = executeCopDam();
         break;
     case ASK_Network:
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_00922540)
+        bSuccess = executeNetwork();
         break;
     default:
         state = ASS_Idle;
@@ -355,6 +393,61 @@ void AiSpawnRequest::execute() {
         pCarState->getVehicleInstance()->setShouldDraw( false );
     }
     state = ASS_WaitPhysics;
+}
+
+bool AiSpawnRequest::peekNetworkSpawnFrame( Matrix4x4f_t &outFrame ) {
+    const uint32_t cursor = netMessage.getReadCursor();
+    bool bValid = true;
+    outFrame = Matrix4x4f_t::Identity();
+    if ( bNetSpawnMessage ) {
+        AiRoadIt location;
+        location.netRead( netMessage );
+        const int32_t laneIndex = netMessage.readInteger();
+        bValid =
+            location.pRoad != nullptr && location.pRoad->pDetail != nullptr;
+        if ( bValid ) {
+            location.computeFrame( outFrame, laneIndex );
+        }
+    } else {
+        AiVehicleInfo info;
+        info.netRead( netMessage );
+        outFrame = info.GroundMatrix;
+    }
+    netMessage.seek( cursor );
+    return bValid;
+}
+
+bool AiSpawnRequest::executeNetwork() {
+    // FUN_00922540
+    AiPool *pPool = gpAI->getAIPool();
+    const int32_t carID = netMessage.readInteger();
+    colorIndex = netMessage.readInteger();
+    if ( !bNetSpawnMessage ) {
+        netMessage.readFloat();
+    }
+
+    AiPoolTraffic::Template *pTemplate =
+        pPool->getTraffic().findLoadedTemplate( carID );
+    Matrix4x4f_t frame;
+    pCarState = nullptr;
+    if ( pTemplate == nullptr ) {
+        OTDU_LOG_DEBUG( "net spawn netid 0x%08X car %d skipped: template not "
+                        "loaded\n",
+                        netID, carID );
+    } else if ( !peekNetworkSpawnFrame( frame ) ) {
+        OTDU_LOG_DEBUG( "net spawn netid 0x%08X car %d skipped: road not "
+                        "streamed\n",
+                        netID, carID );
+    } else {
+        pCarState =
+            pPool->installVehicle( pTemplate, pAiVehicle, false, frame );
+    }
+    if ( pCarState == nullptr ) {
+        pPool->releaseVehicleSlot( pAiVehicle );
+        return false;
+    }
+    pCarState->setNetOwner( pNetOwner, netID );
+    return true;
 }
 
 bool AiSpawnRequest::executeTraffic() {
@@ -484,10 +577,31 @@ void AiSpawnRequest::finalize() {
     case ASK_CopDam:
         finalizeCopDam();
         break;
+    case ASK_Network:
+        finalizeNetwork();
+        break;
     default:
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_00922b50)
         break;
     }
+}
+
+void AiSpawnRequest::finalizeNetwork() {
+    // FUN_00922b50
+    char colorName[32];
+    snprintf( colorName, sizeof( colorName ), "TR_%02d", colorIndex );
+    VehicleBase *pDisplay = pCarState->getVehicleInstance();
+    if ( pDisplay != nullptr ) {
+        pDisplay->setVehiclePartColor( CCP_BodyColor, colorName );
+    }
+    pAiVehicle->initNetwork( pCarState, netMessage, bNetSpawnMessage );
+    pAiVehicle->fastForward( netLatency, gpTimer->GameTotalTime );
+    gpAI->getAIPool()->addVehicle( pAiVehicle );
+    pCarState->setNetOwner( pNetOwner, netID );
+    if ( pCarState != nullptr && pAiVehicle != nullptr ) {
+        pCarState->setAIController( pAiVehicle );
+    }
+    OTDU_LOG_DEBUG( "net spawn netid 0x%08X car %d\n", netID,
+                    pCarState->getCarID() );
 }
 
 void AiSpawnRequest::finalizeTraffic() {
@@ -496,6 +610,7 @@ void AiSpawnRequest::finalizeTraffic() {
         applyRandomTrafficColor();
     }
     pCarState->getWorldMatrix() = spawnMatrix;
+    const uint32_t randomSeed = pAiVehicle->getRandom().getSeed();
 
     if ( bPolice ) {
         pAiVehicle->initializeCop( pCarState, roadIt, lane );
@@ -504,12 +619,33 @@ void AiSpawnRequest::finalizeTraffic() {
                                 roadIt, lane, 2, 0, 0, 0, false );
     }
 
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE
+    sendSpawnTraffic( randomSeed );
 
     gpAI->getAIPool()->addVehicle( pAiVehicle );
     if ( pCarState != nullptr && pAiVehicle != nullptr ) {
         pCarState->setAIController( pAiVehicle );
     }
+}
+
+void AiSpawnRequest::sendSpawnTraffic( const uint32_t randomSeed ) {
+    // FUN_009229c0
+    CP2PGameService *pService = gpCP2PGameService;
+    P2PPlayer *pLocal =
+        ( pService != nullptr ) ? pService->getLocalPlayer() : nullptr;
+    if ( pLocal == nullptr ) {
+        return;
+    }
+    pCarState->setNetOwner( pLocal, 0u );
+    edStore &message = gGameObjectDico.beginNetMessage();
+    message.writeInteger( int32_t( pCarState->getNetID() ) );
+    message.writeByte( GameObjectDico::NA_SpawnTraffic );
+    message.writeInteger( pCarState->getResource()->CarID );
+    message.writeInteger( pCarState->getColorID() );
+    roadIt.netWrite( message );
+    message.writeInteger( lane );
+    message.writeInteger( int32_t( randomSeed ) );
+    gGameObjectDico.sendNetMessage( nullptr );
+    gGameObjectDico.getNetCounters().SpawnsSent++;
 }
 
 void AiSpawnRequest::applyRandomTrafficColor() {

@@ -227,7 +227,9 @@ public:
 
 public:
     inline int32_t getCarID() const { return carID; }
+    inline int32_t getColorID() const { return colorID; }
     inline int32_t getCarInstanceID() const { return carInstanceID; }
+    inline int32_t getTireID() const { return tireID; }
     inline int32_t getRimID() const { return rimID; }
 
     inline CarBodyState *getBody() { return &body; }
@@ -247,7 +249,8 @@ public:
     }
     void setPhysicsVehicle( PhysicsVehicle *pVehicle );
 
-    inline void *getP2POwner() const { return field_0x39d4; }
+    inline class P2PPlayer *getP2POwner() const { return pP2POwner; }
+    inline void setP2POwner( class P2PPlayer *pOwner ) { pP2POwner = pOwner; }
 
     inline bool hasAILockFlags() const {
         // FUN_008ae2d0
@@ -367,7 +370,7 @@ private:
     class EntityAvatarPassenger *pPassenger;
     class EntityPassengerGoodies *pCargo;
     void *field_0x39cc;
-    void *field_0x39d4;
+    class P2PPlayer *pP2POwner; // +0x39d4
     void *field_0x39d8;
     uint32_t aiLockFlags;
     std::array<CollisionCallback, 2> collisionCallbacks;

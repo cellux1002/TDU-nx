@@ -105,6 +105,7 @@ private:
 
 struct DBEntryCarPhysicsData;
 
+void UpdateFreeRideMessage( FlashPlayer *pPlayer, bool bShowPlayers );
 void ShowCarDataGauges( FlashPlayer *pPlayer,
                         const char *pPanelPath,
                         DBEntryCarPhysicsData *pEntry );

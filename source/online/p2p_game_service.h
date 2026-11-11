@@ -1,11 +1,37 @@
 #pragma once
 
+#include "ai/ai_game_session.h"
+#include <atomic>
+
+#include "core/color.h"
+#include "core/ed_store.h"
 #include "online/net/ed_net_action.h"
+#include "online/net/ed_net_gps_tracker.h"
 #include "online/net/ed_net_netbuffer.h"
 #include "online/net/ed_net_proxy.h"
+#include "online/net/ed_net_session_master.h"
 #include "online/net/ed_net_socket.h"
+#include "p2p_car.h"
+#include "p2p_freeride_mgr.h"
+#include "p2p_net_stats.h"
 
-// TODO: ONLINE: stubs until online is implemented
+class CP2PGameService;
+
+// DAT_f85bc8
+struct NetworkTimings {
+    char Name[32];
+    float QOSRetime;          // +0x20
+    float QOSGameObjects;     // +0x24
+    int32_t CorrectionActive; // +0x28
+    float CorrectionDT;       // +0x2c
+    bool bLoopbackActive;     // +0x30
+    int32_t LoopbackSize;     // +0x34
+    float RetimeDT;           // +0x38
+};
+
+static constexpr int32_t kNumNetworkTimings = 2;
+extern NetworkTimings gNetworkTimings[kNumNetworkTimings];
+extern int32_t gActiveNetworkTimings; // DAT_00f85bc0
 
 struct BotNameLabel {
     float X;
@@ -17,23 +43,292 @@ struct BotNameLabel {
 };
 OTDU_SIZE_MUST_MATCH( BotNameLabel, 0x18 );
 
-class CP2PFreeRideMgr {
+// Session listener
+class IP2PSessionListener {
 public:
-    static constexpr int32_t kNumBotNameLabels = 16;
-
-public:
-    CP2PFreeRideMgr();
-
-public:
-    bool bUnknownBool1; // (cleared by map screenshots)
-    bool bUnknownBool2; // (cleared while a cinematic plays)
-    bool bUnknownBool3; // (cleared by the GMMission restart fade)
-    std::array<BotNameLabel, kNumBotNameLabels> BotNameLabels;
+    virtual void onPlayerJoined( const int32_t playerIndex ) = 0;   // +0x00
+    virtual void onPlayerRemoving( const int32_t playerIndex ) = 0; // +0x04
+    virtual void onPlayerRemoved( const int32_t playerIndex ) = 0;  // +0x08
+    virtual void onSessionCreateOrJoin( const int32_t kind ) {}     // +0x1c
+    virtual void onSessionLost( const uint32_t gameID,
+                                const int32_t reason ) = 0;      // +0x20
+    virtual void onPlayerState( const int32_t playerIndex ) = 0; // +0x24
+    virtual void onBecameGameMaster() = 0;                       // +0x28
 };
+
+struct ExtendedInfoGamespy {
+    static constexpr uint32_t kBufferSize = 0x2c;
+
+    edStore Store;
+    uint64_t GamespyInfos = 0ull; // +0x30
+    uint32_t PublicIP = 0u;       // +0x38
+    uint16_t PublicPort = 0u;     // +0x3c
+    uint32_t PrivateIP = 0u;      // +0x40
+    uint16_t PrivatePort = 0u;    // +0x44
+    uint8_t pBuffer[kBufferSize] = {};
+
+    ExtendedInfoGamespy();
+    ExtendedInfoGamespy( const ExtendedInfoGamespy & ) = delete;
+    ExtendedInfoGamespy &operator=( const ExtendedInfoGamespy & ) = delete;
+
+    void serialize();
+    bool unserialize();
+    bool unserialize( const uint8_t *pData, const uint32_t size );
+    void copyFrom( const ExtendedInfoGamespy &other );
+
+    inline edNetAddress getPublicAddress() const {
+        return edNetAddress{ PublicIP, PublicPort };
+    }
+    inline edNetAddress getPrivateAddress() const {
+        return edNetAddress{ PrivateIP, PrivatePort };
+    }
+};
+
+// P2PPlayer
+class P2PPlayer : public GameParticipant {
+public:
+    enum eState : int32_t {
+        S_Inactive = 0,
+        S_Joining = 1,
+        S_WaitingStartSignal = 2,
+        S_InGame = 3,
+        S_Leaving = 4,
+        S_Ranking = 5,
+        S_KeptBySplit = 8
+    };
+
+    enum eFlags : uint8_t {
+        F_Paused = 1 << 0,
+        F_Lobby = 1 << 1,
+        F_Playing = 1 << 2,
+        F_Master = 1 << 3,
+        F_Ready = 1 << 4,
+        F_SimuMode = 1 << 7
+    };
+
+    static constexpr int32_t kNicknameLength = 16;
+    static constexpr uint32_t kDescBufferSize = 0x100;
+    static constexpr int32_t kNumPeers = 16;
+    static constexpr int32_t kMaxStrength = 50;
+
+public:
+    P2PPlayer();
+    P2PPlayer( const P2PPlayer & ) = delete;
+    P2PPlayer &operator=( const P2PPlayer & ) = delete;
+
+    void serialize();
+    bool unserialize( Matrix4x4f_t *pOutMatrix );
+
+    inline edStore &getDesc() { return desc; }
+    inline ExtendedInfoGamespy &getExtendedInfo() { return extInfo; }
+
+    void activate( const edNetAddress &peerAddress, const bool bMaster );
+
+    inline int32_t getRemoteSlotIndex() const { return remoteSlotIndex; }
+    inline void setAddress( const edNetAddress &value ) { address = value; }
+    inline void setLocal( const bool bValue ) { bLocal = bValue; }
+    inline void setReachable( const bool bValue ) { bReachable = bValue; }
+    inline void setNatNegotiated( const bool bValue ) {
+        bNatNegotiated = bValue;
+    }
+    inline void setUserID( const uint32_t value ) { userID = value; }
+    inline void setNickname( const char *pValue ) {
+        strncpy( pNickname, pValue, kNicknameLength );
+        pNickname[kNicknameLength] = '\0';
+    }
+    inline uint8_t getFlags() const { return flags; }
+    inline void setFlags( const uint8_t value ) { flags = value; }
+    inline uint32_t getLastReceiveTick() const { return lastReceiveTick; }
+    inline void setLastReceiveTick( const uint32_t tick ) {
+        lastReceiveTick = tick;
+    }
+    inline void setNatType( const int32_t value ) { natType = value; }
+    inline void setCountry( const int32_t value ) { country = value; }
+    inline void setLevel( const int32_t value ) { level = value; }
+
+    bool isActive() const override { return bActive; }
+    bool isMaster() const override { return hasFlag( F_Master ); }
+    bool isRemote() const override { return isInLobby(); }
+    inline bool isInLobby() const { return hasFlag( F_Lobby ); }
+    void addToWorld() override {}
+    void removeFromWorld() override;
+    char *getName() override { return pNickname; }
+    CarState *getCarState() const override { return car.getCarState(); }
+
+    void notifyRemoveCarState();
+    Matrix4x4f_t getCarTransform() const;
+
+    inline CP2PCar &getCar() { return car; }
+    inline const CP2PCar &getCar() const { return car; }
+    inline P2PReplicationState &getReplication() { return replication; }
+    inline P2PNetStats &getNetStats() { return netStats; }
+    inline const P2PNetStats &getNetStats() const { return netStats; }
+    inline void addProbeAnswer() { probeAnswerCount++; }
+    inline int32_t getSlotIndex() const { return slotIndex; }
+    inline bool isPausedGhost() const { return bPausedGhost; }
+    inline void setPausedGhost( const bool bValue ) { bPausedGhost = bValue; }
+    inline const Eigen::Vector4f &getLastKnownPosition() const {
+        return lastKnownPosition;
+    }
+    inline void setLastKnownPosition( const Eigen::Vector4f &value ) {
+        lastKnownPosition = value;
+    }
+    inline uint32_t getLobbyScore() const { return lobbyScore; }
+    inline int32_t getGroupIndex() const { return groupIndex; }
+    inline void setGroupIndex( const int32_t value ) { groupIndex = value; }
+    inline const Eigen::Vector4f &getFreeRidePosition() const {
+        return freeRidePosition;
+    }
+    inline void setFreeRidePosition( const Eigen::Vector4f &value ) {
+        freeRidePosition = value;
+    }
+    inline int32_t getStrength( const int32_t peer ) const {
+        return strength[peer];
+    }
+    inline bool isLockedWith( const int32_t peer ) const {
+        return bLocked[peer];
+    }
+    inline void setLockedWith( const int32_t peer, const bool bValue ) {
+        bLocked[peer] = bValue;
+    }
+    inline uint32_t getElectConfirmTick() const { return electConfirmTick; }
+    inline void setElectConfirmTick( const uint32_t tick ) {
+        electConfirmTick = tick;
+    }
+    inline void addStrength( const int32_t peer, const int32_t delta ) {
+        // FUN_0085feb0 / FUN_0085fe80
+        strength[peer] = std::clamp( strength[peer] + delta, 0, kMaxStrength );
+    }
+    inline void clearPeer( const int32_t peer ) {
+        strength[peer] = 0;
+        bLocked[peer] = false;
+    }
+    inline uint32_t getNextStrengthTick() const { return nextStrengthTick; }
+    inline void setNextStrengthTick( const uint32_t tick ) {
+        nextStrengthTick = tick;
+    }
+    inline void setLobbyScore( const uint32_t value ) { lobbyScore = value; }
+    inline int32_t getAIGroup() const { return aiGroup; }
+    inline void setAIGroup( const int32_t value ) { aiGroup = value; }
+    inline bool isAIGroupLeader() const { return bAIGroupLeader; }
+    inline void setAIGroupLeader( const bool bValue ) {
+        bAIGroupLeader = bValue;
+    }
+    inline int32_t getAIGroupMemberCount() const { return aiGroupMemberCount; }
+    inline void setAIGroupMemberCount( const int32_t value ) {
+        aiGroupMemberCount = value;
+    }
+
+    void reset();
+
+    inline bool isLocal() const { return bLocal; }
+    inline bool isPaused() const { return hasFlag( F_Paused ); }
+    inline bool isPlaying() const { return hasFlag( F_Playing ); }
+    inline bool isReady() const { return hasFlag( F_Ready ); }
+    inline bool isSimuMode() const { return hasFlag( F_SimuMode ); }
+    inline int32_t getLevel() const { return level; }
+    inline bool isReachable() const { return bReachable; }
+    inline int32_t getNatType() const { return natType; }
+    inline uint32_t getUserID() const { return userID; }
+    inline const edNetAddress &getAddress() const { return address; }
+
+    inline void setMaster( const bool bValue ) { setFlag( F_Master, bValue ); }
+    inline void setPlaying( const bool bValue ) {
+        setFlag( F_Playing, bValue );
+    }
+    inline void setInLobby( const bool bValue ) { setFlag( F_Lobby, bValue ); }
+    inline void setPaused( const bool bValue ) { setFlag( F_Paused, bValue ); }
+    inline void setReady( const bool bValue ) { setFlag( F_Ready, bValue ); }
+    inline void setSimuMode( const bool bValue ) {
+        setFlag( F_SimuMode, bValue );
+    }
+
+    inline void bindService( CP2PGameService *pOwner, const int32_t index ) {
+        pService = pOwner;
+        slotIndex = index;
+    }
+
+private:
+    edNetAddress address;                    // +0x34 / +0x38
+    uint16_t netClientVersion;               // +0x70 [?]
+    edStore desc;                            // +0x74
+    uint8_t pDescBuffer[kDescBufferSize];    // +0xa4
+    P2PPlayerNetStats netStats;              // +0x1a8
+    P2PReplicationState replication;         // +0x2100
+    CP2PCar car;                             // +0x1d90
+    int32_t aiGroup;                         // +0x2044
+    bool bAIGroupLeader;                     // +0x2048
+    int32_t aiGroupMemberCount;              // +0x204c
+    std::array<int32_t, kNumPeers> strength; // +0x2050
+    std::array<bool, kNumPeers> bLocked;     // +0x2090
+    int32_t groupIndex;                      // +0x20a0
+    Eigen::Vector4f freeRidePosition;        // +0x20b0
+    uint32_t electConfirmTick;               // +0x20c0
+    uint32_t nextStrengthTick;               // +0x20cc
+    bool bPausedGhost;                       // +0x20dc
+    Eigen::Vector4f lastKnownPosition;       // +0x21d0
+    int32_t country;                         // +0x20d8
+    int32_t slotIndex;                       // +0x21a4
+    int32_t remoteSlotIndex;                 // +0x21e4
+    uint64_t pendingGameID;                  // +0x24b8 [?]
+    uint32_t gamespyProfileID;               // +0x24c0
+    ExtendedInfoGamespy extInfo;             // +0x24c8
+    bool bActive;                            // +0x20d0
+    bool bLocal;                             // +0x20d1
+    bool bNatNegotiated;                     // +0x20d2
+    int32_t level;                           // +0x20d4
+    uint32_t probeAnswerCount;               // +0x20e4
+    uint8_t flags;                           // +0x20dd
+    int32_t natType;                         // +0x20e0
+    char pNickname[kNicknameLength + 1];     // +0x20ec
+    uint32_t userID;                         // +0x20fc
+    CP2PGameService *pService;               // +0x21a0
+    uint32_t lastReceiveTick;                // +0x21a8
+    bool bReachable;                         // +0x24ac
+    uint32_t lastCheckTick;                  // +0x24b0
+    uint32_t lobbyScore;                     // +0x24b4
+
+private:
+    inline bool hasFlag( const eFlags flag ) const {
+        return ( flags & flag ) != 0;
+    }
+    inline void setFlag( const eFlags flag, const bool bValue ) {
+        flags = bValue ? ( flags | flag ) : ( flags & ~flag );
+    }
+};
+
+static constexpr const char *kFreeRideProtocolName =
+    "TestDriveV2.30"; // DAT_f85d08
+
+uint32_t GetLocalUserID();
+void BuildLocalGamespyKeys( edNetGamespyKeys &outKeys );
 
 class CP2PGameService {
 public:
     static constexpr uint16_t kDefaultPort = 8889;
+    static constexpr int32_t kMaxPlayers = 16;
+    static constexpr int32_t kDefaultMaxPlayers = 8;
+    static constexpr int32_t kFreeRideMaxPlayers = 16;
+    static constexpr int32_t kNumBotNameLabels = 16;
+
+    enum eSessionMode : int32_t {
+        SM_None = -1,
+        SM_FromLobbyList = 0,
+        SM_FromIsolateList = 1,
+        SM_FromIsolateListKeepCarstate = 2,
+        SM_FromCurrentList = 3,
+        SM_FromCurrentListKeepCarstate = 4,
+        SM_CreateP2P = 5,
+        SM_JoinP2P = 6,
+        SM_GameMasterQuery = 7,
+        SM_ClearSession = 8
+    };
+
+    enum eGameState : int32_t {
+        GS_None = -1,
+        GS_Ready = 0,
+        GS_P2PLoginInFlight = 1
+    };
 
 public:
     inline edNetSocket &getSocket() { return socket; }
@@ -42,11 +337,110 @@ public:
     inline edNetNetBufferClient &getNetBufferClient() {
         return netBufferClient;
     }
+    inline edNetNetBufferBank &getNetBufferBank() { return netBufferBank; }
     inline void setProxyHostInterface( edNetProxyListener *pListener ) {
         pProxyHostInterface = pListener;
     }
     inline edNetProxyListener *getProxyHostInterface() const {
         return pProxyHostInterface;
+    }
+
+    inline bool isRefreshEnabled() const { return bRefreshEnabled; }
+    inline int32_t getMaxPlayers() const { return maxPlayers; }
+    inline int32_t getSessionPlayerCount() const { return sessionPlayerCount; }
+    inline bool isInSession() const {
+        // FUN_00406f50
+        return sessionPlayerCount > 0 && bRefreshEnabled;
+    }
+    inline int32_t getLocalPlayerIndex() const { return localPlayerIndex; }
+    inline int32_t getSessionMode() const { return sessionMode; }
+    inline uint32_t getGameID() const { return gameID; }
+    inline int32_t getGameMasterIndex() const { return gameMasterIndex; }
+    inline bool isGameMasterConfirmed() const { return bGameMasterConfirmed; }
+    inline int32_t getKeepAliveTolerance() const { return keepAliveTolerance; }
+    inline void setSpectatedPlayerIndex( const int32_t index ) {
+        spectatedPlayerIndex = index;
+    }
+    inline void setSessionListener( IP2PSessionListener *pListener ) {
+        pSessionListener = pListener;
+    }
+    inline void setSecondaryListener( IP2PSessionListener *pListener ) {
+        pSecondaryListener = pListener;
+    }
+    inline IP2PSessionListener *getSessionListener() const {
+        return pSessionListener;
+    }
+    inline void setGameState( const int32_t state ) { gameState = state; }
+    inline int32_t getGameState() const { return gameState; }
+    inline void setCorrectionMode( const int32_t mode ) {
+        qosConfig.CorrectionActive = mode;
+    }
+    inline void setPendingJoinGameID( const uint64_t value ) {
+        pendingJoinGameID = value;
+    }
+
+    inline int32_t getNumTrackUsers() const { return numTrackUsers; }
+    inline const edNetGPSTracker::TrackUser &
+    getTrackUser( const int32_t index ) const {
+        return trackUsers[index];
+    }
+    inline const uint8_t *getPlayerDensityMap() const {
+        return playerDensityMap.data();
+    }
+    inline uint32_t getDensityMapNumPlayers() const {
+        return densityMapNumPlayers;
+    }
+    inline int32_t getSpotDensityNumSpots() const {
+        return spotDensityNumSpots;
+    }
+    inline int32_t getSpotDensityMaxGames() const {
+        return spotDensityMaxGames;
+    }
+    inline uint8_t getSpotDensity( const int32_t worldIndex ) const {
+        return spotDensity[worldIndex];
+    }
+    inline void setSessionSpotHashcode( const uint64_t hashcode ) {
+        sessionSpotHashcode = hashcode;
+    }
+    inline bool consumeTrackUsersDirty() {
+        const bool bDirty = bTrackUsersDirty;
+        bTrackUsersDirty = false;
+        return bDirty;
+    }
+
+    inline P2PPlayer *getPlayer( const int32_t index ) {
+        return ( index < 0 || index >= kMaxPlayers ) ? nullptr
+                                                     : &players[index];
+    }
+    inline P2PPlayer *getLocalPlayer() { return getPlayer( localPlayerIndex ); }
+    inline int32_t getSpectatedPlayerIndex() const {
+        return spectatedPlayerIndex;
+    }
+
+    inline bool isGhostingDisabled() const {
+        // FUN_00418c80
+        return bGhostingDisabled;
+    }
+    inline void setGhostingDisabled( const bool bValue ) {
+        // FUN_00418c70
+        bGhostingDisabled = bValue;
+    }
+    inline bool isRemoteCarInstallAllowed() const {
+        return bRemoteCarInstallAllowed;
+    }
+    inline void setRemoteCarInstallAllowed( const bool bValue ) {
+        bRemoteCarInstallAllowed = bValue;
+    }
+    inline PhysicsDrivingControl &getCarReceiver() { return carReceiver; }
+    inline PhysicsDrivingControl &getCarSender() { return carSender; }
+    inline P2PCorrectionRecord &getCorrection( const int32_t index ) {
+        return correctionRecords[index];
+    }
+    inline P2PPoseRing &getPoseRing( const int32_t index ) {
+        return poseRings[index];
+    }
+    inline std::recursive_mutex &getReplicationMutex() {
+        return replicationMutex;
     }
 
 public:
@@ -55,21 +449,261 @@ public:
     bool init();
     void term();
     void refresh();
+    void pollSocket();
+
+    bool changeSessionMode( const int32_t mode );
+    void setKeepAliveTolerance( const int32_t tolerance );
+    int32_t countPlayersInState( const int32_t state );
+    int32_t countPlayersWithCar();
+    P2PPlayer *findPlayerByUserID( const uint32_t userID );
 
     void setNetClock( const uint32_t serverTimeSeconds );
     void startProxy( const edNetAddress &orbAddress );
+    bool sendPlayerState();
+    uint32_t getNetTimeMs() const;
+    static uint32_t GetTimeMs();
+    static double GetTimeSeconds();
+    float getPeerRoundTripSeconds( const int32_t index ) const;
+    float getPeerRoundTripDeviation( const int32_t index ) const;
+
+    void resetCorrection( const int32_t index );
+    void sendPosToOthers( const bool bLobby );
+    void attachLocalCar( CarState *pCarState );
+    void sendCarHasChanged( const int32_t carID,
+                            const int32_t paint,
+                            const int32_t rim,
+                            const int32_t interior );
+    void sendHonk();
+    void queueUnreliableSend( const int32_t index, const edStore &message );
+    inline void setGameID( const uint32_t value ) { gameID = value; }
+    inline void setHostAddress( const edNetAddress &value ) {
+        hostAddress = value;
+    }
+    inline void setMaxPlayers( const int32_t value ) { maxPlayers = value; }
+
+    bool sendToGameMaster( const edStore &message );
+    bool sendToGPSTracker( const edStore &message );
+    bool sendToUserMap( const edStore &message );
+    void clearTrackUsers();
+    void resetTrackerTables();
+    bool sendGetSessionInfos( const uint32_t gameID );
+    void sendPlayerInfosUpdate( const edNetCreateOrJoinExtraInfos &infos );
 
 public:
-    CP2PFreeRideMgr FreeRideMgr;
+    // e_new_config
+    struct QoSConfig {
+        float RetimeBandwidth = 0.0f;      // +0x2e7f4
+        float GameObjectsBandwidth = 0.0f; // +0x2e7f8
+        float Unknown0 = 0.0f;             // +0x2e7fc
+        float CorrectionDT = 0.0f;         // +0x2e800
+        float Unknown1 = 0.0f;             // +0x2e804
+        float RetimeDT = 0.0f;             // +0x2e808
+        float CorrectionRange = 0.0f;      // +0x2e80c
+        int32_t DebugMode = 0;             // +0x2e814
+        int32_t CorrectionActive = 0;      // +0x2e818
+    };
+
+    inline const QoSConfig &getQoSConfig() const { return qosConfig; }
+
+public:
+    CP2PFreeRideMgr FreeRideMgr;                               // +0x29a00
+    bool bNameTagGateScreenshot;                               // +0x2e5dc
+    bool bNameTagGateCinematic;                                // +0x2e5dd
+    bool bNameTagGateMission;                                  // +0x2e5de
+    std::array<BotNameLabel, kNumBotNameLabels> BotNameLabels; // +0x2e5e0
 
 private:
-    edNetSocket socket;
-    edNetProxy proxy;
-    edNetProxyListener *pProxyHostInterface;
-    edNetActionClient actionClient;
-    edNetNetBufferClient netBufferClient;
-    uint32_t netClockLocalMs;
-    uint32_t netClockServerMs;
+    edNetSocket socket;                      // +0x7c
+    edNetProxy proxy;                        // +0x718
+    edNetProxyListener *pProxyHostInterface; // +0x82c
+    edNetActionClient actionClient;          // +0x26b94
+    edNetNetBufferClient netBufferClient;    // +0x3e86c
+    edNetNetBufferBank netBufferBank;        // 0x0102b428
+
+    bool bRefreshEnabled;                                           // +0x78
+    bool bGhostingDisabled;                                         // +0x79
+    int32_t sessionMode;                                            // +0x8c4
+    bool bIsLobbying;                                               // +0x8c8
+    int32_t gameState;                                              // +0x8cc
+    std::array<P2PPlayer, kMaxPlayers> players;                     // +0x1a80
+    int32_t localPlayerIndex;                                       // +0x26b80
+    int32_t spectatedPlayerIndex;                                   // +0x26b84
+    int32_t incomingPlayerCount;                                    // +0x26b88
+    int32_t sessionPlayerCount;                                     // +0x26b8c
+    int32_t gameMasterIndex;                                        // +0x26b90
+    int32_t keepAliveTolerance;                                     // +0x28a00
+    uint32_t gameID;                                                // +0x28a04
+    edNetAddress hostAddress;                                       // +0x2bcc8
+    uint32_t sessionUpdateTick;                                     // +0x2bd08
+    bool bSuppressNewGameMaster;                                    // +0x2bd0c
+    IP2PSessionListener *pSessionListener;                          // +0x2efb8
+    IP2PSessionListener *pSecondaryListener;                        // +0x2efbc
+    uint32_t netClockLocalMs;                                       // +0x2efd0
+    uint32_t netClockServerMs;                                      // +0x2efd4
+    uint32_t densityUpdateTick;                                     // +0x2efd8
+    bool bGameMasterConfirmed;                                      // +0x2efdc
+    uint32_t probeStartTick;                                        // +0x2efe8
+    bool bP2PLoginInProgress;                                       // +0x2efec
+    bool bProbeInProgress;                                          // +0x2efed
+    uint64_t pendingJoinGameID;                                     // +0x30bd0
+    int32_t maxPlayers;                                             // +0x30ca0
+    P2PCarReceiver carReceiver;                                     // +0x28324
+    P2PCarSender carSender;                                         // +0x28334
+    std::array<P2PCorrectionRecord, kMaxPlayers> correctionRecords; // +0x30cb0
+    std::array<P2PPoseRing, kMaxPlayers> poseRings;                 // +0x349b0
+    bool bRemoteCarInstallAllowed;                                  // +0x3eeac
+    P2PNetStats netStats;                                           // +0x2eff0
+    std::recursive_mutex replicationMutex;                          // +0x3f45c
+
+    std::array<uint8_t, edNetGPSTracker::kDensityMapSize>
+        playerDensityMap; // +0x2c36c
+    std::array<uint8_t, edNetSessionMaster::SessionDensityReply::kMaxBufferSize>
+        spotDensity;               // +0x2c8b5
+    int32_t densityMapUnknown;     // +0x2ce30
+    uint32_t densityMapNumPlayers; // +0x2ce34
+    int32_t spotDensityMaxGames;   // +0x2ce38
+    int32_t spotDensityNumSpots;   // +0x2ce3c
+    int32_t numTrackUsers;         // +0x2e0c8
+    std::array<edNetGPSTracker::TrackUser, edNetGPSTracker::kMaxTrackUsers>
+        trackUsers;                   // +0x2e0d0
+    uint64_t sessionSpotHashcode;     // +0x30c98
+    bool bTrackUsersDirty;            // +0x3f4b8
+    double lastTrackUsersSeconds;     // DAT_016a2d38
+    double lastSessionDensitySeconds; // DAT_016a2d3c
+    double lastDensityMapSeconds;     // DAT_016a2d40
+
+private:
+    // A message built on the physics thread, sent by refresh()
+    struct QueuedSend {
+        static constexpr uint32_t kCapacity = 0x100;
+        static constexpr int32_t kToCarPeers = -1;
+
+        int32_t Destination = kToCarPeers;
+        uint32_t Size = 0u;
+        std::array<uint8_t, kCapacity> Data = {};
+    };
+
+    static constexpr uint32_t kKeepAliveIntervalMs = 3000;
+    static constexpr uint32_t kQoSUpdateIntervalMs = 100;
+    static constexpr uint32_t kSessionInfosLifetimeMs = 5000;
+    static constexpr uint32_t kSessionInfosCapacity = 0x1000;
+    static constexpr uint32_t kLoginIntervalMs = 250;
+    static constexpr uint32_t kLoginRetries = 20;
+    static constexpr uint32_t kSessionEventIntervalMs = 1000;
+    static constexpr uint32_t kSessionEventRetries = 10;
+    static constexpr uint32_t kSessionUpdateIntervalMs = 3000;
+    static constexpr uint32_t kGetSessionInfosIntervalMs = 1000;
+    static constexpr uint32_t kGetSessionInfosRetries = 2;
+
+private:
+    std::array<uint8_t, kSessionInfosCapacity> sessionInfosDownload;
+    QoSConfig qosConfig;      // +0x2e7f4
+    uint32_t lastQoSUpdateMs; // +0x38c68
+    uint32_t loginStartTick;  // DAT_010e7600
+    std::mutex queuedSendsMutex;
+    std::vector<QueuedSend> queuedSends;
+
+private:
+    friend class P2PPlayerNetStats;
+    friend class CP2PFreeRideMgr;
+    friend class GameObjectDico;
+
+    bool onServiceMessage( const edNetAddress &source, edStore &message );
+    bool onIncomingAction( edNetActionClient::Request &request );
+    void refreshTrackerPolls();
+    void refreshSpotDensity();
+    bool sendSessionDensityRequest();
+    bool sendDensityMapRequest();
+    bool sendTrackUsersRequest( const Eigen::Vector4f &position );
+    bool onTrackUsers( edStore &message );
+    bool onDensityMap( edStore &message );
+    bool onSessionDensity( edStore &message );
+    bool onP2PLogin( edNetActionClient::Request &request,
+                     const int32_t senderIndex );
+    bool onIncomingPlayer( edNetActionClient::Request &request );
+    bool onKeepAlive( edStore &message, const int32_t senderIndex );
+    bool onLeavingPlayer( edStore &message, const int32_t senderIndex );
+    bool onPlayerState( edStore &message, const int32_t senderIndex );
+    bool onNewConfig( edStore &message, const int32_t senderIndex );
+    bool onPlayerPos( edStore &message,
+                      const int32_t senderIndex,
+                      const bool bLobby );
+    bool onCarHasChanged( edStore &message, const int32_t senderIndex );
+    bool onPlayerHonking( edStore &message );
+    bool onPlayerWindows( edStore &message );
+    bool onCarStateMessage( edStore &message,
+                            const uint16_t messageID,
+                            const int32_t senderIndex );
+    bool onRequestNatForward( edStore &message );
+    bool onIamTheNewGameMaster( edStore &message, const int32_t senderIndex );
+    bool onRoundTripRequest( edStore &message, const int32_t senderIndex );
+    bool onRoundTripAnswer( edStore &message, const int32_t senderIndex );
+    bool onGameObjectDico( edStore &message, const int32_t senderIndex );
+    bool onNotify( edStore &message );
+    void sendUpdateFreeRide();
+
+    bool queryP2PLogin( const edNetAddress &host,
+                        const edNetSessionClientDesc &session,
+                        const uint32_t sessionGameID,
+                        P2PPlayer &loginPlayer );
+    void onP2PLoginAnswer( const edNetActionClient::Reply &reply,
+                           const edNetAddress &host );
+    void onSessionInfos( const edNetAddress &host, edStore &infos );
+    void onJoinSessionFailed( const int32_t code );
+    uint32_t buildSessionInfos( const int32_t joinerIndex,
+                                uint8_t *pBuffer,
+                                const uint32_t netTime );
+
+    void installPlayer( const int32_t index,
+                        const edNetSessionClientDesc &desc,
+                        const bool bMaster );
+    void activatePlayer( const int32_t index,
+                         const edNetAddress &peerAddress,
+                         const bool bMaster );
+    bool uninstallPlayer( const int32_t index );
+    void resetSlot( const int32_t index );
+    void newGameMasterRequired();
+    void makeLocalSessionDesc( edNetSessionClientDesc &outDesc );
+
+    int32_t findIndexByAddress( const edNetAddress &peerAddress );
+    int32_t findIndexByUserID( const uint32_t userID );
+    int32_t findFreeSlot();
+    bool isLocalGameMaster();
+    bool sendToPeer(
+        const edNetAddress &destination,
+        const edStore &message,
+        const bool bReliable,
+        const uint32_t intervalMs = edNetActionClient::DefaultIntervalMs,
+        const uint32_t retries = edNetActionClient::DefaultRetries,
+        edNetActionClient::Callback_t callback = {} );
+    int32_t sendUnreliableToOthers( const edStore &message );
+    int32_t sendUnreliableToCarPeers( const edStore &message );
+    void flushQueuedSends();
+    bool sendUnreliableToPlayer( const int32_t index, const edStore &message );
+    bool sendActionToPlayer( const int32_t index,
+                             const edStore &message,
+                             const uint32_t intervalMs,
+                             const uint32_t retries );
+    int32_t sendActionToOthers( const edStore &message,
+                                const int32_t exceptIndex,
+                                const uint32_t intervalMs,
+                                const uint32_t retries );
+    bool sendIncomingPlayer( const int32_t index );
+    void sendKeepAlive();
+    void sendNewConfig();
+    void splitQoSBandwidth();
+    void tickDebugSession();
+
+    void clearCurrentSession();
+    void resetSession();
+    bool uninstallRemoteCar( const int32_t index );
+    void sendLeavingPlayer();
+    bool sendLeavingPlayerTo( const int32_t index );
+    void sendIamTheNewGameMaster();
 };
 
 extern CP2PGameService *gpCP2PGameService;
+
+#ifdef OTDU_DEVBUILD
+extern std::atomic<uint32_t> gDebugP2PNameTagsDrawn; // -p2p_trace
+#endif

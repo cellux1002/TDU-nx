@@ -17,6 +17,8 @@ struct edNetAddress {
 
     static bool
     Resolve( const char *pHost, const uint16_t port, edNetAddress &outAddress );
+    static bool GetLocalInterfaceAddress( const edNetAddress &remote,
+                                          edNetAddress &outAddress );
 };
 
 // Non-blocking UDP socket trying to emulate WSA2 sockets used by og pcode

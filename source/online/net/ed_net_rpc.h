@@ -43,6 +43,59 @@ namespace edNetRPC {
     uint16_t SavegameASave();
     uint16_t UserStatisticsExtraDatasV1();
 
+    // P2P
+    uint16_t PlayerDesc();
+    uint16_t ExtendedInfoGamespy();
+    uint16_t SessionClientV3();
+    uint16_t RP2PLogin();
+    uint16_t AP2PLogin();
+    uint16_t CurrentSessionInfos();
+    uint16_t EIncomingPlayer();
+    uint16_t EKeepAlive();
+    uint16_t ELeavingPlayer();
+    uint16_t EP2PPlayerState();
+    uint16_t ENewConfig();
+    uint16_t EPlayerPos();
+    uint16_t EPlayerPosLobby();
+    uint16_t ECarHasChanged();
+    uint16_t EPlayerHonking();
+    uint16_t EPlayerWindows();
+    uint16_t RRetimePhysicVariable();
+    uint16_t RMinimalUpdate();
+    uint16_t EIamTheNewGameMaster();
+    uint16_t RRoundTripUpdate();
+    uint16_t ARoundTripUpdate();
+    uint16_t EGameObjectDico();
+
+    // CP2PFreeRideMgr (peer to peer)
+    uint16_t EFreeRideElectConfirm();
+    uint16_t EFreeRideElectCreateFromThisSession();
+    uint16_t RLockStateWith();
+
+    // SessionMaster (GAMEMASTER handler)
+    uint16_t RCreateOrJoinFreeRideEx();
+    uint16_t ACreateOrJoinFreeRide();
+    uint16_t RUpdateFreeRide();
+    uint16_t ENotify();
+    uint16_t RGetSessionInfos();
+    uint16_t AGetSessionInfos();
+    uint16_t RSessionDensity();
+    uint16_t ASessionDensity();
+    uint16_t EUpdateSpotDensityByID();
+    uint16_t ERequestNatForward();
+    uint16_t EUpdateGameSessionPlayerInfosEx();
+    uint16_t SessionFreeRide();
+    uint16_t SessionMasterBlackList();
+    uint16_t CreateOrJoinExtraInfosEx();
+    uint16_t GameSessionExtraInfos();
+
+    // UserMap / GPSTracker
+    uint16_t EUpdateUser();
+    uint16_t RTrackUsers();
+    uint16_t ATrackUsers();
+    uint16_t RGetDensityMapByLevelEx2Plus();
+    uint16_t AGetDensityMapByLevelEx2Plus();
+
     static constexpr uint32_t kMaxRequestHandlers = 128;
 
     // Signatures requested by the client during service discovery, in slot

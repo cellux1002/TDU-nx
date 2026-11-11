@@ -45,6 +45,8 @@ public:
 
     inline ActionService &getActionService() { return *pActionService; }
 
+    ClientSession *findSession( const edNetAddress &address );
+
 private:
     static constexpr uint64_t kSessionTimeoutMs = 30ull * 60ull * 1000ull;
 
@@ -57,7 +59,6 @@ private:
 
 private:
     static uint64_t GetSessionKey( const edNetAddress &address );
-    ClientSession *findSession( const edNetAddress &address );
 
     void onHello( const edNetAddress &sender,
                   const uint8_t *pData,

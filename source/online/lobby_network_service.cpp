@@ -27,11 +27,18 @@ void CLobbyNetworkService::initialize() {
 
 void CLobbyNetworkService::refresh() {
     // FUN_00880cf0
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (JoinState machine: lobby
+                             // session join / JoinAsync, Phase 3)
+
+    if ( bServicesActive ) {
+        gpCP2PGameService->pollSocket();
+    }
 
     if ( bP2PInit ) {
         gpCP2PGameService->refresh();
     }
+    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_008805b0 on GSOnline +0x20
+                             // when its +0x24 is set)
 }
 
 void CLobbyNetworkService::terminate() {

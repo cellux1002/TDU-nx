@@ -107,6 +107,7 @@ public:
     void reset();
     void tick();
 
+    bool needsPoliceDam() const;
     bool needsMoreChasers() const;
     bool canSpawnPoliceDam() const;
     bool getDamRoadIt( AiRoadIt &outIt ) const;

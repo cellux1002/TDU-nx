@@ -31,6 +31,7 @@ public:
                 edNetProxyListener *pListener,
                 const uint64_t nowMs );
     void stop();
+    inline void attachSocket( edNetSocket &socket ) { pSocket = &socket; }
 
     void tick( const uint64_t nowMs );
 

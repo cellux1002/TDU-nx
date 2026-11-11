@@ -1,11 +1,15 @@
 #pragma once
 
 #include "ai/ai_road_iterator.h"
+#include "core/ed_store.h"
+
+#include <array>
 
 class EntityCarPlayer;
 
 class AiVehicle;
 class CarState;
+class P2PPlayer;
 struct VehicleBaseResources;
 
 class AiSpawnRequest {
@@ -50,6 +54,12 @@ public:
                   const AiRoadIt &spawnRoadIt,
                   const int32_t laneIndex,
                   const int32_t botIndex );
+    void fillNetwork( AiVehicle *pVehicle,
+                      const edStore &message,
+                      const float latency,
+                      const bool bSpawnMessage,
+                      P2PPlayer *pOwner,
+                      const uint32_t newNetID );
     void execute();
     void tick( const bool bCancel );
     void flush();
@@ -68,6 +78,14 @@ private:
     EntityCarPlayer *pParkedOwner;
     VehicleBaseResources *pBotResource;
 
+    static constexpr uint32_t kNetMessageCapacity = 0x800;
+    std::array<uint8_t, kNetMessageCapacity> netMessageBuffer;
+    edStore netMessage;    // +0x80
+    float netLatency;      // +0x628
+    bool bNetSpawnMessage; // +0x62c
+    P2PPlayer *pNetOwner;  // +0x630
+    uint32_t netID;        // +0x634
+
 private:
     bool executeTraffic();
     bool executeParked();
@@ -81,4 +99,8 @@ private:
     void finalizeBot();
     void installBotDriver();
     void applyRandomTrafficColor();
+    bool executeNetwork();
+    void finalizeNetwork();
+    bool peekNetworkSpawnFrame( Matrix4x4f_t &outFrame );
+    void sendSpawnTraffic( const uint32_t randomSeed );
 };

@@ -280,7 +280,7 @@ void edNetProxy::registerRoute( const edNetAddress &destination ) {
 bool edNetProxy::isRouted( const edNetAddress &destination ) const {
     // FUN_0062c1c0
     for ( uint32_t i = 0; i < numRoutes; i++ ) {
-        if ( routes[i].IP == destination.IP ) {
+        if ( routes[i] == destination ) {
             return true;
         }
     }

@@ -62,6 +62,7 @@ static void OnSignal( int ) { gbRunning = false; }
 
 int main( int argc, char *argv[] ) {
     GetArgParserRegister().parseCmdLineArgs( (const char **)argv, argc );
+    GlobalLogger::bVerbose = gServerConfig.bVerbose;
 
     std::signal( SIGINT, OnSignal );
     std::signal( SIGTERM, OnSignal );

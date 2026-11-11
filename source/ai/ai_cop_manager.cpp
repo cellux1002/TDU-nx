@@ -519,9 +519,8 @@ void AiCopMng::tick() {
         return;
     }
 
-    static constexpr bool bOnlineSession = false;
-    if ( bOnlineSession ) {
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (arrest fine FUN_00914a90)
+    if ( gpAI->isOnlineSession() ) {
+        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (arrest fine FUN_00914a90)
         return;
     }
 
@@ -628,7 +627,7 @@ float AiCopMng::computeClosestCopDistance( CarState *pCar ) const {
 int32_t AiCopMng::computeNumWantedChasers( CarState *pTarget ) const {
     // FUN_00910d90
     AiPool *pAIPool = gpAI->getAIPool();
-    if ( pAIPool->getMaxPolice() <= 0 ) {
+    if ( gpAI->isOnlineSession() || pAIPool->getMaxPolice() <= 0 ) {
         return 0;
     }
 
@@ -755,9 +754,17 @@ uint32_t AiCopMng::updateNumWantedPoliceDams() {
     return numWantedPoliceDams;
 }
 
+bool AiCopMng::needsPoliceDam() const {
+    // FUN_00910d10
+    if ( !bEnabled || gpAI->isOnlineSession() ) {
+        return false;
+    }
+    return bNeedPoliceDam && gpAI->getAIPool()->getMaxPolice() > 0;
+}
+
 bool AiCopMng::needsMoreChasers() const {
     // FUN_00910cb0
-    if ( !bEnabled ) {
+    if ( !bEnabled || gpAI->isOnlineSession() ) {
         return false;
     }
     if ( !IsCopSpawnAllowedByTutorial() ) {
@@ -774,7 +781,7 @@ bool AiCopMng::needsMoreChasers() const {
 
 bool AiCopMng::canSpawnPoliceDam() const {
     // FUN_00910d50
-    if ( !bEnabled ) {
+    if ( !bEnabled || gpAI->isOnlineSession() ) {
         return false;
     }
     if ( !IsCopSpawnAllowedByTutorial() ) {

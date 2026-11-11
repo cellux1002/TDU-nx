@@ -162,7 +162,7 @@ struct AIConfig {
     float NetInterpolationTime;
     int32_t NetInterpolationMethod;
     float NetTimeout;
-    float Unknown0x18C;
+    float NetDistributionPeriod;
     float LocoManualMaxAccel;
     float LocoManualMaxBrake;
     float OpponentSharpTurnLimit;

@@ -33,6 +33,9 @@ public:
     inline void setDistanceCalloutsEnabled( const bool bEnabled ) {
         bDistanceCalloutsEnabled = bEnabled;
     }
+    inline void setCachedSessionPlayerCount( const int32_t count ) {
+        cachedSessionPlayerCount = count;
+    }
 
 public:
     MngGPS();
@@ -109,7 +112,7 @@ private:
     float lastTurnCalloutDistance;
     float wrongWayVoiceTimer;
     bool bObjectiveInRange;
-    int32_t cachedSessionPlayerCount;
+    int32_t cachedSessionPlayerCount; // +0x1cec
 };
 
 extern MngGPS *gpMngGPS;

@@ -28,6 +28,7 @@
 #include "render/camera/gs_camera.h"
 #include "world/gs_world.h"
 #include "gs_timer.h"
+#include "online/p2p_game_service.h"
 
 static constexpr float kMinSpawnDistanceSq = 2500.0f; // DAT_00faa9d8
 static constexpr float kMaxPhysicsOriginDistanceSq =
@@ -142,7 +143,9 @@ AiPool::AiPool()
       spawnRequest(),
       opponentPickFrame( 0 ),
       nextOpponentIndex( -1 ),
-      nextController1Index( -1 ) {
+      nextController1Index( -1 ),
+      netSendCursor( 0 ),
+      lastNetSendTime( 0.0f ) {
     // FUN_0091ead0
     random.setSeed( 0x3039 );
     removalQueue.fill( nullptr );
@@ -400,8 +403,7 @@ int32_t AiPool::getMaxTraffic() const {
 
 int32_t AiPool::getMaxPolice() const {
     // FUN_0091dad0
-    // TODO: ONLINE (GSAI bOnlineSession DAT_013d1a74)
-    if ( !field_0x85 ) {
+    if ( !field_0x85 || gpAI->isOnlineSession() ) {
         return 0;
     }
     const int32_t count = static_cast<int32_t>(
@@ -479,6 +481,24 @@ bool AiPool::requestTraffic( const Matrix4x4f_t &frame,
         return false;
     }
     spawnRequest.fillTraffic( pVehicle, frame, roadIt, lane, bPolice );
+    return true;
+}
+
+bool AiPool::requestNetworkCar( edStore &message,
+                                const float latency,
+                                const bool bSpawnMessage,
+                                P2PPlayer *pOwner,
+                                const uint32_t netID ) {
+    // FUN_0091dd70
+    if ( !spawnRequest.isIdle() ) {
+        return false;
+    }
+    AiVehicle *pVehicle = allocVehicleSlot();
+    if ( pVehicle == nullptr ) {
+        return false;
+    }
+    spawnRequest.fillNetwork( pVehicle, message, latency, bSpawnMessage, pOwner,
+                              netID );
     return true;
 }
 
@@ -687,7 +707,16 @@ void AiPool::removeVehicle( AiVehicle *pVehicle,
     }
 
     RecordRemovedAiVehicle( pVehicle, pReason );
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+    if ( IsLocallyOwned( pCarState ) && gpCP2PGameService != nullptr &&
+         gpCP2PGameService->getLocalPlayer() != nullptr ) {
+        if ( pVehicle->getCategory() == eAiVehicleCategory::AVC_Traffic ) {
+            gpAI->getSimBubble().refundOnlineSpawnCredit();
+        }
+        edStore &message = gGameObjectDico.beginNetMessage();
+        message.writeInteger( int32_t( pCarState->getNetID() ) );
+        message.writeByte( GameObjectDico::NA_DeleteAI );
+        gGameObjectDico.sendNetMessage( nullptr );
+    }
 
     removeFromLists( pVehicle );
     pVehicle->release();
@@ -885,6 +914,281 @@ void AiPool::updateLOD( AiLODSorter &sorter ) {
     }
 }
 
+void AiPool::tickNetwork( const float totalTime ) {
+    // FUN_0091e460
+    static constexpr float kNetSendInterval = 0.07f; // DAT_00f41f58
+
+    if ( lastNetSendTime == 0.0f || lastNetSendTime > totalTime ) {
+        lastNetSendTime = totalTime;
+    }
+    AiVehicleList &localTraffic = lists[AVL_LocalTraffic];
+    const int32_t numLocalTraffic = localTraffic.Count;
+    if ( numLocalTraffic != 0 &&
+         totalTime - lastNetSendTime > kNetSendInterval ) {
+        netSendCursor = ( netSendCursor + 1 ) % numLocalTraffic;
+    }
+
+    P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
+    for ( int32_t i = 0; i < numLocalTraffic; i++ ) {
+        AiVehicle *pVehicle = ( i < localTraffic.Count )
+                                  ? localTraffic.Items[i]
+                                  : localTraffic.Items[0];
+        CarState *pCarState = pVehicle->getCarState();
+        if ( pCarState == nullptr || pLocal == nullptr ) {
+            continue;
+        }
+        if ( pCarState->getNetOwner() == nullptr ||
+             !pCarState->hasNetSerial() ) {
+            pCarState->setNetOwner( pLocal, 0u );
+            if ( pCarState->hasNetSerial() ) {
+                gGameObjectDico.getNetCounters().ClaimedNetIDs++;
+                OTDU_LOG_DEBUG( "claim car %d netid 0x%08X\n",
+                                pCarState->getCarID(), pCarState->getNetID() );
+            }
+        }
+        if ( IsLocallyOwned( pCarState ) && netSendCursor == i &&
+             totalTime - lastNetSendTime > kNetSendInterval ) {
+            lastNetSendTime = totalTime;
+            pVehicle->sendNetState( totalTime );
+        }
+    }
+}
+
+void AiPool::refreshTraffic( const float totalTime ) {
+    // FUN_0091dc50
+    AiVehicleList &distantTraffic = lists[AVL_DistantTraffic];
+    const int32_t numDistantTraffic = distantTraffic.Count;
+    for ( int32_t i = 0; i < numDistantTraffic; i++ ) {
+        AiVehicle *pVehicle = ( i < distantTraffic.Count )
+                                  ? distantTraffic.Items[i]
+                                  : distantTraffic.Items[0];
+        if ( !( totalTime - pVehicle->getNetReceiveTime() >
+                gAIConfig.NetTimeout ) ) {
+            continue;
+        }
+        CarState *pCarState = pVehicle->getCarState();
+        if ( pCarState != nullptr ) {
+            OTDU_LOG_DEBUG( "AiPool::_RefreshTraffic()=> Removed car ID=%d  "
+                            "NetID=0x%04X\n",
+                            pCarState->getID(), pCarState->getNetID() );
+        }
+        queueRemoval( pVehicle, "inactive networked traffic" );
+    }
+}
+
+static int32_t FindPlayerIndex( const P2PPlayer *pPlayer ) {
+    // FUN_008536d0
+    CP2PGameService *pService = gpCP2PGameService;
+    for ( int32_t i = 0; i < pService->getMaxPlayers(); i++ ) {
+        P2PPlayer *pCandidate = pService->getPlayer( i );
+        if ( pCandidate == pPlayer && pCandidate->isActive() ) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static bool IsLocalAIGroupLeader() {
+    CP2PGameService *pService = gpCP2PGameService;
+    P2PPlayer *pLocal = pService->getLocalPlayer();
+    return pLocal != nullptr &&
+           pLocal->getAIGroup() == pService->getLocalPlayerIndex();
+}
+
+void AiPool::rebuildSubLists() {
+    // FUN_00915eb0
+    // FUN_00915950
+    for ( int32_t i = AVL_FirstCategory; i < kNumVehicleLists; i++ ) {
+        lists[i].clear();
+    }
+    AiVehicleList &allVehicles = lists[AVL_All];
+    const int32_t numVehicles = allVehicles.Count;
+    for ( int32_t i = 0; i < numVehicles; i++ ) {
+        addToSubLists( ( i < allVehicles.Count ) ? allVehicles.Items[i]
+                                                 : allVehicles.Items[0] );
+    }
+}
+
+void AiPool::transferOwner( AiVehicle *pVehicle, P2PPlayer *pNewOwner ) {
+    // FUN_0091da10
+    if ( pVehicle == nullptr ) {
+        return;
+    }
+    CarState *pCarState = pVehicle->getCarState();
+    if ( pCarState == nullptr || pNewOwner == nullptr ) {
+        return;
+    }
+    P2PPlayer *pOldOwner = pCarState->getNetOwner();
+    if ( pOldOwner == pNewOwner ) {
+        return;
+    }
+    P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
+    const bool bWasLocal = pOldOwner == pLocal;
+    const bool bBecomesLocal = pNewOwner == pLocal;
+    pCarState->setNetOwner( pNewOwner, pCarState->getNetID() );
+    OTDU_LOG_DEBUG( "transfer netid 0x%08X -> slot %d\n", pCarState->getNetID(),
+                    FindPlayerIndex( pNewOwner ) );
+    if ( bWasLocal || bBecomesLocal ) {
+        pVehicle->swapNetClocks();
+    }
+}
+
+void AiPool::rebalanceOwnership( const float totalTime ) {
+    // FUN_0091e1d0
+    static constexpr float kMinOwnershipAge = 2.0f;         // DAT_00f416b0
+    static constexpr float kNoDistance = 1000000.0f;        // DAT_00f41814
+    static constexpr float kOrphanTimeoutScale = 0.5f;      // DAT_00f41674
+    static constexpr float kTransferDistanceMargin = 10.0f; // DAT_00f4166c
+
+    CP2PGameService *pService = gpCP2PGameService;
+    P2PPlayer *pLocal = pService->getLocalPlayer();
+    if ( pLocal == nullptr || !IsLocalAIGroupLeader() ) {
+        return;
+    }
+
+    AiVehicleList &trafficList =
+        lists[AVL_FirstCategory +
+              static_cast<int32_t>( eAiVehicleCategory::AVC_Traffic )];
+    const int32_t numTraffic = trafficList.Count;
+    bool bChanged = false;
+    for ( int32_t i = 0; i < numTraffic; i++ ) {
+        AiVehicle *pVehicle = ( i < trafficList.Count ) ? trafficList.Items[i]
+                                                        : trafficList.Items[0];
+        if ( pVehicle == nullptr ) {
+            continue;
+        }
+        CarState *pCarState = pVehicle->getCarState();
+        if ( pCarState == nullptr ||
+             pCarState->getOwnershipAge() < kMinOwnershipAge ) {
+            continue;
+        }
+
+        const Eigen::Vector4f carPosition =
+            pCarState->getWorldMatrix().row( 3 ).transpose();
+        P2PPlayer *pOwner = pCarState->getNetOwner();
+        float ownerDistance = kNoDistance;
+        bool bOrphan = true;
+        if ( pOwner != nullptr && pOwner->getCarState() != nullptr ) {
+            ownerDistance =
+                ( pOwner->getCarState()->getWorldMatrix().row( 3 ).transpose() -
+                  carPosition )
+                    .norm();
+            bOrphan = pOwner != pLocal &&
+                      totalTime - pVehicle->getNetReceiveTime() >
+                          gAIConfig.NetTimeout * kOrphanTimeoutScale;
+        }
+
+        P2PPlayer *pClosest = nullptr;
+        float closestDistance = kNoDistance;
+        for ( int32_t j = 0; j < pService->getMaxPlayers(); j++ ) {
+            P2PPlayer *pPlayer = pService->getPlayer( j );
+            if ( pPlayer == nullptr || !pPlayer->isActive() ||
+                 pPlayer->getCarState() == nullptr || pPlayer == pOwner ) {
+                continue;
+            }
+            const float distance = ( pPlayer->getCarState()
+                                         ->getWorldMatrix()
+                                         .row( 3 )
+                                         .transpose() -
+                                     carPosition )
+                                       .norm();
+            if ( closestDistance > distance || pClosest == nullptr ) {
+                closestDistance = distance;
+                pClosest = pPlayer;
+            }
+        }
+        if ( pClosest != nullptr &&
+             ( bOrphan ||
+               ownerDistance - closestDistance > kTransferDistanceMargin ) ) {
+            bChanged = true;
+            transferOwner( pVehicle, pClosest );
+        }
+    }
+
+    if ( bChanged ) {
+        rebuildSubLists();
+        gpAI->getDistribution().sendOwnership();
+    }
+}
+
+void AiPool::writeOwnershipTable( edStore &message ) {
+    // FUN_0091e0c0
+    AiVehicleList &trafficList =
+        lists[AVL_FirstCategory +
+              static_cast<int32_t>( eAiVehicleCategory::AVC_Traffic )];
+    const int32_t numTraffic = trafficList.Count;
+    for ( int32_t i = 0; i < numTraffic; i++ ) {
+        AiVehicle *pVehicle = ( i < trafficList.Count ) ? trafficList.Items[i]
+                                                        : trafficList.Items[0];
+        if ( pVehicle == nullptr ) {
+            continue;
+        }
+        CarState *pCarState = pVehicle->getCarState();
+        if ( pCarState == nullptr || pCarState->getNetOwner() == nullptr ) {
+            continue;
+        }
+        message.writeByte( 1 );
+        message.writeInteger( int32_t( pCarState->getNetID() ) );
+        message.writeInteger( FindPlayerIndex( pCarState->getNetOwner() ) );
+    }
+    message.writeByte( 0 );
+}
+
+void AiPool::applyOwnershipTable( edStore &message ) {
+    // FUN_0091e010
+    CP2PGameService *pService = gpCP2PGameService;
+    bool bChanged = false;
+    bool bMore = message.readByte() != 0;
+    while ( bMore ) {
+        const uint32_t netID = message.readUInteger();
+        const int32_t ownerIndex = message.readInteger();
+        bMore = message.readByte() != 0;
+
+        GameObject *pObject = gGameObjectDico.findByNetID( netID );
+        if ( pObject == nullptr || pObject->getType() != 0 ) {
+            continue;
+        }
+        CarState *pCarState = static_cast<CarState *>( pObject );
+        AiVehicle *pVehicle =
+            static_cast<AiVehicle *>( pCarState->getAIController() );
+        P2PPlayer *pNewOwner = pService->getPlayer( ownerIndex );
+        if ( pVehicle == nullptr || pNewOwner == nullptr ||
+             pCarState->getNetOwner() == pNewOwner ) {
+            continue;
+        }
+        transferOwner( pVehicle, pNewOwner );
+        bChanged = true;
+    }
+    if ( bChanged ) {
+        rebuildSubLists();
+    }
+}
+
+void AiPool::claimUnownedTraffic() {
+    // FUN_00969110 (head)
+    P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
+    if ( pLocal == nullptr ) {
+        return;
+    }
+    AiVehicleList &trafficList =
+        lists[AVL_FirstCategory +
+              static_cast<int32_t>( eAiVehicleCategory::AVC_Traffic )];
+    const int32_t numTraffic = trafficList.Count;
+    for ( int32_t i = 0; i < numTraffic; i++ ) {
+        AiVehicle *pVehicle = ( i < trafficList.Count ) ? trafficList.Items[i]
+                                                        : trafficList.Items[0];
+        CarState *pCarState =
+            ( pVehicle != nullptr ) ? pVehicle->getCarState() : nullptr;
+        if ( pCarState == nullptr ) {
+            continue;
+        }
+        if ( pCarState->getNetOwner() == nullptr ||
+             !pCarState->hasNetSerial() ) {
+            pCarState->setNetOwner( pLocal, 0u );
+        }
+    }
+}
+
 void AiPool::tick( const float deltaTime, const float totalTime ) {
     // FUN_0091fbf0
     if ( deltaTime <= 0.0f ) {
@@ -893,7 +1197,9 @@ void AiPool::tick( const float deltaTime, const float totalTime ) {
 
     // FUN_0091f860
     spawnRequest.tick( false );
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+    if ( gpCP2PGameService != nullptr && gpCP2PGameService->isInSession() ) {
+        rebalanceOwnership( totalTime );
+    }
     traffic.tick();
 
     CarState *pLocalCar = gpScenaric->getLocalPlayer().getCarState();
@@ -904,7 +1210,8 @@ void AiPool::tick( const float deltaTime, const float totalTime ) {
         reference = gpCamera->getRenderCamera()->getCamToWorld();
     }
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+    tickNetwork( totalTime );
+    refreshTraffic( totalTime );
 
     AiLODSorter &sorter = gpAI->getLODSorter();
     sorter.Reference = reference;

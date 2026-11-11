@@ -4,6 +4,7 @@
 #include "ai/ai_config.h"
 #include "ai/ai_debug_draw.h"
 #include "ai/ai_vehicle.h"
+#include "core/ed_store.h"
 #include "core/maths_helper.h"
 #include "debug/ed_debug_text.h"
 #include "game/game_object.h"
@@ -255,6 +256,102 @@ void AiVehLocomotion::setManualInputs( const float accel,
     manualHandbrake = handbrake;
     manualSteer = steer;
     manualLean = lean;
+}
+
+static uint8_t QuantizeUnit( const float value ) {
+    static constexpr float kUnitScale = 255.0f; // DAT_00f41688
+    return uint8_t( int32_t( std::clamp( value, 0.0f, 1.0f ) * kUnitScale ) );
+}
+
+static uint8_t QuantizeSigned( const float value ) {
+    static constexpr float kSignedScale = 127.0f; // DAT_00f41774
+    return uint8_t(
+        int32_t( ( std::clamp( value, -1.0f, 1.0f ) + 1.0f ) * kSignedScale ) );
+}
+
+void AiVehLocomotion::netWrite( edStore &store ) const {
+    // FUN_00937670
+    store.writeByte( bDrivenByNavigation ? 1 : 0 );
+    if ( bDrivenByNavigation ) {
+        store.writeFloat( padThrottle );
+        store.writeFloat( targetSpeed );
+        store.writeFloat( targetDirection.x() );
+        store.writeFloat( targetDirection.y() );
+        store.writeFloat( targetDirection.z() );
+        return;
+    }
+    store.writeByte( QuantizeUnit( manualAccel ) );
+    store.writeByte( QuantizeUnit( manualBrake ) );
+    store.writeByte( QuantizeUnit( manualHandbrake ) );
+    store.writeByte( QuantizeSigned( manualLean ) );
+    store.writeByte( QuantizeSigned( manualSteer ) );
+}
+
+void AiVehLocomotion::netRead( edStore &store ) {
+    // FUN_00937c10
+    static constexpr float kUnitDequantize = 1.0f / 255.0f;   // DAT_00f41680
+    static constexpr float kSignedDequantize = 1.0f / 127.0f; // DAT_00f41770
+    static constexpr float kSignedBias = 127.0f;              // DAT_00f41774
+    static constexpr float kPoseToleranceSq = 0.0001f; // DAT_00faa958/954
+
+    bDrivenByNavigation = store.readByte() != 0;
+    if ( bDrivenByNavigation ) {
+        padThrottle = store.readFloat();
+        targetSpeed = store.readFloat();
+        targetDirection.x() = store.readFloat();
+        targetDirection.y() = store.readFloat();
+        targetDirection.z() = store.readFloat();
+        targetDirection.w() = 1.0f;
+    } else {
+        const uint8_t accel = store.readByte();
+        const uint8_t brake = store.readByte();
+        const uint8_t handbrake = store.readByte();
+        const uint8_t lean = store.readByte();
+        const uint8_t steer = store.readByte();
+        manualAccel = float( accel ) * kUnitDequantize;
+        manualBrake = float( brake ) * kUnitDequantize;
+        manualHandbrake = float( handbrake ) * kUnitDequantize;
+        manualLean = ( float( lean ) - kSignedBias ) * kSignedDequantize;
+        manualSteer = ( float( steer ) - kSignedBias ) * kSignedDequantize;
+    }
+
+    CarState *pCarState = pVehicle->getCarState();
+    PhysicsVehicle *pPhysics = pCarState->getPhysicsVehicle();
+    if ( pPhysics == nullptr ) {
+        return;
+    }
+    const AiVehicleInfo &infos = pVehicle->getInfos();
+    Matrix4x4f_t frame = infos.GroundMatrix;
+    frame.row( 3 ) = pVehicle->computeCenterPosition().transpose();
+    const Eigen::Vector4f velocity = frame.row( 2 ).transpose() * infos.Speed;
+
+    PhysicsLock lock;
+    Matrix4x4f_t physicsFrame = pPhysics->getPhysicsMatrix();
+    physicsFrame.row( 3 ) += GSPhysics::GetShiftOrigin().transpose();
+
+    const bool bSamePosition =
+        ( physicsFrame.row( 3 ) - frame.row( 3 ) ).squaredNorm() <=
+        kPoseToleranceSq;
+    if ( bSamePosition ) {
+        frame.row( 3 ) = physicsFrame.row( 3 );
+    }
+    const bool bSameRotation =
+        ( physicsFrame.row( 0 ) - frame.row( 0 ) ).squaredNorm() <=
+            kPoseToleranceSq &&
+        ( physicsFrame.row( 1 ) - frame.row( 1 ) ).squaredNorm() <=
+            kPoseToleranceSq;
+    if ( bSameRotation ) {
+        frame.block<3, 4>( 0, 0 ) = physicsFrame.block<3, 4>( 0, 0 );
+    }
+    if ( bSameRotation || bSamePosition ) {
+        pVehicle->setGroundMatrixFromCenter( frame );
+    }
+
+    pCarState->getWorldMatrix() = frame;
+    pPhysics->requestPostponedSyncedVelocity( velocity.head<3>(), -1 );
+    pPhysics->setEngineState( eEngineState::ES_Running );
+    pPhysics->requestPostponedMatrix( frame );
+    pPhysics->setVirtualSpeed( infos.Speed );
 }
 
 void AiVehLocomotion::updateBlockedTime( const float totalTime ) {
@@ -545,6 +642,23 @@ void AiVehLocoTraffic::detach() {
     AiVehLocomotion::detach();
     speedControl.release();
     steerControl.release();
+}
+
+void AiVehLocoTraffic::netWrite( edStore &store ) const {
+    // FUN_00936780
+    AiVehLocomotion::netWrite( store );
+    store.writeFloat( speedControl.getCurrentValue() );
+    store.writeFloat( speedControl.getWantedValue() );
+    store.writeFloat( speedControl.getOutput() );
+}
+
+void AiVehLocoTraffic::netRead( edStore &store ) {
+    // FUN_00936c90
+    AiVehLocomotion::netRead( store );
+    const float current = store.readFloat();
+    const float wanted = store.readFloat();
+    const float output = store.readFloat();
+    speedControl.setValues( current, wanted, output );
 }
 
 void AiVehLocoTraffic::forwardInput( PhysicsVehicle &vehicle,

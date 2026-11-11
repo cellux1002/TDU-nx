@@ -16,7 +16,9 @@
 #include "ai/ai_pool_traffic.h"
 
 class CarState;
+struct AiNetInterpolation;
 class DrawList;
+class edStore;
 class GameObject;
 struct ObjectWorldLocation;
 
@@ -58,6 +60,8 @@ struct AiVehicleInfo {
     AiVehicleInfo();
 
     void reset();
+    void netWrite( edStore &store ) const;
+    void netRead( edStore &store );
 };
 
 struct AiVehSignals {
@@ -148,6 +152,8 @@ public:
     inline const char *getRemovalReason() const { return removalReason; }
     inline RandomGen &getRandom() { return random; }
     inline void setRandomSeed( const uint32_t seed ) { random.setSeed( seed ); }
+    inline float getNetReceiveTime() const { return netReceiveTime; }
+    inline void swapNetClocks() { std::swap( netSendTime, netReceiveTime ); }
     inline void setCarState( CarState *pNewCarState ) {
         pCarState = pNewCarState;
     }
@@ -244,6 +250,14 @@ public:
     void setGroundMatrixFromCenter( const Matrix4x4f_t &center );
     void teleport( const Matrix4x4f_t &frame, const bool bSnapToRoad );
 
+    bool sendNetState( const float totalTime );
+    void applyNetState( edStore &store,
+                        const float latency,
+                        const float sinceLastSend );
+    void fastForward( const float duration, const float totalTime );
+    void
+    initNetwork( CarState *pCar, edStore &store, const bool bSpawnMessage );
+
 private:
     AiVehIndDPC dpc;
     AiVehicleInfo infos;
@@ -294,6 +308,7 @@ private:
     float netSendTime;
     float netReceiveTime;
     RandomGen random;
+    AiNetInterpolation *pNetSlot; // +0x2308
     char removalReason[kRemovalReasonLength];
 
 private:
@@ -305,9 +320,12 @@ private:
     void updateFade( const float totalTime );
     void updateFlashFade();
     void drawNetPositionBox( DrawList *pDrawList );
+    void writeNetState( edStore &store ) const;
+    void releaseNetSlot();
 };
 
-bool IsLocallyOwned( CarState *pCarState );
+bool IsLocallyOwned( const GameObject *pObject );
+float GetNetCorrectionErrorMean();
 float ComputeBrakingDistance( const float coefLinear,
                               const float coefQuadratic,
                               const float speedFrom,

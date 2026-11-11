@@ -7,6 +7,7 @@
 class AiVehicle;
 class DrawList;
 class EntityCarPlayer;
+class edStore;
 
 class AiVehLocomotion : public PhysicsDrivingControl {
 public:
@@ -47,6 +48,8 @@ public:
                                   const float handbrake,
                                   const float steer,
                                   const float lean );
+    virtual void netWrite( edStore &store ) const;
+    virtual void netRead( edStore &store );
 
 protected:
     AiVehicle *pVehicle;
@@ -96,6 +99,8 @@ public:
     void forwardInput( PhysicsVehicle &vehicle,
                        float deltaTime,
                        int32_t argument ) override;
+    void netWrite( edStore &store ) const override;
+    void netRead( edStore &store ) override;
 
 private:
     float targetAngle;

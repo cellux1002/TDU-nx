@@ -13,6 +13,7 @@
 #include "game/mng_logo_display.h"
 #include "game/vehicle/car_desc.h"
 #include "core/format.h"
+#include "core/locale.h"
 #include "flash/mng_flash_localize.h"
 #include "flash/modal_message_box.h"
 #include "filesystem/gs_file.h"
@@ -21,6 +22,8 @@
 #include "game/scenaric/entity/entity_hitch_hiker.h"
 #include "game/scenaric/entity/entity_shopping_girl.h"
 #include "game/scenaric/entity/entity_transporter.h"
+#include "online/gs_online.h"
+#include "online/p2p_game_service.h"
 #include "player_data/driver.h"
 #include "player_data/saved_garage.h"
 #include "player_data/saved_ranking.h"
@@ -90,8 +93,10 @@ static constexpr int32_t kBrandDatabaseIndex = 6;
 static constexpr int32_t kHouseDatabaseIndex = 7;
 static constexpr int32_t kCarShopDatabaseIndex = 8;
 
-static constexpr float kNoNeighbourScore = 3.4028235e+38f; // DAT_00f4171c
-static constexpr float kPadRepeatFirstDelay = 0.2f;        // DAT_00f41730
+static constexpr int32_t kPopularChallengeLogo = 0x5d;
+static constexpr float kPopularChallengeLogoOffset = -0.11f; // DAT_00f42158
+static constexpr float kNoNeighbourScore = 3.4028235e+38f;   // DAT_00f4171c
+static constexpr float kPadRepeatFirstDelay = 0.2f;          // DAT_00f41730
 static constexpr float kPadMoveDuration = 0.5f;
 static constexpr float kNeighbourAlignment = 0.9f;     // DAT_00f416a0
 static constexpr float kWooshDistanceSq = 25000000.0f; // DAT_00f71e60
@@ -386,6 +391,129 @@ static bool IsRoadUnreachable( const SavedRoadDiscovery *pRoads,
 static CameraGPS *FindGPSCamera() {
     return static_cast<CameraGPS *>( gpCamera->findCameraWithMode(
         kGPSCameraMode, gpCamera->getBoundCarState() ) );
+}
+
+static inline bool IsPlayerFilterActive() {
+    return ( gMapActiveFilterMode & 4 ) != 0 ||
+           ( ( gMapActiveFilterMode & 0x10 ) != 0 && gMinimapFilterMode == 4 );
+}
+
+static inline bool IsLobbyConnected() {
+    return gpOnline != nullptr && gpOnline->getServices().GameMaster.IP != 0u;
+}
+
+static int32_t GetNumTrackUserRecords() {
+    if ( gpCP2PGameService == nullptr ) {
+        return 0;
+    }
+    return std::clamp( gpCP2PGameService->getNumTrackUsers(), 0,
+                       kNumOnlineRecords );
+}
+
+static const edNetGPSTracker::TrackUser *GetTrackUser( const int32_t index ) {
+    if ( index < 0 || index >= GetNumTrackUserRecords() ) {
+        return nullptr;
+    }
+    return &gpCP2PGameService->getTrackUser( index );
+}
+
+static uint8_t GetSpotDensity( const int32_t worldIndex ) {
+    if ( gpCP2PGameService == nullptr || worldIndex < 0 ||
+         worldIndex >=
+             static_cast<int32_t>(
+                 edNetSessionMaster::SessionDensityReply::kMaxBufferSize ) ) {
+        return 0u;
+    }
+    return gpCP2PGameService->getSpotDensity( worldIndex );
+}
+
+static uint8_t GetSpotPopularity( const int32_t worldIndex ) {
+    if ( gpCP2PGameService == nullptr ||
+         worldIndex >= gpCP2PGameService->getSpotDensityNumSpots() ||
+         gpCP2PGameService->getSpotDensityMaxGames() <= 0 ) {
+        return 0u;
+    }
+    return GetSpotDensity( worldIndex );
+}
+
+int32_t GetSpotOnlineGameCount( const int32_t worldIndex ) {
+    if ( gpCP2PGameService == nullptr ||
+         worldIndex >= gpCP2PGameService->getSpotDensityNumSpots() ||
+         gpCP2PGameService->getSpotDensityMaxGames() <= 0 ) {
+        return 0;
+    }
+    return static_cast<int32_t>(
+        static_cast<float>( GetSpotDensity( worldIndex ) ) *
+        static_cast<float>( gpCP2PGameService->getSpotDensityMaxGames() ) *
+        ( 1.0f / 255.0f ) );
+}
+
+static const char *
+GetTrackUserDisplayName( const edNetGPSTracker::TrackUser &user,
+                         const char *pNotInFreeRide,
+                         char ( &utf8Name )[0x40],
+                         char ( &displayName )[0x80] ) {
+    if ( user.Name[0] == '\0' ) {
+        return "(noname)";
+    }
+
+    char name[edNetGPSTracker::kTrackUserNameLength + 1] = {};
+    memcpy( name, user.Name, edNetGPSTracker::kTrackUserNameLength );
+    ToUTF8( -1, utf8Name, name, sizeof( utf8Name ) );
+    if ( user.GameID != 0u ) {
+        return utf8Name;
+    }
+    snprintf( displayName, sizeof( displayName ), "%s%s", utf8Name,
+              ( pNotInFreeRide != nullptr ) ? pNotInFreeRide : "" );
+    return displayName;
+}
+
+static void BuildPlayerIconInfo( const edNetGPSTracker::TrackUser &user,
+                                 SpotIconInfo &info ) {
+    // FUN_00743270
+    info.Kind = MapSpotRecord::kKindPlayer;
+    info.ChallengeFlags = 0u;
+    info.SpotFlags = 0u;
+    info.Unknown0xC = 0u;
+    switch ( user.Level ) {
+    case 0:
+        info.Unknown0xC = 1u;
+        break;
+    case 1:
+        info.Unknown0xC = 2u;
+        break;
+    case 2:
+        info.Unknown0xC = 4u;
+        break;
+    case 3:
+        info.Unknown0xC = 8u;
+        break;
+    case 4:
+    case 5:
+        info.Unknown0xC = 0x10u;
+        break;
+    default:
+        break;
+    }
+
+    const DBEntryCarPhysicsData *pCarEntry =
+        gpDatabase->getCarDBEntry( static_cast<int32_t>( user.CarID ) );
+    if ( pCarEntry != nullptr ) {
+        const bool bBike =
+            gpDatabase->getStringByHashcode( 1, kBikeCategoryHashcode ) ==
+            pCarEntry->Category.pAsString;
+        info.Unknown0xC |= bBike ? 0x40u : 0x20u;
+    }
+    if ( user.bFriend == 1u ) {
+        info.Unknown0xC |= 0x80u;
+    }
+    if ( user.bSameClub == 1u ) {
+        info.Unknown0xC |= 0x200u;
+    }
+    info.Unknown0x10 = 0u;
+    if ( user.bSameClub == 0u && user.bFriend == 0u ) {
+        info.Unknown0xC |= 0x100u;
+    }
 }
 
 static float ComputeSpotIconSize( const CameraGPS *pCamera ) {
@@ -864,8 +992,7 @@ void MngSpots::tick( float deltaTime, float /*totalTime*/ ) {
             pushDensityMap();
         }
         resetChallengeConeList();
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (player name tags,
-                                 // FUN_007463e0)
+        refreshPlayerNameTags();
         updateSelection();
         updateChallengeInfoRequest( deltaTime );
         updatePicture( deltaTime );
@@ -955,9 +1082,11 @@ void MngSpots::refreshDensityMap() {
         pOwner->updateSpotFilterIcons();
     }
 
-    if ( ( gMapActiveFilterMode & 4 ) != 0 ||
-         ( ( gMapActiveFilterMode & 0x10 ) != 0 && gMinimapFilterMode == 4 ) ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+    if ( IsPlayerFilterActive() ) {
+        if ( gpCP2PGameService != nullptr ) {
+            memcpy( densityMap, gpCP2PGameService->getPlayerDensityMap(),
+                    sizeof( densityMap ) );
+        }
         return;
     }
     if ( records.empty() ) {
@@ -1135,14 +1264,11 @@ void MngSpots::pushDensityMap() {
     if ( !bDrawDensityMap || pSpotMaterial == nullptr ) {
         return;
     }
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
-    const bool bOnline = false;
-    if ( !bOnline ) {
+    if ( !IsLobbyConnected() ) {
         return;
     }
 
-    if ( ( gMapActiveFilterMode & 4 ) != 0 ||
-         ( ( gMapActiveFilterMode & 0x10 ) != 0 && gMinimapFilterMode == 4 ) ) {
+    if ( IsPlayerFilterActive() ) {
         refreshDensityMap();
     }
 
@@ -1209,8 +1335,7 @@ void MngSpots::pushChallengePopularity( const MapSpotRecord *pRecord ) {
         return;
     }
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
-    const uint8_t popularity = 0;
+    const uint8_t popularity = GetSpotPopularity( pRecord->ID );
     if ( popularity == 0 ) {
         return;
     }
@@ -1505,8 +1630,9 @@ void MngSpots::refreshSelectionCart() {
 
     bool bCartRefreshed = false;
     if ( pSelectedRecord != nullptr ) {
-        if ( ( pSelectedRecord->Info.Kind & 4 ) != 0 ) {
-            OTDU_UNIMPLEMENTED; // TODO: ONLINE
+        if ( ( pSelectedRecord->Info.Kind & MapSpotRecord::kKindPlayer ) !=
+             0 ) {
+            refreshPlayerCart( pSelectedRecord );
         } else if ( pSelectedRecord->pSpot == nullptr &&
                     pSelectedRecord->pExtraChallenge == nullptr ) {
             if ( pSelectedRecord->Info.Kind == MapSpotRecord::kKindBookmark ) {
@@ -1614,6 +1740,79 @@ void MngSpots::refreshSelectionCart() {
     pictureTimer = 0.0f;
     bPictureRequested = false;
     bPictureResolved = false;
+}
+
+void MngSpots::refreshPlayerCart( const MapSpotRecord *pRecord ) {
+    // FUN_00749830
+    static constexpr uint64_t kNotInFreeRideHashcode = 0x3bd70ba;
+    static constexpr uint64_t kDefaultCarNameHashcode = 0x35ed5fa;
+    static constexpr uint32_t kNoCarID = 0xffffu;
+
+    const char *pNotInFreeRide =
+        gpDatabase->getStringByHashcode( 0, kNotInFreeRideHashcode );
+    pMapPlayer->setVariableValue( "/:IsChaLocked", 0 );
+
+    const edNetGPSTracker::TrackUser *pUser = GetTrackUser( pRecord->ID );
+    if ( pUser == nullptr ) {
+        return;
+    }
+
+    char utf8Name[0x40] = {};
+    char displayName[0x80] = {};
+    pMapPlayer->setVariableValueNonLinked(
+        "/:current_name", GetTrackUserDisplayName( *pUser, pNotInFreeRide,
+                                                   utf8Name, displayName ) );
+    pMapPlayer->setVariableValueNonLinked( "/:WhatSpot", "player" );
+
+    const char *pDefaultCarName =
+        gpDatabase->getStringByHashcode( 0, kDefaultCarNameHashcode );
+    if ( pDefaultCarName == nullptr ) {
+        pDefaultCarName = "";
+    }
+    int32_t carID = static_cast<int32_t>( pUser->CarID );
+    bool bDefaultCar = false;
+    const CarConfig *pConfig = gpDatabase->getCarConfig( carID );
+    const DBEntryCarPhysicsData *pCarEntry = gpDatabase->getCarDBEntry( carID );
+    if ( pConfig == nullptr ) {
+        if ( carID == 0 || carID == static_cast<int32_t>( kNoCarID ) ) {
+            pMapPlayer->setVariableValueNonLinked( "/:current_car", "" );
+        } else {
+            pMapPlayer->setVariableValue( "/:current_car", pDefaultCarName );
+        }
+    } else {
+        if ( pCarEntry != nullptr &&
+             ( ( pCarEntry->BitField >> 5 ) & 1 ) != 0 ) {
+            carID = ( carID >= CarDesc::kFirstBikeConfigID &&
+                      carID < CarDesc::kFirstAfterBikeConfigID )
+                        ? CarDesc::kDefaultBikeConfigID
+                        : CarDesc::kDefaultCarConfigID;
+            pConfig = gpDatabase->getCarConfig( carID );
+            pCarEntry = gpDatabase->getCarDBEntry( carID );
+            bDefaultCar = true;
+        }
+        if ( carID == CarDesc::kDefaultBikeConfigID ||
+             carID == CarDesc::kDefaultCarConfigID || pConfig == nullptr ) {
+            pMapPlayer->setVariableValue( "/:current_car", pDefaultCarName );
+        } else {
+            pMapPlayer->setVariableValue( "/:current_car",
+                                          pConfig->FullName.c_str() );
+        }
+    }
+
+    pMapPlayer->setVariableValue( "/:IsRoadLocked",
+                                  static_cast<int32_t>( pUser->bUnreachable ) );
+    pMapPlayer->setVariableValue( "/:current_level",
+                                  static_cast<int32_t>( pUser->Level ) + 1 );
+    pMapPlayer->goToFrameAndPlay( static_cast<int32_t>( pUser->Level ),
+                                  "datas/cart/infos/level", false );
+    pMapPlayer->setVariableValueNonLinked( "/:current_fame", "" );
+
+    const char *pGroup = ( pCarEntry == nullptr || bDefaultCar ||
+                           pCarEntry->CarGroup.pAsString == nullptr )
+                             ? "empty"
+                             : pCarEntry->CarGroup.pAsString;
+    pMapPlayer->setVariableValueNonLinked( "/:current_group", pGroup );
+    pMapPlayer->showFrame( pGroup, "datas/cart/infos/group", false );
 }
 
 void MngSpots::updatePadNavigation( const float deltaTime ) {
@@ -1747,11 +1946,35 @@ void MngSpots::computeNeighbours( const bool bIgnoreMapRect ) {
             }
         }
 
-        const bool bPlayerFilter =
-            ( gMapActiveFilterMode & 4 ) != 0 ||
-            ( ( gMapActiveFilterMode & 0x10 ) != 0 && gMinimapFilterMode == 4 );
-        if ( bPlayerFilter ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+        if ( IsPlayerFilterActive() ) {
+            const int32_t numPlayers =
+                std::min( GetNumTrackUserRecords(),
+                          static_cast<int32_t>( onlineRecords.size() ) );
+            for ( int32_t i = 0; i < numPlayers; i++ ) {
+                MapSpotRecord *pRecord = &onlineRecords[i];
+                if ( pRecord == pSelectedRecord ||
+                     !IsMapRecordVisible( pRecord, true ) ) {
+                    continue;
+                }
+
+                Eigen::Vector4f corners[4];
+                ComputeIconCorners( pRecord->Position, true, corners );
+                if ( !bIgnoreMapRect && !isInsideMapRect( corners[0] ) &&
+                     !isInsideMapRect( corners[1] ) &&
+                     !isInsideMapRect( corners[2] ) &&
+                     !isInsideMapRect( corners[3] ) ) {
+                    continue;
+                }
+                if ( pRecord->Position.x() == 0.0f ) {
+                    continue;
+                }
+
+                const float score =
+                    ScoreNeighbour( pRecord->Position, direction, origin );
+                if ( score > 0.0f && score < kNoNeighbourScore ) {
+                    lists[direction].insert( pRecord, score );
+                }
+            }
         }
     }
 
@@ -2308,8 +2531,23 @@ void MngSpots::refreshChallengeRequirements() {
 
 void MngSpots::refreshOnlineGameCount() {
     // FUN_00744d90
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (CP2PGameService free ride games
-                             // count: /:NbGames, /datas/cart/infos/m_on)
+    if ( pMapPlayer == nullptr || pSelectedRecord == nullptr ||
+         pSelectedRecord->pSpot == nullptr ||
+         pSelectedRecord->pSpot->Type != kSpotTypeChallenge ||
+         gpCP2PGameService == nullptr ) {
+        return;
+    }
+
+    const int32_t worldIndex = gpScenaric->getSpotList().getSpotMapIndex(
+        pSelectedRecord->pSpot->Hashcode );
+    pMapPlayer->setVariableValue( "/:NbGames",
+                                  GetSpotOnlineGameCount( worldIndex ) );
+
+    FlashClip onlineClip;
+    if ( pMapPlayer->getClipPlayer( "/datas/cart/infos/m_on", &onlineClip ) ) {
+        onlineClip.setProperty( eFlashProperty::FP_Visible,
+                                GetSpotDensity( worldIndex ) != 0u );
+    }
 }
 
 void MngSpots::refreshChallengeInfoPanel( const bool bReset ) {
@@ -2764,6 +3002,8 @@ uint32_t MngSpots::computeIconColor( const MapSpotRecord *pRecord ) const {
     static constexpr uint32_t kColorWhite = 0xffffffffu;
     static constexpr uint32_t kColorHidden = 0x00ffffffu;
     static constexpr uint32_t kColorDimmed = 0x7dffffffu;
+    static constexpr uint32_t kColorUnjoinable = 0xff0000ffu;
+    static constexpr int32_t kStrictNatType = 3;
 
     if ( !IsMapRecordVisible( pRecord, true ) ) {
         return kColorHidden;
@@ -2771,9 +3011,19 @@ uint32_t MngSpots::computeIconColor( const MapSpotRecord *pRecord ) const {
 
     const SpotMap *pSpot = pRecord->pSpot;
     if ( pSpot == nullptr && pRecord->pExtraChallenge == nullptr ) {
-        if ( pRecord->Info.Kind == 4 ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (red when the player
-                                     // cannot be joined)
+        if ( pRecord->Info.Kind == MapSpotRecord::kKindPlayer &&
+             gpCP2PGameService != nullptr ) {
+            const P2PPlayer *pLocalPlayer = gpCP2PGameService->getLocalPlayer();
+            const int32_t localNatType = ( pLocalPlayer != nullptr )
+                                             ? pLocalPlayer->getNatType()
+                                             : kStrictNatType;
+            const edNetGPSTracker::TrackUser *pUser =
+                GetTrackUser( pRecord->ID );
+            if ( pUser != nullptr &&
+                 ( pUser->NatType == kStrictNatType ||
+                   localNatType == kStrictNatType || pUser->GameID == 0u ) ) {
+                return kColorUnjoinable;
+            }
         }
         return kColorWhite;
     }
@@ -2879,7 +3129,33 @@ void MngSpots::pushIconQuads( const MapSpotRecord *pRecord ) {
     const SpotMap *pSpot = pRecord->pSpot;
     if ( pSpot != nullptr && pSpot->Type == kSpotTypeChallenge &&
          ( pSpot->SubType & 0xf ) == 1 ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+        const bool bHasDensity =
+            gpCP2PGameService != nullptr &&
+            ( pRecord->ID < gpCP2PGameService->getSpotDensityNumSpots() ||
+              gpCP2PGameService->getSpotDensityMaxGames() > 0 );
+        if ( bHasDensity ) {
+            const int32_t maxGames =
+                gpCP2PGameService->getSpotDensityMaxGames();
+            const uint8_t popularity =
+                ( maxGames > 0 )
+                    ? static_cast<uint8_t>( static_cast<uint32_t>(
+                          static_cast<float>( GetSpotDensity( pRecord->ID ) ) *
+                          255.0f / static_cast<float>( maxGames ) ) )
+                    : 0u;
+            if ( popularity != 0u && atlas == 1 ) {
+                float logoU0 = 0.0f;
+                float logoU1 = 0.0f;
+                float logoV0 = 0.0f;
+                float logoV1 = 0.0f;
+                MngLogoDisplay::GetIconAtlasUVs(
+                    1, kPopularChallengeLogo, logoU0, logoU1, logoV0, logoV1 );
+                pushIconQuad( screenCorners, color, logoU0, logoU1, logoV0,
+                              logoV1,
+                              ( screenCorners[0].y() - screenCorners[1].y() ) *
+                                  kPopularChallengeLogoOffset );
+            }
+            pushChallengePopularity( pRecord );
+        }
     }
 
     float u0 = 0.0f;
@@ -3325,10 +3601,90 @@ bool MngSpots::isOnMapPage( const MapSpotRecord *pRecord ) const {
     return 0.0f < u && u < 1.0f && 0.0f < v && v < 1.0f;
 }
 
+void MngSpots::refreshPlayerNameTags() {
+    // FUN_007463e0
+    static constexpr uint64_t kNotInFreeRideHashcode = 0x3bd70ba;
+    static constexpr int32_t kMaxNameTags = 16;
+    static constexpr float kAlphaHidden = 100.0f;
+    static constexpr float kAlphaNotInFreeRide = 128.0f;
+    static constexpr float kAlphaInFreeRide = 255.0f;
+
+    if ( pMapPlayer == nullptr ) {
+        return;
+    }
+
+    char clipName[0x20];
+    int32_t numTags = 0;
+    CameraGPS *pCameraGPS = FindGPSCamera();
+    const bool bCloseZoom = pCameraGPS != nullptr &&
+                            ( pCameraGPS->getZoom() == CameraGPS::GZL_Medium ||
+                              pCameraGPS->getZoom() == CameraGPS::GZL_Close );
+    if ( bCloseZoom && IsPlayerFilterActive() ) {
+        const char *pNotInFreeRide =
+            gpDatabase->getStringByHashcode( 0, kNotInFreeRideHashcode );
+        for ( ; numTags < numOnlineRecords; numTags++ ) {
+            const MapSpotRecord &record = onlineRecords[numTags];
+            snprintf( clipName, sizeof( clipName ), "/name%02d", numTags + 1 );
+            FlashClip clip;
+            if ( !pMapPlayer->getClipPlayer( clipName, &clip ) ) {
+                continue;
+            }
+
+            const bool bSelected =
+                pSelectedRecord != nullptr && record.ID == pSelectedRecord->ID;
+            clip.goToLabelAndPlay( bSelected ? "on" : "off", false );
+
+            float x = 0.0f;
+            float y = 0.0f;
+            ProjectToMapMovie( pCameraGPS, record.Position, x, y );
+            clip.setProperty( eFlashProperty::FP_Visible, true );
+            clip.setProperty( eFlashProperty::FP_X, x );
+            clip.setProperty( eFlashProperty::FP_Y, y );
+
+            const edNetGPSTracker::TrackUser *pUser = GetTrackUser( record.ID );
+            if ( pUser == nullptr ) {
+                continue;
+            }
+
+            float alpha = kAlphaHidden;
+            if ( IsMapRecordVisible( &record, false ) ) {
+                alpha = ( pUser->GameID == 0u ) ? kAlphaNotInFreeRide
+                                                : kAlphaInFreeRide;
+            }
+            clip.setProperty( eFlashProperty::FP_Alpha, alpha );
+
+            char variableName[0x40];
+            snprintf( variableName, sizeof( variableName ),
+                      "/name%02d:nameplayer", numTags + 1 );
+            char utf8Name[0x40] = {};
+            char displayName[0x80] = {};
+            pMapPlayer->setVariableValueNonLinked(
+                variableName,
+                GetTrackUserDisplayName( *pUser, pNotInFreeRide, utf8Name,
+                                         displayName ) );
+        }
+        if ( numTags >= kMaxNameTags ) {
+            return;
+        }
+    }
+
+    for ( int32_t i = numTags + 1; i <= kMaxNameTags; i++ ) {
+        snprintf( clipName, sizeof( clipName ), "/name%02d", i );
+        FlashClip clip;
+        if ( pMapPlayer->getClipPlayer( clipName, &clip ) ) {
+            clip.setProperty( eFlashProperty::FP_Visible, false );
+        }
+    }
+}
+
 void MngSpots::updateSelection() {
     // FUN_0074a880
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
-    const bool bOnlineDirty = false;
+    const bool bTrackUsersDirty = gpCP2PGameService != nullptr &&
+                                  gpCP2PGameService->consumeTrackUsersDirty();
+    const uint8_t filterMode = ( ( gMapActiveFilterMode & 0x10 ) != 0 )
+                                   ? gMinimapFilterMode
+                                   : gMapActiveFilterMode;
+    const bool bOnlineDirty = bTrackUsersDirty && filterMode == 4;
 
     if ( records.empty() || visibleRecords.empty() ) {
         return;
@@ -3419,9 +3775,52 @@ void MngSpots::updateSelection() {
 
     numOnlineRecords = 0;
     if ( bIconsEnabled ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+        if ( IsLobbyConnected() ) {
+            const int32_t numPlayers =
+                std::min( GetNumTrackUserRecords(),
+                          static_cast<int32_t>( onlineRecords.size() ) );
+            for ( int32_t i = 0; i < numPlayers; i++ ) {
+                const edNetGPSTracker::TrackUser &user =
+                    gpCP2PGameService->getTrackUser( i );
+                MapSpotRecord *pRecord = &onlineRecords[numOnlineRecords++];
+                pRecord->Position =
+                    Eigen::Vector4f( user.X, user.Y, user.Z, 1.0f );
+                BuildPlayerIconInfo( user, pRecord->Info );
+                pRecord->ID = i;
+                visibleRecords[numVisibleRecords++] = pRecord;
+
+                if ( !isInsideMapRect( pRecord->Position ) ||
+                     !IsMapRecordVisible( pRecord, false ) ) {
+                    continue;
+                }
+
+                const Eigen::Vector4f anchor = computeAnchor();
+                const float deltaX =
+                    fabsf( anchor.x() - pRecord->Position.x() ) * 2.0f;
+                const float deltaZ =
+                    fabsf( anchor.z() - pRecord->Position.z() ) * 2.0f;
+                if ( previousID == pRecord->ID ) {
+                    pSelectedRecord = pRecord;
+                }
+
+                const float distance = deltaZ * deltaZ + deltaX * deltaX;
+                if ( pNearest == nullptr || distance < nearestDistance ) {
+                    pNearest = pRecord;
+                    nearestDistance = distance;
+                }
+            }
+        }
         if ( pSelectedRecord == nullptr ) {
             pSelectedRecord = pNearest;
+        }
+
+        if ( bMapMoving ) {
+            for ( int32_t i = 0; i < numOnlineRecords; i++ ) {
+                if ( IsMapRecordVisible( &onlineRecords[i], false ) &&
+                     onlineRecords[i].ID == previousID ) {
+                    pSelectedRecord = &onlineRecords[i];
+                }
+            }
         }
     }
 

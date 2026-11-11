@@ -43,6 +43,7 @@ public:
     static constexpr uint32_t kNumPUSStorages = 10;
 
 public:
+    inline uint32_t getLastUserMapTick() const { return lastUserMapTick; }
     inline const GetRPCHandlersRequest &getDiscovery() const {
         return discovery;
     }
@@ -58,6 +59,17 @@ public:
     void clear();
     void requestNetConfig( const char *pFileName );
     bool sendUserStatistics( edStore &statistics );
+    bool sendUpdateUser( const uint32_t userID,
+                         const uint32_t teamID,
+                         const char *pGamertag,
+                         const uint8_t natType,
+                         const uint16_t clientType,
+                         const float x,
+                         const float z,
+                         const uint32_t level,
+                         const int32_t carID,
+                         const uint32_t gameID,
+                         const uint32_t locale );
     bool sendSavegameCheck( SavegameRequest &request,
                             const uint32_t userID,
                             const PlayerSaveDescriptor &descriptor );
@@ -94,6 +106,7 @@ public:
 private:
     uint32_t lastDiscoveryTick;      // +0x176c
     GetRPCHandlersRequest discovery; // +0x4db4
+    uint32_t lastUserMapTick;        // +0x72d0
     uint32_t lastSuccessTick;        // +0x72d8
     uint32_t discoveryStartTick;     // DAT_010c4a2c
     std::unique_ptr<edNetResourceORB> pResourceORB;

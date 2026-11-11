@@ -299,8 +299,8 @@ void EntityCinematic::applyForegroundCine() {
     }
 
     if ( gpCP2PGameService != nullptr ) {
-        bFreeRideBool2Before = gpCP2PGameService->FreeRideMgr.bUnknownBool2;
-        gpCP2PGameService->FreeRideMgr.bUnknownBool2 = false;
+        bFreeRideBool2Before = gpCP2PGameService->bNameTagGateCinematic;
+        gpCP2PGameService->bNameTagGateCinematic = false;
     }
 
     if ( gpActiveGM != nullptr ) {
@@ -415,7 +415,7 @@ void EntityCinematic::restoreForegroundCine() {
     }
 
     if ( gpCP2PGameService != nullptr ) {
-        gpCP2PGameService->FreeRideMgr.bUnknownBool2 = bFreeRideBool2Before;
+        gpCP2PGameService->bNameTagGateCinematic = bFreeRideBool2Before;
     }
 
     if ( gpMngShadow != nullptr ) {

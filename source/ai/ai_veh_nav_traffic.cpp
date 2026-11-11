@@ -9,6 +9,7 @@
 #include "ai/ai_veh_locomotion.h"
 #include "ai/ai_vehicle.h"
 #include "ai/gs_ai.h"
+#include "core/ed_store.h"
 #include "core/maths_helper.h"
 #include "core/color.h"
 #include "core/random/bcpl.h"
@@ -791,6 +792,130 @@ bool AiVehNavTraffic::getTarget( Eigen::Vector4f &outDirection,
     outDirection = targetDirection;
     outSpeed = targetSpeed;
     return ( pVehicle != nullptr ) ? pVehicle->getInfos().bValid : false;
+}
+
+static uint8_t PackNibbles( const int32_t low, const int32_t high ) {
+    return uint8_t( ( high << 4 ) | ( low & 0xff ) );
+}
+
+void AiVehNavTraffic::netWrite( edStore &store ) const {
+    // FUN_0093a760
+    static constexpr uint8_t kLaneChangeLockBit = 1;
+    static constexpr uint8_t kMustStopBit = 2;
+    static constexpr uint8_t kPullOverBit = 4;
+    static constexpr uint8_t kBackOvertakingBit = 8;
+
+    netWriteState( store );
+    segFrom.netWrite( store );
+    segTo.netWrite( store );
+    store.writeByte( PackNibbles( curLane, turnLane ) );
+    nextFrom.netWrite( store );
+    nextTo.netWrite( store );
+    store.writeByte( PackNibbles( nextLane, pathEndLane ) );
+    store.writeUShort( ( pJunction != nullptr ) ? uint16_t( pJunction->ID )
+                                                : uint16_t( 0 ) );
+    store.writeByte( PackNibbles( junctionSlotIn, junctionSlotOut ) );
+    pathEnd.netWrite( store );
+    store.writeFloat( obstacleContactTime );
+    store.writeByte( uint8_t( waitReason ) );
+    uint8_t flags = uint8_t( targetLane << 4 );
+    flags |= bLaneChangeLock ? kLaneChangeLockBit : 0;
+    flags |= bMustStopAtJunction ? kMustStopBit : 0;
+    flags |= bBackOvertaking ? kBackOvertakingBit : 0;
+    flags |= bPullOver ? kPullOverBit : 0;
+    store.writeByte( flags );
+    store.writeByte( uint8_t( junctionTurnType ) );
+    store.writeFloat( followSpeed );
+    store.writeFloat( speedCoef );
+    path.netWriteSpans( store );
+    store.writeFloat( targetDirection.x() );
+    store.writeFloat( targetDirection.y() );
+    store.writeFloat( targetDirection.z() );
+    store.writeFloat( targetSpeed );
+    store.writeFloat( speedDistribCoef );
+    store.writeFloat( secDistCoef );
+    store.writeFloat( lateralOffsetCoefs[0] );
+    store.writeFloat( lateralOffsetCoefs[1] );
+    store.writeByte( uint8_t( stop.State ) );
+    if ( stop.State != 0 ) {
+        store.writeFloat( stop.InitialDistance );
+        store.writeFloat( stop.RemainingDistance );
+        store.writeFloat( stop.BrakingDistance );
+    }
+    if ( bBackOvertaking ) {
+        store.writeFloat( backOvertakeStart.x() );
+        store.writeFloat( backOvertakeStart.y() );
+        store.writeFloat( backOvertakeStart.z() );
+        store.writeFloat( backOvertakeTime );
+        store.writeFloat( backOvertakeDistance );
+        store.writeFloat( backOvertakePassDistance );
+    }
+    if ( bPullOver ) {
+        store.writeFloat( pullOverDecisionTime );
+    }
+}
+
+void AiVehNavTraffic::netRead( edStore &store ) {
+    // FUN_0093ed60
+    reset( true );
+    netReadState( store );
+    segFrom.netRead( store );
+    segTo.netRead( store );
+    uint8_t packed = store.readByte();
+    curLane = packed & 0xf;
+    turnLane = packed >> 4;
+    nextFrom.netRead( store );
+    nextTo.netRead( store );
+    packed = store.readByte();
+    nextLane = packed & 0xf;
+    pathEndLane = packed >> 4;
+    const uint16_t junctionID = store.readUShort();
+    pJunction = ( junctionID != 0 )
+                    ? gpAI->getRoadMap().getJunction( junctionID )
+                    : nullptr;
+    packed = store.readByte();
+    junctionSlotIn = packed & 0xf;
+    junctionSlotOut = packed >> 4;
+    pathEnd.netRead( store );
+    obstacleContactTime = store.readFloat();
+    waitReason = store.readByte();
+    const uint8_t flags = store.readByte();
+    bLaneChangeLock = ( flags & 1 ) != 0;
+    bMustStopAtJunction = ( ( flags >> 1 ) & 1 ) != 0;
+    bPullOver = ( ( flags >> 2 ) & 1 ) != 0;
+    bBackOvertaking = ( ( flags >> 3 ) & 1 ) != 0;
+    targetLane = flags >> 4;
+    junctionTurnType = store.readByte();
+    followSpeed = store.readFloat();
+    speedCoef = store.readFloat();
+    path.netReadSpans( store );
+    targetDirection.x() = store.readFloat();
+    targetDirection.y() = store.readFloat();
+    targetDirection.z() = store.readFloat();
+    targetDirection.w() = 0.0f;
+    targetSpeed = store.readFloat();
+    speedDistribCoef = store.readFloat();
+    secDistCoef = store.readFloat();
+    lateralOffsetCoefs[0] = store.readFloat();
+    lateralOffsetCoefs[1] = store.readFloat();
+    stop.State = store.readByte();
+    if ( stop.State != 0 ) {
+        stop.InitialDistance = store.readFloat();
+        stop.RemainingDistance = store.readFloat();
+        stop.BrakingDistance = store.readFloat();
+    }
+    if ( bBackOvertaking ) {
+        backOvertakeStart.x() = store.readFloat();
+        backOvertakeStart.y() = store.readFloat();
+        backOvertakeStart.z() = store.readFloat();
+        backOvertakeStart.w() = 1.0f;
+        backOvertakeTime = store.readFloat();
+        backOvertakeDistance = store.readFloat();
+        backOvertakePassDistance = store.readFloat();
+    }
+    if ( bPullOver ) {
+        pullOverDecisionTime = store.readFloat();
+    }
 }
 
 void AiVehNavTraffic::getHeightAndTwist( float &outHeight,

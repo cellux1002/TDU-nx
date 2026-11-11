@@ -55,7 +55,7 @@ CarState::CarState()
       pPassenger( nullptr ),
       pCargo( nullptr ),
       field_0x39cc( nullptr ),
-      field_0x39d4( nullptr ),
+      pP2POwner( nullptr ),
       field_0x39d8( nullptr ),
       aiLockFlags( 0 ),
       collisionCallbacks{},
@@ -163,7 +163,7 @@ void CarState::reset() {
     pVehicleSound = nullptr;
     field_0x39cc = nullptr;
     field_0x39fc = nullptr;
-    field_0x39d4 = nullptr;
+    pP2POwner = nullptr;
     aiLockFlags = 0;
 
     name = "UNKNOWN";

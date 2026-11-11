@@ -168,6 +168,8 @@ static constexpr float kSimuTireBlock[15] = { 5.0f, 5.0f, 0.5f, 0.1f, 1.5f,
                                               0.8f, 1.0f, 0.8f, 0.1f, 0.0f,
                                               0.0f, 0.0f, 1.0f, 1.0f, 1.0f };
 
+static thread_local const PhysicsVehicle *tpDrivingControlVehicle = nullptr;
+
 bool IsSimuVehicle( const bool bIsAI, const bool bIsNetwork ) {
     // FUN_008345e0 (inlined)
     return gbSimuModeEnabled && !bIsAI && !bIsNetwork;
@@ -787,6 +789,7 @@ bool PhysicsVehicle::create( JPH::PhysicsSystem *pSystem,
     bVirtual = false;
     bWheelsActive = true;
     virtualSpeed = 0.0f;
+    bNetInterpolated = false;
     bKeyframed = false;
     bForceKeyframeMatrix = false;
     keyframeMatrix = Matrix4x4f_t::Identity();
@@ -1583,11 +1586,7 @@ void PhysicsVehicle::resetAutomaticGearbox() {
 
 void PhysicsVehicle::applyDrivingOptions( const DrivingOptions &options ) {
     // FUN_00897790 (inlined)
-    vehicle.GearBox.bAutomatic = options.bAutomatic;
-    vehicle.GearBox.ShiftState = 1;
-    vehicle.GearBox.ShiftTimer = 0.0f;
-    vehicle.Clutch.Engagement = 1.0f;
-    vehicle.Clutch.State = 0;
+    setGearboxMode( options.bAutomatic );
 
     steerSensitivity = options.Sensitivity;
     steerAssistBlend = options.Linearity;
@@ -1596,6 +1595,15 @@ void PhysicsVehicle::applyDrivingOptions( const DrivingOptions &options ) {
     setDrivingHelpLevel( options.DrivingHelpLevel ); // @0x0089780b
     bHShifterEnabled = options.bHShifter;
     bManualClutch = options.bManualClutch;
+}
+
+void PhysicsVehicle::setGearboxMode( bool bAutomatic ) {
+    // FUN_0043bfc0
+    vehicle.GearBox.bAutomatic = bAutomatic;
+    vehicle.GearBox.ShiftState = 1;
+    vehicle.GearBox.ShiftTimer = 0.0f;
+    vehicle.Clutch.Engagement = 1.0f;
+    vehicle.Clutch.State = 0;
 }
 
 void PhysicsVehicle::applyAIDrivingOptions() {
@@ -3526,10 +3534,12 @@ void PhysicsVehicle::updateGripModulation( float chassisSpeed ) {
 
 void PhysicsVehicle::forwardDrivingInput( const float deltaTime ) {
     // FUN_0081c7b0 (inlined)
+    OTDU_UNIMPLEMENTED; // TODO: ONLINE
     bGearUpRequest = bPendingGearUpRequest;
     bGearDownRequest = bPendingGearDownRequest;
     bPendingGearUpRequest = false;
     bPendingGearDownRequest = false;
+    tpDrivingControlVehicle = this;
     if ( pDrivingControl != nullptr && !gReplay.isPlayingBack() ) {
         pDrivingControl->forwardInput( *this, deltaTime,
                                        drivingControlArgument );
@@ -3538,6 +3548,7 @@ void PhysicsVehicle::forwardDrivingInput( const float deltaTime ) {
         pSecondaryDrivingControl->forwardInput(
             *this, deltaTime, secondaryDrivingControlArgument );
     }
+    tpDrivingControlVehicle = nullptr;
 }
 
 void PhysicsVehicle::updateReplayDriving() {
@@ -3581,6 +3592,8 @@ void PhysicsVehicle::OnStep(
             forwardDrivingInput( dt );
             updateReplayDriving();
             stepVirtual( dt );
+        } else if ( bIsNetwork ) {
+            forwardDrivingInput( dt );
         }
         return;
     }
@@ -3979,6 +3992,12 @@ void PhysicsVehicle::resumeSimulation() {
 void PhysicsVehicle::setChassisPose( const JPH::RMat44 &world,
                                      const bool bActivate ) {
     // FUN_00455090 (mode 2)
+    if ( tpDrivingControlVehicle == this ) {
+        deferredChassisPose = world;
+        bDeferredChassisPose = true;
+        bDeferredChassisPoseActivate = bActivate;
+        return;
+    }
     gpPhysics->moveVehicleParts( *this, world, bActivate );
     pPhysicsSystem->GetBodyInterface().SetPositionAndRotation(
         pChassisBody->GetID(), world.GetTranslation(),
@@ -4115,9 +4134,33 @@ float PhysicsVehicle::getCameraDomeHeight(
 
 void PhysicsVehicle::requestPhantomMode( uint8_t mode, float duration ) {
     // FUN_00828780
+    if ( tpDrivingControlVehicle != nullptr ) {
+        phantomRequest = mode;
+        phantomRequestDuration = duration;
+        return;
+    }
     PhysicsLock lock;
     phantomRequest = mode;
     phantomRequestDuration = duration;
+}
+
+void PhysicsVehicle::applyPostponedRequests() {
+    // FUN_0083fcb0
+    if ( bPostponedMatrix ) {
+        OTDU_UNIMPLEMENTED; // TODO: PHYSICS
+        setPostponedMatrix( postponedMatrix );
+        bPostponedMatrix = false;
+    }
+    if ( bPostponedVelocity ) {
+        setVelocity( postponedLinearVelocity,
+                     bPostponedAngularVelocity ? &postponedAngularVelocity
+                                               : nullptr,
+                     bPostponedVelocitySync, postponedVelocityGear );
+        bPostponedAngularVelocity = false;
+        bPostponedVelocity = false;
+        bPostponedVelocitySync = false;
+        postponedVelocityGear = 0;
+    }
 }
 
 void PhysicsVehicle::applyPhantomRequest() {
@@ -4740,6 +4783,11 @@ void PhysicsVehicle::tick( float deltaTime ) {
         return;
     }
 
+    if ( bDeferredChassisPose ) {
+        bDeferredChassisPose = false;
+        setChassisPose( deferredChassisPose, bDeferredChassisPoseActivate );
+    }
+    applyPostponedRequests();
     // FUN_0083fcb0 @0x0083fdb6
     if ( postponedPause == 1 ) {
         pauseSimulation();
@@ -4829,9 +4877,14 @@ Matrix4x4f_t PhysicsVehicle::getChassisShiftedMatrix() const {
     if ( pPhysicsSystem == nullptr || pChassisBody == nullptr ) {
         return m;
     }
-    const JPH::RMat44 world =
-        pPhysicsSystem->GetBodyInterface().GetWorldTransform(
+    JPH::RMat44 world;
+    if ( tpDrivingControlVehicle == this ) {
+        world = bDeferredChassisPose ? deferredChassisPose
+                                     : pChassisBody->GetWorldTransform();
+    } else {
+        world = pPhysicsSystem->GetBodyInterface().GetWorldTransform(
             pChassisBody->GetID() );
+    }
     for ( int c = 0; c < 4; ++c ) {
         const JPH::Vec3 col = world.GetColumn3( c );
         m( c, 0 ) = col.GetX();
@@ -4949,7 +5002,9 @@ void PhysicsVehicle::publishStepPose( const bool bReplayStep ) {
             replay.BlendStart = 0.0f;
             replay.Period = 0.0f;
         }
-        replay.SourceMatrix = physicsMatrix;
+        if ( !bNetInterpolated ) {
+            replay.SourceMatrix = physicsMatrix;
+        }
     }
 
     displayMatrix = computeDisplayMatrix( replay.SourceMatrix );
@@ -4996,10 +5051,15 @@ void PhysicsVehicle::latchRenderInterpolation() {
     }
 }
 
+void PhysicsVehicle::setNetDisplaySourceMatrix( const Matrix4x4f_t &matrix ) {
+    replayPlayback.SourceMatrix = matrix;
+    displayMatrix = computeDisplayMatrix( matrix );
+}
+
 PhysicsVehicle::RenderPose
 PhysicsVehicle::getInterpolatedRenderPose( float alpha ) const {
     RenderPose pose = captureRenderPose();
-    if ( alpha >= 1.0f ) {
+    if ( alpha >= 1.0f || bNetInterpolated ) {
         return pose;
     }
 
@@ -5345,8 +5405,9 @@ void PhysicsVehicle::updateKeyframedWheels( float deltaTime ) {
 static void SetBodyVelocity( JPH::BodyInterface &bi,
                              JPH::Body &body,
                              const JPH::Vec3 &linearVelocity,
-                             const JPH::Vec3 *pAngularVelocity ) {
-    if ( !bi.IsAdded( body.GetID() ) ) {
+                             const JPH::Vec3 *pAngularVelocity,
+                             const bool bDirect ) {
+    if ( bDirect || !bi.IsAdded( body.GetID() ) ) {
         if ( body.IsDynamic() ) {
             body.SetLinearVelocityClamped( linearVelocity );
             if ( pAngularVelocity != nullptr ) {
@@ -5364,17 +5425,33 @@ static void SetBodyVelocity( JPH::BodyInterface &bi,
 void PhysicsVehicle::setVelocity( const Eigen::Vector3f &linearVelocity,
                                   bool bSyncPowertrain,
                                   int32_t preferredGear ) {
+    setVelocity( linearVelocity, nullptr, bSyncPowertrain, preferredGear );
+}
+
+void PhysicsVehicle::setVelocity( const Eigen::Vector3f &linearVelocity,
+                                  const Eigen::Vector3f *pAngularVelocity,
+                                  bool bSyncPowertrain,
+                                  int32_t preferredGear ) {
     // FUN_0082dd60
     if ( pPhysicsSystem == nullptr || pChassisBody == nullptr ) {
         return;
     }
 
     JPH::BodyInterface &bi = pPhysicsSystem->GetBodyInterface();
+    const bool bDirect = tpDrivingControlVehicle == this;
     const JPH::Vec3 velocity( linearVelocity.x(), linearVelocity.y(),
                               linearVelocity.z() );
-    SetBodyVelocity( bi, *pChassisBody, velocity, nullptr );
+    JPH::Vec3 angularVelocity = JPH::Vec3::sZero();
+    if ( pAngularVelocity != nullptr ) {
+        angularVelocity =
+            JPH::Vec3( pAngularVelocity->x(), pAngularVelocity->y(),
+                       pAngularVelocity->z() );
+    }
+    const JPH::Vec3 *pAngular =
+        ( pAngularVelocity != nullptr ) ? &angularVelocity : nullptr;
+    SetBodyVelocity( bi, *pChassisBody, velocity, pAngular, bDirect );
     for ( const AttachedPart &part : attachedParts ) {
-        SetBodyVelocity( bi, *part.pBody, velocity, nullptr );
+        SetBodyVelocity( bi, *part.pBody, velocity, nullptr, bDirect );
     }
 
     const Matrix4x4f_t chassis = getChassisShiftedMatrix();
@@ -5694,8 +5771,11 @@ Eigen::Vector4f PhysicsVehicle::getChassisVelocity() const {
     if ( pPhysicsSystem == nullptr || pChassisBody == nullptr ) {
         return Eigen::Vector4f::Zero();
     }
-    const JPH::Vec3 v = pPhysicsSystem->GetBodyInterface().GetLinearVelocity(
-        pChassisBody->GetID() );
+    const JPH::Vec3 v =
+        ( tpDrivingControlVehicle == this )
+            ? pChassisBody->GetLinearVelocity()
+            : pPhysicsSystem->GetBodyInterface().GetLinearVelocity(
+                  pChassisBody->GetID() );
     return Eigen::Vector4f( v.GetX(), v.GetY(), v.GetZ(), 0.0f );
 }
 
@@ -5703,8 +5783,11 @@ Eigen::Vector4f PhysicsVehicle::getChassisAngularVelocity() const {
     if ( pPhysicsSystem == nullptr || pChassisBody == nullptr ) {
         return Eigen::Vector4f::Zero();
     }
-    const JPH::Vec3 v = pPhysicsSystem->GetBodyInterface().GetAngularVelocity(
-        pChassisBody->GetID() );
+    const JPH::Vec3 v =
+        ( tpDrivingControlVehicle == this )
+            ? pChassisBody->GetAngularVelocity()
+            : pPhysicsSystem->GetBodyInterface().GetAngularVelocity(
+                  pChassisBody->GetID() );
     return Eigen::Vector4f( v.GetX(), v.GetY(), v.GetZ(), 0.0f );
 }
 
@@ -5766,12 +5849,12 @@ void PhysicsVehicle::setReplayBodyVelocities(
     if ( bi.IsAdded( pChassisBody->GetID() ) ) {
         bi.ActivateBody( pChassisBody->GetID() );
     }
-    SetBodyVelocity( bi, *pChassisBody, linear, &angular );
+    SetBodyVelocity( bi, *pChassisBody, linear, &angular, false );
     for ( const AttachedPart &part : attachedParts ) {
         if ( bi.IsAdded( part.pBody->GetID() ) ) {
             bi.ActivateBody( part.pBody->GetID() );
         }
-        SetBodyVelocity( bi, *part.pBody, linear, nullptr );
+        SetBodyVelocity( bi, *part.pBody, linear, nullptr, false );
     }
 }
 

@@ -24,6 +24,14 @@
 #include "player_data/gs_playerdata.h"
 #include "player_data/player_data_interface.h"
 #include "player_data/saved_garage.h"
+#include "config/gs_config.h"
+#include "flash/implementation/flash_player.h"
+#include "flash/implementation/flash_sprite.h"
+#include "game/mng_gps.h"
+#include "game/mng_hud.h"
+#include "game/mng_ingame_menu.h"
+#include "online/p2p_game_service.h"
+#include "tdu_instance.h"
 
 // DAT_00f97070
 static const char *gpSpotDisplayTypeNames[PlayerGameMech::SDT_Count] = {
@@ -187,6 +195,8 @@ void GetExtraChallengeDisplayIndices( const Entity *pEntity,
     }
 }
 
+static constexpr float kLogginInRetryDelay = 5.0f; // DAT_00f41750
+
 PlayerGameMech::PlayerGameMech()
     : GameMechanism( 4, 0xc0c3 ),
       currentActivityHashcode( 0ull ),
@@ -197,12 +207,114 @@ PlayerGameMech::PlayerGameMech()
       pCurrentExtraChallenge( nullptr ),
       spawnFrame( Matrix4x4f_t::Identity() ),
       loadingMapStartTime( 0.0f ),
-      botsReenableCountdown( -1 ) {
+      botsReenableCountdown( -1 ),
+      bReconnectRequested( false ),
+      bOnlineSession( false ),
+      retryTime( 0.0f ),
+      bPendingGameIDQuery( false ) {
     // FUN_00737730
     OTDU_UNIMPLEMENTED; // TODO: GameLogic
+    gpCP2PGameService->setSessionListener( this );
 }
 
-PlayerGameMech::~PlayerGameMech() {}
+PlayerGameMech::~PlayerGameMech() {
+    // OpenTDU: never leave a dangling listener when terminate() was skipped
+    if ( gpCP2PGameService != nullptr &&
+         gpCP2PGameService->getSessionListener() == this ) {
+        gpCP2PGameService->setSessionListener( nullptr );
+    }
+}
+
+void PlayerGameMech::onPlayerJoined( const int32_t playerIndex ) {
+    // FUN_00737850
+    if ( gpMngGPS != nullptr ) {
+        const int32_t numPlayers = gpCP2PGameService->getSessionPlayerCount();
+        FlashPlayer *pHudPlayer = gpMngHud->getHudPlayer();
+        if ( pHudPlayer != nullptr ) {
+            gpMngGPS->setCachedSessionPlayerCount( numPlayers );
+            pHudPlayer->setVariableValue( "/:nb_FRplayers", numPlayers );
+            FlashClip clip;
+            if ( pHudPlayer->getClipPlayer(
+                     "/HUD/minimap/gps_track/nb_players/in_out", &clip ) ) {
+                clip.goToLabelAndPlay( "in", false );
+            }
+        }
+    }
+    if ( gpCP2PGameService->getLocalPlayerIndex() == playerIndex ) {
+        return;
+    }
+
+    gpAI->onRemotePlayerJoined();
+    P2PPlayer *pPlayer = gpCP2PGameService->getPlayer( playerIndex );
+    CarState *pCar = ( pPlayer != nullptr ) ? pPlayer->getCarState() : nullptr;
+    PhysicsVehicle *pPhysics =
+        ( pCar != nullptr ) ? pCar->getPhysicsVehicle() : nullptr;
+    if ( pPhysics != nullptr ) {
+        PhysicsLock lock;
+        pPhysics->setPostponedPause( 1 );
+    }
+    if ( gpMngInGameMenu != nullptr &&
+         gpMngInGameMenu->getOpenedMenu() == IGM_Players ) {
+        gpMngInGameMenu->close();
+    }
+}
+
+void PlayerGameMech::onPlayerRemoving( const int32_t ) {
+    // FUN_00737800
+    if ( gpMngInGameMenu != nullptr &&
+         gpMngInGameMenu->getOpenedMenu() == IGM_Players ) {
+        gpMngInGameMenu->close();
+    }
+    if ( gpMngGPS != nullptr &&
+         gpCP2PGameService->getGameState() != CP2PGameService::GS_None ) {
+        gpMngGPS->onPlayerLeft( gpCP2PGameService->getSessionPlayerCount() - 1,
+                                -1 );
+    }
+}
+
+void PlayerGameMech::onPlayerRemoved( const int32_t ) {
+    // FUN_00737530
+}
+
+void PlayerGameMech::onSessionCreateOrJoin( const int32_t kind ) {
+    // FUN_00737670
+    switch ( kind ) {
+    case 0:
+        stateChange( MS_FR_LogginIn_Retrying );
+        return;
+    case 1:
+    case 2: {
+        FlashPlayer *pHudPlayer = gpMngHud->getHudPlayer();
+        if ( pHudPlayer == nullptr ) {
+            return;
+        }
+        pHudPlayer->showFrame( "connected", "/HUD/minimap/gps", true );
+        pHudPlayer = gpMngHud->getHudPlayer();
+        if ( pHudPlayer != nullptr ) {
+            pHudPlayer->spriteExists( "/HUD/minimap/gps" );
+        }
+        if ( kind == 2 ) {
+            retryTime = gpTimer->GameTotalTime + kLogginInRetryDelay;
+        }
+        return;
+    }
+    default:
+        return;
+    }
+}
+
+void PlayerGameMech::onSessionLost( const uint32_t, const int32_t ) {
+    // FUN_00737550
+    stateChange( MS_FR_LogginIn_Retrying );
+}
+
+void PlayerGameMech::onPlayerState( const int32_t ) {
+    // FUN_00737540
+}
+
+void PlayerGameMech::onBecameGameMaster() {
+    // FUN_0063f2b0
+}
 
 void PlayerGameMech::clearCurrentActivity() {
     // FUN_00738220 (inlined)
@@ -281,6 +393,39 @@ bool PlayerGameMech::onMessage( Entity *pSender,
 
 static constexpr int32_t kBotsReenableDelay = 210;
 
+void ActivateFreeRideOnline() {
+    // FUN_00737ca0
+    if ( !gpPlayerData->getOnlineOp( 0 ) ) {
+        return;
+    }
+    gpCP2PGameService->setCorrectionMode(
+        gNetworkTimings[gActiveNetworkTimings].CorrectionActive );
+    gpCP2PGameService->FreeRideMgr.activate();
+
+    FlashPlayer *pHudPlayer =
+        ( gpMngHud != nullptr ) ? gpMngHud->getHudPlayer() : nullptr;
+    if ( gpMngGPS == nullptr || pHudPlayer == nullptr ) {
+        return;
+    }
+    gpMngGPS->setCachedSessionPlayerCount( 1 );
+    pHudPlayer->setVariableValue( "/:nb_FRplayers", 1 );
+    FlashClip clip;
+    if ( pHudPlayer->getClipPlayer( "/HUD/minimap/gps_track/nb_players/in_out",
+                                    &clip ) ) {
+        clip.goToLabelAndPlay( "in", false );
+    }
+}
+
+static void ShowFreeRideConnectHud() {
+    // FUN_00737630
+    FlashPlayer *pHudPlayer = gpMngHud->getHudPlayer();
+    if ( gpCP2PGameService->FreeRideMgr.getFreeRideState() ==
+             CP2PFreeRideMgr::FRS_InitialQuery &&
+         pHudPlayer != nullptr ) {
+        pHudPlayer->showFrame( "connect", "/HUD/minimap/gps", true );
+    }
+}
+
 bool PlayerGameMech::stateProcess( const int32_t state,
                                    const float deltaTime,
                                    const eStateProcess process ) {
@@ -305,9 +450,31 @@ bool PlayerGameMech::stateProcess( const int32_t state,
     case MS_FR_Playing:
         return processPlaying( process );
     case MS_FR_LogginIn:
+        if ( process == SP_Init ) {
+            ActivateFreeRideOnline();
+            return true;
+        }
+        if ( process == SP_Update ) {
+            ShowFreeRideConnectHud();
+            return true;
+        }
+        return false;
     case MS_FR_LogginIn_Retrying:
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
-        return process == SP_Init || process == SP_Update;
+        if ( process == SP_Init ) {
+            retryTime = gpTimer->GameTotalTime + kLogginInRetryDelay;
+            return true;
+        }
+        if ( process == SP_Update ) {
+            ShowFreeRideConnectHud();
+            if ( retryTime < gpTimer->GameTotalTime ) {
+                OTDU_LOG_DEBUG( "MS_FR_LogginIn_Retrying ...retrying\n" );
+                gpCP2PGameService->setGameState( CP2PGameService::GS_Ready );
+                stateChange( MS_FR_LogginIn );
+                bOnlineSession = true;
+            }
+            return true;
+        }
+        return false;
     default:
         return false;
     }
@@ -379,12 +546,44 @@ bool PlayerGameMech::processPlaying( const eStateProcess process ) {
     switch ( process ) {
     case SP_Init:
         botsReenableCountdown = kBotsReenableDelay;
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+        bPendingGameIDQuery = false;
+        gpCP2PGameService->setPendingJoinGameID( 0ull );
+        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_008774f0(OnlineServices,
+                                 // 7, 1, &userID) pending-join query; true
+                                 // sets bPendingGameIDQuery)
         return true;
-    case SP_Update:
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+    case SP_Update: {
+        if ( bPendingGameIDQuery ) {
+            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (GSOnline +0xa208 vtbl
+                                     // +0xc / +0x8 answer -> pending join
+                                     // game ID)
+        }
+        bool bWantSession = bReconnectRequested;
+        bReconnectRequested = false;
+        if ( gpPlayerData->isOnline() && gpConfig->bAutoConnectFreeride &&
+             !gpScenaric->isDemoModeActive() &&
+             gpTestDriveInstance->getActiveGameMode() == GM_FreeRide &&
+             gpActiveGM != nullptr &&
+             static_cast<GMFreeride *>( gpActiveGM )->isIntroCineDone() ) {
+            bWantSession = true;
+        }
+        if ( !bPendingGameIDQuery && bWantSession &&
+             !gpScenaric->getIntroTutorial().isActive() ) {
+            if ( gpCP2PGameService->getSessionMode() ==
+                 CP2PGameService::SM_None ) {
+                bOnlineSession = true;
+                gpCP2PGameService->setSpectatedPlayerIndex( -1 );
+                stateChange( MS_FR_LogginIn );
+            } else {
+                bOnlineSession = false;
+                gpCP2PGameService->changeSessionMode(
+                    CP2PGameService::SM_None );
+            }
+        }
         gpAI->setDisableCops( false );
+        gpAI->setOnlineSession( bOnlineSession );
         return true;
+    }
     default:
         return false;
     }
@@ -399,7 +598,8 @@ bool PlayerGameMech::terminate() {
         pDriverAvatar->removeInstanceReference();
     }
     OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (spectator reset, free ride
-                             // session scan, unregister the P2P listener)
+                             // session scan)
+    gpCP2PGameService->setSessionListener( nullptr );
     gpCamera->setMouseCam( true );
     return GameMechanism::terminate();
 }

@@ -9,6 +9,7 @@ public:
     }
 
     inline void setSeed( uint32_t seed ) { state = seed; }
+    inline uint32_t getSeed() const { return state; }
 
 private:
     uint32_t state = 0u;

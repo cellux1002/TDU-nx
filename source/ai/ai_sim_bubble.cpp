@@ -10,7 +10,9 @@
 #include "core/cubic_bezier.h"
 #include "core/maths_helper.h"
 #include "database/gs_database.h"
+#include "game/game_object.h"
 #include "gs_timer.h"
+#include "online/p2p_game_service.h"
 #include "game/scenaric/gs_scenaric.h"
 #include "game/vehicle/car_state.h"
 #include "game/vehicle/gs_car_state.h"
@@ -452,9 +454,14 @@ void AiSimBubble::updateTrafficVisibility( const float deltaTime,
         pPool->getList( AiPool::AVL_FirstLocomotion + 0 );
     numTraffic = trafficList.Count;
     float numReallyVisible = 0.0f;
+    P2PPlayer *pLocalPlayer = gpCP2PGameService->getLocalPlayer();
     for ( AiVehicle *pVehicle : trafficList ) {
-        pVehicle->getInfos().Visibility =
-            computeVisibility( pVehicle, totalTime );
+        const float visibility = computeVisibility( pVehicle, totalTime );
+        pVehicle->getInfos().Visibility = visibility;
+        if ( pLocalPlayer != nullptr && pVehicle->getCarState() != nullptr ) {
+            pLocalPlayer->getCar().setDistantCarVisibility(
+                int32_t( pVehicle->getCarState()->getNetID() ), visibility );
+        }
         if ( bOcclusionRaycasts ) {
             const bool bVisible = isVisibleFromCamera( pVehicle );
             pVehicle->getInfos().bVisible = bVisible;
@@ -476,7 +483,23 @@ void AiSimBubble::updateTrafficVisibility( const float deltaTime,
                                  : 0.0f,
                              totalTime );
     }
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: online zone update (FUN_00917d90)
+    sendVisibility( totalTime );
+}
+
+bool AiSimBubble::sendVisibility( const float totalTime ) {
+    // FUN_00917d90
+    P2PPlayer *pLocalPlayer = gpCP2PGameService->getLocalPlayer();
+    if ( pLocalPlayer == nullptr ||
+         !( totalTime - lastOnlineUpdateTime > gAIConfig.NetSendPeriod ) ) {
+        return false;
+    }
+    edStore &message = gGameObjectDico.beginNetMessage();
+    message.writeInteger( int32_t( GameObjectDico::kGroupActionNetID ) );
+    message.writeByte( GameObjectDico::NA_Visibility );
+    pLocalPlayer->getCar().writeDistantCarVisibility( message );
+    gGameObjectDico.sendNetMessage( nullptr );
+    lastOnlineUpdateTime = totalTime;
+    return true;
 }
 
 void AiSimBubble::updateOtherVisibility( const float totalTime ) {
@@ -601,7 +624,24 @@ float AiSimBubble::addCandidate( const AiRoadIt &source,
 
     Eigen::Vector4f worldPos = EvaluateCurve( curve, absT );
     worldPos.w() = 1.0f;
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: online
+    CP2PGameService *pService = gpCP2PGameService;
+    P2PPlayer *pLocalPlayer = pService->getLocalPlayer();
+    if ( pLocalPlayer != nullptr ) {
+        const float radiusSq = radius * radius;
+        for ( int32_t i = 0; i < pService->getMaxPlayers(); i++ ) {
+            P2PPlayer *pPlayer = pService->getPlayer( i );
+            if ( pPlayer == nullptr || !pPlayer->isActive() ||
+                 pPlayer == pLocalPlayer ||
+                 pPlayer->getCarState() == nullptr ) {
+                continue;
+            }
+            const Eigen::Vector4f carPosition =
+                pPlayer->getCarState()->getWorldMatrix().row( 3 ).transpose();
+            if ( radiusSq > ( carPosition - worldPos ).squaredNorm() ) {
+                return 0.0f;
+            }
+        }
+    }
     for ( const Candidate &other : candidates ) {
         if ( other.It.pRoad->ID == it.pRoad->ID && other.It.bWay == bWay &&
              ( other.WorldPos - worldPos ).squaredNorm() <
@@ -744,8 +784,26 @@ AiVehicle *AiSimBubble::pickLeastVisible() const {
              !pVehicle->isRemovable() ) {
             continue;
         }
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: online
-        const float score = pVehicle->getInfos().Visibility;
+        float otherVisibility = 0.0f;
+        CP2PGameService *pService = gpCP2PGameService;
+        int32_t numOthers = 0;
+        for ( int32_t i = 0; i < pService->getMaxPlayers(); i++ ) {
+            P2PPlayer *pPlayer = pService->getPlayer( i );
+            float visibility = 0.0f;
+            if ( pPlayer == nullptr || !pPlayer->isActive() ||
+                 pPlayer->isLocal() ||
+                 !pPlayer->getCar().getDistantCarVisibility(
+                     int32_t( pVehicle->getCarState()->getNetID() ),
+                     visibility ) ) {
+                continue;
+            }
+            otherVisibility += visibility;
+            numOthers++;
+        }
+        if ( numOthers > 0 ) {
+            otherVisibility /= static_cast<float>( numOthers );
+        }
+        const float score = pVehicle->getInfos().Visibility + otherVisibility;
         if ( score < bestScore ) {
             bestScore = score;
             pBest = pVehicle;
@@ -777,8 +835,7 @@ void AiSimBubble::spawnCops( const float totalTime ) {
     static constexpr const char *kCullReason =
         "least visible traffic, need cop";
 
-    static constexpr bool bOnlineSession = false;
-    if ( bOnlineSession ) {
+    if ( gpAI->isOnlineSession() ) {
         return;
     }
 
@@ -957,7 +1014,16 @@ void AiSimBubble::spawnTraffic( const float totalTime ) {
         return;
     }
 
-    OTDU_UNIMPLEMENTED; // TODO: online spawn credits
+    const bool bInSession =
+        gpCP2PGameService != nullptr && gpCP2PGameService->isInSession();
+    if ( onlineSpawnCredits == 0 && bInSession ) {
+        return;
+    }
+    AiCopMng &copManager = gpAI->getCopManager();
+    if ( ( copManager.needsPoliceDam() || copManager.needsMoreChasers() ) &&
+         maxVehicles > 0 ) {
+        maxVehicles--;
+    }
 
     if ( numWithTemplate >= maxVehicles ) {
         return;
@@ -992,7 +1058,9 @@ void AiSimBubble::spawnTraffic( const float totalTime ) {
     if ( !bPicked && !pickCandidate( it, false ) ) {
         return;
     }
-    pPool->spawnTrafficOnRoad( it, bPolice );
+    if ( pPool->spawnTrafficOnRoad( it, bPolice ) && bInSession ) {
+        onlineSpawnCredits--;
+    }
 }
 
 bool AiSimBubble::pickBotCandidate( AiRoadIt &outIt,

@@ -13,6 +13,8 @@ set( OTDU_NET_SHARED_SRC "${OTDU_SRC_FOLDER}/core/arg_parser.cpp"
                          "${OTDU_SRC_FOLDER}/online/net/ed_net_netbuffer.cpp"
                          "${OTDU_SRC_FOLDER}/online/net/ed_net_resource_orb.cpp"
                          "${OTDU_SRC_FOLDER}/online/net/ed_net_config.cpp"
+                         "${OTDU_SRC_FOLDER}/online/net/ed_net_session_master.cpp"
+                         "${OTDU_SRC_FOLDER}/online/net/ed_net_gps_tracker.cpp"
                          "${OTDU_SRC_FOLDER}/core/markup.cpp"
                          "${OTDU_SRC_FOLDER}/core/hash/sha256.cpp" )
 
@@ -34,7 +36,11 @@ set( OTDU_SERVER_SRC "${OTDU_SERVER_FOLDER}/entry_point.cpp"
                      "${OTDU_SERVER_FOLDER}/rpc/database_requests.cpp"
                      "${OTDU_SERVER_FOLDER}/rpc/database_requests.h"
                      "${OTDU_SERVER_FOLDER}/rpc/resource_orb_requests.cpp"
-                     "${OTDU_SERVER_FOLDER}/rpc/resource_orb_requests.h" )
+                     "${OTDU_SERVER_FOLDER}/rpc/resource_orb_requests.h"
+                     "${OTDU_SERVER_FOLDER}/rpc/session_master_requests.cpp"
+                     "${OTDU_SERVER_FOLDER}/rpc/gps_tracker_requests.cpp"
+                     "${OTDU_SERVER_FOLDER}/rpc/gps_tracker_requests.h"
+                     "${OTDU_SERVER_FOLDER}/rpc/session_master_requests.h" )
 
 add_library( otdu_sqlite STATIC "${OTDU_THIRDPARTY_FOLDER}/sqlite/sqlite3.c" )
 set_property( TARGET otdu_sqlite PROPERTY FOLDER "Server" )

@@ -13,6 +13,7 @@
 #include "game/mission/gm_mission.h"
 #include "game/scenaric/gs_scenaric.h"
 #include "game/vehicle/car_state.h"
+#include "online/p2p_game_service.h"
 #include "player_data/gs_playerdata.h"
 #include "render/draw_list.h"
 #include "tdu_instance.h"
@@ -247,8 +248,10 @@ void MngGPS::tick( float deltaTime, float ) {
 
     const eGameMode activeGameMode = gpTestDriveInstance->getActiveGameMode();
     int32_t numPlayers = 1;
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
-    if ( activeGameMode == GM_Mission ) {
+    if ( gpCP2PGameService->getSessionPlayerCount() >= 1 &&
+         gpCP2PGameService->isRefreshEnabled() ) {
+        numPlayers = gpCP2PGameService->getSessionPlayerCount();
+    } else if ( activeGameMode == GM_Mission ) {
         if ( gpMissionInfo != nullptr ) {
             numPlayers = GetNumOpponents( gpMissionInfo ) + 1;
         }
@@ -822,6 +825,22 @@ void MngGPS::drawRoute( Matrix4x4f_t &worldToMap, DrawList &drawList ) {
     }
 }
 
+static void ShowPlayerSessionMessage( FlashPlayer *pHudPlayer,
+                                      const int32_t playerIndex,
+                                      const char *pLabel ) {
+    FlashClip clip;
+    if ( !pHudPlayer->getClipPlayer( "/HUD/msg_ig", &clip ) ) {
+        return;
+    }
+
+    P2PPlayer *pPlayer = gpCP2PGameService->getPlayer( playerIndex );
+    if ( pPlayer == nullptr || !pPlayer->isActive() ) {
+        return;
+    }
+    pHudPlayer->setVariableValue( "name_player", pPlayer->getName() );
+    clip.goToLabelAndPlay( pLabel, true );
+}
+
 void MngGPS::onPlayerLeft( const int32_t numPlayers,
                            const int32_t playerIndex ) {
     // FUN_006c23c0
@@ -837,7 +856,7 @@ void MngGPS::onPlayerLeft( const int32_t numPlayers,
         clip.goToLabelAndPlay( "out", false );
     }
     if ( playerIndex != -1 ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+        ShowPlayerSessionMessage( pHudPlayer, playerIndex, "player_out" );
     }
 }
 
@@ -856,6 +875,6 @@ void MngGPS::onPlayerJoined( const int32_t numPlayers,
         clip.goToLabelAndPlay( "in", false );
     }
     if ( playerIndex != -1 ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+        ShowPlayerSessionMessage( pHudPlayer, playerIndex, "player_in" );
     }
 }

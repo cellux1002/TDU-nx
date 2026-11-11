@@ -9,7 +9,12 @@ uint32_t edNetActionClient::DefaultIntervalMs = 1000; // DAT_00f56aa8
 uint32_t edNetActionClient::DefaultRetries = 5;       // DAT_00f56aac
 
 edNetActionClient::edNetActionClient( edNetProxy &transport )
-    : transport( transport ), pendingCalls(), nextReqID( 1u ) {}
+    : transport( transport ),
+      pendingCalls(),
+      replyCache(),
+      requestHandler(),
+      nextReqID( 1u ),
+      lastTickMs( 0ull ) {}
 
 edNetActionClient::~edNetActionClient() {}
 
@@ -66,12 +71,114 @@ bool edNetActionClient::onMessage( const edNetAddress &sender,
                                    edStore &message ) {
     // FUN_00626560
     const uint16_t messageID = message.getStreamCRC();
-    const bool bWithNetBuffer =
-        messageID == edNetRPC::ACallActionWithNetBufferID();
-    if ( messageID != edNetRPC::ACallAction() && !bWithNetBuffer ) {
-        return false;
+    if ( messageID == edNetRPC::ACallAction() ) {
+        return onReply( sender, message, false );
+    }
+    if ( messageID == edNetRPC::ACallActionWithNetBufferID() ) {
+        return onReply( sender, message, true );
+    }
+    if ( messageID == edNetRPC::RCallAction() ) {
+        onRequest( sender, message, true );
+        return true;
+    }
+    if ( messageID == edNetRPC::RCallActionUnreliable() ) {
+        onRequest( sender, message, false );
+        return true;
+    }
+    if ( messageID == edNetRPC::ECallActionAck() ) {
+        onAck( sender, message );
+        return true;
+    }
+    return false;
+}
+
+void edNetActionClient::onRequest( const edNetAddress &sender,
+                                   edStore &message,
+                                   const bool bReliable ) {
+    uint32_t reqID = 0u;
+    uint32_t timeoutMs = 0u;
+    if ( bReliable ) {
+        reqID = message.readUInteger();
+        timeoutMs = message.readUInteger();
     }
 
+    if ( reqID != 0u ) {
+        auto cached = std::find_if( replyCache.begin(), replyCache.end(),
+                                    [&]( const CachedReply &entry ) {
+                                        return entry.ReqID == reqID &&
+                                               entry.Destination == sender;
+                                    } );
+        if ( cached != replyCache.end() ) {
+            send( sender, cached->Datagram.data(),
+                  uint32_t( cached->Datagram.size() ) );
+            return;
+        }
+    }
+
+    uint8_t requestBuffer[edNetSocket::kMaxDatagramSize];
+    edStore requestStore;
+    requestStore.bindExternalBuffer( requestBuffer, sizeof( requestBuffer ) );
+    if ( !message.popObjectNoAlloc( requestStore ) ) {
+        OTDU_LOG_WARN( "r_callaction %u from %s has no payload\n", reqID,
+                       sender.toString().c_str() );
+        return;
+    }
+
+    edStore replyStore;
+    Request request{ sender, reqID, requestStore, replyStore };
+    // A refused request is left unanswered, so the caller retries it
+    const bool bConsumed = requestHandler && requestHandler( request );
+    if ( !bConsumed ) {
+        OTDU_LOG_DEBUG( "Unhandled action %04X from %s\n",
+                        requestStore.getStreamCRC(),
+                        sender.toString().c_str() );
+        return;
+    }
+    if ( reqID == 0u ) {
+        return;
+    }
+
+    edStore answer;
+    if ( request.BufferID != 0u ) {
+        answer.updateCRC( edNetRPC::ACallActionWithNetBufferID() );
+        answer.writeInteger( int32_t( reqID ) );
+        answer.writeInteger( int32_t( request.BufferID ) );
+        answer.writeInteger( int32_t( request.BufferSize ) );
+    } else {
+        answer.updateCRC( edNetRPC::ACallAction() );
+        answer.writeInteger( int32_t( reqID ) );
+    }
+    if ( replyStore.getWrittenSize() > 0 ) {
+        answer.writeObject( replyStore );
+    }
+    if ( answer.getStatus() != 0 ) {
+        OTDU_LOG_ERROR( "Failed to serialize the reply to %u\n", reqID );
+        return;
+    }
+
+    CachedReply entry;
+    entry.Destination = sender;
+    entry.ReqID = reqID;
+    entry.Datagram.assign( answer.getBuffer(),
+                           answer.getBuffer() + answer.getWrittenSize() );
+    entry.ExpireMs = lastTickMs + timeoutMs + kReplyCacheMarginMs;
+    send( sender, entry.Datagram.data(), uint32_t( entry.Datagram.size() ) );
+    replyCache.push_back( std::move( entry ) );
+}
+
+void edNetActionClient::onAck( const edNetAddress &sender, edStore &message ) {
+    const uint32_t reqID = message.readUInteger();
+    replyCache.erase( std::remove_if( replyCache.begin(), replyCache.end(),
+                                      [&]( const CachedReply &entry ) {
+                                          return entry.ReqID == reqID &&
+                                                 entry.Destination == sender;
+                                      } ),
+                      replyCache.end() );
+}
+
+bool edNetActionClient::onReply( const edNetAddress &sender,
+                                 edStore &message,
+                                 const bool bWithNetBuffer ) {
     const uint32_t reqID = message.readUInteger();
     auto it = std::find_if( pendingCalls.begin(), pendingCalls.end(),
                             [&]( const PendingCall &call ) {
@@ -114,6 +221,13 @@ bool edNetActionClient::onMessage( const edNetAddress &sender,
 
 void edNetActionClient::tick( const uint64_t nowMs ) {
     // FUN_00626490
+    lastTickMs = nowMs;
+    replyCache.erase( std::remove_if( replyCache.begin(), replyCache.end(),
+                                      [&]( const CachedReply &entry ) {
+                                          return entry.ExpireMs <= nowMs;
+                                      } ),
+                      replyCache.end() );
+
     for ( size_t i = 0; i < pendingCalls.size(); ) {
         PendingCall &call = pendingCalls[i];
         const uint64_t nextResendMs =
@@ -140,4 +254,7 @@ void edNetActionClient::tick( const uint64_t nowMs ) {
     }
 }
 
-void edNetActionClient::cancelAll() { pendingCalls.clear(); }
+void edNetActionClient::cancelAll() {
+    pendingCalls.clear();
+    replyCache.clear();
+}

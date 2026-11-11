@@ -4,6 +4,7 @@
 #include "core/cubic_bezier.h"
 
 class AiVehicle;
+class edStore;
 
 bool ComputeCircle( Eigen::Vector2f p1,
                     Eigen::Vector2f p2,
@@ -201,6 +202,9 @@ public:
                         const float blend ) const;
 
     void updateProgress( const Matrix4x4f_t &groundMatrix );
+
+    void netWriteSpans( edStore &store ) const;
+    void netReadSpans( edStore &store );
 
 protected:
     int32_t pointIdCounter;

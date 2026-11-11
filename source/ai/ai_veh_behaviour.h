@@ -6,6 +6,7 @@
 class AiVehicle;
 class CarState;
 class DrawList;
+class edStore;
 struct CollisionEvent;
 
 class AiVehBehaviour {
@@ -22,6 +23,8 @@ public:
                               CarState *pCarB,
                               const CollisionEvent &event ) = 0;
     virtual void onRaceMessage( const AiRaceMessage &message ) {}
+    virtual void netWrite( edStore &store ) const {}
+    virtual void netRead( edStore &store ) {}
 };
 
 // Behaviour type 2: traffic gives up its navigation when stuck or crashed

@@ -10,6 +10,7 @@
 #include "game/scenaric/gs_scenaric.h"
 
 #include "online/gs_online.h"
+#include "online/p2p_game_service.h"
 #include "player_data/gs_playerdata.h"
 #include "player_data/saved_road_discovery.h"
 #include "tdu_instance.h"
@@ -28,6 +29,8 @@
 #include "world/mng_sun_flare.h"
 #include "world/mng_background.h"
 #include "world/mng_tall_grass.h"
+
+#include "gs_pub.h"
 
 // GamePC.ini
 void GSConfig::registerGameCommands() {
@@ -568,50 +571,83 @@ void GSConfig::registerGameCommands() {
         // NOP
     } );
 
-    registerCommand( "LAN_QOSRETIME",
-                     [&]( const char *pArg ) { OTDU_UNIMPLEMENTED } );
+    registerCommand( "LAN_QOSRETIME", [&]( const char *pArg ) {
+        // FUN_009844b0
+        gNetworkTimings[0].QOSRetime = float( atof( pArg ) );
+    } );
 
-    registerCommand( "LAN_QOSGAMEOBJECTS",
-                     [&]( const char *pArg ) { OTDU_UNIMPLEMENTED } );
+    registerCommand( "LAN_QOSGAMEOBJECTS", [&]( const char *pArg ) {
+        // FUN_00984490
+        gNetworkTimings[0].QOSGameObjects = float( atof( pArg ) );
+    } );
 
-    registerCommand( "LAN_CORRECTION_ACTIVE",
-                     [&]( const char *pArg ) { OTDU_UNIMPLEMENTED } );
+    registerCommand( "LAN_CORRECTION_ACTIVE", [&]( const char *pArg ) {
+        // FUN_00984470
+        gNetworkTimings[0].CorrectionActive = atoi( pArg );
+    } );
 
-    registerCommand( "LAN_CORRECTION_DT",
-                     [&]( const char *pArg ) { OTDU_UNIMPLEMENTED } );
+    registerCommand( "LAN_CORRECTION_DT", [&]( const char *pArg ) {
+        // FUN_00984450
+        gNetworkTimings[0].CorrectionDT = float( atof( pArg ) );
+    } );
 
-    registerCommand( "LAN_RETIME_DT",
-                     [&]( const char *pArg ) { OTDU_UNIMPLEMENTED } );
+    registerCommand( "LAN_RETIME_DT", [&]( const char *pArg ) {
+        // FUN_00984430
+        gNetworkTimings[0].RetimeDT = float( atof( pArg ) );
+    } );
 
-    registerCommand( "LAN_DRIVING_LOOPBACK_ACTIVE",
-                     [&]( const char *pArg ) { OTDU_UNIMPLEMENTED } );
+    registerCommand( "LAN_DRIVING_LOOPBACK_ACTIVE", [&]( const char *pArg ) {
+        // FUN_00984400
+        gNetworkTimings[0].bLoopbackActive = strncmp( pArg, "TRUE", 5 ) == 0;
+    } );
 
-    registerCommand( "LAN_DRIVING_LOOPBACK_SIZE",
-                     [&]( const char *pArg ) { OTDU_UNIMPLEMENTED } );
+    registerCommand( "LAN_DRIVING_LOOPBACK_SIZE", [&]( const char *pArg ) {
+        // FUN_009843e0
+        gNetworkTimings[0].LoopbackSize = atoi( pArg );
+    } );
 
-    registerCommand( "NET512_QOSRETIME",
-                     [&]( const char *pArg ) { OTDU_UNIMPLEMENTED } );
+    registerCommand( "NET512_QOSRETIME", [&]( const char *pArg ) {
+        // FUN_009843c0
+        gNetworkTimings[1].QOSRetime = float( atof( pArg ) );
+    } );
 
-    registerCommand( "NET512_QOSGAMEOBJECTS",
-                     [&]( const char *pArg ) { OTDU_UNIMPLEMENTED } );
+    registerCommand( "NET512_QOSGAMEOBJECTS", [&]( const char *pArg ) {
+        // FUN_009843a0
+        gNetworkTimings[1].QOSGameObjects = float( atof( pArg ) );
+    } );
 
-    registerCommand( "NET512_CORRECTION_ACTIVE",
-                     [&]( const char *pArg ) { OTDU_UNIMPLEMENTED } );
+    registerCommand( "NET512_CORRECTION_ACTIVE", [&]( const char *pArg ) {
+        // FUN_00984380
+        gNetworkTimings[1].CorrectionActive = atoi( pArg );
+    } );
 
-    registerCommand( "NET512_CORRECTION_DT",
-                     [&]( const char *pArg ) { OTDU_UNIMPLEMENTED } );
+    registerCommand( "NET512_CORRECTION_DT", [&]( const char *pArg ) {
+        // FUN_00984360
+        gNetworkTimings[1].CorrectionDT = float( atof( pArg ) );
+    } );
 
-    registerCommand( "NET512_RETIME_DT",
-                     [&]( const char *pArg ) { OTDU_UNIMPLEMENTED } );
+    registerCommand( "NET512_RETIME_DT", [&]( const char *pArg ) {
+        // FUN_00984340
+        gNetworkTimings[1].RetimeDT = float( atof( pArg ) );
+    } );
 
-    registerCommand( "NET512_DRIVING_LOOPBACK_ACTIVE",
-                     [&]( const char *pArg ) { OTDU_UNIMPLEMENTED } );
+    registerCommand( "NET512_DRIVING_LOOPBACK_ACTIVE", [&]( const char *pArg ) {
+        // FUN_00984310
+        gNetworkTimings[1].bLoopbackActive = strncmp( pArg, "TRUE", 5 ) == 0;
+    } );
 
-    registerCommand( "NET512_DRIVING_LOOPBACK_SIZE",
-                     [&]( const char *pArg ) { OTDU_UNIMPLEMENTED } );
+    registerCommand( "NET512_DRIVING_LOOPBACK_SIZE", [&]( const char *pArg ) {
+        // FUN_009842f0
+        gNetworkTimings[1].LoopbackSize = atoi( pArg );
+    } );
 
-    registerCommand( "NET_CORRECTION_DISTRIBUTION",
-                     [&]( const char *pArg ) { OTDU_UNIMPLEMENTED } );
+    registerCommand( "NET_CORRECTION_DISTRIBUTION", [&]( const char *pArg ) {
+        // FUN_009842d0
+        std::string argStr( pArg );
+        size_t it = 0;
+        gpOnline->setCorrectionDistribution(
+            GSConfig::ParseString( argStr, it ).c_str() );
+    } );
 
     registerCommand( "MULTIPLAYERDETAILS", [&]( const char *pArg ) {
         // FUN_009841d0
@@ -702,11 +738,17 @@ void GSConfig::registerGameCommands() {
         }
     } );
 
-    registerCommand( "PUB_BANDWIDTH",
-                     [&]( const char *pArg ) { OTDU_UNIMPLEMENTED } );
+    registerCommand( "PUB_BANDWIDTH", [&]( const char *pArg ) {
+        // FUN_00983070
+        gPubBandwidth = atoi( pArg );
+    } );
 
-    registerCommand( "PUB_VISIBILITY_MAX",
-                     [&]( const char *pArg ) { OTDU_UNIMPLEMENTED } );
+    registerCommand( "PUB_VISIBILITY_MAX", [&]( const char *pArg ) {
+        // FUN_00983040
+        gPubVisibilityMax = atoi( pArg );
+        gPubVisibilityMaxSquared =
+            (float)( gPubVisibilityMax * gPubVisibilityMax );
+    } );
 
     registerCommand( "LOADIGE", [&]( const char *pArg ) {
         // FUN_009869b0

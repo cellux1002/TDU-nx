@@ -74,6 +74,11 @@ public:
     inline void setCullFromCamera( const bool bEnabled ) {
         bCullFromCamera = bEnabled;
     }
+    inline int32_t getOnlineSpawnCredits() const { return onlineSpawnCredits; }
+    inline void setOnlineSpawnCredits( const int32_t credits ) {
+        onlineSpawnCredits = credits;
+    }
+    inline void refundOnlineSpawnCredit() { onlineSpawnCredits++; }
     inline void setPosition( const Eigen::Vector4f &newPosition ) {
         position = newPosition;
         velocity = Eigen::Vector4f::Zero();
@@ -121,7 +126,7 @@ private:
     int32_t targetTraffic;
     int32_t numVisibleHits;
     int32_t targetVisible;
-    int32_t onlineSpawnCredits;
+    int32_t onlineSpawnCredits; // +0x198
     float spawnConfig[3];
     float spawnInterval;
     float lastSpawnTick;
@@ -142,6 +147,7 @@ private:
     bool isVisibleFromCamera( AiVehicle *pVehicle ) const;
     void updateTrafficVisibility( const float deltaTime,
                                   const float totalTime );
+    bool sendVisibility( const float totalTime );
     void updateOtherVisibility( const float totalTime );
     void buildCandidates();
     float addCandidate( const AiRoadIt &source,

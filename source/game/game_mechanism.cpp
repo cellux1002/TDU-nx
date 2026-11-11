@@ -2180,7 +2180,7 @@ bool GameMechanism::processLoadingMap( const eStateProcess process ) {
                 ( gpMngFade->getTransitionFlags() & ~0xau ) | 5u,
                 kFadeDuration );
             gpMngFade->setRenderLogo( false ); // +0xec
-            gpCP2PGameService->FreeRideMgr.bUnknownBool3 =
+            gpCP2PGameService->bNameTagGateMission =
                 static_cast<GMMission *>( pOwner )->getSavedFreeRideBool3();
             SetHUDMoviesPaused( false ); // level 1 movies, +0xad0 &= ~2
         }

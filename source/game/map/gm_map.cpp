@@ -23,6 +23,8 @@
 #include "game/scenaric/gs_scenaric.h"
 #include "game/scenaric/local_player.h"
 #include "game/scenaric/spots.h"
+#include "flash/entities/flash_panel.h"
+#include "online/p2p_game_service.h"
 #include "game/vehicle/car_state.h"
 #include "physics/gs_physics.h"
 #include "physics/vehicle/physics_vehicle.h"
@@ -66,10 +68,9 @@ static constexpr float kDemoOffsetMax = 60000.0f;     // DAT_00f41b98
 static constexpr float kDemoOffsetStep = 100.0f;      // DAT_00f41708
 
 static constexpr int32_t kGPSCameraMode = 3;
-static constexpr float kMapFocusMoveMinDistance = 10.0f; // FLOAT_00f4166c
-static constexpr float kMapFocusMoveDuration = 2.5f;     // DAT_00fab950
-static constexpr float kMapExitHopHeight = 5000.0f;      // DAT_00fab944
-static constexpr uint8_t kMapFilterFreeMode = 0x10;
+static constexpr float kMapFocusMoveMinDistance = 10.0f;      // FLOAT_00f4166c
+static constexpr float kMapFocusMoveDuration = 2.5f;          // DAT_00fab950
+static constexpr float kMapExitHopHeight = 5000.0f;           // DAT_00fab944
 static constexpr float kMapFocusDefault = 0.5f;               // FLOAT_00f41674
 static constexpr float kMapSectorLODScale = 0.2f;             // DAT_00f41730
 static constexpr float kMapCursorPadSpeed = 0.5f;             // DAT_00fab948
@@ -562,7 +563,7 @@ void GMMap::reset() {
     }
 
     if ( gpMngFontPlayers != nullptr ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+        gpCP2PGameService->clearTrackUsers();
     }
 
     gpAircraft->setMapViewLOD( true );
@@ -584,7 +585,7 @@ void GMMap::tick( float deltaTime, float totalTime ) {
 
     if ( pCameraGPS != nullptr && pMapPlayer != nullptr &&
          gpMngFlashLocalize != nullptr ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+        UpdateFreeRideMessage( pMapPlayer, true );
     }
 
     field_0xde500 = ( pCameraGPS != nullptr ) && !pCameraGPS->isSpaceView();
@@ -623,8 +624,7 @@ void GMMap::drawMiniMapHighlight( const float depth, DrawList *pDrawList ) {
     pDrawList->setIdentityTransform();
     pDrawList->setActiveMaterial( nullptr );
 
-    const uint8_t *pPlayerDensity = nullptr;
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+    const uint8_t *pPlayerDensity = gpCP2PGameService->getPlayerDensityMap();
     if ( pPlayerDensity != nullptr ) {
         DrawPlayerDensityGrid( pPlayerDensity, originX, originY, cellWidth,
                                cellHeight, depth, pDrawList );
@@ -697,7 +697,15 @@ void GMMap::updateTargetMarker() {
             SetClipVisibleFlag( targetClip, false );
             return;
         }
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+        for ( int32_t i = 0; i < gpCP2PGameService->getNumTrackUsers(); i++ ) {
+            const edNetGPSTracker::TrackUser &user =
+                gpCP2PGameService->getTrackUser( i );
+            if ( user.XUID == netPlayerObjective.NetPlayerID ) {
+                targetPosition =
+                    Eigen::Vector4f( user.X, user.Y, user.Z, 1.0f );
+                break;
+            }
+        }
     }
 
     SetClipVisibleFlag( targetClip, true );
@@ -907,7 +915,7 @@ bool GMMap::onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
         mngSpots.setInfoCartRequested( false );
         return true;
     case kMsgPlayerSession:
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE
+        joinSelectedPlayer();
         return true;
     case kMsgSpotMode:
         leaveFreeMode( nullptr );
@@ -1114,6 +1122,33 @@ static int32_t SnapToMapRoadFrame( const Eigen::Vector4f &position,
         outFrame( 3, 1 ) = groundHeight + kMapDebugTeleportLift;
     }
     return 2;
+}
+
+void GMMap::joinSelectedPlayer() {
+    // FUN_009c1e60 (inlined)
+    const MapSpotRecord *pSelectedRecord = mngSpots.getSelectedRecord();
+    if ( pSelectedRecord == nullptr ||
+         pSelectedRecord->Info.Kind != MapSpotRecord::kKindPlayer ||
+         pSelectedRecord->ID < 0 ||
+         pSelectedRecord->ID >= gpCP2PGameService->getNumTrackUsers() ) {
+        return;
+    }
+    const edNetGPSTracker::TrackUser &user =
+        gpCP2PGameService->getTrackUser( pSelectedRecord->ID );
+    if ( user.bUnreachable ) {
+        return;
+    }
+
+    gpScenaric->setWasMapExited( true );
+    const Eigen::Vector4f target =
+        ProjectPositionOnRoad( pSelectedRecord->Position );
+    if ( user.GameID != 0u ) {
+        gpCP2PGameService->FreeRideMgr.preActivateJoinGameID( user.GameID );
+    }
+    moveFocusTo( target );
+    mngCamGPS.setForceStreaming( true );
+    exitState = 3;
+    gpMapView->bEnabled = false;
 }
 
 void GMMap::goToTeleportTarget() {
@@ -1815,7 +1850,7 @@ void GMMap::drawDemoDebug() {
         mapWidth * kMapNumSectorColumns - gDemoMaxOffsetX,
         mapDepth * kDemoZoneMinRow + gDemoMinOffsetZ,
         mapDepth * kMapNumSectorRows - gDemoMaxOffsetZ, 0.0f, 0xb40000ff );
-    for ( const float ( &zone )[4] : kDemoFordZones ) {
+    for ( const float( &zone )[4] : kDemoFordZones ) {
         PushDemoZoneQuad( demoZonesDrawList, zone[0], zone[0] + zone[2],
                           zone[1], zone[1] + zone[3], 0.0f, 0xb40000ff );
     }

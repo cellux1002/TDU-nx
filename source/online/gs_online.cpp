@@ -17,6 +17,9 @@
 #include "player_data/saved_extra_challenges.h"
 #include "player_data/saved_garage.h"
 #include "tdu_instance.h"
+#include "game/scenaric/gs_scenaric.h"
+#include "game/scenaric/local_player.h"
+#include "online/net/ed_net_config.h"
 #include "core/arg_parser.h"
 
 GSOnline gOnline = {};
@@ -25,6 +28,132 @@ GSOnline *gpOnline = nullptr;
 char gORBAddress[128];
 
 static bool gbORBAddressOverridden = false;
+
+#ifdef OTDU_DEVBUILD
+// -p2p_connect <nick>:<password>: once free ride runs, performs the online
+// part of the GMLogin states 6-10 (identity, proxy + discovery, game server
+// login) without the login UI, for multi-instance tests
+enum eDebugConnectState : int32_t {
+    DCS_Off = 0,
+    DCS_Pending,
+    DCS_Identity,
+    DCS_Discovery,
+    DCS_Login,
+    DCS_Done,
+    DCS_Failed
+};
+static eDebugConnectState gDebugConnectState = DCS_Off;
+// -p2p_connect_after <s>: delays the login (test ordering)
+static uint32_t gDebugConnectDelayMs = 0u;
+static uint64_t gDebugConnectDeadlineMs = 0ull;
+static CmdLineArg
+    CmdLineArgP2PConnectAfter( "p2p_connect_after", []( const char *pArg ) {
+        gDebugConnectDelayMs = uint32_t( atof( pArg ) * 1000.0 );
+    } );
+static std::string gDebugConnectNick;
+static std::string gDebugConnectPassword;
+
+static CmdLineArg CmdLineArgP2PConnect( "p2p_connect", []( const char *pArg ) {
+    const std::string arg( pArg );
+    const size_t separator = arg.find( ':' );
+    gDebugConnectNick = arg.substr( 0, separator );
+    gDebugConnectPassword =
+        ( separator == std::string::npos ) ? "" : arg.substr( separator + 1 );
+    gDebugConnectState = DCS_Pending;
+} );
+
+static void TickDebugConnect() {
+    switch ( gDebugConnectState ) {
+    case DCS_Pending:
+        if ( gpTestDriveInstance->getActiveGameMode() != GM_FreeRide ||
+             gpPlayerData->getLoadedSave() == nullptr ||
+             gpEdNetGamespyManager == nullptr ) {
+            return;
+        }
+        if ( gDebugConnectDeadlineMs == 0ull ) {
+            gDebugConnectDeadlineMs =
+                uint64_t( MonotonicToMs( GetTimeMonotonic() ) ) +
+                gDebugConnectDelayMs;
+        }
+        if ( uint64_t( MonotonicToMs( GetTimeMonotonic() ) ) <
+             gDebugConnectDeadlineMs ) {
+            return;
+        }
+        OTDU_LOG_ALWAYS( "[P2P debug] connecting as %s\n",
+                         gDebugConnectNick.c_str() );
+        gpEdNetGamespyManager->setNick( gDebugConnectNick.c_str() );
+        gpEdNetGamespyManager->setEmail( "" );
+        gpEdNetGamespyManager->setPassword( gDebugConnectPassword.c_str() );
+        gpEdNetGamespyManager->setCDKey( gpCDKey->getGameKey() );
+        gpEdNetGamespyManager->resetConnect();
+        gDebugConnectState = DCS_Identity;
+        return;
+    case DCS_Identity: {
+        const int32_t result = gpEdNetGamespyManager->pollConnect();
+        if ( result == edNetGamespyManager::kPollConnectPending ) {
+            return;
+        }
+        if ( result == edNetGamespyManager::kPollConnectFailed ) {
+            OTDU_LOG_ALWAYS( "[P2P debug] identity login failed\n" );
+            gDebugConnectState = DCS_Failed;
+            return;
+        }
+        gpOnline->startProxy();
+        gDebugConnectState = DCS_Discovery;
+        return;
+    }
+    case DCS_Discovery:
+        if ( gpCP2PGameService->getProxy().getResult() ==
+             edNetProxy::R_Failed ) {
+            OTDU_LOG_ALWAYS( "[P2P debug] proxy failed\n" );
+            gDebugConnectState = DCS_Failed;
+            return;
+        }
+        if ( !gpOnline->getServices().getDiscovery().isDone() ) {
+            return;
+        }
+        if ( !gpOnline->getServices().getDiscovery().isSuccess() ||
+             gpOnline->getServices().UserDatabase.IP == 0u ) {
+            OTDU_LOG_ALWAYS( "[P2P debug] discovery failed\n" );
+            gDebugConnectState = DCS_Failed;
+            return;
+        }
+        gpOnline->connectGameServer( 0 );
+        gDebugConnectState = DCS_Login;
+        return;
+    case DCS_Login:
+        if ( !gpOnline->isLoginAnswered() ) {
+            return;
+        }
+        if ( !gpOnline->isLoggedIn() ) {
+            OTDU_LOG_ALWAYS( "[P2P debug] game server login failed\n" );
+            gDebugConnectState = DCS_Failed;
+            return;
+        }
+        gpPlayerData->setOnline( true );
+        gpPlayerData->notify( 0u );
+        OTDU_LOG_ALWAYS( "[P2P debug] logged in (user id %u)\n",
+                         gpOnline->getUserID() );
+        gDebugConnectState = DCS_Done;
+        return;
+    default:
+        return;
+    }
+}
+
+bool GSOnline::IsDebugConnected() { return gDebugConnectState == DCS_Done; }
+#endif
+
+#ifdef OTDU_DEVBUILD
+// -orb_proxy_port <n>: proxy port of the ORB (retail always uses 8889), so a
+// local server leaves 8889 to a client (NAT type 1) in multi-instance tests
+static uint16_t gDebugORBProxyPort = 0u;
+static CmdLineArg CmdLineArgORBProxyPort( "orb_proxy_port",
+                                          []( const char *pArg ) {
+                                              gDebugORBProxyPort =
+                                                  uint16_t( atoi( pArg ) );
+                                          } );
+#endif
 
 static CmdLineArg CmdLineArgORB( "orb", []( const char *pArg ) {
     // FUN_00406520
@@ -111,6 +240,7 @@ GSOnline::GSOnline()
       pDbgCOM( "127.0.0.1" ),
       pGPSTracker{},
       pUsername{},
+      pCorrectionDistribution{ "CCCCPPCPPP" },
       bServicesActive( false ),
       bLoggedIn( false ),
       bLoginAnswered( false ),
@@ -191,6 +321,15 @@ bool GSOnline::initialize( TestDriveGameInstance * ) {
 
 void GSOnline::tick( float totalTime, float deltaTime ) {
     // FUN_0087dab0
+    if ( gpTestDriveInstance != nullptr &&
+         gpTestDriveInstance->hasRequestedExit() ) {
+        return;
+    }
+
+#ifdef OTDU_DEVBUILD
+    TickDebugConnect();
+#endif
+
     if ( gpEdNetGamespyManager != nullptr ) {
         gpEdNetGamespyManager->tick();
     }
@@ -203,9 +342,52 @@ void GSOnline::tick( float totalTime, float deltaTime ) {
     services.refresh();
 
     if ( bLoggedIn ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (news refresh FUN_0087c5c0,
-                                 // FUN_0087be70, FUN_0087c030)
+        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (news refresh FUN_0087c9c0,
+                                 // eBay check FUN_0087c5c0, custom challenge
+                                 // check FUN_0087be70)
+        refreshUserMap();
     }
+}
+
+void GSOnline::reset() {
+    // FUN_0087bc70
+    gpCP2PGameService->resetTrackerTables();
+}
+
+static uint32_t GetTickCountMs() {
+    return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
+}
+
+void GSOnline::refreshUserMap() {
+    // FUN_0087c030
+    const Driver *pDriver = gpScenaric->getLocalPlayer().getDriver();
+    if ( pDriver == nullptr ) {
+        return;
+    }
+    const uint32_t now = uint32_t( GetTickCountMs() );
+    if ( now - services.getLastUserMapTick() <=
+         uint32_t( gNetConfig.getInt( "USERMAP_REFRESH_DT" ) ) ) {
+        return;
+    }
+
+    IPlayerData *pSave = gpPlayerData->getLoadedSave();
+    const uint32_t level =
+        uint32_t( pSave->getAchievements()->getPlayerLevel() );
+    int32_t carID = -1;
+    Garage *pGarage = pSave->getGarage();
+    if ( pGarage->getNumCars() > 0 ) {
+        carID = int32_t(
+            pGarage->pCars[pSave->getDriver()->CurrentCar].getCarConfigID() );
+    }
+    const uint32_t sessionGameID = gpCP2PGameService->FreeRideMgr.isActive()
+                                       ? gpCP2PGameService->getGameID()
+                                       : 0u;
+    const Eigen::Vector4f &position =
+        gpScenaric->getLocalPlayer().getLastPosition();
+    services.sendUpdateUser(
+        pDriver->ID, pDriver->TeamID, pDriver->Nickname, uint8_t( natType ),
+        uint16_t( TestDrive::CRC::Protocol ), position.x(), position.z(), level,
+        carID, sessionGameID, pDriver->getLocale() );
 }
 
 void GSOnline::terminate() {
@@ -322,8 +504,14 @@ void GSOnline::startProxy() {
         return;
     }
 
+    uint16_t proxyPort = kProxyPort;
+#ifdef OTDU_DEVBUILD
+    if ( gDebugORBProxyPort != 0u ) {
+        proxyPort = gDebugORBProxyPort;
+    }
+#endif
     edNetAddress orbAddress;
-    edNetAddress::Resolve( pORBAddress, kProxyPort, orbAddress );
+    edNetAddress::Resolve( pORBAddress, proxyPort, orbAddress );
     gpCP2PGameService->startProxy( orbAddress );
 }
 

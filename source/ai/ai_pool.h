@@ -8,6 +8,8 @@
 #include "core/random/bcpl.h"
 
 class EntityCarPlayer;
+class P2PPlayer;
+class edStore;
 
 class CarState;
 
@@ -157,6 +159,11 @@ public:
                          const AiRoadIt &roadIt,
                          const int32_t lane,
                          const bool bPolice );
+    bool requestNetworkCar( edStore &message,
+                            const float latency,
+                            const bool bSpawnMessage,
+                            P2PPlayer *pOwner,
+                            const uint32_t netID );
     CarState *installVehicle( AiPoolTraffic::Template *pTemplate,
                               AiVehicle *pVehicle,
                               const bool bLinkAiToCarState,
@@ -179,6 +186,13 @@ public:
     void removeParkedVehicles();
     void removeOpponents();
     void removeTraffic();
+
+    void rebuildSubLists();
+    void transferOwner( AiVehicle *pVehicle, P2PPlayer *pNewOwner );
+    void rebalanceOwnership( const float totalTime );
+    void writeOwnershipTable( edStore &message );
+    void applyOwnershipTable( edStore &message );
+    void claimUnownedTraffic();
 
 private:
     AiPoolTraffic traffic;
@@ -207,6 +221,8 @@ private:
     int32_t opponentPickFrame;
     int32_t nextOpponentIndex;
     int32_t nextController1Index;
+    int32_t netSendCursor; // +0x259a0
+    float lastNetSendTime; // +0x259a4
 
 private:
     AiVehicle *allocVehicleSlot();
@@ -217,6 +233,8 @@ private:
     void updateLOD( AiLODSorter &sorter );
     void updateOpponentRoundRobin();
     void updateController1RoundRobin();
+    void tickNetwork( const float totalTime );
+    void refreshTraffic( const float totalTime );
     bool wantsPhysics( AiVehicle *pVehicle,
                        const AiLODSorter &sorter,
                        const int32_t maxPhysics,

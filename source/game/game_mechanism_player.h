@@ -1,11 +1,12 @@
 #pragma once
 
 #include "game_mechanism.h"
+#include "online/p2p_game_service.h"
 
 struct SpotMap;
 
 // Player game mechanic.
-class PlayerGameMech : public GameMechanism {
+class PlayerGameMech : public GameMechanism, public IP2PSessionListener {
 public:
     enum eMechEvent : int32_t {
         ME_CheckpointPassed = 3,
@@ -71,6 +72,7 @@ public:
     inline void setSpawnFrame( const Matrix4x4f_t &frame ) {
         spawnFrame = frame;
     }
+    inline bool isOnlineSession() const { return bOnlineSession; }
 
 public:
     PlayerGameMech();
@@ -84,6 +86,13 @@ public:
                        const eStateProcess process ) override;
     bool terminate() override;
     bool enterCurrentActivity();
+    void onPlayerJoined( const int32_t playerIndex ) override;
+    void onPlayerRemoving( const int32_t playerIndex ) override;
+    void onPlayerRemoved( const int32_t playerIndex ) override;
+    void onSessionCreateOrJoin( const int32_t kind ) override;
+    void onSessionLost( const uint32_t gameID, const int32_t reason ) override;
+    void onPlayerState( const int32_t playerIndex ) override;
+    void onBecameGameMaster() override;
 
     const char *getDisplayTypeName() const;
     const char *getDisplayName() const;
@@ -104,7 +113,13 @@ private:
     Matrix4x4f_t spawnFrame;
     float loadingMapStartTime;
     int32_t botsReenableCountdown;
+    bool bReconnectRequested; // +0x888
+    bool bOnlineSession;      // +0x8d0
+    float retryTime;          // +0x8d4
+    bool bPendingGameIDQuery; // +0x930
 };
+
+void ActivateFreeRideOnline();
 
 void GetSpotDisplayIndices( const SpotMap *pSpot,
                             int32_t *pOutTypeIndex,

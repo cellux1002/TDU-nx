@@ -37,6 +37,7 @@
 #include "game/vehicle/gs_brand_car.h"
 #include "game/vehicle/gs_car_state.h"
 #include "game/vehicle/vehicle_base.h"
+#include "online/p2p_game_service.h"
 #include "physics/gs_physics.h"
 #include "physics/vehicle/physics_vehicle.h"
 #include "player_data/driver.h"
@@ -366,7 +367,7 @@ void GMLobby::reset() {
     mngMapViewer.setSpot( pSpot, pFlashPlayer );
 
     bSpectatorMode = false;
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (CP2PGameService +0x26b84 = -1)
+    gpCP2PGameService->setSpectatedPlayerIndex( -1 );
     bReturningToSession = false;
     bExitPending = false;
     bShowNoSessionPopup = false;
@@ -395,7 +396,8 @@ void GMLobby::reset() {
     pFlashPlayer->setVariableValue( "/:AskRanked", 1 );
 
     OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (return to an existing session,
-                             // quickmatch join)
+                             // quickmatch join; the "lobby_return" branch
+                             // clears setP2PLoginFromInvite at 0x761fe2)
 
     stateChange( LS_TrackPreview );
     ShowLocalPlayerCar( false );
@@ -556,7 +558,7 @@ bool GMLobby::onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
         }
     } else if ( *pMessage == kMsgTraining ) {
         gpScenaric->setTrainingLevel( true );
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (ChangeSessionMode(-1))
+        gpCP2PGameService->changeSessionMode( CP2PGameService::SM_None );
         gpTestDriveInstance->setNextGameMode( GM_Mission );
         requestExit();
     }
@@ -775,7 +777,7 @@ bool GMLobby::stateProcess( const int32_t state,
             playersViewCamera.init();
             OTDU_UNIMPLEMENTED; // TODO: ONLINE (FreeRideMgr +0x4e18 = 0)
             ShowLocalPlayerCar( true );
-            OTDU_UNIMPLEMENTED; // TODO: ONLINE (CP2PGameService +0x26b84 = -1)
+            gpCP2PGameService->setSpectatedPlayerIndex( -1 );
             if ( bQuickmatchJoin &&
                  pFlashPlayer->getVariableAsInt( "/:IsHostGame" ) == 0 ) {
                 pFlashPlayer->setVariableValue( "/:index_player", 1 );
@@ -1201,8 +1203,10 @@ void GMLobby::updateTrackPreview( SpotMap *pTargetSpot ) {
 bool GMLobby::updateNbGames() {
     // FUN_0075d240
     if ( pSpot != nullptr && spotType != EST_Solo ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (per-spot session stats)
-        pFlashPlayer->setVariableValue( "/:NbGames", 0 );
+        const int32_t worldIndex =
+            gpScenaric->getSpotList().getSpotMapIndex( pSpot->Hashcode );
+        pFlashPlayer->setVariableValue( "/:NbGames",
+                                        GetSpotOnlineGameCount( worldIndex ) );
         return true;
     }
 

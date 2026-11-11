@@ -54,3 +54,40 @@ private:
     void sendRequest( Download &download, const uint64_t nowMs );
     void finish( const size_t index, const bool bSuccess );
 };
+
+// edNetBufferBank
+class edNetNetBufferBank {
+public:
+    static constexpr uint32_t kMaxBuffers = 64;
+    static constexpr uint32_t kMaxBufferSize = 0x1000;
+
+public:
+    explicit edNetNetBufferBank( edNetProxy &transport );
+
+    uint32_t addBuffer( const uint8_t *pData,
+                        const uint32_t size,
+                        const uint32_t lifetimeMs,
+                        const uint64_t nowMs );
+
+    bool onMessage( const edNetAddress &sender, edStore &message );
+    void tick( const uint64_t nowMs );
+
+    void releaseAll();
+    inline bool isFull() const { return buffers.size() >= kMaxBuffers; }
+
+private:
+    struct Buffer {
+        uint32_t ID = 0u;
+        std::vector<uint8_t> Data;
+        uint64_t ExpireMs = 0ull;
+    };
+
+private:
+    edNetProxy &transport;
+    std::vector<Buffer> buffers;
+    uint32_t nextBufferID;
+
+private:
+    void onGetNetBuffer( const edNetAddress &sender, edStore &message );
+    void release( const uint32_t bufferID );
+};

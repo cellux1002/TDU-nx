@@ -80,6 +80,7 @@ private:
     void goToSpot();
     void startSpotExit( const SpotMap *pSpot );
     void goToTeleportTarget();
+    void joinSelectedPlayer();
     void confirmTeleport();
     void setTarget();
     void forceTarget();

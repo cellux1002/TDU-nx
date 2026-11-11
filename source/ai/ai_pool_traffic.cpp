@@ -6,12 +6,14 @@
 #include "ai/ai_sim_bubble.h"
 #include "ai/ai_vehicle.h"
 #include "ai/gs_ai.h"
+#include "core/ed_store.h"
 #include "core/random/bcpl.h"
 #include "database/gs_database.h"
 #include "filesystem/gs_file.h"
 #include "game/vehicle/bank_vehicle.h"
 #include "game/vehicle/car_state.h"
 #include "game/vehicle/gs_car_state.h"
+#include "online/p2p_game_service.h"
 
 extern bool DAT_00fa4030;
 extern bool DAT_00fa4031;
@@ -139,7 +141,7 @@ void AiPoolTraffic::initialize() {
     refreshFrequencies();
 
     templatesList.clear();
-    templatesList.reserve( 16 );
+    templatesList.reserve( kMaxTemplatesListEntries );
     listState = TLS_Idle;
 }
 
@@ -358,8 +360,13 @@ void AiPoolTraffic::tick() {
     }
     updateListState();
 
-    // TODO: ONLINE
-    const bool bCanAdd = bCanAddTemplates;
+    bool bCanAdd = bCanAddTemplates;
+    CP2PGameService *pService = gpCP2PGameService;
+    if ( pService != nullptr && pService->isInSession() && bCanAdd ) {
+        P2PPlayer *pLocal = pService->getLocalPlayer();
+        bCanAdd = pLocal != nullptr &&
+                  pLocal->getAIGroup() == pService->getLocalPlayerIndex();
+    }
 
     if ( bCanAdd && numLoadingTemplates == 0 &&
          numLoadedTemplates < maxLoadedTemplates &&
@@ -463,12 +470,140 @@ void AiPoolTraffic::processTemplateAction( const AiTemplatesData &data ) {
 
 void AiPoolTraffic::diffTemplateList() {
     // FUN_0091c0f0
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+    for ( AiTemplatesData &data : templatesList ) {
+        Template *pLoaded = findLoadedTemplate( data.CarID );
+        if ( pLoaded != nullptr ) {
+            data.pRelatedTemplate = pLoaded;
+            data.ActionToDo = TLA_Keep;
+            continue;
+        }
+        for ( int32_t i = 0; i < numTotalTemplates; i++ ) {
+            if ( getTemplate( i ).IDCar == data.CarID ) {
+                data.pRelatedTemplate = &getTemplate( i );
+            }
+        }
+        if ( data.pRelatedTemplate == nullptr ) {
+            data.pRelatedTemplate = &getTemplate( 0 ); // sic
+        }
+        data.ActionToDo = TLA_Load;
+    }
+
+    for ( Template *pTemplate = pFirstTemplateLoaded; pTemplate != nullptr;
+          pTemplate = pTemplate->pNext ) {
+        const bool bListed =
+            std::any_of( templatesList.begin(), templatesList.end(),
+                         [pTemplate]( const AiTemplatesData &data ) {
+                             return data.CarID == pTemplate->IDCar;
+                         } );
+        if ( bListed || templatesList.size() >= kMaxTemplatesListEntries ) {
+            continue;
+        }
+        AiTemplatesData data;
+        data.CarID = pTemplate->IDCar;
+        data.bMandatory = pTemplate->bMandatory;
+        data.bMarkedForChange = pTemplate->bMarkedForChange;
+        data.pRelatedTemplate = pTemplate;
+        data.ActionToDo = TLA_Remove;
+        templatesList.push_back( data );
+    }
+
+    templatesList.erase( std::remove_if( templatesList.begin(),
+                                         templatesList.end(),
+                                         []( const AiTemplatesData &data ) {
+                                             return data.ActionToDo == TLA_Keep;
+                                         } ),
+                         templatesList.end() );
 }
 
 void AiPoolTraffic::processRemovals() {
     // FUN_0091ce80
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+    static constexpr float kRemovalDelay = 5.0f; // 0x40a00000
+
+    for ( const AiTemplatesData &data : templatesList ) {
+        if ( data.ActionToDo != TLA_Remove ||
+             data.pRelatedTemplate == nullptr ) {
+            continue;
+        }
+        if ( !data.pRelatedTemplate->bMarkedForChange ) {
+            numTemplatesToChange++;
+        }
+        markTemplateForChange( true, data.pRelatedTemplate, kRemovalDelay );
+    }
+    templatesList.erase(
+        std::remove_if( templatesList.begin(), templatesList.end(),
+                        []( const AiTemplatesData &data ) {
+                            return data.ActionToDo == TLA_Remove;
+                        } ),
+        templatesList.end() );
+}
+
+void AiPoolTraffic::writeLoadedTemplates( edStore &message ) const {
+    // FUN_0091c3c0
+    int32_t numWritten = 0;
+    for ( Template *pTemplate = pFirstTemplateLoaded;
+          pTemplate != nullptr && numWritten != kMaxLoadedTemplates;
+          pTemplate = pTemplate->pNext ) {
+        message.writeByte( 1 );
+        message.writeInteger( pTemplate->IDCar );
+        uint8_t flags = pTemplate->bMarkedForChange ? 1 : 0;
+        flags += pTemplate->bMandatory ? 2 : 0;
+        message.writeByte( flags );
+        numWritten++;
+    }
+    message.writeByte( 0 );
+}
+
+void AiPoolTraffic::readTemplatesList( edStore &message ) {
+    // FUN_0091c2f0
+    templatesList.clear();
+    int32_t numEntries = 0;
+    bool bMore = message.readByte() != 0;
+    while ( bMore ) {
+        const int32_t carID = message.readInteger();
+        const uint8_t flags = message.readByte();
+        bMore = message.readByte() != 0;
+        if ( numEntries != kMaxLoadedTemplates &&
+             templatesList.size() < kMaxTemplatesListEntries ) {
+            AiTemplatesData data;
+            data.CarID = carID;
+            data.bMandatory = ( ( flags >> 1 ) & 1 ) != 0;
+            data.bMarkedForChange = ( flags & 1 ) != 0;
+            templatesList.push_back( data );
+        }
+        numEntries++;
+    }
+}
+
+void AiPoolTraffic::applyLeaderTemplates( edStore &message ) {
+    // FUN_0091cf20
+    bCanAddTemplates = false;
+    for ( Template *pTemplate = pFirstTemplateLoaded; pTemplate != nullptr;
+          pTemplate = pTemplate->pNext ) {
+        pTemplate->bMarkedForChange = false;
+    }
+    numTemplatesToChange = 0;
+    readTemplatesList( message );
+
+    char carIDs[kMaxTemplatesListEntries * 8] = {};
+    size_t length = 0;
+    for ( const AiTemplatesData &data : templatesList ) {
+        if ( length >= sizeof( carIDs ) ) {
+            break;
+        }
+        length += snprintf( carIDs + length, sizeof( carIDs ) - length, " %d",
+                            data.CarID );
+    }
+    OTDU_LOG_DEBUG( "leader templates %d:%s (list state %d)\n",
+                    int32_t( templatesList.size() ), carIDs,
+                    int32_t( listState ) );
+
+    if ( listState != TLS_Deferred && listState != TLS_Loading ) {
+        diffTemplateList();
+        processRemovals();
+    }
+    listState = ( listState == TLS_Loading || listState == TLS_Deferred )
+                    ? TLS_Deferred
+                    : TLS_ApplyPending;
 }
 
 void AiPoolTraffic::unloadAll() {

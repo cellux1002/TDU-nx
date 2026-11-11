@@ -19,9 +19,15 @@
 #include "game/game_object.h"
 #include "game/scenaric/game_intro_tutorial.h"
 #include "game/scenaric/gs_scenaric.h"
+#include "game/gm_base.h"
+#include "game/gm_world.h"
 #include "game/vehicle/car_state.h"
 #include "gs_timer.h"
+#include "online/gs_online.h"
+#include "online/p2p_game_service.h"
+#include "player_data/gs_playerdata.h"
 #include "physics/gs_physics.h"
+#include "physics/vehicle/physics_vehicle.h"
 #include "filesystem/bank.h"
 
 GSAI *gpAI = nullptr;
@@ -129,6 +135,531 @@ uint32_t GetTrafficSignalState( int32_t synchro, float *pSyncTime ) {
     return ( phaseTimeLeftMs > kSignalOrangeDurationMs ) ? 4 : 2;
 }
 
+bool IsAIOnlineSessionWanted() {
+    // FUN_00968d90
+    static constexpr uint32_t kSoloSpotGameMechID = 0xc0c0;
+
+    bool bOnline = gpPlayerData->isOnline() && gpConfig->bAutoConnectFreeride &&
+                   !gpScenaric->isDemoModeActive() && gpOnline != nullptr &&
+                   gpOnline->getServices().GameMaster.IP != 0u &&
+                   gpPlayerData->getOnlineOp( 0 );
+    if ( gpCP2PGameService->isInSession() &&
+         gpCP2PGameService->getSessionPlayerCount() > 1 ) {
+        bOnline = true;
+    }
+    const bool bSoloMission =
+        gpActiveGameMode != nullptr &&
+        gpActiveGameMode->getCurrentGameMode() == GM_Mission &&
+        gpActiveGM != nullptr &&
+        gpActiveGM->getGameMechID() == kSoloSpotGameMechID;
+    return bOnline && !bSoloMission;
+}
+
+static Eigen::Quaternionf
+NetInterpolationRotation( const Matrix4x4f_t &matrix ) {
+    // FUN_00501ac0
+    return Eigen::Quaternionf(
+               Eigen::Matrix3f( matrix.block<3, 3>( 0, 0 ).transpose() ) )
+        .normalized();
+}
+
+void AiNetInterpolation::release() {
+    // FUN_00920e20
+    if ( pCar->getPhysicsVehicle() != nullptr ) {
+        pCar->getPhysicsVehicle()->setNetInterpolated( false );
+    }
+    pCar = nullptr;
+}
+
+void AiNetInterpolation::start( CarState *pCarState,
+                                const Matrix4x4f_t &oldMatrix,
+                                const Eigen::Vector4f &oldVelocity,
+                                const Matrix4x4f_t &newMatrix,
+                                const Eigen::Vector4f &newVelocity,
+                                const int32_t method,
+                                const float timeOffset ) {
+    // FUN_00921af0
+    if ( pCar != nullptr && pCar != pCarState ) {
+        release();
+    }
+    Method = method;
+    pCar = pCarState;
+    if ( pCar->getPhysicsVehicle() != nullptr ) {
+        pCar->getPhysicsVehicle()->setNetInterpolated( true );
+    }
+    ShiftOrigin = GSPhysics::GetShiftOrigin();
+    StartVelocity = oldVelocity;
+    StartPosition = oldMatrix.row( 3 ).transpose() - ShiftOrigin;
+    StartRotation = NetInterpolationRotation( oldMatrix );
+
+    const float frameStart = gpTimer->GameTotalTime - gpTimer->GameDeltaTime;
+    StartTime = frameStart - timeOffset;
+    EndTime = StartTime + gAIConfig.NetInterpolationTime;
+    retarget( newMatrix, newVelocity, StartTime );
+    update( gpTimer->GameDeltaTime, frameStart );
+}
+
+void AiNetInterpolation::retarget( const Matrix4x4f_t &matrix,
+                                   const Eigen::Vector4f &velocity,
+                                   const float time ) {
+    // FUN_00921a20
+    TargetVelocity = velocity;
+    TargetPosition = matrix.row( 3 ).transpose() - ShiftOrigin;
+    TargetRotation = NetInterpolationRotation( matrix );
+    TargetMatrix = matrix;
+    TargetMatrix.row( 3 ) -= ShiftOrigin.transpose();
+    TargetTime = time;
+    computeCoefficients();
+}
+
+void AiNetInterpolation::computeCoefficients() {
+    // FUN_009214e0
+    EndPosition = TargetMatrix.row( 3 ).transpose() +
+                  TargetVelocity * ( EndTime - TargetTime );
+    TargetDistance = ( EndPosition - StartPosition ).norm();
+    if ( Method == 2 ) {
+        // Quintic (minimum jerk) from p0/v0 to p1/v1, zero end accelerations
+        const float duration = EndTime - StartTime;
+        const float duration3 = duration * duration * duration;
+        const float duration4 = duration3 * duration;
+        const float duration5 = duration4 * duration;
+        const Eigen::Vector4f delta = EndPosition - StartPosition;
+        Coefs[0] =
+            ( delta * 10.0f -
+              ( TargetVelocity * 4.0f + StartVelocity * 6.0f ) * duration ) /
+            duration3;
+        Coefs[1] =
+            ( ( TargetVelocity * 7.0f + StartVelocity * 8.0f ) * duration -
+              delta * 15.0f ) /
+            duration4;
+        Coefs[2] = ( delta * 6.0f -
+                     ( TargetVelocity + StartVelocity ) * 3.0f * duration ) /
+                   duration5;
+    }
+}
+
+void AiNetInterpolation::update( const float deltaTime,
+                                 const float totalTime ) {
+    // FUN_00920e90
+    const float time = std::min( totalTime + deltaTime, EndTime );
+    const float u = time - StartTime;
+    if ( Method == 1 ) {
+        // sic: u is in seconds, not normalised by the blend duration
+        Position = StartPosition * ( 1.0f - u ) + EndPosition * u;
+        Position.w() = 1.0f;
+    } else if ( Method == 2 ) {
+        const float u3 = u * u * u;
+        Position = StartPosition + StartVelocity * u + Coefs[0] * u3 +
+                   Coefs[1] * ( u3 * u ) + Coefs[2] * ( u3 * u * u );
+        Position.w() = 1.0f;
+    }
+
+    OTDU_UNIMPLEMENTED; // TODO: retail evaluates a 2 key TCB rotation spline
+                        // (keys at 0 and 1 s, FUN_006d81a0)
+    const Eigen::Quaternionf rotation =
+        StartRotation.slerp( std::clamp( u, 0.0f, 1.0f ), TargetRotation );
+    DisplayMatrix = Matrix4x4f_t::Identity();
+    DisplayMatrix.block<3, 3>( 0, 0 ) = rotation.toRotationMatrix().transpose();
+    DisplayMatrix.row( 3 ) =
+        ( Position + ( ShiftOrigin - GSPhysics::GetShiftOrigin() ) )
+            .transpose();
+
+    PhysicsVehicle *pPhysics = pCar->getPhysicsVehicle();
+    if ( pPhysics != nullptr ) {
+        pPhysics->setNetDisplaySourceMatrix( DisplayMatrix );
+    }
+    if ( deltaTime + time >= EndTime ) {
+        release();
+    }
+}
+
+void AiNetInterpolationPool::initialize() {
+    // FUN_00921310
+    for ( AiNetInterpolation &slot : Slots ) {
+        slot = AiNetInterpolation();
+    }
+    bInitialized = true;
+}
+
+void AiNetInterpolationPool::terminate() {
+    // FUN_00921290
+    for ( AiNetInterpolation &slot : Slots ) {
+        if ( slot.pCar != nullptr ) {
+            slot.release();
+        }
+    }
+    bInitialized = false;
+}
+
+void AiNetInterpolationPool::tick( const float deltaTime,
+                                   const float totalTime ) {
+    // FUN_00921240
+    if ( !bInitialized ) {
+        return;
+    }
+    const bool bAnyActive = std::any_of(
+        std::begin( Slots ), std::end( Slots ),
+        []( const AiNetInterpolation &slot ) { return slot.pCar != nullptr; } );
+    if ( !bAnyActive ) {
+        return;
+    }
+    PhysicsLock lock; // OpenTDU: the display source is read by the physics
+                      // thread
+    for ( AiNetInterpolation &slot : Slots ) {
+        if ( slot.pCar != nullptr ) {
+            slot.update( deltaTime, totalTime );
+        }
+    }
+}
+
+int32_t AiNetInterpolationPool::getNumActive() const {
+    return int32_t( std::count_if( std::begin( Slots ), std::end( Slots ),
+                                   []( const AiNetInterpolation &slot ) {
+                                       return slot.pCar != nullptr;
+                                   } ) );
+}
+
+AiNetInterpolation *
+AiNetInterpolationPool::acquire( CarState *pCarState,
+                                 const Matrix4x4f_t &oldMatrix,
+                                 const Eigen::Vector4f &oldVelocity,
+                                 const Matrix4x4f_t &newMatrix,
+                                 const Eigen::Vector4f &newVelocity,
+                                 const float timeOffset ) {
+    // FUN_00921c40
+    AiNetInterpolation *pSlot = nullptr;
+    for ( AiNetInterpolation &slot : Slots ) {
+        if ( slot.pCar != nullptr && slot.pCar == pCarState ) {
+            pSlot = &slot;
+            break;
+        }
+    }
+    if ( pSlot == nullptr ) {
+        for ( AiNetInterpolation &slot : Slots ) {
+            if ( slot.pCar == nullptr ) {
+                pSlot = &slot;
+                break;
+            }
+        }
+    }
+    if ( pSlot == nullptr ) {
+        pSlot = &Slots[0];
+    }
+    pSlot->start( pCarState, oldMatrix, oldVelocity, newMatrix, newVelocity,
+                  gAIConfig.NetInterpolationMethod, timeOffset );
+    return pSlot;
+}
+
+void AiDistribution::initialize() {
+    // FUN_00916280
+    if ( bInitialized ) {
+        return;
+    }
+    LastRunTime = gpTimer->GameTotalTime;
+    bInitialized = true;
+}
+
+void AiDistribution::tick( const float deltaTime, const float totalTime ) {
+    // FUN_00916ad0
+    if ( deltaTime <= 0.0f || gpCP2PGameService->getLocalPlayer() == nullptr ) {
+        return;
+    }
+    if ( LastRunTime > totalTime ||
+         totalTime - LastRunTime > gAIConfig.NetDistributionPeriod ) {
+        distribute( totalTime );
+        LastRunTime = totalTime;
+    }
+}
+
+static void MergeAIGroups( const int32_t from, const int32_t into ) {
+    // FUN_00916070
+    CP2PGameService *pService = gpCP2PGameService;
+    for ( int32_t i = 0; i < pService->getMaxPlayers(); i++ ) {
+        P2PPlayer *pPlayer = pService->getPlayer( i );
+        if ( pPlayer != nullptr && pPlayer->getAIGroup() == from ) {
+            pPlayer->setAIGroup( into );
+            pPlayer->setAIGroupLeader( false );
+        }
+    }
+}
+
+static void UniteAIGroups( const int32_t first, const int32_t second ) {
+    // FUN_00916440
+    CP2PGameService *pService = gpCP2PGameService;
+    const int32_t firstGroup = pService->getPlayer( first )->getAIGroup();
+    const int32_t secondGroup = pService->getPlayer( second )->getAIGroup();
+    if ( secondGroup >= firstGroup ) {
+        MergeAIGroups( secondGroup, firstGroup );
+    } else {
+        MergeAIGroups( firstGroup, secondGroup );
+    }
+}
+
+static void ResetAIGroups() {
+    // FUN_00916220
+    CP2PGameService *pService = gpCP2PGameService;
+    for ( int32_t i = 0; i < pService->getMaxPlayers(); i++ ) {
+        P2PPlayer *pPlayer = pService->getPlayer( i );
+        if ( pPlayer != nullptr ) {
+            pPlayer->setAIGroup( i );
+            pPlayer->setAIGroupLeader( true );
+        }
+    }
+}
+
+static void CountAIGroups() {
+    // FUN_00916130
+    CP2PGameService *pService = gpCP2PGameService;
+    for ( int32_t i = 0; i < pService->getMaxPlayers(); i++ ) {
+        P2PPlayer *pPlayer = pService->getPlayer( i );
+        if ( pPlayer != nullptr ) {
+            pPlayer->setAIGroupLeader( false );
+            pPlayer->setAIGroupMemberCount( 0 );
+        }
+    }
+    for ( int32_t i = 0; i < pService->getMaxPlayers(); i++ ) {
+        P2PPlayer *pPlayer = pService->getPlayer( i );
+        if ( pPlayer == nullptr ) {
+            continue;
+        }
+        if ( pPlayer->getAIGroup() == i ) {
+            pPlayer->setAIGroupMemberCount( pPlayer->getAIGroupMemberCount() +
+                                            1 );
+            pPlayer->setAIGroupLeader( true );
+        } else {
+            P2PPlayer *pLeader = pService->getPlayer( pPlayer->getAIGroup() );
+            pLeader->setAIGroupMemberCount( pLeader->getAIGroupMemberCount() +
+                                            1 );
+        }
+    }
+}
+
+static bool IsLocalAIGroupLeader() {
+    CP2PGameService *pService = gpCP2PGameService;
+    return pService->getLocalPlayer()->getAIGroup() ==
+           pService->getLocalPlayerIndex();
+}
+
+static int32_t GetLocalAIGroupMemberCount() {
+    // FUN_00915f20
+    CP2PGameService *pService = gpCP2PGameService;
+    if ( pService == nullptr ) {
+        return 0;
+    }
+    P2PPlayer *pLocal = pService->getLocalPlayer();
+    if ( pLocal == nullptr ) {
+        return 0;
+    }
+    P2PPlayer *pLeader = pService->getPlayer( pLocal->getAIGroup() );
+    return ( pLeader != nullptr ) ? pLeader->getAIGroupMemberCount() : 0;
+}
+
+static int32_t GetGroupTrafficRoom() {
+    // FUN_00918010
+    AiPool *pPool = gpAI->getAIPool();
+    const int32_t numTraffic =
+        pPool
+            ->getList( AiPool::AVL_FirstCategory +
+                       static_cast<int32_t>( eAiVehicleCategory::AVC_Traffic ) )
+            .Count;
+    return std::max( pPool->getMaxTraffic() - numTraffic, 0 );
+}
+
+P2PPlayer *AiDistribution::nextGroupMember() {
+    // FUN_00915fa0
+    CP2PGameService *pService = gpCP2PGameService;
+    if ( pService == nullptr ) {
+        return nullptr;
+    }
+    P2PPlayer *pLocal = pService->getLocalPlayer();
+    if ( pLocal == nullptr ) {
+        return nullptr;
+    }
+    if ( pService->getMaxPlayers() <= 0 ) {
+        return pLocal;
+    }
+    const int32_t start = MemberCursor;
+    while ( true ) {
+        P2PPlayer *pCandidate = pService->getPlayer( MemberCursor );
+        if ( pCandidate != nullptr &&
+             pCandidate->getAIGroup() != pLocal->getAIGroup() ) {
+            pCandidate = nullptr;
+        }
+        MemberCursor = ( MemberCursor + 1 ) % pService->getMaxPlayers();
+        if ( MemberCursor == start ) {
+            return pLocal;
+        }
+        if ( pCandidate != nullptr ) {
+            return pCandidate;
+        }
+    }
+}
+
+void AiDistribution::sendSpawnCredits() {
+    // FUN_009166f0
+    if ( !IsLocalAIGroupLeader() ) {
+        return;
+    }
+    int32_t remaining = GetGroupTrafficRoom();
+    const int32_t numMembers = GetLocalAIGroupMemberCount();
+    if ( remaining <= 0 || numMembers <= 0 ) {
+        return;
+    }
+    const int32_t share = remaining / numMembers;
+    P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
+    do {
+        P2PPlayer *pMember = nextGroupMember();
+        if ( pMember == nullptr ) {
+            return;
+        }
+        int32_t credits = remaining;
+        if ( remaining > 1 && share + 1 <= remaining ) {
+            credits = share + 1;
+        }
+        if ( pMember == pLocal ) {
+            gpAI->getSimBubble().setOnlineSpawnCredits( credits );
+            OTDU_LOG_DEBUG( "credits=%d (leader)\n", credits );
+        } else {
+            edStore &message = gGameObjectDico.beginNetMessage();
+            message.writeInteger(
+                int32_t( GameObjectDico::kGroupActionNetID ) );
+            message.writeByte( GameObjectDico::NA_SpawnCredits );
+            message.writeByte( uint8_t( credits ) );
+            gGameObjectDico.sendNetMessage( pMember );
+        }
+        remaining -= credits;
+    } while ( remaining > 0 );
+}
+
+void AiDistribution::sendTemplates() {
+    // FUN_009164b0
+    if ( !IsLocalAIGroupLeader() ) {
+        return;
+    }
+    edStore &message = gGameObjectDico.beginNetMessage();
+    message.writeInteger( int32_t( GameObjectDico::kGroupActionNetID ) );
+    message.writeByte( GameObjectDico::NA_TrafficTemplates );
+    gpAI->getAIPool()->getTraffic().writeLoadedTemplates( message );
+    gGameObjectDico.sendNetMessage( nullptr );
+}
+
+void AiDistribution::sendOwnership() {
+    // FUN_00916820
+    if ( !IsLocalAIGroupLeader() ) {
+        return;
+    }
+    edStore &message = gGameObjectDico.beginNetMessage();
+    message.writeInteger( int32_t( GameObjectDico::kGroupActionNetID ) );
+    message.writeByte( GameObjectDico::NA_Ownership );
+    gpAI->getAIPool()->writeOwnershipTable( message );
+    gGameObjectDico.sendNetMessage( nullptr );
+}
+
+bool AiDistribution::IsNearGroupMember( const int32_t senderIndex,
+                                        const Eigen::Vector4f &position ) {
+    // FUN_009162a0
+    static constexpr float kGroupRadiusScaleSq = 4.0f; // DAT_00f418d4
+
+    CP2PGameService *pService = gpCP2PGameService;
+    const float bubbleRadius = gpAI->getSimBubble().getRadius();
+    const float groupRadiusSq =
+        bubbleRadius * bubbleRadius * kGroupRadiusScaleSq;
+    P2PPlayer *pSender = pService->getPlayer( senderIndex );
+    if ( pSender == nullptr ) {
+        return false;
+    }
+    P2PPlayer *pLocal = pService->getLocalPlayer();
+    if ( pLocal != nullptr && pLocal->getAIGroup() != pSender->getAIGroup() ) {
+        return false;
+    }
+    for ( int32_t i = 0; i < pService->getMaxPlayers(); i++ ) {
+        P2PPlayer *pPlayer = pService->getPlayer( i );
+        if ( pPlayer == nullptr ||
+             pPlayer->getAIGroup() != pSender->getAIGroup() ||
+             pPlayer->getCarState() == nullptr ) {
+            continue;
+        }
+        const Eigen::Vector4f carPosition =
+            pPlayer->getCarState()->getWorldMatrix().row( 3 ).transpose();
+        if ( ( carPosition - position ).squaredNorm() <= groupRadiusSq ) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void AiDistribution::distribute( const float totalTime ) {
+    // FUN_009168a0
+    static constexpr float kGroupRadiusScaleSq = 4.0f; // DAT_00f418d4
+
+    (void)totalTime;
+    CP2PGameService *pService = gpCP2PGameService;
+    ResetAIGroups();
+    const float bubbleRadius = gpAI->getSimBubble().getRadius();
+    const float groupRadiusSq =
+        bubbleRadius * bubbleRadius * kGroupRadiusScaleSq;
+    for ( int32_t i = 0; i < pService->getMaxPlayers(); i++ ) {
+        P2PPlayer *pFirst = pService->getPlayer( i );
+        if ( pFirst == nullptr || !pFirst->isActive() ||
+             pFirst->getCarState() == nullptr ) {
+            continue;
+        }
+        const Eigen::Vector4f firstPosition =
+            pFirst->getCarState()->getWorldMatrix().row( 3 ).transpose();
+        for ( int32_t j = 0; j < i; j++ ) {
+            P2PPlayer *pSecond = pService->getPlayer( j );
+            if ( pSecond == nullptr || !pSecond->isActive() ||
+                 pSecond->getCarState() == nullptr ) {
+                continue;
+            }
+            const Eigen::Vector4f secondPosition =
+                pSecond->getCarState()->getWorldMatrix().row( 3 ).transpose();
+            if ( ( firstPosition - secondPosition ).squaredNorm() <
+                 groupRadiusSq ) {
+                UniteAIGroups( j, i );
+            }
+        }
+    }
+    CountAIGroups();
+
+    P2PPlayer *pLocal = pService->getLocalPlayer();
+    if ( pLocal != nullptr ) {
+        const int32_t leader = pLocal->getAIGroup();
+        P2PPlayer *pLeader = pService->getPlayer( leader );
+        const int32_t members =
+            ( pLeader != nullptr ) ? pLeader->getAIGroupMemberCount() : 0;
+        if ( leader != LastLeader || members != LastMembers ) {
+            LastLeader = leader;
+            LastMembers = members;
+            OTDU_LOG_DEBUG( "AI group leader=%d members=%d\n", leader,
+                            members );
+        }
+    }
+
+    sendTemplates();
+    sendOwnership();
+    sendSpawnCredits();
+}
+
+void GSAI::onRemotePlayerJoined() {
+    // FUN_00969210
+    const float now = static_cast<float>( CP2PGameService::GetTimeSeconds() );
+    pSimBubble->setOnlineSpawnCredits( 0 );
+    distribution.tick( 1.0f, now );
+    claimTrafficAndDistribute();
+}
+
+void GSAI::claimTrafficAndDistribute() {
+    // FUN_00969110
+    pAIPool->claimUnownedTraffic();
+    const float now = static_cast<float>( CP2PGameService::GetTimeSeconds() );
+    if ( gpCP2PGameService != nullptr &&
+         gpCP2PGameService->getLocalPlayer() != nullptr ) {
+        distribution.distribute( now );
+        distribution.LastRunTime = now;
+    }
+}
+
 bool GSAI::initialize( TestDriveGameInstance * ) {
     // FUN_00969900
     loadAIConfig();
@@ -146,8 +677,8 @@ bool GSAI::initialize( TestDriveGameInstance * ) {
     gAiPathOptimiser.initialize();
     pPathOptimiser = &gAiPathOptimiser;
     pSimBubble->initialize();
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (distribution zones +0x1390,
-                             // net interpolation FUN_00921310)
+    distribution.initialize();
+    netInterpolationPool.initialize();
     pedestrianManager.initialize();
     return true;
 }
@@ -156,13 +687,18 @@ void GSAI::tick( float totalTime, float deltaTime ) {
     // FUN_00969e70
     static constexpr float kMaxDeltaTime = 0.06f; // DAT_00f41e08
 
+    const bool bWasOnlineSession = bOnlineSession;
+    bOnlineSession = IsAIOnlineSessionWanted();
+    if ( bOnlineSession != bWasOnlineSession ) {
+        OTDU_LOG_DEBUG( "GSAI online session=%d\n", bOnlineSession ? 1 : 0 );
+    }
     const float dt = std::min( deltaTime, kMaxDeltaTime );
     if ( !bRoadMapLoaded || bLocationsFromCarState ) {
         return;
     }
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: Online
-    static constexpr bool bOnlineSession = false;
+    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (traffic resume timer +0x2a9a8
+                             // => FUN_00916a80 forced distribution)
     const bool bCopsWanted = !bDisableCops && !bOnlineSession && !bPauseTraffic;
     if ( bCopsWanted ) {
         pCopManager->setEnabled( true );
@@ -189,8 +725,9 @@ void GSAI::tick( float totalTime, float deltaTime ) {
     }
     gGameObjectDico.updateLocations( dt, pGameObjectsDebugDrawList );
     pSimBubble->tick( dt, totalTime );
+    distribution.tick( dt, totalTime );
     gAiDebugRace.tick();
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: online zones, net interpolation
+    netInterpolationPool.tick( dt, totalTime );
     if ( gpTimer->GameSpeed != 0.0f && dt != 0.0f ) {
         pCopManager->tick();
         pBotManager->tick();
@@ -215,6 +752,7 @@ void GSAI::terminate() {
         pPathOptimiser = nullptr;
     }
     pedestrianManager.terminate();
+    netInterpolationPool.terminate();
     pCopManager->terminate();
     pDebugDraw->release();
     pDebugDraw->releaseBackground();

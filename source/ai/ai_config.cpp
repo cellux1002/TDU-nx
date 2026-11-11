@@ -229,7 +229,7 @@ AIConfig::AIConfig()
       NetInterpolationTime( 0.8f ),
       NetInterpolationMethod( 2 ),
       NetTimeout( 10.0f ),
-      Unknown0x18C( 5.0f ),
+      NetDistributionPeriod( 5.0f ),
       LocoManualMaxAccel( 2.0f ),
       LocoManualMaxBrake( 20.0f ),
       OpponentSharpTurnLimit( 0.1f ),

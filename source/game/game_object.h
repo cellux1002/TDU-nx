@@ -1,6 +1,9 @@
 #pragma once
 
 #include "ai/ai_road_map.h"
+#include "core/ed_store.h"
+
+#include <array>
 
 struct AiRoadIt;
 class DrawList;
@@ -61,7 +64,9 @@ class GameObject {
 public:
     inline uint32_t getID() const { return objectID; }
     inline uint32_t getParentID() const { return parentID; }
-    inline uint16_t getNetID() const { return netID; }
+    inline uint32_t getNetID() const { return netID; }
+    inline P2PPlayer *getNetOwner() const { return pNetOwner; }
+    inline bool hasNetSerial() const { return ( netID & 0xffffu ) != 0u; }
     inline GameObject *getNextInDico() const { return pNextDico; }
     inline GameObject *getNextInBucket() const { return pNextInBucket; }
     inline const ObjectWorldLocation &getWorldLocation() const {
@@ -80,6 +85,10 @@ public:
     void setJunctionLocation( const Matrix4x4f_t &worldMatrix,
                               const AiRoadMap::Junction *pJunction );
     void setOffRoadLocation();
+
+    void setNetOwner( P2PPlayer *pOwner, uint32_t newNetID );
+    void resetNet();
+    float getOwnershipAge() const;
 
     virtual int32_t getType() = 0;
     virtual Matrix4x4f_t &getWorldMatrix() = 0;
@@ -100,12 +109,41 @@ protected:
     GameObject *pNextDico;
     GameObject *pNextInBucket;
     ObjectWorldLocation worldLocation;
-    uint16_t netID;
-    P2PPlayer *pNetOwner;
+    uint32_t netID;       // +0x34 (owner slot << 16 | serial)
+    P2PPlayer *pNetOwner; // +0x38
+    float ownershipTime;  // +0x3c
 };
+
+bool IsLocallyOwned( const GameObject *pObject );
 
 // Registry of the located game objects (DAT_01449428)
 class GameObjectDico {
+public:
+    // CRC_E_GAMEOBJECT_DICO subtypes
+    enum eNetAction : uint8_t {
+        NA_SpawnTraffic = 0,
+        NA_DeleteAI = 1,
+        NA_AIState = 2,
+        NA_Visibility = 3,
+        NA_TrafficTemplates = 4,
+        NA_Ownership = 5,
+        NA_SpawnCredits = 6,
+        NA_NetTest = 7
+    };
+
+    // netID field of the group level actions (subtypes 3 to 7)
+    static constexpr uint32_t kGroupActionNetID = 1u;
+
+    struct NetCounters {
+        uint32_t SentBytes = 0u;
+        uint32_t ReceivedBytes = 0u;
+        uint32_t ClaimedNetIDs = 0u;
+        uint32_t StatesSent = 0u;
+        uint32_t StatesReceived = 0u;
+        uint32_t SpawnsSent = 0u;
+        uint32_t SpawnsReceived = 0u;
+    };
+
 public:
     GameObjectDico();
 
@@ -119,10 +157,28 @@ public:
                  AiRoadMap::Road *pRoadHint,
                  DrawList *pDebugDrawList );
 
+    uint32_t allocNetID( const GameObject *pObject ) const;
+    GameObject *findByNetID( const uint32_t id ) const;
+
+    edStore &beginNetMessage();
+    void sendNetMessage( P2PPlayer *pTarget );
+    bool onUnreliableAction( edStore &message, const int32_t senderIndex );
+
+    inline NetCounters &getNetCounters() { return netCounters; }
+
+private:
+    void removeOverlapping();
+
 private:
     uint32_t idCounter;
     GameObject *pFirstObject;
     int32_t numObjects;
+    static constexpr uint32_t kNetMessageCapacity = 0x800;
+    std::array<uint8_t, kNetMessageCapacity> netMessageBuffer;
+    edStore netMessage;
+    NetCounters netCounters;
 };
+
+float GetSessionTime();
 
 extern GameObjectDico gGameObjectDico;

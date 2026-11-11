@@ -197,8 +197,11 @@ void GMMission::initialize() {
     if ( gpMngOcean != nullptr ) {
         gbOceanEnabled = true;
     }
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (lobby network service listener,
-                        // CP2PGameService +0x26b84 = -1, FUN_00431f40 x16)
+    OTDU_UNIMPLEMENTED; // TODO: ONLINE (lobby network service listener)
+    gpCP2PGameService->setSpectatedPlayerIndex( -1 );
+    if ( gpMngFontPlayers != nullptr ) {
+        gpCP2PGameService->clearTrackUsers();
+    }
 
     pCheckpointBank = gpScenaric->getCheckpointBank();
     if ( pCheckpointBank == nullptr ) {
@@ -240,7 +243,8 @@ void GMMission::initialize() {
                                       gpScenaric->getActiveExtraChallenge() ) );
         }
         if ( gpScenaric->isFromDriveIn() || bFromLobby ) {
-            OTDU_UNIMPLEMENTED; // TODO: ONLINE (ChangeSessionMode(8))
+            gpCP2PGameService->changeSessionMode(
+                CP2PGameService::SM_ClearSession );
         }
         if ( !gpScenaric->isInstantChallenge() &&
              ( gameMechID == kMultiSpotType || gameMechID == kClubSpotType ) ) {
@@ -474,7 +478,7 @@ void GMMission::pause() {
 
     GameModeWorld::pause();
 
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (CP2PGameService slot 2(1))
+    gpCP2PGameService->setGhostingDisabled( true );
     gpPhysics->setPlayerSlowDownForced( false );
     gpPhysics->setPlayerParkedForced( false );
     gpScenaric->setFromDriveIn( false );
@@ -573,7 +577,7 @@ bool GMMission::onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
         }
         const FlashMessage destination( whereTo );
         if ( destination == kMsgQuit ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (ChangeSessionMode(-1))
+            gpCP2PGameService->changeSessionMode( CP2PGameService::SM_None );
             bQuitRequested = true;
             exitMission();
         } else if ( destination == kMsgRestart ) {
@@ -644,7 +648,7 @@ bool GMMission::onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
         return false;
     }
     if ( *pMessage == kMsgQuit ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (ChangeSessionMode(-1))
+        gpCP2PGameService->changeSessionMode( CP2PGameService::SM_None );
         quitMission();
         return false;
     }
@@ -846,8 +850,12 @@ void GMMission::exitMission() {
     // FUN_0073f150
     gReplay.setState( eReplayState::RS_Off );
     gpPhysics->clearInstantReplayVehicles();
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (ChangeSessionMode(-1) on a challenge
-                        // spot)
+    const SpotMap *pCurrentSpot = gpScenaric->getSpotList().getWorldSpotChecked(
+        gpScenaric->getCurrentSpotIndex() );
+    if ( pCurrentSpot != nullptr && pCurrentSpot->Type == ST_Challenge &&
+         ( pCurrentSpot->SubType & 0xf ) == 0 ) {
+        gpCP2PGameService->changeSessionMode( CP2PGameService::SM_None );
+    }
     if ( pGameMech != nullptr ) {
         pGameMech->stateChange( StateMachine::kNoState );
     }
@@ -883,8 +891,8 @@ void GMMission::exitMission() {
 void GMMission::startRestartFade() {
     // FUN_0073d530
     bRestartRequested = false;
-    bSavedFreeRideBool3 = gpCP2PGameService->FreeRideMgr.bUnknownBool3;
-    gpCP2PGameService->FreeRideMgr.bUnknownBool3 = false;
+    bSavedFreeRideBool3 = gpCP2PGameService->bNameTagGateMission;
+    gpCP2PGameService->bNameTagGateMission = false;
     const int32_t numMovies = gpFlash->getNumMovies( 1 );
     for ( int32_t i = 0; i < numMovies; i++ ) {
         MoviePlayer *pMovie = gpFlash->getMoviePlayer( 1, i );

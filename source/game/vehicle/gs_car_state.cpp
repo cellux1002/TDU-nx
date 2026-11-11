@@ -26,6 +26,7 @@
 #include "physics/vehicle/physics_vehicle.h"
 #include "physics/gs_physics.h" // TDUSurface
 #include "physics/replay.h"
+#include "online/p2p_game_service.h"
 #include "world/otdu_lights.h"
 #include "physics/physics_material.h"
 #include "physics/physics_config.h"
@@ -1009,6 +1010,10 @@ void GSCarState::releaseCarState( CarState *param_2, bool param_3 ) {
     }
 
     if ( param_2->pPhysicsVehicle != nullptr ) {
+        if ( param_2->owner == CarState::eOwner::CSO_LocalPlayer ) {
+            param_2->pPhysicsVehicle->setDrivingControl( nullptr );
+            param_2->pPhysicsVehicle->setDrivingControlArgument( 0 );
+        }
         gpPhysics->destroyVehicle( param_2->pPhysicsVehicle );
         param_2->pPhysicsVehicle = nullptr;
     }
@@ -1021,8 +1026,9 @@ void GSCarState::releaseCarState( CarState *param_2, bool param_3 ) {
         gpVehicleSound->destroyInstance( param_2 );
     }
 
-    if ( param_2->field_0x39d4 != nullptr ) {
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (P2P)
+    if ( param_2->pP2POwner != nullptr ) {
+        param_2->pP2POwner->notifyRemoveCarState(); // FUN_008592e0
+        param_2->pP2POwner = nullptr;
     }
     param_2->carID = -1;
     param_2->tireID = -1;
@@ -1141,7 +1147,7 @@ CarState *GSCarState::installVehicle( VehicleBaseResources *pResource,
             CarState::eSimulationType::CSST_ReplicatedFromNetwork;
         carState.bUseShowcaseControl = false;
         bIsNetwork = true;
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (resource network flag)
+        pResource->bDriveResource = true;
         break;
     case VIT_Opponent:
         bAddPhysicsPaused = true;

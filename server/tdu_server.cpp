@@ -8,6 +8,8 @@
 #include "database/database.h"
 #include "rpc/identity_requests.h"
 #include "rpc/debug_requests.h"
+#include "rpc/session_master_requests.h"
+#include "rpc/gps_tracker_requests.h"
 #include "service/proxy_service.h"
 
 Server::Server( const ServerConfig &config )
@@ -16,6 +18,7 @@ Server::Server( const ServerConfig &config )
       publicAddress(),
       pDatabase( std::make_unique<Database>() ),
       pProxyService( nullptr ),
+      pSessionMaster( nullptr ),
       startTime( std::chrono::steady_clock::now() ) {}
 
 Server::~Server() { terminate(); }
@@ -43,6 +46,12 @@ bool Server::initialize() {
     RegisterIdentityRequests( *this, pProxyService->getActionService() );
     RegisterDatabaseRequests( *this, pProxyService->getActionService() );
     RegisterResourceORBRequests( *this, pProxyService->getActionService() );
+    pSessionMaster = std::make_unique<SessionMasterService>(
+        *this, pProxyService->getActionService(), *pProxyService );
+    pSessionMaster->registerRequests();
+    pGPSTracker = std::make_unique<GPSTrackerService>(
+        *this, pProxyService->getActionService() );
+    pGPSTracker->registerRequests();
     if ( config.bDebugRPCs ) {
         RegisterDebugRequests( *this, pProxyService->getActionService() );
     }
@@ -69,10 +78,13 @@ bool Server::tick() {
     }
 
     pProxyService->tick();
+    pSessionMaster->tick();
+    pGPSTracker->tick();
     return bReceivedAny;
 }
 
 void Server::terminate() {
+    pSessionMaster.reset();
     pProxyService.reset();
     socket.close();
     pDatabase->close();

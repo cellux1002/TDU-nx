@@ -66,6 +66,7 @@
 #include "game/scenaric/gs_scenaric.h"
 #include "game/scenaric/local_player.h"
 #include "game/mng_ingame_menu.h"
+#include "online/p2p_game_service.h"
 #include "audio/gs_audio.h"
 #include "core/time.h"
 
@@ -465,8 +466,11 @@ void GameModeWorld::respawnLocalPlayerCar( const Matrix4x4f_t &transform ) {
         gpMngHud->FUN_006e6a00( pLocalCar );
     }
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (re-activate the P2P free ride
-                             // session)
+    if ( gpCP2PGameService->FreeRideMgr.isActive() ) {
+        gpCP2PGameService->changeSessionMode( CP2PGameService::SM_None );
+        gpCP2PGameService->FreeRideMgr.reset();
+        gpCP2PGameService->FreeRideMgr.activate();
+    }
 
     if ( pLocalCar == nullptr ) {
         return;
@@ -505,6 +509,8 @@ bool GameModeWorld::respawnLocalPlayerCarWithID( const Matrix4x4f_t &transform,
     gpScenaric->getLocalPlayer().setCarState( pLocalCar );
     pPlayerPhysicsVehicle =
         ( pLocalCar != nullptr ) ? pLocalCar->getPhysicsVehicle() : nullptr;
+    gpCP2PGameService->sendCarHasChanged( carConfigID, 0, rimID, 0 );
+    gpCP2PGameService->attachLocalCar( pLocalCar );
 
     if ( gpMngHud != nullptr ) {
         gpMngHud->FUN_006e6a00( pLocalCar );
@@ -899,8 +905,10 @@ void GameModeWorld::updateCarHotReload() {
         return;
     }
 
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (restart the cooldown when the P2P
-                        // session has players)
+    if ( gpCP2PGameService->getSessionPlayerCount() > 0 ) {
+        gCarHotReloadRequestTime = GetTimeSeconds();
+        gbCarHotReloadCooldownElapsed = false;
+    }
 
     CarState *pLocalCar = gpScenaric->getLocalPlayer().getCarState();
     if ( pLocalCar != nullptr && pLocalCar->getPhysicsVehicle() != nullptr &&
@@ -930,7 +938,8 @@ void GameModeWorld::updateCarHotReload() {
 
         gPlayerCarConfigID = newCarID;
 
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (broadcast car/paint/rim/interior)
+        gpCP2PGameService->sendCarHasChanged( newCarID, carColorIndex,
+                                              carRimIndex, carTireIndex );
 
         gbCarHotReloadPending = true;
         gCarHotReloadDelay = 1;
@@ -966,6 +975,7 @@ void GameModeWorld::loadHotReloadedCar() {
     gpScenaric->getLocalPlayer().setCarState( pLocalCar );
     pPlayerPhysicsVehicle =
         ( pLocalCar != nullptr ) ? pLocalCar->getPhysicsVehicle() : nullptr;
+    gpCP2PGameService->attachLocalCar( pLocalCar );
 
     mngHudChallenge.FUN_006e6a00( pLocalCar );
 

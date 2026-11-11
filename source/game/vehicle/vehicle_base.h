@@ -169,6 +169,7 @@ public:
     bool loadInterior();
     inline bool areShadowsEnabled() const { return !bDisableShadow; }
     inline bool shouldDraw() const { return bShouldDraw; }
+    inline bool isInstalled() const { return !displayInstances.empty(); }
     inline HiearchyNode *getParentNode() const { return pParentNode; }
     inline Instance *getLowResBodyInstance() const {
         return pVehicleBodyLowResInstance;

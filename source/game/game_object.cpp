@@ -3,10 +3,16 @@
 #include "game_object.h"
 
 #include "ai/ai_debug_draw.h"
+#include "ai/ai_oriented_box.h"
 #include "ai/ai_pool.h"
 #include "ai/ai_road_shape.h"
 #include "ai/gs_ai.h"
 #include "game/vehicle/car_state.h"
+#include "gs_timer.h"
+#include "physics/gs_physics.h"
+#include "physics/vehicle/physics_vehicle.h"
+#include "online/net/ed_net_rpc.h"
+#include "online/p2p_game_service.h"
 #include "render/camera/camera_base.h"
 #include "render/draw_list.h"
 
@@ -119,9 +125,66 @@ GameObject::GameObject()
       pNextInBucket( nullptr ),
       worldLocation(),
       netID( 0 ),
-      pNetOwner( nullptr ) {}
+      pNetOwner( nullptr ),
+      ownershipTime( 0.0f ) {}
 
 GameObject::~GameObject() {}
+
+void GameObject::setNetOwner( P2PPlayer *pOwner, uint32_t newNetID ) {
+    // FUN_0096acd0
+    pNetOwner = pOwner;
+    if ( newNetID == 0u ) {
+        newNetID = gGameObjectDico.allocNetID( this );
+    }
+    netID = newNetID;
+    if ( newNetID == 0u ) {
+        pNetOwner = nullptr;
+    }
+    ownershipTime = gpTimer->GameTotalTime;
+}
+
+void GameObject::resetNet() {
+    // FUN_0096a760
+    pNetOwner = nullptr;
+    netID = 0u;
+    ownershipTime = gpTimer->GameTotalTime;
+}
+
+float GameObject::getOwnershipAge() const {
+    // FUN_0096a6d0
+    static constexpr float kFutureOwnershipAge = 1000.0f; // DAT_00f41718
+
+    const float now = gpTimer->GameTotalTime;
+    if ( ownershipTime > now ) {
+        return kFutureOwnershipAge;
+    }
+    return now - ownershipTime;
+}
+
+bool IsLocallyOwned( const GameObject *pObject ) {
+    // FUN_0096a700
+    P2PPlayer *pLocal = ( gpCP2PGameService != nullptr )
+                            ? gpCP2PGameService->getLocalPlayer()
+                            : nullptr;
+    if ( pLocal == nullptr || pObject->getNetOwner() == nullptr ||
+         !pObject->hasNetSerial() ) {
+        return true;
+    }
+    return pObject->getNetOwner() == pLocal;
+}
+
+float GetSessionTime() {
+    // FUN_0096a980
+    float offset = 0.0f;
+    CP2PGameService *pService = gpCP2PGameService;
+    if ( pService != nullptr && pService->isInSession() ) {
+        const P2PPlayer *pLocal = pService->getLocalPlayer();
+        offset = pLocal->getNetStats()
+                     .getPeerClock( pService->getGameMasterIndex() )
+                     .OffsetMean;
+    }
+    return float( CP2PGameService::GetTimeSeconds() ) + offset;
+}
 
 bool GameObject::isInFrustum( Camera *param_2,
                               float inSphereRadius,
@@ -287,7 +350,12 @@ void GameObject::setJunctionLocation( const Matrix4x4f_t &worldMatrix,
 }
 
 GameObjectDico::GameObjectDico()
-    : idCounter( 0 ), pFirstObject( nullptr ), numObjects( 0 ) {}
+    : idCounter( 0 ),
+      pFirstObject( nullptr ),
+      numObjects( 0 ),
+      netMessageBuffer{},
+      netMessage(),
+      netCounters() {}
 
 void GameObjectDico::registerObject( GameObject *pObject ) {
     // FUN_0084a5d0 (inlined)
@@ -307,7 +375,7 @@ void GameObjectDico::unregisterObject( GameObject *pObject ) {
     if ( pObject->objectID == 0 ) {
         return;
     }
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+    pObject->resetNet();
     gpAI->getRoadBuckets().removeObject( pObject );
     pObject->worldLocation.LocationType = ObjectWorldLocation::OWL_None;
     pObject->worldLocation.bNearJunction = 0;
@@ -323,6 +391,226 @@ void GameObjectDico::unregisterObject( GameObject *pObject ) {
     }
     pObject->pNextDico = nullptr;
     pObject->objectID = 0;
+}
+
+uint32_t GameObjectDico::allocNetID( const GameObject *pObject ) const {
+    // FUN_0096aa00
+    if ( pObject->pNetOwner == nullptr ) {
+        return 0u;
+    }
+    const uint32_t first = uint32_t( pObject->pNetOwner->getSlotIndex() ) << 16;
+    const uint32_t last = first + 0xffffu;
+    for ( uint32_t candidate = first + 1u; candidate < last; candidate++ ) {
+        if ( findByNetID( candidate ) == nullptr ) {
+            return candidate;
+        }
+    }
+    return 0u;
+}
+
+GameObject *GameObjectDico::findByNetID( const uint32_t id ) const {
+    // FUN_0096a130
+    for ( GameObject *pObject = pFirstObject; pObject != nullptr;
+          pObject = pObject->pNextDico ) {
+        if ( pObject->netID == id ) {
+            return pObject;
+        }
+    }
+    return nullptr;
+}
+
+edStore &GameObjectDico::beginNetMessage() {
+    // FUN_0096ac80
+    netMessage.bindExternalBuffer( netMessageBuffer.data(),
+                                   kNetMessageCapacity );
+    netMessage.updateCRC( edNetRPC::EGameObjectDico() );
+    netMessage.writeInteger( int32_t( gpCP2PGameService->getGameID() ) );
+    netMessage.writeFloat( GetSessionTime() );
+    return netMessage;
+}
+
+void GameObjectDico::sendNetMessage( P2PPlayer *pTarget ) {
+    // FUN_0096a5b0
+    CP2PGameService *pService = gpCP2PGameService;
+    if ( pService == nullptr ) {
+        return;
+    }
+    // OTDU_ADDITION: never send a message truncated by a full buffer
+    if ( netMessage.getStatus() != 0 ) {
+        OTDU_LOG_WARN( "GameObjectDico: dropped an oversized message\n" );
+        return;
+    }
+    const uint32_t size = netMessage.getWrittenSize();
+    if ( pTarget != nullptr ) {
+        netCounters.SentBytes += size;
+        pService->sendUnreliableToPlayer( pTarget->getSlotIndex(), netMessage );
+        return;
+    }
+
+    P2PPlayer *pLocal = pService->getLocalPlayer();
+    if ( pLocal == nullptr ) {
+        return;
+    }
+    const int32_t group = pLocal->getAIGroup();
+    const int32_t localIndex = pService->getLocalPlayerIndex();
+    for ( int32_t i = 0; i < pService->getMaxPlayers(); i++ ) {
+        P2PPlayer *pPlayer = pService->getPlayer( i );
+        if ( pPlayer == nullptr || !pPlayer->isActive() || i == localIndex ||
+             pPlayer->getAIGroup() != group ) {
+            continue;
+        }
+        pService->netStats.addSentBytes( size );
+        netCounters.SentBytes += size;
+        pService->sendUnreliableToPlayer( i, netMessage );
+    }
+}
+
+static AiVehicle *FindNetAIVehicle( const uint32_t netID ) {
+    GameObject *pObject = gGameObjectDico.findByNetID( netID );
+    if ( pObject == nullptr || pObject->getType() != 0 ) {
+        return nullptr;
+    }
+    return static_cast<AiVehicle *>(
+        static_cast<CarState *>( pObject )->getAIController() );
+}
+
+bool GameObjectDico::onUnreliableAction( edStore &message,
+                                         const int32_t senderIndex ) {
+    // FUN_0096bfe0
+    static constexpr float kMaxSessionLatency = 30.0f; // DAT_00f416e0
+    static constexpr float kOneThird = 1.0f / 3.0f;    // DAT_00f41764
+
+    CP2PGameService *pService = gpCP2PGameService;
+    netCounters.ReceivedBytes += message.getWrittenSize();
+
+    const float stamp = message.readFloat();
+    const uint32_t objectNetID = message.readUInteger();
+    P2PPlayer *pFrom = pService->getPlayer( senderIndex );
+    if ( ( objectNetID & 0xffffu ) == 0u ) {
+        if ( pFrom != nullptr ) {
+            OTDU_LOG_DEBUG( "**WARNING** from %s[%s] received a message from "
+                            "an invalid gameobject netid(netid=%u)\n",
+                            pFrom->getName(),
+                            pFrom->getAddress().toString().c_str(),
+                            objectNetID );
+        }
+        return false;
+    }
+
+    const uint8_t action = message.readByte();
+    P2PPlayer *pLocal = pService->getLocalPlayer();
+    if ( pFrom == nullptr || pFrom == pLocal || pLocal == nullptr ) {
+        return false;
+    }
+    if ( pLocal->getAIGroup() != pFrom->getAIGroup() ) {
+        return false;
+    }
+
+    float latency = stamp;
+    switch ( gAIConfig.NetTimeCorrectionMethod ) {
+    case 0:
+    case 4:
+        latency = 0.0f;
+        break;
+    case 1: {
+        const P2PNetStats &stats = pFrom->getNetStats();
+        latency = ( stats.ArrivalIntervals[0] + stats.ArrivalIntervals[1] +
+                    stats.ArrivalIntervals[2] ) *
+                  kOneThird;
+        break;
+    }
+    case 2:
+    case 5:
+        latency =
+            pLocal->getNetStats().getPeerClock( senderIndex ).RoundTripMean;
+        break;
+    case 3:
+        latency = std::min( GetSessionTime() - stamp, kMaxSessionLatency );
+        break;
+    default:
+        break;
+    }
+
+    AiPool *pPool = gpAI->getAIPool();
+    switch ( action ) {
+    case NA_SpawnTraffic:
+        netCounters.SpawnsReceived++;
+        pPool->requestNetworkCar( message, latency, true, pFrom, objectNetID );
+        return true;
+    case NA_DeleteAI: {
+        AiVehicle *pVehicle = FindNetAIVehicle( objectNetID );
+        if ( pVehicle != nullptr ) {
+            pPool->queueRemoval( pVehicle, "network msg delete_ia" );
+        }
+        return true;
+    }
+    case NA_AIState: {
+        netCounters.StatesReceived++;
+        if ( findByNetID( objectNetID ) != nullptr ) {
+            message.readInteger();
+            message.readInteger();
+            const float sinceLastSend = message.readFloat();
+            AiVehicle *pVehicle = FindNetAIVehicle( objectNetID );
+            if ( pVehicle != nullptr ) {
+                pVehicle->applyNetState( message, latency, sinceLastSend );
+            }
+            return true;
+        }
+
+        const uint32_t cursor = message.getReadCursor();
+        AiVehicleInfo info;
+        message.readInteger();
+        message.readInteger();
+        message.readFloat();
+        info.netRead( message );
+        message.seek( cursor );
+        CarState *pLocalCar = pLocal->getCarState();
+        PhysicsVehicle *pLocalPhysics =
+            ( pLocalCar != nullptr ) ? pLocalCar->getPhysicsVehicle() : nullptr;
+        if ( pLocalPhysics == nullptr ) {
+            return true;
+        }
+        const Eigen::Vector4f localPosition =
+            pLocalPhysics->getPhysicsMatrix().row( 3 ).transpose() +
+            GSPhysics::GetShiftOrigin();
+        if ( AiDistribution::IsNearGroupMember( senderIndex, localPosition ) ) {
+            pPool->requestNetworkCar( message, latency, false, pFrom,
+                                      objectNetID );
+        }
+        return true;
+    }
+    case NA_Visibility:
+        pFrom->getCar().readDistantCarVisibility( message );
+        return true;
+    case NA_TrafficTemplates:
+        // FUN_00916b50
+        if ( pLocal->getAIGroup() == senderIndex &&
+             senderIndex != pService->getLocalPlayerIndex() ) {
+            pPool->getTraffic().applyLeaderTemplates( message );
+        }
+        return true;
+    case NA_Ownership:
+        // FUN_00916670
+        if ( pLocal->getAIGroup() == senderIndex &&
+             senderIndex != pService->getLocalPlayerIndex() ) {
+            pPool->applyOwnershipTable( message );
+        }
+        return true;
+    case NA_SpawnCredits: {
+        const int32_t credits = message.readByte();
+        gpAI->getSimBubble().setOnlineSpawnCredits( credits );
+        OTDU_LOG_DEBUG( "credits=%d\n", credits );
+        return true;
+    }
+    case NA_NetTest:
+        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (debug net test receive
+                                 // FUN_0096a4c0)
+        return true;
+    default:
+        OTDU_LOG_DEBUG(
+            "Warning GameObjectDico::OnUnreliableAction unknown message\n" );
+        return false;
+    }
 }
 
 GameObject *GameObjectDico::findObject( const uint32_t id ) const {
@@ -365,7 +653,66 @@ void GameObjectDico::updateLocations( const float deltaTime,
         }
         locate( pObject, nullptr, pDebugDrawList );
     }
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (debug net test send
+                             // FUN_0096ad10)
+    removeOverlapping();
+}
+
+static bool IsRemovableOnOverlap( const AiVehicle *pVehicle ) {
+    if ( pVehicle == nullptr || !pVehicle->isRemovable() ) {
+        return false;
+    }
+    const AiVehLocomotion *pLoco = pVehicle->getLocomotion();
+    return pLoco != nullptr && !pLoco->isPhysicsDriven();
+}
+
+void GameObjectDico::removeOverlapping() {
+    // FUN_0096c3f0
+    static bool sbPauseOnOverlap = false; // DAT_010e73aa (debug toggle)
+
+    for ( GameObject *pObject = pFirstObject; pObject != nullptr;
+          pObject = pObject->pNextDico ) {
+        Matrix4x4f_t box;
+        pObject->retrieveBoundingBox( box );
+        if ( pObject->getType() != 0 || !IsLocallyOwned( pObject ) ) {
+            continue;
+        }
+        for ( GameObject *pOther = pObject->pNextDico; pOther != nullptr;
+              pOther = pOther->pNextDico ) {
+            Matrix4x4f_t otherBox;
+            pOther->retrieveBoundingBox( otherBox );
+            if ( !TestOrientedBoxesOverlap( box, otherBox ) ) {
+                continue;
+            }
+            if ( sbPauseOnOverlap ) {
+                OTDU_UNIMPLEMENTED_ONCE; // TODO: debug game speed pause
+                                         // (0x96c4e6)
+                break;
+            }
+
+            AiVehicle *pVehicle = static_cast<AiVehicle *>(
+                static_cast<CarState *>( pObject )->getAIController() );
+            AiVehicle *pOtherVehicle =
+                ( pOther->getType() == 0 )
+                    ? static_cast<AiVehicle *>(
+                          static_cast<CarState *>( pOther )->getAIController() )
+                    : nullptr;
+            const bool bRemovable = IsRemovableOnOverlap( pVehicle );
+            const bool bOtherRemovable = IsRemovableOnOverlap( pOtherVehicle );
+            if ( !bRemovable && !bOtherRemovable ) {
+                break;
+            }
+            AiVehicle *pVictim = pOtherVehicle;
+            if ( bRemovable &&
+                 ( !bOtherRemovable || pOtherVehicle->getInfos().Visibility >
+                                           pVehicle->getInfos().Visibility ) ) {
+                pVictim = pVehicle;
+            }
+            gpAI->getAIPool()->removeVehicle(
+                pVictim, "intersects another vehicle", true );
+            break;
+        }
+    }
 }
 
 void GameObjectDico::locate( GameObject *pObject,

@@ -3,6 +3,8 @@
 
 #include "core/ed_store.h"
 #include "core/time.h"
+#include "database/gs_database.h"
+#include "online/net/ed_net_gps_tracker.h"
 #include "online/net/ed_net_config.h"
 #include "ed_net_gamespy_manager.h"
 #include "flash/implementation/flash_player.h"
@@ -84,6 +86,7 @@ OnlineServices::OnlineServices()
       bFastDiscovery( false ),
       lastDiscoveryTick( 0u ),
       discovery(),
+      lastUserMapTick( 0u ),
       lastSuccessTick( 0u ),
       discoveryStartTick( 0u ),
       pResourceORB( nullptr ),
@@ -334,6 +337,76 @@ void OnlineServices::onORBLost() {
     gpPlayerData->prepareActiveProfile();
 
     bReconnectPending = true;
+}
+
+static uint64_t GetCarGroupCategory( const uint64_t carGroupHashcode ) {
+    // FUN_007426c0
+    switch ( carGroupHashcode ) {
+    case 0x467a0e8:
+        return 0x400;
+    case 0x476e328:
+        return 0x800;
+    case 0x4862568:
+        return 0x1000;
+    case 0x49567a8:
+        return 0x2000;
+    case 0x4a4a9e8:
+        return 0x4000;
+    case 0x4b3ec28:
+        return 0x8000;
+    case 0x4c32e68:
+        return 0x10000;
+    case 0x493e108:
+        return 0x20000;
+    case 0x4a32348:
+        return 0x40000;
+    default:
+        return ~0ull;
+    }
+}
+
+bool OnlineServices::sendUpdateUser( const uint32_t userID,
+                                     const uint32_t teamID,
+                                     const char *pGamertag,
+                                     const uint8_t natType,
+                                     const uint16_t clientType,
+                                     const float x,
+                                     const float z,
+                                     const uint32_t level,
+                                     const int32_t carID,
+                                     const uint32_t gameID,
+                                     const uint32_t locale ) {
+    // FUN_00876780
+    lastUserMapTick = uint32_t( GetTickCountMs() );
+
+    uint64_t carCategory = ~0ull;
+    const DBEntryCarPhysicsData *pCar = gpDatabase->getCarDBEntry( carID );
+    if ( pCar != nullptr ) {
+        carCategory = GetCarGroupCategory(
+            gpDatabase->getGameDB().Databases[1].getHashcodeForPointer(
+                pCar->CarGroup.pAsRawPointer ) );
+    }
+
+    // FUN_008759a0
+    edNetGPSTracker::UpdateUserEvent event;
+    event.UserID = userID;
+    event.TeamID = teamID;
+    strncpy( event.Gamertag, pGamertag,
+             edNetGPSTracker::UpdateUserEvent::kGamertagLength );
+    event.NatType = natType;
+    OTDU_UNIMPLEMENTED; // TODO: ONLINE (xuid)
+    event.XUID = 0ull;
+    event.ClientType = clientType;
+    event.X = x;
+    event.Z = z;
+    event.Level = level;
+    event.CarType = uint32_t( carID );
+    event.GameID = gameID;
+    event.CarCategory = carCategory;
+    event.Locale = locale;
+    edStore message;
+    event.write( message );
+    return gpCP2PGameService->sendToUserMap( message );
 }
 
 void OnlineServices::resetConnection() {

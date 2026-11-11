@@ -20,6 +20,9 @@
 #include "game/vehicle/car_state.h"
 #include "game/vehicle/vehicle_base.h"
 #include "online/p2p_game_service.h"
+#include "core/time.h"
+#include "physics/gs_physics.h"
+#include "online/p2p_car.h"
 #include "physics/vehicle/physics_vehicle.h"
 #include "player_data/gs_playerdata.h"
 #include "world/gs_mng_resources.h"
@@ -115,9 +118,9 @@ void MngFontPlayers::draw() {
     if ( fontResources.areFontsLoaded() ) {
         pDrawList->reset();
 
-        const CP2PFreeRideMgr &freeRideMgr = gpCP2PGameService->FreeRideMgr;
-        if ( !freeRideMgr.bUnknownBool1 || !freeRideMgr.bUnknownBool2 ||
-             !freeRideMgr.bUnknownBool3 ) {
+        if ( !gpCP2PGameService->bNameTagGateScreenshot ||
+             !gpCP2PGameService->bNameTagGateCinematic ||
+             !gpCP2PGameService->bNameTagGateMission ) {
             return;
         }
 
@@ -125,13 +128,13 @@ void MngFontPlayers::draw() {
         pDrawList->setActiveMaterial(
             fontResources.getRender2DM()->getMaterialAtIndex( 0 ) );
 
-        if ( gpPlayerData->isOnline() ) {
+        if ( gpCP2PGameService->isInSession() ) {
             if ( gpPlayerData->getOnlineOp( 3 ) ) {
                 drawPlayerNames();
                 drawBotNames();
             }
-        } else if ( gpPlayerData->getLocalPlayerData().bDispOP1 ) {
-            // TODO: ONLINE (also requires !gGSAI.bOnlineSession)
+        } else if ( !gpAI->isOnlineSession() &&
+                    gpPlayerData->getLocalPlayerData().bDispOP1 ) {
             drawBotNames();
         }
 
@@ -363,12 +366,7 @@ float MngFontPlayers::pushGlyph( char character,
            kInvReferenceWidth;
 }
 
-void MngFontPlayers::drawPlayerNames() {
-    // FUN_006caee0
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
-}
-
-static_assert( CP2PFreeRideMgr::kNumBotNameLabels == AiVehicleList::kCapacity );
+static_assert( CP2PGameService::kNumBotNameLabels == AiVehicleList::kCapacity );
 
 static constexpr float kBotNameHeightOffset = 2.0f; // DAT_00f416b0
 static constexpr float kBotNameLowResScale = 1.3f;  // DAT_00f41dfc
@@ -426,8 +424,8 @@ void MngFontPlayers::drawBotNames() {
         return;
     }
 
-    std::array<BotNameLabel, CP2PFreeRideMgr::kNumBotNameLabels>
-        &botNameLabels = gpCP2PGameService->FreeRideMgr.BotNameLabels;
+    std::array<BotNameLabel, CP2PGameService::kNumBotNameLabels>
+        &botNameLabels = gpCP2PGameService->BotNameLabels;
     for ( BotNameLabel &label : botNameLabels ) {
         label.Index = -1;
     }
@@ -589,5 +587,265 @@ void MngFontPlayers::drawBotNames() {
             (uint8_t)( (float)alpha *
                        pCarState->getVehicleInstance()->getAlpha() );
         drawText( x, y, scale, 0xff, 0xff, 0xff, vehicleAlpha, "%s", pText );
+    }
+}
+
+static constexpr int32_t kPlayerNameTextLength = 0x20;
+static constexpr uint32_t kPlayerRecentReceiveMs = 3000;
+static constexpr int32_t kPlayerLevelSilver = 4;
+static constexpr int32_t kPlayerLevelGold = 5;
+static constexpr float kPlayerLatencyGood = 0.06f;   // DAT_00f41e08
+static constexpr float kPlayerLatencyMedium = 0.15f; // DAT_00f41af8
+static constexpr float kPlayerLatencyBad = 0.2f;     // DAT_00f41730
+
+static inline bool IsPlayerNameCandidate( P2PPlayer *pPlayer,
+                                          const int32_t index ) {
+    const CP2PCar &car = pPlayer->getCar();
+    return pPlayer->isActive() &&
+           index != gpCP2PGameService->getLocalPlayerIndex() &&
+           car.getCarState() != nullptr && car.isPhysicsEnabled() &&
+           !pPlayer->isInLobby();
+}
+
+static inline bool IsPlayerCarInWorld( const CarState *pCarState ) {
+    const PhysicsVehicle *pVehicle = pCarState->getPhysicsVehicle();
+    return pVehicle != nullptr && pVehicle->isSimulated() &&
+           pCarState->getOwner() == CarState::eOwner::CSO_LocalPlayer;
+}
+
+static bool GetPlayerNamePosition( CarState *pCarState,
+                                   Eigen::Vector4f &outPosition ) {
+    VehicleBase *pDisplay = pCarState->getVehicleInstance();
+    const Matrix4x4f_t *pNode =
+        ( pDisplay != nullptr && pDisplay->isInstalled() )
+            ? pDisplay->getNodeTransform( 0 )
+            : nullptr;
+    if ( pNode == nullptr ) {
+        outPosition = pCarState->getPhysicsVehicle()
+                          ->getChassisWorldMatrix()
+                          .row( 3 )
+                          .transpose();
+        return true;
+    }
+
+    outPosition = pNode->row( 3 ).transpose() + GSPhysics::GetShiftOrigin();
+    return pDisplay->shouldDraw();
+}
+
+void MngFontPlayers::drawPlayerNames() {
+    // FUN_006caee0
+    FontResources &fontResources = gpMngResources->getFontResources();
+    P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
+    if ( !fontResources.areFontsLoaded() || pLocal == nullptr ||
+         pLocal->getCar().getCarState() == nullptr ) {
+        return;
+    }
+    fontResources.setActiveFont( fontResources.getDefaultFont() );
+
+    CarState *pLocalCar = pLocal->getCar().getCarState();
+    Eigen::Vector4f referencePosition =
+        pLocalCar->getWorldMatrix().row( 3 ).transpose();
+    referencePosition.w() = 1.0f;
+
+    std::array<BotNameLabel, CP2PGameService::kNumBotNameLabels> &labels =
+        gpCP2PGameService->BotNameLabels;
+    for ( BotNameLabel &label : labels ) {
+        label.Index = -1;
+    }
+
+    const Matrix4x4f_t &worldToCam =
+        gpCamera->getActiveVehicleCamera()->getWorldToCam();
+    const Matrix4x4f_t &projection =
+        gpRender->getRenderPass<eRenderPass::RP_Near>()
+            .pScene->getFrustumWrite()
+            .getProjectionMatrix();
+    const int32_t maxPlayers = gpCP2PGameService->getMaxPlayers();
+
+    for ( int32_t i = 0; i < maxPlayers; i++ ) {
+        P2PPlayer *pPlayer = gpCP2PGameService->getPlayer( i );
+        if ( !IsPlayerNameCandidate( pPlayer, i ) ) {
+            continue;
+        }
+        CarState *pCarState = pPlayer->getCar().getCarState();
+        const PhysicsVehicle *pVehicle = pCarState->getPhysicsVehicle();
+        if ( pVehicle == nullptr || !pVehicle->isSimulated() ||
+             pCarState->getOwner() != CarState::eOwner::CSO_LocalPlayer ) {
+            continue;
+        }
+
+        Eigen::Vector4f position;
+        if ( !GetPlayerNamePosition( pCarState, position ) ) {
+            continue;
+        }
+        const Eigen::Vector4f viewPosition = TDUMat4x4MulVec(
+            worldToCam,
+            Eigen::Vector4f( position.x(), position.y() + kBotNameHeightOffset,
+                             position.z(), 1.0f ) );
+        if ( viewPosition.z() < 0.0f ) {
+            const Eigen::Vector4f delta =
+                Eigen::Vector4f( position.x(),
+                                 position.y() + kBotNameHeightOffset,
+                                 position.z(), 1.0f ) -
+                referencePosition;
+            labels[i].Distance = delta.norm();
+            labels[i].Index = i;
+        }
+    }
+
+    for ( int32_t i = 0; i < CP2PGameService::kNumBotNameLabels - 1; i++ ) {
+        for ( int32_t j = i + 1; j < CP2PGameService::kNumBotNameLabels; j++ ) {
+            const int32_t index = labels[i].Index;
+            if ( index != -1 && labels[j].Index != -1 &&
+                 labels[i].Distance > labels[j].Distance ) {
+                labels[i].Index = labels[j].Index;
+                labels[j].Index = index;
+            }
+        }
+    }
+
+    const float screenWidth = (float)gpRender->getWidth();
+    const float screenHeight = (float)gpRender->getHeight();
+
+    for ( int32_t i = 0; i < maxPlayers; i++ ) {
+        const int32_t index = labels[i].Index;
+        if ( index == -1 ) {
+            continue;
+        }
+        P2PPlayer *pPlayer = gpCP2PGameService->getPlayer( index );
+        if ( !IsPlayerNameCandidate( pPlayer, index ) ) {
+            continue;
+        }
+        CarState *pCarState = pPlayer->getCar().getCarState();
+        if ( !IsPlayerCarInWorld( pCarState ) ) {
+            continue;
+        }
+
+        Eigen::Vector4f position;
+        if ( !GetPlayerNamePosition( pCarState, position ) ) {
+            continue;
+        }
+        position.y() += kBotNameHeightOffset;
+        position.w() = 1.0f;
+        const Eigen::Vector4f viewPosition =
+            TDUMat4x4MulVec( worldToCam, position );
+        const Eigen::Vector4f clipPosition =
+            TDUMat4x4MulVec( projection, viewPosition );
+        const Eigen::Vector4f screenPosition = clipPosition / clipPosition.w();
+        if ( !( viewPosition.z() < 0.0f ) ) {
+            continue;
+        }
+
+        const float screenX =
+            ( screenPosition.x() + 1.0f ) * 0.5f * screenWidth;
+        const float screenY =
+            ( 1.0f - screenPosition.y() ) * 0.5f * screenHeight;
+        const float scale = ( gpRender->getHeight() < kBotNameLowResHeight )
+                                ? kBotNameLowResScale
+                                : 1.0f;
+
+        char pDistance[12];
+        FormatDistance( pDistance, sizeof( pDistance ),
+                        ( position - referencePosition ).norm() );
+        const char *pName = pPlayer->getName();
+        float width =
+            getTextWidthFormatted( scale, "(%s)%s", pDistance, pName );
+        float x = screenX - width * 0.5f;
+        float y = screenY - kBotNameLineHeight;
+        const bool bClippedLeft = x < 0.0f;
+        if ( bClippedLeft ) {
+            x = 0.0f;
+        }
+        const bool bClippedRight = screenWidth < x + width;
+
+        const bool bPaused = pPlayer->isPaused();
+        const GhostMode &ghost = pPlayer->getCar().getGhost();
+        const bool bGhost = !ghost.bPhotoMode && ghost.CurTransparency != 0;
+        const bool bRecentlyHeard =
+            pPlayer->isReachable() &&
+            uint32_t( CP2PGameService::GetTimeMs() ) <=
+                pPlayer->getLastReceiveTick() + kPlayerRecentReceiveMs;
+        const char *pPausedMark = bPaused ? "\xc0" : "";
+        const char *pGhostMark = ( bGhost && !bPaused ) ? "\xfb" : "";
+
+        char pText[kPlayerNameTextLength];
+        snprintf( pText, sizeof( pText ), "%s%s%s%s%s%s%s%s(%s)%s",
+                  bClippedLeft ? "\xbc" : "", bRecentlyHeard ? "" : "\xfd",
+                  pPausedMark, pGhostMark, pPlayer->isSimuMode() ? "\xfc" : "",
+                  ( pPlayer->getLevel() == kPlayerLevelGold ) ? "\xbb" : "",
+                  ( pPlayer->getLevel() == kPlayerLevelSilver ) ? "\xa5" : "",
+                  pName, pDistance, bClippedRight ? "\xbe" : "" );
+        width = getTextWidth( scale, pText );
+        if ( bClippedRight ) {
+            x = screenWidth - width;
+        }
+
+        uint8_t red = 0xff;
+        uint8_t green = 0xff;
+        uint8_t blue = 0xff;
+        if ( bPaused ) {
+            red = 0x98;
+            green = 0xa7;
+            blue = 0xf4;
+        }
+
+        float screenOffset = screenHeight * kBotNameScreenOffset;
+        if ( !gpConfig->b169Ratio ) {
+            screenOffset *= k43AspectCorrection;
+        }
+        y -= screenOffset;
+
+        uint8_t alpha = 0xff;
+        float numOverlaps = 0.0f;
+        for ( int32_t j = 0; j < i; j++ ) {
+            const int32_t otherIndex = labels[j].Index;
+            if ( otherIndex == -1 ) {
+                continue;
+            }
+            const BotNameLabel &other = labels[otherIndex];
+            const float gapX =
+                std::abs( other.X - x ) - width * 0.5f - other.Width * 0.5f;
+            const float gapY = std::abs( other.Y - y ) -
+                               kBotNameHalfLineHeight - other.Height * 0.5f;
+            const float gap = std::max( gapX, gapY );
+            if ( gap <= 0.0f ) {
+                y -= numOverlaps * kBotNameLineHeight;
+                numOverlaps += 1.0f;
+                alpha = kBotNameOverlapAlpha;
+            } else if ( gap <= kBotNameFadeDistance ) {
+                const float fade = gap * kBotNameFadeSlope + kBotNameFadeMin;
+                alpha = (uint8_t)std::min( fade, (float)alpha );
+            }
+        }
+
+        BotNameLabel &label = labels[index];
+        label.X = x;
+        label.Y = y;
+        label.Width = width;
+        label.Height = kBotNameLineHeight;
+
+        if ( !bPaused ) {
+            const float latency =
+                gpCP2PGameService->getPeerRoundTripSeconds( index );
+            if ( latency >= kPlayerLatencyGood ) {
+                if ( latency < kPlayerLatencyMedium ) {
+                    red = 0xfd;
+                    green = 0x29;
+                    blue = 0x35;
+                } else if ( latency < kPlayerLatencyBad ) {
+                    red = 0xfe;
+                    green = 0xbf;
+                    blue = 0x28;
+                } else {
+                    red = 0xff;
+                    green = 0x34;
+                    blue = 0x05;
+                }
+            }
+        }
+
+        drawText( x, y, scale, red, green, blue, alpha, "%s", pText );
+#ifdef OTDU_DEVBUILD
+        gDebugP2PNameTagsDrawn++;
+#endif
     }
 }

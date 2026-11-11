@@ -19,6 +19,8 @@ class AiPathOptimiser;
 class AiPool;
 struct AiLODSorter;
 class Bank;
+class CarState;
+class P2PPlayer;
 class RandomGen;
 
 // DAT_00fa90a0
@@ -30,6 +32,80 @@ struct AiCullingShape {
     float FirstRadiusSq;
     float SecondRadiusSq;
     float FovDistanceSq;
+};
+
+struct AiDistribution {
+    bool bInitialized = false; // +0x00
+    float LastRunTime = 0.0f;  // +0x04
+    int32_t MemberCursor = 0;  // +0x08
+    int32_t LastLeader = -1;
+    int32_t LastMembers = -1;
+
+    void initialize();
+    void tick( const float deltaTime, const float totalTime );
+    void distribute( const float totalTime );
+    void sendSpawnCredits();
+    void sendTemplates();
+    void sendOwnership();
+    P2PPlayer *nextGroupMember();
+
+    static bool IsNearGroupMember( const int32_t senderIndex,
+                                   const Eigen::Vector4f &position );
+};
+
+struct AiNetInterpolation {
+    CarState *pCar = nullptr;                                           // +0x00
+    int32_t Method = 0;                                                 // +0x08
+    float StartTime = 0.0f;                                             // +0x0c
+    float EndTime = 0.0f;                                               // +0x10
+    Eigen::Vector4f ShiftOrigin = Eigen::Vector4f::Zero();              // +0x20
+    Eigen::Vector4f StartVelocity = Eigen::Vector4f::Zero();            // +0x50
+    Eigen::Vector4f StartPosition = Eigen::Vector4f::Zero();            // +0x60
+    Eigen::Quaternionf StartRotation = Eigen::Quaternionf::Identity();  // +0x70
+    Eigen::Vector4f TargetVelocity = Eigen::Vector4f::Zero();           // +0x80
+    Eigen::Vector4f TargetPosition = Eigen::Vector4f::Zero();           // +0x90
+    Eigen::Quaternionf TargetRotation = Eigen::Quaternionf::Identity(); // +0xa0
+    Matrix4x4f_t TargetMatrix = Matrix4x4f_t::Identity();               // +0xb0
+    float TargetTime = 0.0f;                                            // +0xf0
+    Eigen::Vector4f Position = Eigen::Vector4f::Zero();    // +0x100
+    Matrix4x4f_t DisplayMatrix = Matrix4x4f_t::Identity(); // +0x120
+    float TargetDistance = 0.0f;                           // +0x160
+    Eigen::Vector4f EndPosition = Eigen::Vector4f::Zero(); // +0x1a0
+    Eigen::Vector4f Coefs[3] = { Eigen::Vector4f::Zero(),  // +0x1b0
+                                 Eigen::Vector4f::Zero(),
+                                 Eigen::Vector4f::Zero() };
+
+    void start( CarState *pCarState,
+                const Matrix4x4f_t &oldMatrix,
+                const Eigen::Vector4f &oldVelocity,
+                const Matrix4x4f_t &newMatrix,
+                const Eigen::Vector4f &newVelocity,
+                const int32_t method,
+                const float timeOffset );
+    void retarget( const Matrix4x4f_t &matrix,
+                   const Eigen::Vector4f &velocity,
+                   const float time );
+    void computeCoefficients();
+    void update( const float deltaTime, const float totalTime );
+    void release();
+};
+
+struct AiNetInterpolationPool {
+    static constexpr int32_t kNumSlots = 64;
+
+    bool bInitialized = false;           // +0x00
+    AiNetInterpolation Slots[kNumSlots]; // +0x10
+
+    void initialize();
+    void terminate();
+    void tick( const float deltaTime, const float totalTime );
+    int32_t getNumActive() const;
+    AiNetInterpolation *acquire( CarState *pCarState,
+                                 const Matrix4x4f_t &oldMatrix,
+                                 const Eigen::Vector4f &oldVelocity,
+                                 const Matrix4x4f_t &newMatrix,
+                                 const Eigen::Vector4f &newVelocity,
+                                 const float timeOffset );
 };
 
 class GSAI : public GameSystem {
@@ -51,12 +127,19 @@ public:
     inline void setOnlineSession( const bool bOnline ) {
         bOnlineSession = bOnline;
     }
+    inline bool isOnlineSession() const { return bOnlineSession; }
+    inline AiDistribution &getDistribution() { return distribution; }
+    inline AiNetInterpolationPool &getNetInterpolationPool() {
+        return netInterpolationPool;
+    }
     inline void setCopsActive( const bool bActive ) {
         pCopManager->setEnabled( bActive );
     }
     void setCopsLevel( const float scale,
                        const bool bHighLevel,
                        const bool bMaxLevel );
+    void onRemotePlayerJoined();
+    void claimTrafficAndDistribute();
     inline void setBotsActive( const bool bActive ) {
         pBotManager->setActive( bActive );
     }
@@ -153,7 +236,11 @@ private:
     AiPathOptimiser *pPathOptimiser;
     AiCullingShape *pCullingShape;
     AiDebugDraw *pDebugDraw;
+    AiDistribution distribution;                 // +0x1390
+    AiNetInterpolationPool netInterpolationPool; // +0x1398
 };
+
+bool IsAIOnlineSessionWanted();
 
 // Returns the traffic signal bulb mask (red 0x1, orange 0x2, green 0x4).
 uint32_t GetTrafficSignalState( int32_t synchro, float *pSyncTime );

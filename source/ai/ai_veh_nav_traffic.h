@@ -7,6 +7,7 @@
 class AiVehicle;
 class DrawList;
 class GameObject;
+class edStore;
 struct AiVehSignals;
 
 void QueueHorn( AiVehSignals &signals, const float random );
@@ -25,6 +26,8 @@ public:
                             float &outSpeed ) const = 0;
     virtual void getHeightAndTwist( float &outHeight,
                                     float &outTwist ) const = 0;
+    virtual void netWrite( edStore &store ) const {}
+    virtual void netRead( edStore &store ) {}
 };
 
 class AiVehNavTraffic : public AiVehNavigation, private AiFsm {
@@ -87,6 +90,8 @@ public:
     bool getTarget( Eigen::Vector4f &outDirection,
                     float &outSpeed ) const override;
     void getHeightAndTwist( float &outHeight, float &outTwist ) const override;
+    void netWrite( edStore &store ) const override;
+    void netRead( edStore &store ) override;
 
     void drawCollisionRisk( DrawList *pDrawList );
     void drawFollowing( DrawList *pDrawList );

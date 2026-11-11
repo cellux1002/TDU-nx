@@ -44,6 +44,30 @@ bool edNetAddress::Resolve( const char *pHost,
     return true;
 }
 
+bool edNetAddress::GetLocalInterfaceAddress( const edNetAddress &remote,
+                                             edNetAddress &outAddress ) {
+    asio::io_context context;
+    asio::ip::udp::socket probe( context );
+    asio::error_code error;
+    probe.open( asio::ip::udp::v4(), error );
+    if ( !error ) {
+        probe.connect( asio::ip::udp::endpoint(
+                           asio::ip::address_v4( remote.IP ), remote.Port ),
+                       error );
+    }
+    if ( error ) {
+        return false;
+    }
+
+    const asio::ip::udp::endpoint local = probe.local_endpoint( error );
+    if ( error ) {
+        return false;
+    }
+    outAddress.IP = local.address().to_v4().to_uint();
+    outAddress.Port = 0u;
+    return outAddress.IP != 0u;
+}
+
 edNetSocket::edNetSocket()
     : pImpl( nullptr ),
       simulatedLoss( 0.0f ),

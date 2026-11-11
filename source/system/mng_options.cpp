@@ -23,6 +23,7 @@
 #include "player_data/user_profile.h"
 #include "render/camera/gs_camera.h"
 #include "render/ed_render.h"
+#include "online/p2p_game_service.h"
 #include "render/gs_render.h"
 #include "system/ed_sys.h"
 
@@ -1020,7 +1021,11 @@ void MngOptions::FUN_006c7fb0() {
 
         if ( i == 0 && gpTestDriveInstance != nullptr &&
              gpTestDriveInstance->getActiveGameMode() == GM_FreeRide ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (CP2PFreeRideMgr)
+            if ( bEnabled ) {
+                gpCP2PGameService->FreeRideMgr.activate();
+            } else {
+                gpCP2PGameService->FreeRideMgr.deactivate();
+            }
         }
     }
 }

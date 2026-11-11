@@ -41,6 +41,21 @@ void ActionService::registerRPC( const char *pSignature,
                  std::move( handler ) );
 }
 
+bool ActionService::sendUnreliable( ClientSession &session,
+                                    const edNetAddress &sourceEndpoint,
+                                    const edStore &message ) {
+    // FUN_00625aa0
+    edStore action;
+    action.updateCRC( edNetRPC::RCallActionUnreliable() );
+    action.writeObject( const_cast<edStore &>( message ) );
+    if ( action.getStatus() != 0 ) {
+        OTDU_LOG_ERROR( "Failed to serialize unreliable action %04X\n",
+                        message.getStreamCRC() );
+        return false;
+    }
+    return proxy.sendToClient( session, sourceEndpoint, action );
+}
+
 void ActionService::onMessage( ClientSession &session,
                                const edNetAddress &endpoint,
                                edStore &message ) {
@@ -101,7 +116,7 @@ void ActionService::onCallAction( ClientSession &session,
     }
 
     edStore reply;
-    RPCCall call{ session, request, reply };
+    RPCCall call{ session, endpoint, request, reply };
     const bool bHasReply = dispatchRPC( call );
     if ( reqID == 0u || !bHasReply ) {
         return;

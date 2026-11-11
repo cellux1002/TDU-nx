@@ -52,6 +52,7 @@ public:
     bool canOpenMenu();
     bool changeMenu( eInGameMenu menu );
     void updateMenuTimeout();
+    void close();
 
 private:
     FlashPlayer *pFlashVariable;
@@ -79,7 +80,6 @@ private:
 private:
     void updateInput();
     bool canOpenMap();
-    void close();
     void toggleWindows( bool bPlayAnim );
     void changeDrivingMode( bool bNext, bool bPlayAnim );
     void updatePlayersMenu( FlashPlayer *pPlayer );

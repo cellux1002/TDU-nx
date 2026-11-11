@@ -21,6 +21,8 @@ struct ServerConfig {
 
 class ProxyService;
 class Database;
+class SessionMasterService;
+class GPSTrackerService;
 
 class Server {
 public:
@@ -47,5 +49,7 @@ private:
     edNetAddress publicAddress;
     std::unique_ptr<Database> pDatabase;
     std::unique_ptr<ProxyService> pProxyService;
+    std::unique_ptr<SessionMasterService> pSessionMaster;
+    std::unique_ptr<GPSTrackerService> pGPSTracker;
     std::chrono::steady_clock::time_point startTime;
 };
