@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleExecutable</key>
+    <string>@OTDU_BUNDLE_EXECUTABLE@</string>
+    <key>CFBundleIdentifier</key>
+    <string>@OTDU_BUNDLE_ID@</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>@OTDU_BUNDLE_DISPLAY_NAME@</string>
+    <key>CFBundleDisplayName</key>
+    <string>@OTDU_BUNDLE_DISPLAY_NAME@</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>@OTDU_BUNDLE_VERSION@</string>
+    <key>CFBundleVersion</key>
+    <string>@OTDU_BUNDLE_VERSION@</string>
+    <key>GCSupportsControllerUserInteraction</key>
+    <true/>
+@OTDU_BUNDLE_PLATFORM_KEYS@
+</dict>
+</plist>

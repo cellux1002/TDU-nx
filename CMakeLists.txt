@@ -28,6 +28,9 @@ set( OTDU_USE_SDL ON CACHE BOOL "Use SDL for window management" )
 set( OTDU_USE_IMGUI ON CACHE BOOL "Use imgui for debug gui" )
 set( OTDU_USE_JOLT ON CACHE BOOL "Use Jolt for physics" )
 set( OTDU_TARGET_WIN7 OFF CACHE BOOL "Target legacy Windows 7 (Win32/x64) API level" )
+if ( APPLE )
+    set( OTDU_APPLE_BUNDLE ON CACHE BOOL "Build OpenTDU as an application bundle (OpenTDU.app)" )
+endif()
 
 if ( ${OTDU_DEVBUILD} )
     set( OTDU_CRASH_REPORTER_DEFAULT OFF )
@@ -103,6 +106,9 @@ endif()
 
 # CMake Modules
 include( ${OTDU_BASE_FOLDER}/cmake_modules/ide_filters.cmake )
+if ( APPLE )
+    include( ${OTDU_BASE_FOLDER}/cmake_modules/apple_bundle.cmake )
+endif()
 
 file( GLOB OTDU_SRC "${OTDU_SRC_FOLDER}/tdu_instance.cpp"
                     "${OTDU_SRC_FOLDER}/gs_pub.cpp"
@@ -1513,9 +1519,20 @@ if (${OTDU_GFX_API} STREQUAL "OTDU_VULKAN")
     elseif ( APPLE )
         set_target_properties( opentdu PROPERTIES OUTPUT_NAME "OpenTDU")
 
-        set_target_properties( opentdu PROPERTIES
-                               BUILD_WITH_INSTALL_RPATH TRUE
-                               INSTALL_RPATH "@executable_path;/usr/local/lib" )
+        if ( OTDU_APPLE_BUNDLE )
+            otdu_apple_bundle( opentdu DISPLAY_NAME "OpenTDU" )
+            otdu_apple_bundle_dirs( opentdu OTDU_BUNDLE )
+            set( OTDU_VULKAN_LIBS_FOLDER "${OTDU_BUNDLE_FRAMEWORKS_DIR}" )
+            set( OTDU_VULKAN_ICD_FOLDER "${OTDU_BUNDLE_RESOURCES_DIR}/vulkan/icd.d" )
+            set( OTDU_MOLTENVK_ICD_LIBRARY_PATH "../../${OTDU_BUNDLE_RESOURCES_TO_FRAMEWORKS}/libMoltenVK.dylib" )
+        else()
+            set_target_properties( opentdu PROPERTIES
+                                   BUILD_WITH_INSTALL_RPATH TRUE
+                                   INSTALL_RPATH "@executable_path;/usr/local/lib" )
+            set( OTDU_VULKAN_LIBS_FOLDER "${OTDU_BIN_FOLDER}" )
+            set( OTDU_VULKAN_ICD_FOLDER "${OTDU_BIN_FOLDER}/vulkan/icd.d" )
+            set( OTDU_MOLTENVK_ICD_LIBRARY_PATH "../../libMoltenVK.dylib" )
+        endif()
 
         get_filename_component( OTDU_VULKAN_LOADER_LIB "${Vulkan_LIBRARY}" REALPATH )
         get_filename_component( OTDU_VULKAN_LIB_FOLDER "${Vulkan_LIBRARY}" DIRECTORY )
@@ -1531,9 +1548,10 @@ if (${OTDU_GFX_API} STREQUAL "OTDU_VULKAN")
         add_custom_command(
             TARGET opentdu
             POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${OTDU_VULKAN_LIBS_FOLDER}"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                     "${OTDU_VULKAN_LOADER_LIB}"
-                    "${OTDU_BIN_FOLDER}/libvulkan.1.dylib"
+                    "${OTDU_VULKAN_LIBS_FOLDER}/libvulkan.1.dylib"
             COMMENT "Copying Vulkan loader next to the executable..."
         )
 
@@ -1543,7 +1561,7 @@ if (${OTDU_GFX_API} STREQUAL "OTDU_VULKAN")
                 POST_BUILD
                 COMMAND ${CMAKE_COMMAND} -E copy_if_different
                         "${OTDU_MOLTENVK_LIB}"
-                        "${OTDU_BIN_FOLDER}/libMoltenVK.dylib"
+                        "${OTDU_VULKAN_LIBS_FOLDER}/libMoltenVK.dylib"
                 COMMENT "Copying MoltenVK driver next to the executable..."
             )
 
@@ -1558,7 +1576,7 @@ if (${OTDU_GFX_API} STREQUAL "OTDU_VULKAN")
             if ( OTDU_MOLTENVK_ICD )
                 file( READ "${OTDU_MOLTENVK_ICD}" OTDU_MOLTENVK_ICD_CONTENT )
                 string( REGEX REPLACE "\"library_path\"[ \t]*:[ \t]*\"[^\"]*\""
-                        "\"library_path\": \"../../libMoltenVK.dylib\""
+                        "\"library_path\": \"${OTDU_MOLTENVK_ICD_LIBRARY_PATH}\""
                         OTDU_MOLTENVK_ICD_CONTENT "${OTDU_MOLTENVK_ICD_CONTENT}" )
             else()
                 message( WARNING "MoltenVK_icd.json not found in the Vulkan SDK; falling back to a generated driver manifest." )
@@ -1566,14 +1584,24 @@ if (${OTDU_GFX_API} STREQUAL "OTDU_VULKAN")
 "{
     \"file_format_version\": \"1.0.0\",
     \"ICD\": {
-        \"library_path\": \"../../libMoltenVK.dylib\",
+        \"library_path\": \"${OTDU_MOLTENVK_ICD_LIBRARY_PATH}\",
         \"api_version\": \"1.2.0\",
         \"is_portability_driver\": true
     }
 }" )
             endif()
 
-            file( WRITE "${OTDU_BIN_FOLDER}/vulkan/icd.d/MoltenVK_icd.json" "${OTDU_MOLTENVK_ICD_CONTENT}" )
+            set( OTDU_MOLTENVK_ICD_STAGED "${CMAKE_BINARY_DIR}/vulkan/icd.d/MoltenVK_icd.json" )
+            file( WRITE "${OTDU_MOLTENVK_ICD_STAGED}" "${OTDU_MOLTENVK_ICD_CONTENT}" )
+            add_custom_command(
+                TARGET opentdu
+                POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E make_directory "${OTDU_VULKAN_ICD_FOLDER}"
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                        "${OTDU_MOLTENVK_ICD_STAGED}"
+                        "${OTDU_VULKAN_ICD_FOLDER}/MoltenVK_icd.json"
+                COMMENT "Copying MoltenVK driver manifest..."
+            )
         else()
             message( WARNING "libMoltenVK.dylib was not found next to the Vulkan loader: the resulting build will only run on a machine that has the Vulkan SDK installed." )
         endif()
@@ -1697,6 +1725,10 @@ endfunction()
 
 otdu_add_mod_pack( opentdu_night_pack night_time night_time )
 otdu_add_mod_pack( opentdu_pedestrians_pack pedestrians pedestrians )
+
+if ( APPLE AND OTDU_APPLE_BUNDLE )
+    otdu_apple_bundle_sign( opentdu )
+endif()
 
 add_subdirectory( tools/save_decryptor )
 add_subdirectory( tools/zc_uncompressor )
