@@ -44,6 +44,7 @@ public:
 
     void
     addLine( const char *pText, const char *pAuthor, const int32_t colorIndex );
+    void onRemoteMessage( const int32_t playerIndex, const char *pText );
 
     static void FlashClose();
     void closeInputPopupIfOpen();

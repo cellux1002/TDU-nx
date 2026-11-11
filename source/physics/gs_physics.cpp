@@ -3574,6 +3574,27 @@ void GSPhysics::markInstantReplayVehicles() {
     }
 }
 
+void GSPhysics::requestPhantomModeOnNetVehicles( const uint8_t mode,
+                                                 const float duration ) {
+    // FUN_008431a0
+    for ( PhysicsVehicle *it = pPhysicsVehiclesBegin; it < pPhysicsVehiclesEnd;
+          ++it ) {
+        if ( !it->isActive() || it->getPhantomMode() != 1 ) {
+            continue;
+        }
+        const CarState *pCar = gpCarState->findCarState( it );
+        if ( pCar == nullptr ) {
+            continue;
+        }
+        if ( IsLocallyOwned( pCar ) &&
+             pCar->getSimulationType() !=
+                 CarState::eSimulationType::CSST_ReplicatedFromNetwork ) {
+            continue;
+        }
+        it->requestPhantomMode( mode, duration );
+    }
+}
+
 void GSPhysics::clearInstantReplayVehicles() {
     // FUN_00841810
     numVehiclesInInstantReplay = 0;

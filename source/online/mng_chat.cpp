@@ -11,6 +11,13 @@
 #include "input/ed_dev.h"
 #include "input/gs_device.h"
 #include "input/input_device.h"
+#include "core/arg_parser.h"
+#include "core/ed_store.h"
+#include "online/net/ed_net_rpc.h"
+#include "online/p2p_game_service.h"
+#include "player_data/driver.h"
+#include "player_data/gs_playerdata.h"
+#include "player_data/player_data_interface.h"
 
 MngChat *gpMngChat = nullptr;
 
@@ -140,9 +147,20 @@ bool MngChat::onMessage( FlashMessage *pMessage ) {
         pInput[sizeof( pInput ) - 1] = '\0';
 
         if ( strlen( pInput ) != 0 ) {
-            if ( getLocalPlayerIndex() != -1 ) {
-                // TODO: ONLINE/P2P
-                OTDU_UNIMPLEMENTED_ONCE;
+            const int32_t localIndex = getLocalPlayerIndex();
+            if ( localIndex != -1 ) {
+                const Driver *pDriver =
+                    gpPlayerData->getLoadedSave()->getDriver();
+                addLine( pInput, pDriver->Nickname, localIndex );
+
+                uint8_t buffer[0x200];
+                edStore message;
+                message.bindExternalBuffer( buffer, sizeof( buffer ) );
+                message.updateCRC( edNetRPC::RMessage() );
+                message.writeInteger( localIndex );
+                message.writeString( pInput );
+                gpCP2PGameService->sendUnreliableToOthers( message );
+
                 bOnlineAvailable = false;
                 return true;
             }
@@ -353,7 +371,21 @@ void MngChat::refreshLineVariables() {
 
 int32_t MngChat::getLocalPlayerIndex() const {
     // FUN_006b2590 (inlined)
-    // TODO: ONLINE/P2P
-    OTDU_UNIMPLEMENTED_ONCE;
-    return -1;
+    if ( gpCP2PGameService == nullptr ) {
+        return -1;
+    }
+    return gpCP2PGameService->getLocalPlayerIndex();
+}
+
+void MngChat::onRemoteMessage( const int32_t playerIndex, const char *pText ) {
+    // FUN_006b26b0
+    if ( gpCP2PGameService == nullptr ) {
+        return;
+    }
+    P2PPlayer *pPlayer = gpCP2PGameService->getPlayer( playerIndex );
+    if ( pPlayer == nullptr || pPlayer->getName() == nullptr ||
+         pPlayer->isIgnored() ) {
+        return;
+    }
+    addLine( pText, pPlayer->getName(), playerIndex );
 }

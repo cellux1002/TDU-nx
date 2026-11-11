@@ -20,6 +20,8 @@
 #include "player_data/gs_playerdata.h"
 #include "player_data/player_data_interface.h"
 #include "world/weather/gs_weather.h"
+#include "world/weather/time_of_day.h"
+#include "online/p2p_game_service.h"
 #include "world/weather/hdri_config.h"
 
 #include "render/postfx/gs_postfx.h"
@@ -240,8 +242,9 @@ void GameModeScene::reset() {
     }
 
     if ( gpPlayerData != nullptr && gpPlayerData->isOnline() ) {
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (P2P clock sync ->
-                            // GSWeather::setTime)
+        TimeOfDay sessionTime;
+        gpCP2PGameService->getSessionTimeOfDay( sessionTime );
+        gpWeather->setTime( true, &sessionTime );
     }
 
     // OTDU_ADDITION: -tod HH:MM, start time for testing the weather periods.

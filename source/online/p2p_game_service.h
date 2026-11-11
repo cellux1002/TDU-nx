@@ -16,6 +16,7 @@
 #include "p2p_net_stats.h"
 
 class CP2PGameService;
+struct TimeOfDay;
 
 // DAT_f85bc8
 struct NetworkTimings {
@@ -238,6 +239,8 @@ public:
     }
     inline void setInLobby( const bool bValue ) { setFlag( F_Lobby, bValue ); }
     inline void setPaused( const bool bValue ) { setFlag( F_Paused, bValue ); }
+    inline bool isIgnored() const { return bIgnored; }
+    inline void toggleIgnored() { bIgnored = !bIgnored; }
     inline void setReady( const bool bValue ) { setFlag( F_Ready, bValue ); }
     inline void setSimuMode( const bool bValue ) {
         setFlag( F_SimuMode, bValue );
@@ -285,6 +288,7 @@ private:
     CP2PGameService *pService;               // +0x21a0
     uint32_t lastReceiveTick;                // +0x21a8
     bool bReachable;                         // +0x24ac
+    bool bIgnored;                           // +0x24c4
     uint32_t lastCheckTick;                  // +0x24b0
     uint32_t lobbyScore;                     // +0x24b4
 
@@ -357,6 +361,9 @@ public:
     inline uint32_t getGameID() const { return gameID; }
     inline int32_t getGameMasterIndex() const { return gameMasterIndex; }
     inline bool isGameMasterConfirmed() const { return bGameMasterConfirmed; }
+    inline bool isNewGameMasterSuppressed() const {
+        return bSuppressNewGameMaster;
+    }
     inline int32_t getKeepAliveTolerance() const { return keepAliveTolerance; }
     inline void setSpectatedPlayerIndex( const int32_t index ) {
         spectatedPlayerIndex = index;
@@ -458,8 +465,10 @@ public:
     P2PPlayer *findPlayerByUserID( const uint32_t userID );
 
     void setNetClock( const uint32_t serverTimeSeconds );
+    void getSessionTimeOfDay( TimeOfDay &outTime ) const;
     void startProxy( const edNetAddress &orbAddress );
     bool sendPlayerState();
+    int32_t sendUnreliableToOthers( const edStore &message );
     uint32_t getNetTimeMs() const;
     static uint32_t GetTimeMs();
     static double GetTimeSeconds();
@@ -630,6 +639,7 @@ private:
                       const bool bLobby );
     bool onCarHasChanged( edStore &message, const int32_t senderIndex );
     bool onPlayerHonking( edStore &message );
+    bool onChatMessage( edStore &message );
     bool onPlayerWindows( edStore &message );
     bool onCarStateMessage( edStore &message,
                             const uint16_t messageID,
@@ -676,7 +686,6 @@ private:
         const uint32_t intervalMs = edNetActionClient::DefaultIntervalMs,
         const uint32_t retries = edNetActionClient::DefaultRetries,
         edNetActionClient::Callback_t callback = {} );
-    int32_t sendUnreliableToOthers( const edStore &message );
     int32_t sendUnreliableToCarPeers( const edStore &message );
     void flushQueuedSends();
     bool sendUnreliableToPlayer( const int32_t index, const edStore &message );

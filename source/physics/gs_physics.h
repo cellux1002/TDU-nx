@@ -317,6 +317,8 @@ public:
 
     void clearInstantReplayVehicles();
     void markInstantReplayVehicles();
+    void requestPhantomModeOnNetVehicles( const uint8_t mode,
+                                          const float duration );
     inline int32_t getNumVehiclesInInstantReplay() const {
         return numVehiclesInInstantReplay;
     }

@@ -118,9 +118,9 @@ uint32_t GetTrafficSignalState( int32_t synchro, float *pSyncTime ) {
     }
 
     float syncTime = gpTimer->GameTotalTime;
-    const bool bInOnlineSession = false; // TODO: ONLINE (gpCP2PGameService)
-    if ( bInOnlineSession ) {
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (session clock FUN_0096a980)
+    if ( gpCP2PGameService->isInSession() ) {
+        const bool bFrozen = gpTimer->GameSpeed <= 0.0f && *pSyncTime >= 0.0f;
+        syncTime = bFrozen ? *pSyncTime : GetSessionTime();
     }
     *pSyncTime = syncTime;
 

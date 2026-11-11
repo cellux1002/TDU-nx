@@ -122,6 +122,8 @@ namespace edNetRPC {
     OTDU_NET_MESSAGE_ID(
         EPlayerWindows,
         "CP2GameAction::e_player_windows(byte index,byte direction)" )
+    OTDU_NET_MESSAGE_ID( RMessage,
+                         "CP2PGameAction::r_message(int player_index,string)" )
     OTDU_NET_MESSAGE_ID(
         RRetimePhysicVariable,
         "CP2GameAction::r_retime_physic_variable(byte playerindex,edU32 "

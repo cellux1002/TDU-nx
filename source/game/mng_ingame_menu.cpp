@@ -18,6 +18,7 @@
 #include "flash/movie_player.h"
 #include "flash/entities/flash_entity.h"
 #include "flash/implementation/flash_player.h"
+#include "flash/implementation/flash_sprite.h"
 #include "player_data/gs_playerdata.h"
 #include "player_data/player_data_interface.h"
 #include "player_data/driver.h"
@@ -30,6 +31,7 @@
 #include "game/scenaric/local_player.h"
 #include "game/vehicle/car_state.h"
 #include "database/gs_database.h"
+#include "online/p2p_game_service.h"
 #include "database/db_car_physics_data.h"
 #include "physics/vehicle/physics_vehicle.h"
 
@@ -62,6 +64,7 @@ constexpr int32_t kNumDrivingHelpLevels =
 constexpr float kMenuNavigationTimeout = 5.0f; // DAT_00f41750
 
 constexpr int32_t kNumPlayerSlots = 10;
+constexpr uint64_t kPlayersMenuEntryHashcode = 0x33a3312;
 
 constexpr float kChronoBrakeTestSpeedMph = 60.0f;             // FLOAT_00f41744
 constexpr float kMetersPerSecToMph = 2.2374146f;              // DAT_00f419f4
@@ -159,27 +162,128 @@ void MngInGameMenu::tick( float, float ) {
 
 static int32_t FindSessionPlayer( const int32_t menuSlot ) {
     // FUN_006b67a0
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE/P2P (no connected session player)
+    int32_t numActive = 0;
+    for ( int32_t i = 0; i < gpCP2PGameService->getMaxPlayers(); i++ ) {
+        P2PPlayer *pPlayer = gpCP2PGameService->getPlayer( i );
+        if ( pPlayer == nullptr || !pPlayer->isActive() ) {
+            continue;
+        }
+        if ( numActive == menuSlot - 1 ) {
+            return i;
+        }
+        numActive++;
+    }
     return -1;
 }
 
-void MngInGameMenu::updatePlayersMenu( FlashPlayer *pPlayer ) {
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE/P2P (session player list)
+static inline void
+SetLinkedOrBlank( FlashPlayer *pPlayer, const char *pVarName, char *pValue ) {
+    if ( pValue == nullptr ) {
+        pPlayer->setVariableValueNonLinked( pVarName, " " );
+    } else {
+        pPlayer->setVariableValue( pVarName, pValue );
+    }
+}
 
+void MngInGameMenu::updatePlayersMenu( FlashPlayer *pPlayer ) {
+    // FUN_006b7e90 (inlined)
     char pVarName[28];
-    for ( int32_t i = 2; i < kNumPlayerSlots; ++i ) {
+    P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
+    if ( pLocal == nullptr ) {
+        for ( int32_t i = 2; i < kNumPlayerSlots; ++i ) {
+            snprintf( pVarName, sizeof( pVarName ), "/:player_name%01d", i );
+            pPlayer->setVariableValueNonLinked( pVarName, "" );
+            snprintf( pVarName, sizeof( pVarName ), "/HUD/menu_ig/player_%02d",
+                      i );
+            pPlayer->showFrame( "empty", pVarName, false );
+        }
+        pPlayer->setVariableValue( "/:NbPlayers", 0 );
+        pPlayer->setVariableValue( "/:IsDisabled", 1 );
+        pPlayer->setVariableValue( "/:IsSessionLocked", 1 );
+
+        const Driver *pDriver = gpPlayerData->getLoadedSave()->getDriver();
+        pPlayer->setVariableValueNonLinked( "/:player_name1",
+                                            pDriver->Nickname );
+        pPlayer->showFrame( "grey", "/HUD/menu_ig/player_01", false );
+        return;
+    }
+
+    FlashClip clip;
+    if ( !pPlayer->getClipPlayer( "/HUD/menu_ig/player_01", &clip ) ) {
+        return;
+    }
+
+    for ( int32_t i = 1; i < kNumPlayerSlots; ++i ) {
         snprintf( pVarName, sizeof( pVarName ), "/:player_name%01d", i );
         pPlayer->setVariableValueNonLinked( pVarName, "" );
         snprintf( pVarName, sizeof( pVarName ), "/HUD/menu_ig/player_%02d", i );
         pPlayer->showFrame( "empty", pVarName, false );
     }
-    pPlayer->setVariableValue( "/:NbPlayers", 0 );
-    pPlayer->setVariableValue( "/:IsDisabled", 1 );
-    pPlayer->setVariableValue( "/:IsSessionLocked", 1 );
+    const int32_t numSessionPlayers =
+        gpCP2PGameService->getSessionPlayerCount();
+    pPlayer->setVariableValue( "/:NbPlayers", numSessionPlayers );
 
-    const Driver *pDriver = gpPlayerData->getLoadedSave()->getDriver();
-    pPlayer->setVariableValueNonLinked( "/:player_name1", pDriver->Nickname );
-    pPlayer->showFrame( "grey", "/HUD/menu_ig/player_01", false );
+    CurrentPlayer =
+        FindSessionPlayer( pPlayer->getVariableAsInt( "/:NumPlayer" ) );
+
+    const std::array<char *, kNumCommonStrings> &commonStrings =
+        gpDatabase->getCommonDB().CommonStrings;
+    const bool bLockedWithCurrent =
+        CurrentPlayer != -1 && pLocal->isLockedWith( CurrentPlayer );
+    SetLinkedOrBlank( pPlayer, "/:LockStatus",
+                      commonStrings[bLockedWithCurrent ? 3 : 2] );
+
+    // The null checks test [2]/[3] but link [5]/[4] (sic).
+    P2PPlayer *pCurrent = gpCP2PGameService->getPlayer( CurrentPlayer );
+    if ( pCurrent == nullptr || pCurrent->isIgnored() ) {
+        SetLinkedOrBlank( pPlayer, "/:IgnoreStatus",
+                          commonStrings[2] != nullptr ? commonStrings[5]
+                                                      : nullptr );
+    } else {
+        SetLinkedOrBlank( pPlayer, "/:IgnoreStatus",
+                          commonStrings[3] != nullptr ? commonStrings[4]
+                                                      : nullptr );
+    }
+
+    const int32_t localIndex = gpCP2PGameService->getLocalPlayerIndex();
+    pPlayer->setVariableValue( "/:IsDisabled",
+                               int32_t( localIndex == CurrentPlayer ) );
+
+    int32_t menuSlot = 1;
+    for ( int32_t i = 0; i < gpCP2PGameService->getMaxPlayers(); i++ ) {
+        P2PPlayer *pSessionPlayer = gpCP2PGameService->getPlayer( i );
+        if ( pSessionPlayer == nullptr || !pSessionPlayer->isActive() ) {
+            continue;
+        }
+        snprintf( pVarName, sizeof( pVarName ), "/:player_name%01d", menuSlot );
+        pPlayer->setVariableValueNonLinked( pVarName,
+                                            pSessionPlayer->getName() );
+
+        const char *pFrame = "off";
+        if ( localIndex == i ) {
+            pFrame = "grey";
+        } else if ( pLocal->isLockedWith( i ) ) {
+            pFrame = "on";
+        } else if ( pbAskingToLockWith[i] ) {
+            pFrame = "asked";
+        }
+        snprintf( pVarName, sizeof( pVarName ), "/HUD/menu_ig/player_%02d",
+                  menuSlot );
+        pPlayer->showFrame( pFrame, pVarName, false );
+        menuSlot++;
+    }
+
+    snprintf( pVarName, sizeof( pVarName ), "/HUD/menu_ig/player_%02d",
+              numSessionPlayers + 1 );
+    pPlayer->showFrame( "menu", pVarName, false );
+    snprintf( pVarName, sizeof( pVarName ), "/:player_name%01d",
+              numSessionPlayers + 1 );
+    pPlayer->setVariableValueNonLinked(
+        pVarName,
+        gpDatabase->getStringByHashcode( 0, kPlayersMenuEntryHashcode ) );
+    pPlayer->setVariableValue(
+        "/:IsSessionLocked",
+        int32_t( gpCP2PGameService->isNewGameMasterSuppressed() ) );
 }
 
 static PhysicsVehicle *GetLocalPlayerPhysVehicle() {
@@ -298,7 +402,22 @@ bool MngInGameMenu::onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
         OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE/P2P
         return true;
 
-    case FlashMessage( "igpl" ): // ignore the selected player
+    case FlashMessage( "igpl" ): { // ignore the selected player
+        const int32_t playerIndex =
+            ( pPlayer != nullptr )
+                ? FindSessionPlayer(
+                      pPlayer->getVariableAsInt( "/:NumPlayer" ) )
+                : -1;
+        if ( gpCP2PGameService->getLocalPlayer() == nullptr ) {
+            return true;
+        }
+        P2PPlayer *pSessionPlayer = gpCP2PGameService->getPlayer( playerIndex );
+        if ( pSessionPlayer != nullptr && pSessionPlayer->isActive() ) {
+            pSessionPlayer->toggleIgnored();
+        }
+        return true;
+    }
+
     case FlashMessage( "isse" ): // isolate the session
     case FlashMessage( "nean" ): // lock/isolate prompt answer: no
     case FlashMessage( "poan" ): // lock/isolate prompt answer: yes

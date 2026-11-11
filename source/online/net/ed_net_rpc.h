@@ -60,6 +60,7 @@ namespace edNetRPC {
     uint16_t ECarHasChanged();
     uint16_t EPlayerHonking();
     uint16_t EPlayerWindows();
+    uint16_t RMessage();
     uint16_t RRetimePhysicVariable();
     uint16_t RMinimalUpdate();
     uint16_t EIamTheNewGameMaster();

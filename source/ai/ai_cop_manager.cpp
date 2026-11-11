@@ -37,6 +37,9 @@
 #include "gs_timer.h"
 #include "online/mng_chat.h"
 #include "physics/gs_physics.h"
+#include "world/weather/time_of_day.h"
+#include "world/weather/gs_weather.h"
+#include "online/p2p_game_service.h"
 #include "physics/vehicle/physics_vehicle.h"
 #include "player_data/achievements_data.h"
 #include "player_data/driver.h"
@@ -302,8 +305,21 @@ static bool IsFineChargedInActiveGM() {
 
 static void SetOnlineSessionPaused( const bool bPaused ) {
     // FUN_009112b0
-    (void)bPaused;
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (P2P pause + weather time sync)
+    P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
+    if ( pLocal == nullptr ) {
+        return;
+    }
+
+    pLocal->setPaused( bPaused );
+    gpCP2PGameService->sendPlayerState();
+    if ( bPaused ) {
+        return;
+    }
+
+    gpPhysics->requestPhantomModeOnNetVehicles( 2, 2.0f );
+    TimeOfDay sessionTime;
+    gpCP2PGameService->getSessionTimeOfDay( sessionTime );
+    gpWeather->setTime( true, &sessionTime );
 }
 
 static void PauseForInstantFine() {

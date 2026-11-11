@@ -18,6 +18,7 @@
 #include "game/vehicle/car_desc.h"
 #include "game/vehicle/vehicle_car.h"
 #include "online/gs_online.h"
+#include "online/mng_chat.h"
 #include "online/net/ed_net_rpc.h"
 #include "physics/gs_physics.h"
 #include "player_data/achievements_data.h"
@@ -40,6 +41,8 @@
 #include "ai/gs_ai.h"
 #include "player_data/saved_road_discovery.h"
 #include "world/gs_world.h"
+#include "world/weather/gs_weather.h"
+#include "world/weather/time_of_day.h"
 #include "game/vehicle/gs_car_state.h"
 #include "tdu_instance.h"
 
@@ -173,6 +176,7 @@ P2PPlayer::P2PPlayer()
       pService( nullptr ),
       lastReceiveTick( 0u ),
       bReachable( false ),
+      bIgnored( false ),
       lastCheckTick( 0u ),
       lobbyScore( 0u ) {
     // FUN_008559b0
@@ -221,6 +225,7 @@ void P2PPlayer::reset() {
     address = edNetAddress();
     userID = 0u;
     bNatNegotiated = false;
+    bIgnored = false;
     setState( S_Inactive );
     lobbyScore = 0u;
     finishPosition = -1;
@@ -605,6 +610,7 @@ void P2PPlayer::activate( const edNetAddress &peerAddress,
     car.setPhysicsEnabled( true );
     address = peerAddress;
     lastReceiveTick = uint32_t( GetTickCountMs() ) + 3000u;
+    bIgnored = false;
     netStats.OwnerIndex = slotIndex;
     netStats.reset();
     for ( int32_t i = 0; i < kNumPeers; i++ ) {
@@ -718,6 +724,9 @@ bool CP2PGameService::onIncomingAction( edNetActionClient::Request &request ) {
     }
     if ( messageID == edNetRPC::EPlayerWindows() ) {
         return onPlayerWindows( message );
+    }
+    if ( messageID == edNetRPC::RMessage() ) {
+        return onChatMessage( message );
     }
     if ( messageID == edNetRPC::EIamTheNewGameMaster() ) {
         return onIamTheNewGameMaster( message, senderIndex );
@@ -2281,8 +2290,28 @@ void CP2PGameService::term() {
 }
 
 void CP2PGameService::setNetClock( const uint32_t serverTimeSeconds ) {
-    netClockLocalMs = uint32_t( GetTickCountMs() );
+    netClockLocalMs = GetTimeMs();
     netClockServerMs = serverTimeSeconds * 1000u;
+}
+
+void CP2PGameService::getSessionTimeOfDay( TimeOfDay &outTime ) const {
+    // FUN_007bd670 (inlined)
+    const uint32_t serverNowMs =
+        netClockServerMs - netClockLocalMs + GetTimeMs();
+    const uint32_t scaledMs = uint32_t(
+        uint64_t( double( serverNowMs ) * gpWeather->getTimeScale() ) );
+    const uint32_t dayMs = scaledMs % 86400000u;
+    TimeOfDay::ToStdUnit( float( int32_t( dayMs ) ) * 0.001f, outTime );
+
+    if ( outTime.Hours < 0.0f || outTime.Hours >= 24.0f ) {
+        outTime.Hours = 0.0f;
+    }
+    if ( outTime.Minutes < 0.0f || outTime.Minutes >= 60.0f ) {
+        outTime.Minutes = 0.0f;
+    }
+    if ( outTime.Seconds < 0.0f || outTime.Seconds >= 60.0f ) {
+        outTime.Seconds = 0.0f;
+    }
 }
 
 void CP2PGameService::startProxy( const edNetAddress &orbAddress ) {
@@ -3095,6 +3124,18 @@ bool CP2PGameService::onPlayerHonking( edStore &message ) {
     P2PPlayer *pPlayer = getPlayer( message.readInteger() );
     if ( pPlayer != nullptr ) {
         pPlayer->getCar().startHonking( GetTimeMs() );
+    }
+    return true;
+}
+
+bool CP2PGameService::onChatMessage( edStore &message ) {
+    // FUN_00859d30 (r_message)
+    const int32_t playerIndex = message.readInteger();
+    char pText[0x514 + 1] = {};
+    message.readStringNoAlloc( pText, 0x514 );
+    OTDU_LOG_DEBUG( "r_message from player %d: %s\n", playerIndex, pText );
+    if ( gpMngChat != nullptr ) {
+        gpMngChat->onRemoteMessage( playerIndex, pText );
     }
     return true;
 }
