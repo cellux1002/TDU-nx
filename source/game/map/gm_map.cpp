@@ -1850,7 +1850,7 @@ void GMMap::drawDemoDebug() {
         mapWidth * kMapNumSectorColumns - gDemoMaxOffsetX,
         mapDepth * kDemoZoneMinRow + gDemoMinOffsetZ,
         mapDepth * kMapNumSectorRows - gDemoMaxOffsetZ, 0.0f, 0xb40000ff );
-    for ( const float( &zone )[4] : kDemoFordZones ) {
+    for ( const float ( &zone )[4] : kDemoFordZones ) {
         PushDemoZoneQuad( demoZonesDrawList, zone[0], zone[0] + zone[2],
                           zone[1], zone[1] + zone[3], 0.0f, 0xb40000ff );
     }

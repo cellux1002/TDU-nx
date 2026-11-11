@@ -43,6 +43,6 @@ jobs:
         set -e
         cat format.diff
         if [ $status -ne 0 ]; then
-          echo "::error::Changed lines do not match .clang-format! Run 'git clang-format origin/main' with clang-format (21.1.8)"
+          echo "::error::Changed lines do not match .clang-format! Run 'git clang-format $base' (or 'git clang-format origin/main' from a PR branch) with clang-format (21.1.8)"
           exit 1
         fi
