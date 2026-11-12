@@ -79,6 +79,8 @@ public:
     void setObjectColorTransform( const char *pParentPath,
                                   uint16_t depth,
                                   const CXForm &colorTransform );
+    int32_t setEditTextColorTransform( const char *pVariableName,
+                                       const CXForm &colorTransform );
     void setClipProperty( const char *pClipPath,
                           const eFlashProperty property,
                           const float value );

@@ -25,6 +25,7 @@
 #include "player_data/gs_playerdata.h"
 #include "player_data/player_data_interface.h"
 #include "player_data/saved_car_reserve.h"
+#include "player_data/saved_garage.h"
 #include "flash/mng_flash_localize.h"
 #include "player_data/achievements_data.h"
 #include "render/camera/camera_game.h"
@@ -344,6 +345,40 @@ void GMShop::tick( float deltaTime, float totalTime ) {
         pendingValidateTime -= deltaTime;
         validateFirstPersonCar();
     }
+
+    updateOwnedCarHighlight();
+}
+
+static bool IsCarInGarage( const uint32_t configID ) {
+    Garage *pGarage = gpPlayerData->getLoadedSave()->getGarage();
+
+    // The last slot holds test drive/rental cars
+    for ( int32_t i = 0; i < Garage::kNumSavedCarSlots; i++ ) {
+        GarageSlot &car = pGarage->pCars[i];
+        if ( car.isValid() && car.getCarConfigID() == configID ) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void GMShop::updateOwnedCarHighlight() {
+    static constexpr const char *kCarNameVariable = "Current_car";
+
+    FlashPlayer *pFlashPlayer = gpFlash->getFlashPlayer( "SHOPS" );
+    if ( pFlashPlayer == nullptr ) {
+        return;
+    }
+
+    CXForm colorTransform;
+    CarDesc *pDisplayedCar = carSpecs.getCar();
+    if ( pDisplayedCar != nullptr &&
+         IsCarInGarage( pDisplayedCar->getCarConfigID() ) ) {
+        colorTransform.MulTerm[0] = 0x60;
+        colorTransform.MulTerm[2] = 0x60;
+    }
+    pFlashPlayer->setEditTextColorTransform( kCarNameVariable,
+                                             colorTransform );
 }
 
 void GMShop::selectFirstPersonCar( const int32_t slot ) {
