@@ -495,6 +495,7 @@ void AiVehLocomotion::writeInputs( PhysicsVehicle &vehicle,
     if ( !bDrivenByNavigation ) {
         vehicle.setInput( manualAccel, manualBrake, manualSteer );
         vehicle.setHandbrake( manualHandbrake );
+        vehicle.setLean( std::clamp( manualLean, -1.0f, 1.0f ) );
         return;
     }
 
@@ -529,6 +530,7 @@ void AiVehLocomotion::writeInputs( PhysicsVehicle &vehicle,
                       std::clamp( brake, 0.0f, 1.0f ),
                       std::clamp( steer, -1.0f, 1.0f ) );
     vehicle.setHandbrake( std::clamp( handbrake, 0.0f, 1.0f ) );
+    vehicle.setLean( 0.0f );
 }
 
 AiVehLocoTraffic::AiVehLocoTraffic()
