@@ -377,8 +377,7 @@ void GMShop::updateOwnedCarHighlight() {
         colorTransform.MulTerm[0] = 0x60;
         colorTransform.MulTerm[2] = 0x60;
     }
-    pFlashPlayer->setEditTextColorTransform( kCarNameVariable,
-                                             colorTransform );
+    pFlashPlayer->setEditTextColorTransform( kCarNameVariable, colorTransform );
 }
 
 void GMShop::selectFirstPersonCar( const int32_t slot ) {

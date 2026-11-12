@@ -656,9 +656,8 @@ static int32_t ApplyEditTextColorTransform( FlashSprite *pParent,
     return numEditTexts;
 }
 
-int32_t
-FlashPlayer::setEditTextColorTransform( const char *pVariableName,
-                                        const CXForm &colorTransform ) {
+int32_t FlashPlayer::setEditTextColorTransform( const char *pVariableName,
+                                                const CXForm &colorTransform ) {
     ScopedMutexLock lock = gpFlash->scopedLock();
     ScopedFlashParentClip parentClip( pFlashResource, "/" );
     if ( parentClip.getParent() == nullptr ) {
