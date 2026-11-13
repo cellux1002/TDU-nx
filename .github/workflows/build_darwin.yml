@@ -46,12 +46,16 @@ jobs:
         cache: true
 
     - name: Build
+      env:
+        OTDU_CMAKE_EXTRA_ARGS: -DOTDU_CRASH_REPORTER=ON
       run: >
         ./build_unix.sh
 
     - name: Compress
       working-directory: ${{ github.workspace }}/build/bin
-      run: zip -r ${{ github.workspace }}/build/opentdu_release_macos_vulkan.zip .
+      run: |
+        zip -r ${{ github.workspace }}/build/opentdu_release_macos_vulkan.zip .
+        (cd ${{ github.workspace }}/build/symbols && zip -r ${{ github.workspace }}/build/opentdu_release_macos_vulkan_symbols.zip .)
 
     - name: Generate changelog
       shell: bash
@@ -70,4 +74,6 @@ jobs:
         prerelease: true
         make_latest: "false"
         body_path: ${{ github.workspace }}/build/nightly_changelog.md
-        files: ${{ github.workspace }}/build/opentdu_release_macos_vulkan.zip
+        files: |
+          ${{ github.workspace }}/build/opentdu_release_macos_vulkan.zip
+          ${{ github.workspace }}/build/opentdu_release_macos_vulkan_symbols.zip

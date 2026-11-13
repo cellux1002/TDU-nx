@@ -11,7 +11,8 @@ if [ $? -ne 0 ]; then
 fi
 
 echo "Building Open Test Drive Unlimited..."
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+# OTDU_CMAKE_EXTRA_ARGS is intentionally unquoted (word-split into flags)
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release ${OTDU_CMAKE_EXTRA_ARGS:-}
 pushd build
 cmake --build . --parallel 12 --config Release --target opentdu
 popd
