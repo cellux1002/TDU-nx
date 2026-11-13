@@ -43,6 +43,11 @@ jobs:
             flavor_name: Win7
 
     steps:
+    - name: Disable Windows Defender real-time scanning
+      shell: powershell
+      continue-on-error: true
+      run: Set-MpPreference -DisableRealtimeMonitoring $true
+
     - uses: actions/checkout@v4
       with:
         submodules: recursive

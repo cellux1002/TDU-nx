@@ -31,6 +31,11 @@ jobs:
       PACKAGE_NAME: opentdu_${{ inputs.version }}_windows_${{ matrix.platform_name }}_${{ matrix.flavor_name }}_vulkan
 
     steps:
+    - name: Disable Windows Defender real-time scanning
+      shell: powershell
+      continue-on-error: true
+      run: Set-MpPreference -DisableRealtimeMonitoring $true
+
     - uses: actions/checkout@v4
       with:
         submodules: recursive
