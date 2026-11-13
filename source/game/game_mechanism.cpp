@@ -18,6 +18,7 @@
 #include "ai/gs_ai.h"
 #include "debug/ed_debug_text.h"
 #include "flash/implementation/flash_player.h"
+#include "flash/implementation/flash_resource.h"
 #include "flash/implementation/flash_sprite.h"
 #include "game/mission/custom_race.h"
 #include "game/mission/game_mech_penalty.h"
@@ -2182,7 +2183,19 @@ bool GameMechanism::processLoadingMap( const eStateProcess process ) {
             gpMngFade->setRenderLogo( false ); // +0xec
             gpCP2PGameService->bNameTagGateMission =
                 static_cast<GMMission *>( pOwner )->getSavedFreeRideBool3();
-            SetHUDMoviesPaused( false ); // level 1 movies, +0xad0 &= ~2
+
+            // Restore the level-1 HUD movies hidden by the restart fade.
+            const int32_t numMovies = gpFlash->getNumMovies( 1 );
+            for ( int32_t i = 0; i < numMovies; i++ ) {
+                MoviePlayer *pMovie = gpFlash->getMoviePlayer( 1, i );
+                if ( pMovie == nullptr ) {
+                    continue;
+                }
+                pMovie->field5_0xad0 &= ~2;
+                pMovie->MovieBank.getFlashPlayer()
+                    ->getBoundFlashResource()
+                    ->setDrawMode( pMovie->field5_0xad0 ? 2 : 0 );
+            }
         }
 
         const bool bStatsRead = ( pUnknown1C == nullptr );
