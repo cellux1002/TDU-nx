@@ -70,6 +70,7 @@ private:
     void updateFirstPersonSpecs();
     void selectFirstPersonCar( const int32_t slot );
     void validateFirstPersonCar();
+    void updateOwnedCarHighlight();
 
 private:
     int32_t carIDs[ShopLogic::kNumCarSlots];

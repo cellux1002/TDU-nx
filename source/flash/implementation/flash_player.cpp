@@ -592,6 +592,82 @@ void FlashPlayer::setObjectColorTransform( const char *pParentPath,
         (FlashTagPlaceObject2Data *)&move );
 }
 
+static constexpr uint32_t kDefineEditTextTagId = 0x25;
+
+static bool IsEditTextBoundTo( const FlashDisplayListEntry *pEntry,
+                               const char *pVariableName ) {
+    const FlashTag *pTag = pEntry->pTags;
+    if ( pTag == nullptr || pTag->TagId != kDefineEditTextTagId ) {
+        return false;
+    }
+
+    // Ignore the path part of the binding (e.g. "/:Current_car")
+    const char *pBoundName =
+        reinterpret_cast<const FlashTagDefineEditTextData *>( pTag )
+            ->pVariableName;
+    for ( const char *pIt = pBoundName; *pIt != '\0'; pIt++ ) {
+        if ( *pIt == ':' || *pIt == '/' || *pIt == '.' ) {
+            pBoundName = pIt + 1;
+        }
+    }
+    return StringCmpI( pBoundName, pVariableName ) == 0;
+}
+
+static bool HasColorTransform( const FlashTransform &transform,
+                               const CXForm &colorTransform ) {
+    const CXForm current =
+        ( transform.Flags & 1 ) != 0 ? transform.Transform : CXForm();
+    return memcmp( &current, &colorTransform, sizeof( CXForm ) ) == 0;
+}
+
+static int32_t ApplyEditTextColorTransform( FlashSprite *pParent,
+                                            const char *pVariableName,
+                                            const CXForm &colorTransform ) {
+    static constexpr uint16_t kMoveColorFlags = 0x0001 | 0x0008;
+
+    int32_t numEditTexts = 0;
+    FlashDisplayListEntry *pEntry = pParent->getDisplayList()->getFirstEntry();
+    for ( ; pEntry != nullptr; pEntry = pEntry->pNext ) {
+        if ( pEntry->isSprite() ) {
+            numEditTexts += ApplyEditTextColorTransform(
+                pEntry->pSprite, pVariableName, colorTransform );
+            continue;
+        }
+
+        if ( !IsEditTextBoundTo( pEntry, pVariableName ) ) {
+            continue;
+        }
+
+        numEditTexts++;
+        if ( HasColorTransform( pEntry->InstanceTransform, colorTransform ) ) {
+            continue;
+        }
+
+        FlashColorPlaceObject move = {};
+        move.TagId = kPlaceObject2TagId;
+        move.TagSize = sizeof( FlashColorPlaceObject );
+        move.Index = uint16_t( pEntry->ObjectIndex );
+        move.Flags = kMoveColorFlags;
+        move.ColorTransform = colorTransform;
+
+        pParent->getDisplayList()->enqueuePlaceObjectTag(
+            (FlashTagPlaceObject2Data *)&move );
+    }
+    return numEditTexts;
+}
+
+int32_t FlashPlayer::setEditTextColorTransform( const char *pVariableName,
+                                                const CXForm &colorTransform ) {
+    ScopedMutexLock lock = gpFlash->scopedLock();
+    ScopedFlashParentClip parentClip( pFlashResource, "/" );
+    if ( parentClip.getParent() == nullptr ) {
+        return 0;
+    }
+
+    return ApplyEditTextColorTransform( parentClip.getParent(), pVariableName,
+                                        colorTransform );
+}
+
 bool FlashPlayer::getObjectMatrix( const char *pParentPath,
                                    uint16_t depth,
                                    float pMatrix[6] ) {
