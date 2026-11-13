@@ -2168,7 +2168,7 @@ void RenderDevice::createNullVertexBuffer() {
         vmaCreateBuffer( allocator, &bufferInfo, &allocInfo, &nullVertexBuffer,
                          &nullVertexAllocation, &info );
     OTDU_ASSERT_FATAL( result == VK_SUCCESS );
-    memset( info.pMappedData, 0, bufferInfo.size );
+    memset( info.pMappedData, 0, static_cast<size_t>( bufferInfo.size ) );
     vmaFlushAllocation( allocator, nullVertexAllocation, 0, bufferInfo.size );
 }
 
