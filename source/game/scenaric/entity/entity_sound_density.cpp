@@ -131,7 +131,7 @@ void EntitySoundDensity::uninstallSoundBank() {
     if ( State != SDS_Installing ) {
         sampleStorage.reset();
         if ( pBankData != nullptr ) {
-            TestDrive::FreeAligned( pBankData );
+            TestDrive::Free( pBankData );
         }
         pBankData = nullptr;
         bankDataSize = 0;

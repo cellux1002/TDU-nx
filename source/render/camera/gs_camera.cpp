@@ -524,7 +524,7 @@ void GSCamera::terminate() {
         if ( pCamera != nullptr ) {
             pCamera->destroy();
             pCamera->~CameraGame();
-            TestDrive::Free( pCamera );
+            TestDrive::FreeAligned( pCamera );
             pCamera = nullptr;
         }
     }
@@ -1453,7 +1453,7 @@ void GSCamera::loadCameraDB( uint8_t *param_1 ) {
     // slots memset-zeroed, so their vtable pointer is NULL — a later virtual
     // call (e.g. bindCamera -> initialize()) then faults dereferencing
     // vptr+0x10.
-    void *pVehicleMem = TestDrive::AllocAligned(
+    pVehicleMem = TestDrive::AllocAligned(
         numVehicleCamera * sizeof( CameraVehicle ) + 0x10,
         alignof( CameraVehicle ) );
     OTDU_ASSERT( pVehicleMem );
