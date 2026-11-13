@@ -317,39 +317,45 @@ struct ValidationSettings {
     VkBool32 unique_handles{ VK_TRUE };
     VkBool32 object_lifetime{ VK_TRUE };
     VkBool32 stateless_param{ VK_TRUE };
+    VkBool32 validate_sync{ VK_TRUE };
+    uint32_t duplicate_message_limit{ 256u };
     std::vector<const char *> debug_action{
         "VK_DBG_LAYER_ACTION_LOG_MSG" }; // "VK_DBG_LAYER_ACTION_DEBUG_OUTPUT",
                                          // "VK_DBG_LAYER_ACTION_BREAK"
-    std::vector<const char *> report_flags{ "error" };
+    std::vector<const char *> report_flags{ "error", "warn" };
 
     VkBaseInStructure *buildPNextChain() {
         layerSettings = std::vector<VkLayerSettingEXT>{
             {layerName, "fine_grained_locking",
-             VK_LAYER_SETTING_TYPE_BOOL32_EXT,                                     1, &fine_grained_locking },
-            {layerName, "validate_core",         VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1,
-             &validate_core                                                                                 },
-            {layerName, "check_image_layout",    VK_LAYER_SETTING_TYPE_BOOL32_EXT,
-             1,                                                                       &check_image_layout   },
+             VK_LAYER_SETTING_TYPE_BOOL32_EXT,                                       1, &fine_grained_locking   },
+            {layerName, "validate_core",           VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1,
+             &validate_core                                                                                     },
+            {layerName, "check_image_layout",      VK_LAYER_SETTING_TYPE_BOOL32_EXT,
+             1,                                                                         &check_image_layout     },
             {layerName, "check_command_buffer",
-             VK_LAYER_SETTING_TYPE_BOOL32_EXT,                                     1, &check_command_buffer },
+             VK_LAYER_SETTING_TYPE_BOOL32_EXT,                                       1, &check_command_buffer   },
             {layerName, "check_object_in_use",
-             VK_LAYER_SETTING_TYPE_BOOL32_EXT,                                     1, &check_object_in_use  },
-            {layerName, "check_query",           VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1,
-             &check_query                                                                                   },
-            {layerName, "check_shaders",         VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1,
-             &check_shaders                                                                                 },
+             VK_LAYER_SETTING_TYPE_BOOL32_EXT,                                       1, &check_object_in_use    },
+            {layerName, "check_query",             VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1,
+             &check_query                                                                                       },
+            {layerName, "check_shaders",           VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1,
+             &check_shaders                                                                                     },
             {layerName, "check_shaders_caching",
-             VK_LAYER_SETTING_TYPE_BOOL32_EXT,                                     1, &check_shaders_caching},
-            {layerName, "unique_handles",        VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1,
-             &unique_handles                                                                                },
-            {layerName, "object_lifetime",       VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1,
-             &object_lifetime                                                                               },
-            {layerName, "stateless_param",       VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1,
-             &stateless_param                                                                               },
-            {layerName, "debug_action",          VK_LAYER_SETTING_TYPE_STRING_EXT,
-             uint32_t( debug_action.size() ),                                         debug_action.data()   },
-            {layerName, "report_flags",          VK_LAYER_SETTING_TYPE_STRING_EXT,
-             uint32_t( report_flags.size() ),                                         report_flags.data()   },
+             VK_LAYER_SETTING_TYPE_BOOL32_EXT,                                       1, &check_shaders_caching  },
+            {layerName, "unique_handles",          VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1,
+             &unique_handles                                                                                    },
+            {layerName, "object_lifetime",         VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1,
+             &object_lifetime                                                                                   },
+            {layerName, "stateless_param",         VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1,
+             &stateless_param                                                                                   },
+            {layerName, "validate_sync",           VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1,
+             &validate_sync                                                                                     },
+            {layerName, "duplicate_message_limit",
+             VK_LAYER_SETTING_TYPE_UINT32_EXT,                                       1, &duplicate_message_limit},
+            {layerName, "debug_action",            VK_LAYER_SETTING_TYPE_STRING_EXT,
+             uint32_t( debug_action.size() ),                                           debug_action.data()     },
+            {layerName, "report_flags",            VK_LAYER_SETTING_TYPE_STRING_EXT,
+             uint32_t( report_flags.size() ),                                           report_flags.data()     },
         };
         layerSettingsCreateInfo.sType =
             VK_STRUCTURE_TYPE_LAYER_SETTINGS_CREATE_INFO_EXT;
@@ -495,6 +501,9 @@ RenderDevice::~RenderDevice() {
     }
     vkDestroyImageView( device, fallbackSRVView, nullptr );
     vmaDestroyImage( allocator, fallbackSRVImage, fallbackSRVAllocation );
+    if ( nullVertexBuffer != VK_NULL_HANDLE ) {
+        vmaDestroyBuffer( allocator, nullVertexBuffer, nullVertexAllocation );
+    }
 
     savePipelineCache();
     savePSOLibrary();
@@ -844,6 +853,7 @@ void RenderDevice::initialize() {
 
     createFallbackSRV();
     resourceBinder.FallbackSRV = fallbackSRVView;
+    createNullVertexBuffer();
 
     startSubmitThread();
 }
@@ -1349,7 +1359,10 @@ void RenderDevice::recordMipchainGeneration( Texture *pTexture,
                                              VkCommandBuffer cmdBuffer ) {
     GPUTexture *pVulkanTex = pTexture->pTexture;
 
-    uint32_t numTextures = Max( 1, pTexture->Depth );
+    // Depth is the layer count for 2D/cube textures, the volume depth for 3D
+    const bool bVolume = ( pTexture->Flags >> 0xb & 1 ) != 0;
+    const uint32_t numLayers = bVolume ? 1u : Max( 1, pTexture->Depth );
+    const int32_t volumeDepth = bVolume ? Max( 1, pTexture->Depth ) : 1;
 
     // Memory barrier for mip0 (for all layers)
     VkImageSubresourceRange range;
@@ -1357,7 +1370,7 @@ void RenderDevice::recordMipchainGeneration( Texture *pTexture,
     range.baseMipLevel = 0;
     range.levelCount = 1;
     range.baseArrayLayer = 0;
-    range.layerCount = numTextures;
+    range.layerCount = numLayers;
 
     VkImageMemoryBarrier barrier = {};
     barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -1365,37 +1378,48 @@ void RenderDevice::recordMipchainGeneration( Texture *pTexture,
     barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
     barrier.image = pVulkanTex->Image;
     barrier.subresourceRange = range;
-    barrier.srcAccessMask = 0;
-    barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    vkCmdPipelineBarrier( cmdBuffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-                          VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
-                          nullptr, 1, &barrier );
+    // Mip 0 may come from an upload (pre-frame) or a render pass (inline)
+    barrier.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+    barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
 
-    for ( uint32_t j = 0; j < numTextures; j++ ) {
+    VkImageMemoryBarrier dstBarrier = barrier;
+    dstBarrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    dstBarrier.subresourceRange.baseMipLevel = 1;
+    dstBarrier.subresourceRange.levelCount = pTexture->NumMipmap - 1;
+    dstBarrier.srcAccessMask = 0;
+    dstBarrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    const VkImageMemoryBarrier initialBarriers[2] = { barrier, dstBarrier };
+    vkCmdPipelineBarrier( cmdBuffer, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                          VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
+                          nullptr, 2, initialBarriers );
+
+    for ( uint32_t j = 0; j < numLayers; j++ ) {
         for ( uint32_t i = 1; i < pTexture->NumMipmap; i++ ) {
             VkImageBlit blitInfo = {};
 
             // Source
             blitInfo.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            blitInfo.srcSubresource.baseArrayLayer = j;
             blitInfo.srcSubresource.layerCount = 1;
             blitInfo.srcSubresource.mipLevel = i - 1;
             blitInfo.srcOffsets[0] = { 0, 0, 0 };
             blitInfo.srcOffsets[1].x =
-                static_cast<int32_t>( pTexture->Width >> ( i - 1 ) );
+                Max( 1, static_cast<int32_t>( pTexture->Width >> ( i - 1 ) ) );
             blitInfo.srcOffsets[1].y =
-                static_cast<int32_t>( pTexture->Height >> ( i - 1 ) );
-            blitInfo.srcOffsets[1].z = 1;
+                Max( 1, static_cast<int32_t>( pTexture->Height >> ( i - 1 ) ) );
+            blitInfo.srcOffsets[1].z = Max( 1, volumeDepth >> ( i - 1 ) );
 
             // Destination
             blitInfo.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            blitInfo.dstSubresource.baseArrayLayer = j;
             blitInfo.dstSubresource.layerCount = 1;
             blitInfo.dstSubresource.mipLevel = i;
             blitInfo.dstOffsets[0] = { 0, 0, 0 };
             blitInfo.dstOffsets[1].x =
-                static_cast<int32_t>( pTexture->Width >> i );
+                Max( 1, static_cast<int32_t>( pTexture->Width >> i ) );
             blitInfo.dstOffsets[1].y =
-                static_cast<int32_t>( pTexture->Height >> i );
-            blitInfo.dstOffsets[1].z = 1;
+                Max( 1, static_cast<int32_t>( pTexture->Height >> i ) );
+            blitInfo.dstOffsets[1].z = Max( 1, volumeDepth >> i );
 
             VkImageSubresourceRange range;
             range.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
@@ -1404,28 +1428,21 @@ void RenderDevice::recordMipchainGeneration( Texture *pTexture,
             range.baseArrayLayer = j;
             range.layerCount = 1;
 
-            VkImageMemoryBarrier barrier = {};
-            barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-            barrier.oldLayout = pVulkanTex->CurrentLayout;
-            barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-            barrier.image = pVulkanTex->Image;
-            barrier.subresourceRange = range;
-            barrier.srcAccessMask = 0;
-            barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-            vkCmdPipelineBarrier( cmdBuffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-                                  VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr,
-                                  0, nullptr, 1, &barrier );
-
             vkCmdBlitImage( cmdBuffer, pVulkanTex->Image,
                             VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                             pVulkanTex->Image,
                             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blitInfo,
                             VK_FILTER_LINEAR );
 
+            VkImageMemoryBarrier barrier = {};
+            barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
             barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
             barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            barrier.image = pVulkanTex->Image;
+            barrier.subresourceRange = range;
+            barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
             barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-            vkCmdPipelineBarrier( cmdBuffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+            vkCmdPipelineBarrier( cmdBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT,
                                   VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr,
                                   0, nullptr, 1, &barrier );
         }
@@ -1437,7 +1454,7 @@ void RenderDevice::recordMipchainGeneration( Texture *pTexture,
     srvRange.baseMipLevel = 0;
     srvRange.levelCount = pTexture->NumMipmap;
     srvRange.baseArrayLayer = 0;
-    srvRange.layerCount = numTextures;
+    srvRange.layerCount = numLayers;
 
     VkImageMemoryBarrier srvBarrier = {};
     srvBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -1445,11 +1462,12 @@ void RenderDevice::recordMipchainGeneration( Texture *pTexture,
     srvBarrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     srvBarrier.image = pVulkanTex->Image;
     srvBarrier.subresourceRange = srvRange;
-    srvBarrier.srcAccessMask = 0;
+    srvBarrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
     srvBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
     vkCmdPipelineBarrier( cmdBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                          VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr,
-                          0, nullptr, 1, &srvBarrier );
+                          VK_PIPELINE_STAGE_VERTEX_SHADER_BIT |
+                              VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                          0, 0, nullptr, 0, nullptr, 1, &srvBarrier );
 
     pVulkanTex->CurrentLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 }
@@ -2128,6 +2146,30 @@ void RenderDevice::endActiveRenderPass() {
     }
     vkCmdEndRenderPass( commandBuffer );
     activeRenderPass = VK_NULL_HANDLE;
+}
+
+void RenderDevice::createNullVertexBuffer() {
+    VkPhysicalDeviceProperties properties = {};
+    vkGetPhysicalDeviceProperties( physicalDevice, &properties );
+    OTDU_ASSERT_FATAL( properties.limits.maxVertexInputBindings >
+                       kNullVertexBinding );
+
+    VkBufferCreateInfo bufferInfo = {};
+    bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    bufferInfo.size = 4 * sizeof( float );
+    bufferInfo.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+
+    VmaAllocationCreateInfo allocInfo = {};
+    allocInfo.usage = VMA_MEMORY_USAGE_AUTO;
+    allocInfo.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+                      VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    VmaAllocationInfo info = {};
+    VkResult result =
+        vmaCreateBuffer( allocator, &bufferInfo, &allocInfo, &nullVertexBuffer,
+                         &nullVertexAllocation, &info );
+    OTDU_ASSERT_FATAL( result == VK_SUCCESS );
+    memset( info.pMappedData, 0, bufferInfo.size );
+    vmaFlushAllocation( allocator, nullVertexAllocation, 0, bufferInfo.size );
 }
 
 void RenderDevice::createFallbackSRV() {
@@ -3534,6 +3576,10 @@ void RenderDevice::beginScene() {
         OTDU_ASSERT( beginResult == VK_SUCCESS );
         bRecordingCommands = true;
         resetRecordedBindings();
+
+        const VkDeviceSize nullVertexOffset = 0ull;
+        vkCmdBindVertexBuffers( commandBuffer, kNullVertexBinding, 1,
+                                &nullVertexBuffer, &nullVertexOffset );
         lastPassColorAttachments.fill( nullptr );
         pLastPassDepthStencil = nullptr;
 

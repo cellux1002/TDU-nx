@@ -32,7 +32,7 @@ static constexpr const VkDynamicState
         VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE,
         VK_DYNAMIC_STATE_STENCIL_OP };
 
-#if defined( OTDU_MACOS ) && defined( OTDU_DEVBUILD )
+#if defined( OTDU_DEVBUILD )
 static const char *DeclUsageToString( uint8_t usage ) {
     static const char *kNames[] = {
         "POSITION", "BLENDWEIGHT", "BLENDINDICES", "NORMAL",     "PSIZE",
@@ -427,6 +427,7 @@ CachedPSO &PSOFactory::getOrBuildPSO( VkDevice device,
     // to a vertex layout semantic (Usage + UsageIndex). This mirrors DXVK's
     // runtime approach and assigns the correct SPIRV location per attribute.
     std::vector<VkVertexInputAttributeDescription> inputAttribs;
+    bool bUseNullBinding = false;
     const ShaderMetadataSPIRVRuntime *pVSMeta =
         pGraphicsShaderStages[0] ? pGraphicsShaderStages[0]->pMetadata
                                  : nullptr;
@@ -448,48 +449,51 @@ CachedPSO &PSOFactory::getOrBuildPSO( VkDevice device,
                     break;
                 }
             }
-#ifdef OTDU_MACOS
-            // Use dummy attribute for unbound stream (only required on Apple
-            // platforms)
-            if ( !bFound && !pVertexLayout->InputBindings.empty() ) {
-                const VkVertexInputBindingDescription &dummyBind =
-                    pVertexLayout->InputBindings[0];
-                const VkFormat dummyFormat =
-                    dummyBind.stride >= 16   ? VK_FORMAT_R32G32B32A32_SFLOAT
-                    : dummyBind.stride >= 12 ? VK_FORMAT_R32G32B32_SFLOAT
-                    : dummyBind.stride >= 8  ? VK_FORMAT_R32G32_SFLOAT
-                                             : VK_FORMAT_R32_SFLOAT;
+            if ( bFound ) {
+                continue;
+            }
 
 #ifdef OTDU_DEVBUILD
-                // One log per (VS hashcode, Usage, UsageIndex) so the absent
-                // semantic stays discoverable without spamming every frame.
-                static std::set<uint64_t> loggedUnboundStreams;
-                const uint64_t vsHash = pGraphicsShaderStages[0]
-                                            ? pGraphicsShaderStages[0]->Hashcode
-                                            : 0ull;
-                const uint64_t key =
-                    ( vsHash ^ ( uint64_t( isgnElem.Usage ) << 8 ) ^
-                      uint64_t( isgnElem.UsageIndex ) );
-                if ( loggedUnboundStreams.insert( key ).second ) {
-                    OTDU_LOG_DEBUG(
-                        "VS %016llx: input loc=%u %s%u absent from vertex "
-                        "layout; substituting dummy attribute on binding %u "
-                        "(stride=%u)\n",
-                        (unsigned long long)vsHash, isgnElem.Location,
-                        DeclUsageToString( isgnElem.Usage ),
-                        isgnElem.UsageIndex, dummyBind.binding,
-                        dummyBind.stride );
-                }
-#endif
-
-                VkVertexInputAttributeDescription attrib = {};
-                attrib.location = isgnElem.Location;
-                attrib.binding = dummyBind.binding;
-                attrib.format = dummyFormat;
-                attrib.offset = 0;
-                inputAttribs.push_back( attrib );
+            // One log per (VS hashcode, Usage, UsageIndex) so the absent
+            // semantic stays discoverable without spamming every frame.
+            static std::set<uint64_t> loggedUnboundStreams;
+            const uint64_t vsHash = pGraphicsShaderStages[0]
+                                        ? pGraphicsShaderStages[0]->Hashcode
+                                        : 0ull;
+            const uint64_t key =
+                ( vsHash ^ ( uint64_t( isgnElem.Usage ) << 8 ) ^
+                  uint64_t( isgnElem.UsageIndex ) );
+            if ( loggedUnboundStreams.insert( key ).second ) {
+                OTDU_LOG_DEBUG( "VS %016llx: input loc=%u %s%u absent from "
+                                "vertex layout; substituting dummy attribute\n",
+                                (unsigned long long)vsHash, isgnElem.Location,
+                                DeclUsageToString( isgnElem.Usage ),
+                                isgnElem.UsageIndex );
             }
 #endif
+
+            VkVertexInputAttributeDescription attrib = {};
+            attrib.location = isgnElem.Location;
+            attrib.offset = 0;
+#ifdef OTDU_MACOS
+            // Alias stream 0 (MoltenVK)
+            if ( pVertexLayout->InputBindings.empty() ) {
+                continue;
+            }
+            const VkVertexInputBindingDescription &dummyBind =
+                pVertexLayout->InputBindings[0];
+            attrib.binding = dummyBind.binding;
+            attrib.format =
+                dummyBind.stride >= 16   ? VK_FORMAT_R32G32B32A32_SFLOAT
+                : dummyBind.stride >= 12 ? VK_FORMAT_R32G32B32_SFLOAT
+                : dummyBind.stride >= 8  ? VK_FORMAT_R32G32_SFLOAT
+                                         : VK_FORMAT_R32_SFLOAT;
+#else
+            attrib.binding = kNullVertexBinding;
+            attrib.format = VK_FORMAT_R32G32B32A32_SFLOAT;
+            bUseNullBinding = true;
+#endif
+            inputAttribs.push_back( attrib );
         }
     } else {
         // Fallback: sequential locations (shaders without ISGN metadata,
@@ -507,15 +511,21 @@ CachedPSO &PSOFactory::getOrBuildPSO( VkDevice device,
         }
     }
 
+    std::vector<VkVertexInputBindingDescription> inputBindings =
+        pVertexLayout->InputBindings;
+    if ( bUseNullBinding ) {
+        inputBindings.push_back(
+            { kNullVertexBinding, 0u, VK_VERTEX_INPUT_RATE_VERTEX } );
+    }
+
     VkPipelineVertexInputStateCreateInfo vertexInputInfo = {};
     vertexInputInfo.sType =
         VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
     vertexInputInfo.pNext = nullptr;
     vertexInputInfo.flags = 0;
-    vertexInputInfo.pVertexBindingDescriptions =
-        pVertexLayout->InputBindings.data();
+    vertexInputInfo.pVertexBindingDescriptions = inputBindings.data();
     vertexInputInfo.vertexBindingDescriptionCount =
-        static_cast<uint32_t>( pVertexLayout->InputBindings.size() );
+        static_cast<uint32_t>( inputBindings.size() );
     vertexInputInfo.pVertexAttributeDescriptions = inputAttribs.data();
     vertexInputInfo.vertexAttributeDescriptionCount =
         static_cast<uint32_t>( inputAttribs.size() );
@@ -566,10 +576,9 @@ CachedPSO &PSOFactory::getOrBuildPSO( VkDevice device,
 
     psoInfos.pStages = graphicsShaderStages.data();
 
-    BuildPSOHashKey( hashKey, psoInfos, pGraphicsShaderStages,
-                     pVertexLayout->InputBindings, inputAttribs,
-                     psoLayoutHashcode, renderPassHashcode, VSClipPlaneCount,
-                     bExtendedDynamicState );
+    BuildPSOHashKey( hashKey, psoInfos, pGraphicsShaderStages, inputBindings,
+                     inputAttribs, psoLayoutHashcode, renderPassHashcode,
+                     VSClipPlaneCount, bExtendedDynamicState );
     const uint64_t psoHashcode = CityHash64(
         (const char *)hashKey.data(), hashKey.size() * sizeof( uint32_t ) );
 

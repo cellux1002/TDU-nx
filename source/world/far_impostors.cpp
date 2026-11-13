@@ -779,13 +779,14 @@ void FarImpostorField::recordCompute() {
     pDevice->unlockBuffer( pJobBuffers[slot] );
     pDevice->unlockBuffer( pTypeParamBuffers[slot] );
 
-    pDevice->insertMemoryBarrier( VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT |
-                                      VK_PIPELINE_STAGE_VERTEX_INPUT_BIT |
-                                      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                                  0,
-                                  VK_PIPELINE_STAGE_TRANSFER_BIT |
-                                      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                                  0 );
+    pDevice->insertMemoryBarrier(
+        VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT |
+            VK_PIPELINE_STAGE_VERTEX_INPUT_BIT |
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        VK_ACCESS_SHADER_WRITE_BIT,
+        VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT |
+            VK_ACCESS_SHADER_WRITE_BIT );
     uploadTerrainHeights();
     pDevice->updateBuffer(
         pArgumentBuffer, 0, segmentArguments.data(),

@@ -158,6 +158,10 @@ struct GPUVertexLayoutSemantic {
     uint8_t UsageIndex;
 };
 
+// Binding (past the 16 D3D9 streams) sourcing VS inputs absent from the vertex
+// layout from a zero buffer (stride 0)
+static constexpr uint32_t kNullVertexBinding = 0x10;
+
 struct GPUVertexLayout {
     std::vector<GPUVertexLayoutSemantic> Semantics; // per-attribute info
     std::vector<VkVertexInputBindingDescription>
@@ -648,6 +652,10 @@ private:
     VmaAllocation fallbackSRVAllocation = nullptr;
     VkImageView fallbackSRVView = VK_NULL_HANDLE;
     void createFallbackSRV();
+
+    VkBuffer nullVertexBuffer = VK_NULL_HANDLE;
+    VmaAllocation nullVertexAllocation = nullptr;
+    void createNullVertexBuffer();
 
     enum ePreFrameCommandList : uint32_t {
         PFCL_TextureUpload = 0,
