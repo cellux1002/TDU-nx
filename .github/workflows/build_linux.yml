@@ -49,7 +49,7 @@ jobs:
 
     - name: Build
       env:
-        OTDU_CMAKE_EXTRA_ARGS: -DOTDU_CRASH_REPORTER=ON
+        OTDU_CMAKE_EXTRA_ARGS: -DOTDU_CRASH_REPORTER=ON -DOTDU_BUILD_DATA=OFF
       run: >
         ./build_unix.sh
 

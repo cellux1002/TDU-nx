@@ -16,9 +16,41 @@ permissions:
   contents: write
 
 env:
-  CMAKE_RELEASE_ARGS: -DCMAKE_BUILD_TYPE=Release -DOTDU_DEVBUILD=OFF -DOTDU_CRASH_REPORTER=ON
+  CMAKE_RELEASE_ARGS: -DCMAKE_BUILD_TYPE=Release -DOTDU_DEVBUILD=OFF -DOTDU_CRASH_REPORTER=ON -DOTDU_BUILD_DATA=OFF
 
 jobs:
+  data:
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        submodules: recursive
+
+    - name: Install Vulkan SDK
+      uses: humbletim/install-vulkan-sdk@v1.2
+      with:
+        version: 1.4.309.0
+        cache: true
+
+    - name: Install X11, audio and libudev dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libudev-dev xorg-dev libx11-dev libxrandr-dev libxi-dev libglu1-mesa-dev \
+                                libasound2-dev libpulse-dev libpipewire-0.3-dev
+
+    - name: Build shader cache and mod packs
+      run: |
+        cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+        cmake --build build --parallel 4 --config Release --target opentdu_data
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: shared_data
+        path: |
+          build/bin/opentdu_data/shader_cache.bin
+          build/bin/opentdu_data/mods
+        if-no-files-found: error
+
   windows:
     runs-on: windows-latest
     strategy:
@@ -135,13 +167,29 @@ jobs:
         path: ${{ github.workspace }}/dist/*.zip
 
   publish:
-    needs: [windows, unix]
+    needs: [data, windows, unix]
     runs-on: ubuntu-latest
     steps:
     - uses: actions/download-artifact@v4
       with:
+        pattern: opentdu_*
         path: dist
         merge-multiple: true
+
+    - uses: actions/download-artifact@v4
+      with:
+        name: shared_data
+        path: shared/opentdu_data
+
+    - name: Append shared data to each archive
+      shell: bash
+      run: |
+        test -f shared/opentdu_data/shader_cache.bin
+        for archive in dist/*.zip; do
+          case "$archive" in *_symbols.zip) continue ;; esac
+          echo "Appending shared data to $archive"
+          (cd shared && zip -qr "../$archive" opentdu_data)
+        done
 
     - name: Release
       uses: softprops/action-gh-release@v2
