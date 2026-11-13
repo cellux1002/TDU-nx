@@ -1145,9 +1145,7 @@ namespace {
             gLiveCin.time = 0.0f; // loop
         }
 
-        CinResCollection::bQuiet = true;
         gLiveCin.player.tick( gLiveCin.time, dt );
-        CinResCollection::bQuiet = false;
 
         const CinResCollection::CameraView &view =
             gLiveCin.player.getCameraView();

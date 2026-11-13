@@ -974,8 +974,6 @@ bool EntityCinematic::begin() {
         return false;
     }
 
-    CinResCollection::bQuiet = true;
-
     if ( gpActiveGMScene != nullptr ) {
         const bool bLifeSet = cinematicPlayer.isLifeSetCinematic();
         const int32_t numActors = cinematicPlayer.getActorCount();

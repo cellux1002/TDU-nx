@@ -198,8 +198,6 @@ public:
     void stopVoiceEmitters();
     void uninstallVoiceEmitters();
 
-    inline static bool bQuiet = false; // TODO: REMOVE ME: Verbose debug flag
-
 public:
     CinResCollection() = default;
 

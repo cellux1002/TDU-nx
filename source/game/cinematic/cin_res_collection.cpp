@@ -826,18 +826,10 @@ void CinResCollection::tickSource( const CinSourceContext *pCtx,
             // The camera track is keyed by the controller's media id: only the
             // camera entry whose Id matches is tickd this frame.
             const bool bMatch = pMedia->Id == mediaId;
-            if ( !bQuiet )
-                OTDU_LOG_ALWAYS(
-                    "[CINEVAL]   media[%d] CAMERA id=0x%x match=%d\n", i,
-                    pMedia->Id, bMatch ? 1 : 0 );
             if ( bMatch ) {
                 tickCameraMedia( &mediaCtx, time );
             }
         } else if ( pMedia->TypeHash == kCinMediaActor ) {
-            if ( !bQuiet )
-                OTDU_LOG_ALWAYS(
-                    "[CINEVAL]   media[%d] ACTOR  id=0x%x dispatch\n", i,
-                    pMedia->Id );
             tickActorMedia( &mediaCtx, time );
         }
 
@@ -915,14 +907,6 @@ void CinResCollection::tickActorMedia( const CinMediaContext *pCtx,
 
     CinematicActor *pActor =
         static_cast<CinematicActor *>( *pCtx->pHandleSlot );
-    if ( !bQuiet )
-        OTDU_LOG_ALWAYS(
-            "[CINACT] t=%.3f '%s' entity=%p vis=%d pos=(%.2f,%.2f,%.2f) "
-            "head=(%.3f,%.3f,%.3f,%.3f) scale=(%.2f,%.2f,%.2f)\n",
-            time, pActor != nullptr ? pActor->Name : "?",
-            pActor != nullptr ? pActor->pEntity : nullptr, bVisible ? 1 : 0,
-            position.x(), position.y(), position.z(), heading.x(), heading.y(),
-            heading.z(), heading.w(), scale.x(), scale.y(), scale.z() );
 
     state.Position = position;
     state.Heading = heading;
@@ -1087,10 +1071,6 @@ void CinResCollection::dispatchActor( CinematicActor *pActor,
     pEntity->setTransform( transform, true );
 
     const Eigen::Vector4f worldPos = pEntity->getModelMatrix().row( 3 );
-    if ( !bQuiet )
-        OTDU_LOG_ALWAYS(
-            "[CINACT]   applied -> entity world pos=(%.2f,%.2f,%.2f)\n",
-            worldPos.x(), worldPos.y(), worldPos.z() );
 }
 
 void CinResCollection::dispatchIntroCarPart( CinematicActor *pActor,
@@ -1756,16 +1736,6 @@ void CinResCollection::tickCameraMedia( const CinMediaContext *pCtx,
         pProp += advance;
     }
 
-    if ( !bQuiet )
-        OTDU_LOG_ALWAYS(
-            "[CINCAM] t=%.3f type=%d fov=%.3f pos=(%.2f,%.2f,%.2f) "
-            "head=(%.3f,%.3f,%.3f,%.3f) up=(%.2f,%.2f,%.2f) "
-            "tgt=(%.2f,%.2f,%.2f) "
-            "tgtRef=%d posRef=%d\n",
-            time, transformType, fov, position.x(), position.y(), position.z(),
-            heading.x(), heading.y(), heading.z(), heading.w(), up.x(), up.y(),
-            up.z(), target.x(), target.y(), target.z(), targetRef, posRef );
-
     applyCameraTransform( pCtx, transformType, position, heading, fov, target,
                           up, posRef, targetRef, time );
 }
@@ -2082,13 +2052,6 @@ void CinResCollection::applyCameraTransform( const CinMediaContext *pCtx,
     cameraView.bValid = true;
 
     applyViewToCinematicCamera( pCamera, time, true );
-
-    if ( !bQuiet )
-        OTDU_LOG_ALWAYS(
-            "[CINCAM]   view -> pos=(%.2f,%.2f,%.2f) target=(%.2f,%.2f,%.2f) "
-            "up=(%.2f,%.2f,%.2f) fov=%.2f\n",
-            position.x(), position.y(), position.z(), target.x(), target.y(),
-            target.z(), up.x(), up.y(), up.z(), fov );
 }
 
 bool CinResCollection::createInterface( const void *pBankData,
