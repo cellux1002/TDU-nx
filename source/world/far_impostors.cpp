@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "far_impostors.h"
 
+#include "core/arg_parser.h"
 #include "core/maths_helper.h"
 #include "render/3dd.h"
 #include "render/ed_render.h"
@@ -147,6 +148,14 @@ FarImpostorField::FarImpostorField()
       beginSceneCallback( 0 ),
       bComputePending( false ) {}
 
+// TODO: REMOVEME: Switch to investigate
+// https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited/issues/557
+static bool gbDisableFarImpostors = false;
+static CmdLineArg CmdLineArgNoFarImpostors( "nofarimpostors",
+                                            []( const char *pArg ) {
+                                                gbDisableFarImpostors = true;
+                                            } );
+
 FarImpostorField::~FarImpostorField() { release(); }
 
 void FarImpostorField::initialize( Level &level,
@@ -154,6 +163,11 @@ void FarImpostorField::initialize( Level &level,
                                    uint32_t sectorsPerArea,
                                    uint32_t subSectorsPerArea ) {
     release();
+    if ( gbDisableFarImpostors ) {
+        OTDU_LOG_INFO( "Far impostors culling disabled via command line "
+                       "(-nofarimpostors)\n" );
+        return;
+    }
 
     numSectors = sectorsPerArea;
     numSubSectors = subSectorsPerArea;
