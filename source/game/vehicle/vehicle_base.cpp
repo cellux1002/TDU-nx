@@ -2924,7 +2924,7 @@ bool VehicleBaseResources::load( int32_t carID,
     auto &dbCarList = gpDatabase->getCarList();
     const CarConfig *local_484 = nullptr;
     for ( auto &entry : dbCarList ) {
-        if ( entry.Hash == carID ) {
+        if ( entry.Hash == CarID ) {
             local_484 = &entry;
             break;
         }
