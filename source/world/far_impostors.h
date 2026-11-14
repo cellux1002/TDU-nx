@@ -150,6 +150,9 @@ private:
     std::vector<uint32_t> segmentJobCursors;
     std::vector<uint32_t> segmentCounts;
     std::vector<DrawIndexedIndirectCommand> segmentArguments;
+    std::vector<uint32_t> segmentFirstSprites;
+    // Segment first sprites of the last recorded culling dispatch
+    std::vector<uint32_t> recordedFirstSprites;
     std::vector<Eigen::Vector4f> typeParams;
     uint32_t numJobInstances;
 

@@ -92,6 +92,14 @@ static CmdLineArg CmdLineArgVulkanValidationLayer(
     "vk_enable_validation_layer",
     []( const char *pArg ) { gVulkanEnableValidationLayer = true; } );
 
+static bool gVulkanEnableGPUValidation = false;
+static CmdLineArg
+    CmdLineArgVulkanGPUValidation( "vk_enable_gpu_validation",
+                                   []( const char *pArg ) {
+                                       gVulkanEnableValidationLayer = true;
+                                       gVulkanEnableGPUValidation = true;
+                                   } );
+
 #ifdef OTDU_MACOS
 static constexpr const VkFormat kDepth24Stencil8 =
     VK_FORMAT_D32_SFLOAT_S8_UINT; // VF_D24S8
@@ -318,6 +326,8 @@ struct ValidationSettings {
     VkBool32 object_lifetime{ VK_TRUE };
     VkBool32 stateless_param{ VK_TRUE };
     VkBool32 validate_sync{ VK_TRUE };
+    VkBool32 gpuav_enable{ VK_FALSE };
+    VkBool32 gpuav_select_instrumented_shaders{ VK_TRUE };
     uint32_t duplicate_message_limit{ 256u };
     std::vector<const char *> debug_action{
         "VK_DBG_LAYER_ACTION_LOG_MSG" }; // "VK_DBG_LAYER_ACTION_DEBUG_OUTPUT",
@@ -327,35 +337,40 @@ struct ValidationSettings {
     VkBaseInStructure *buildPNextChain() {
         layerSettings = std::vector<VkLayerSettingEXT>{
             {layerName, "fine_grained_locking",
-             VK_LAYER_SETTING_TYPE_BOOL32_EXT,                                       1, &fine_grained_locking   },
-            {layerName, "validate_core",           VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1,
-             &validate_core                                                                                     },
-            {layerName, "check_image_layout",      VK_LAYER_SETTING_TYPE_BOOL32_EXT,
-             1,                                                                         &check_image_layout     },
+             VK_LAYER_SETTING_TYPE_BOOL32_EXT,                                                 1, &fine_grained_locking   },
+            {layerName, "validate_core",                     VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1,
+             &validate_core                                                                                               },
+            {layerName, "check_image_layout",                VK_LAYER_SETTING_TYPE_BOOL32_EXT,
+             1,                                                                                   &check_image_layout     },
             {layerName, "check_command_buffer",
-             VK_LAYER_SETTING_TYPE_BOOL32_EXT,                                       1, &check_command_buffer   },
+             VK_LAYER_SETTING_TYPE_BOOL32_EXT,                                                 1, &check_command_buffer   },
             {layerName, "check_object_in_use",
-             VK_LAYER_SETTING_TYPE_BOOL32_EXT,                                       1, &check_object_in_use    },
-            {layerName, "check_query",             VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1,
-             &check_query                                                                                       },
-            {layerName, "check_shaders",           VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1,
-             &check_shaders                                                                                     },
+             VK_LAYER_SETTING_TYPE_BOOL32_EXT,                                                 1, &check_object_in_use    },
+            {layerName, "check_query",                       VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1,
+             &check_query                                                                                                 },
+            {layerName, "check_shaders",                     VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1,
+             &check_shaders                                                                                               },
             {layerName, "check_shaders_caching",
-             VK_LAYER_SETTING_TYPE_BOOL32_EXT,                                       1, &check_shaders_caching  },
-            {layerName, "unique_handles",          VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1,
-             &unique_handles                                                                                    },
-            {layerName, "object_lifetime",         VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1,
-             &object_lifetime                                                                                   },
-            {layerName, "stateless_param",         VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1,
-             &stateless_param                                                                                   },
-            {layerName, "validate_sync",           VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1,
-             &validate_sync                                                                                     },
+             VK_LAYER_SETTING_TYPE_BOOL32_EXT,                                                 1, &check_shaders_caching  },
+            {layerName, "unique_handles",                    VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1,
+             &unique_handles                                                                                              },
+            {layerName, "object_lifetime",                   VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1,
+             &object_lifetime                                                                                             },
+            {layerName, "stateless_param",                   VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1,
+             &stateless_param                                                                                             },
+            {layerName, "validate_sync",                     VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1,
+             &validate_sync                                                                                               },
+            {layerName, "gpuav_enable",                      VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1,
+             &gpuav_enable                                                                                                },
+            {layerName, "gpuav_select_instrumented_shaders",
+             VK_LAYER_SETTING_TYPE_BOOL32_EXT,                                                 1,
+             &gpuav_select_instrumented_shaders                                                                           },
             {layerName, "duplicate_message_limit",
-             VK_LAYER_SETTING_TYPE_UINT32_EXT,                                       1, &duplicate_message_limit},
-            {layerName, "debug_action",            VK_LAYER_SETTING_TYPE_STRING_EXT,
-             uint32_t( debug_action.size() ),                                           debug_action.data()     },
-            {layerName, "report_flags",            VK_LAYER_SETTING_TYPE_STRING_EXT,
-             uint32_t( report_flags.size() ),                                           report_flags.data()     },
+             VK_LAYER_SETTING_TYPE_UINT32_EXT,                                                 1, &duplicate_message_limit},
+            {layerName, "debug_action",                      VK_LAYER_SETTING_TYPE_STRING_EXT,
+             uint32_t( debug_action.size() ),                                                     debug_action.data()     },
+            {layerName, "report_flags",                      VK_LAYER_SETTING_TYPE_STRING_EXT,
+             uint32_t( report_flags.size() ),                                                     report_flags.data()     },
         };
         layerSettingsCreateInfo.sType =
             VK_STRUCTURE_TYPE_LAYER_SETTINGS_CREATE_INFO_EXT;
@@ -2390,6 +2405,23 @@ void RenderDevice::drawIndexedIndirectBuffer( ePrimitiveType primitiveType,
     }
     OTDU_ASSERT( pIndexBuffer != nullptr );
 
+    // TODO: REMOVEME: Diagnostic for
+    // https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited/issues/557
+    static bool bLoggedFirstDraw = false;
+    if ( !bLoggedFirstDraw ) {
+        OTDU_LOG_ALWAYS( "First indirect draw recorded\n" );
+        bLoggedFirstDraw = true;
+    }
+    static bool bLoggedPendingBarrier = false;
+    if ( !deferredBarriers.empty() && !bLoggedPendingBarrier ) {
+        OTDU_LOG_WARN( "Indirect draw recorded with %zu deferred barrier(s) "
+                       "still pending (target %p, bound RT0 %p)\n",
+                       deferredBarriers.size(),
+                       (void *)deferredBarriers.front().pTarget,
+                       (void *)pFramebufferAttachments[0] );
+        bLoggedPendingBarrier = true;
+    }
+
     VkBuffer indexBuffer = VK_NULL_HANDLE;
     VkDeviceSize indexBufferOffset = 0ull;
     resolveBuffer( pIndexBuffer, indexBuffer, indexBufferOffset );
@@ -2473,6 +2505,17 @@ RenderDevice::createComputePipeline( const uint32_t *pSPIRV,
     moduleInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
     moduleInfo.codeSize = spirvSize;
     moduleInfo.pCode = pSPIRV;
+
+    const VkValidationFeatureEnableEXT gpuValidationFeature =
+        VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_EXT;
+    VkValidationFeaturesEXT validationFeatures = {};
+    validationFeatures.sType = VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT;
+    validationFeatures.enabledValidationFeatureCount = 1;
+    validationFeatures.pEnabledValidationFeatures = &gpuValidationFeature;
+    if ( gVulkanEnableGPUValidation ) {
+        moduleInfo.pNext = &validationFeatures;
+    }
+
     VkShaderModule module = VK_NULL_HANDLE;
     result = vkCreateShaderModule( device, &moduleInfo, nullptr, &module );
     OTDU_ASSERT_FATAL( result == VK_SUCCESS );
@@ -4113,6 +4156,10 @@ bool RenderDevice::createVulkanInstance() {
     if ( gVulkanEnableValidationLayer ) {
         instanceLayers.push_back( "VK_LAYER_KHRONOS_validation" );
         validationSettings.validate_core = VK_TRUE;
+        if ( gVulkanEnableGPUValidation ) {
+            validationSettings.gpuav_enable = VK_TRUE;
+            validationSettings.validate_sync = VK_FALSE;
+        }
     }
 
     VkInstanceCreateInfo instanceCreateInfo;

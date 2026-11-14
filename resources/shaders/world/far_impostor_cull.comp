@@ -15,13 +15,16 @@ layout( std430, set = 0, binding = 1 ) readonly buffer Jobs {
 };
 layout( std430, set = 0, binding = 2 ) readonly buffer Types {
     vec4 typeParams[];  // Per type: (cut-off, fade start, size delta, stretch UV),
-                        //           (bounding sphere center y, radius, -, -)
+                        //           (bounding sphere center y, radius,
+                        //            first sprite of the opaque segment (uint bits),
+                        //            first sprite of the fade segment (uint bits))
 };
 layout( std430, set = 0, binding = 3 ) writeonly buffer Sprites {
     vec4 sprites[]; // Per sprite: (center, u min), (right, v top), (up, grey + 2 * alpha byte)
 };
 layout( std430, set = 0, binding = 4 ) buffer Arguments {
-    uint arguments[]; // indirect draw args
+    uint arguments[]; // indirect draw args (firstInstance is always 0: the
+                      // sprite buffer is bound at the segment first sprite)
 };
 struct TerrainMap {
     vec4 origin;
@@ -180,6 +183,7 @@ void main() {
 
     bool bEmit = false;
     uint segment = 0u;
+    uint segmentBase = 0u;
     uint runStart = 0u;
     vec3 center;
     vec3 right;
@@ -196,8 +200,10 @@ void main() {
         vec4 type1 = typeParams[type * 2u + 1u];
 
         // The segment threads start at its first sprite slot
+        uvec2 segmentBases = floatBitsToUint( type1.zw );
+        segmentBase = bFadePass ? segmentBases.y : segmentBases.x;
         uint groupStart = gl_WorkGroupID.x * 64u;
-        runStart = max( arguments[segment * 5u + 4u], groupStart ) - groupStart;
+        runStart = max( segmentBase, groupStart ) - groupStart;
 
         vec4 instance = instances[job.x + thread - job.w];
         instance.y = terrainHeight( instance.xz, instance.y );
@@ -269,9 +275,7 @@ void main() {
     barrier();
 
     if ( bEmit ) {
-        uint sprite = ( arguments[segment * 5u + 4u] + sRunBases[runStart] +
-                        runSlot ) *
-                      3u;
+        uint sprite = ( segmentBase + sRunBases[runStart] + runSlot ) * 3u;
         sprites[sprite] = vec4( center, uMin );
         sprites[sprite + 1u] = vec4( right, vTop );
         sprites[sprite + 2u] = vec4( up, color );

@@ -55,6 +55,12 @@ static constexpr uint32_t kGPUSpriteSize = 3 * sizeof( Eigen::Vector4f );
 static constexpr uint64_t kCullComputeShaderHashcode = 0xf4a1e0f1c0000001ull;
 static constexpr uint32_t kCullGroupSize = 64; // local_size_x
 
+inline float UintBitsToFloat( const uint32_t value ) {
+    float result;
+    memcpy( &result, &value, sizeof( float ) );
+    return result;
+}
+
 // Push constants of far_impostor_cull.comp
 struct CullParameters {
     Eigen::Vector4f Origin;
@@ -655,6 +661,8 @@ bool FarImpostorField::createComputeResources() {
 
     segmentCounts.assign( numSegments, 0u );
     segmentArguments.assign( numSegments, DrawIndexedIndirectCommand() );
+    segmentFirstSprites.assign( numSegments, 0u );
+    recordedFirstSprites.assign( numSegments, 0u );
     typeParams.assign( numSegments, Eigen::Vector4f::Zero() );
     gpuJobs.reserve( kMaxGPUJobs );
     sortedGPUJobs.reserve( kMaxGPUJobs );
@@ -698,6 +706,8 @@ void FarImpostorField::releaseComputeResources() {
     pExpandedVertexLayout = nullptr;
     gpuJobs.clear();
     sortedGPUJobs.clear();
+    segmentFirstSprites.clear();
+    recordedFirstSprites.clear();
     bComputePending = false;
 }
 
@@ -709,7 +719,8 @@ void FarImpostorField::prepareComputeFrame( const float distanceScaleSq ) {
         arguments.InstanceCount = 0u;
         arguments.FirstIndex = 0u;
         arguments.VertexOffset = 0;
-        arguments.FirstInstance = base;
+        arguments.FirstInstance = 0u;
+        segmentFirstSprites[segment] = base;
         base += segmentCounts[segment];
     }
     for ( uint32_t t = 0; t < types.size(); t++ ) {
@@ -719,8 +730,10 @@ void FarImpostorField::prepareComputeFrame( const float distanceScaleSq ) {
         typeParams[t * 2] =
             Eigen::Vector4f( type.FarDist * distanceScaleSq, type.FadeStart,
                              type.SizeDelta, type.StretchUV );
-        typeParams[t * 2 + 1] =
-            Eigen::Vector4f( type.SphereCenter.y(), sphereRadius, 0.0f, 0.0f );
+        typeParams[t * 2 + 1] = Eigen::Vector4f(
+            type.SphereCenter.y(), sphereRadius,
+            UintBitsToFloat( segmentFirstSprites[t * 2] ),
+            UintBitsToFloat( segmentFirstSprites[t * 2 + 1] ) );
     }
     sortJobsBySegment();
     bComputePending = !gpuJobs.empty();
@@ -812,6 +825,7 @@ void FarImpostorField::recordCompute() {
     pDevice->dispatchCompute(
         pCullPipeline, pBuffers, &parameters,
         ( numJobInstances + kCullGroupSize - 1u ) / kCullGroupSize, 1, 1 );
+    recordedFirstSprites = segmentFirstSprites;
 
     GPUTexture *pMainTarget = nullptr;
     const RenderPass &nearPass =
@@ -1154,9 +1168,16 @@ void FarImpostorField::GPUDraw::draw( Primitive * ) {
     gStateCache.bindVertexLayout( field.pExpandedVertexLayout );
     gStateCache.bindVertexBuffer( field.pQuadVertexBuffer, 0, 0,
                                   3 * sizeof( float ) );
-    gStateCache.bindVertexBuffer( field.pSpriteBuffer, 1, 0, kGPUSpriteSize );
-    gStateCache.bindIndexBuffer( field.pQuadIndexBuffer );
     const uint32_t segment = TypeIndex * 2u + ( bFadePass ? 1u : 0u );
+    if ( segment >= field.recordedFirstSprites.size() ) {
+        return;
+    }
+    // Instance-rate fetch starts at the segment first sprite (firstInstance
+    // stays 0 in the indirect arguments)
+    gStateCache.bindVertexBuffer(
+        field.pSpriteBuffer, 1,
+        field.recordedFirstSprites[segment] * kGPUSpriteSize, kGPUSpriteSize );
+    gStateCache.bindIndexBuffer( field.pQuadIndexBuffer );
     gEdRender.pRenderDevice->drawIndexedIndirectBuffer(
         PT_Triangle, field.pArgumentBuffer,
         segment * sizeof( DrawIndexedIndirectCommand ), 1u );
