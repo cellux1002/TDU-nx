@@ -75,6 +75,15 @@ public:
         return extraInfos;
     }
 
+    bool sendAskLockStateWith( const int32_t index );
+    bool sendAnswerLockStateWith( const int32_t index, const bool bAnswer );
+    bool sendLockStateWith( const int32_t index );
+    int32_t sendAskIsolate();
+    bool sendAnswerIsolate( const int32_t index, const bool bAnswer );
+    bool sendIsolateOrder( const bool *pbAccepted );
+    void enterIsolatedSession();
+    void leaveIsolatedSession();
+
 private:
     std::array<FRGroup, kNumGroups> groups; // +0x10
     bool bEnabled;                          // +0x2d0
@@ -109,6 +118,16 @@ private:
     bool onLockStateWith( const edNetAddress &sender,
                           const int32_t senderIndex,
                           edStore &message );
+    bool onAskLockStateWith( const int32_t senderIndex, edStore &message );
+    bool onAnswerLockStateWith( const int32_t senderIndex, edStore &message );
+    bool onAskIsolate( const int32_t senderIndex, edStore &message );
+    bool onAnswerIsolate( const int32_t senderIndex, edStore &message );
+    bool onIsolateOrder( const int32_t senderIndex, edStore &message );
+    bool readSessionGameID( const edNetAddress &sender,
+                            const int32_t senderIndex,
+                            const char *pRequestName,
+                            edStore &message );
+    void pushGroupUserID( const uint32_t userID );
     bool onElectConfirmMessage( const int32_t senderIndex, edStore &message );
     bool onCreateFromThisSessionMessage( const edNetAddress &sender,
                                          const int32_t senderIndex,

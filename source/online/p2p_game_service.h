@@ -124,6 +124,7 @@ public:
     inline ExtendedInfoGamespy &getExtendedInfo() { return extInfo; }
 
     void activate( const edNetAddress &peerAddress, const bool bMaster );
+    void setupForP2PLogin( const edNetSessionClientDesc &session );
 
     inline int32_t getRemoteSlotIndex() const { return remoteSlotIndex; }
     inline void setAddress( const edNetAddress &value ) { address = value; }
@@ -209,6 +210,12 @@ public:
         nextStrengthTick = tick;
     }
     inline void setLobbyScore( const uint32_t value ) { lobbyScore = value; }
+    inline void setPendingGameID( const uint64_t value ) {
+        pendingGameID = value;
+    }
+    inline void setGamespyProfileID( const uint32_t value ) {
+        gamespyProfileID = value;
+    }
     inline int32_t getAIGroup() const { return aiGroup; }
     inline void setAIGroup( const int32_t value ) { aiGroup = value; }
     inline bool isAIGroupLeader() const { return bAIGroupLeader; }
@@ -229,6 +236,10 @@ public:
     inline bool isSimuMode() const { return hasFlag( F_SimuMode ); }
     inline int32_t getLevel() const { return level; }
     inline bool isReachable() const { return bReachable; }
+    inline uint32_t getLastCheckTick() const { return lastCheckTick; }
+    inline void setLastCheckTick( const uint32_t tick ) {
+        lastCheckTick = tick;
+    }
     inline int32_t getNatType() const { return natType; }
     inline uint32_t getUserID() const { return userID; }
     inline const edNetAddress &getAddress() const { return address; }
@@ -361,9 +372,7 @@ public:
     inline uint32_t getGameID() const { return gameID; }
     inline int32_t getGameMasterIndex() const { return gameMasterIndex; }
     inline bool isGameMasterConfirmed() const { return bGameMasterConfirmed; }
-    inline bool isNewGameMasterSuppressed() const {
-        return bSuppressNewGameMaster;
-    }
+    inline bool isSessionIsolated() const { return bIsolated; }
     inline int32_t getKeepAliveTolerance() const { return keepAliveTolerance; }
     inline void setSpectatedPlayerIndex( const int32_t index ) {
         spectatedPlayerIndex = index;
@@ -382,6 +391,7 @@ public:
     inline void setCorrectionMode( const int32_t mode ) {
         qosConfig.CorrectionActive = mode;
     }
+    inline uint64_t getPendingJoinGameID() const { return pendingJoinGameID; }
     inline void setPendingJoinGameID( const uint64_t value ) {
         pendingJoinGameID = value;
     }
@@ -544,7 +554,7 @@ private:
     uint32_t gameID;                                                // +0x28a04
     edNetAddress hostAddress;                                       // +0x2bcc8
     uint32_t sessionUpdateTick;                                     // +0x2bd08
-    bool bSuppressNewGameMaster;                                    // +0x2bd0c
+    bool bIsolated;                                                 // +0x2bd0c
     IP2PSessionListener *pSessionListener;                          // +0x2efb8
     IP2PSessionListener *pSecondaryListener;                        // +0x2efbc
     uint32_t netClockLocalMs;                                       // +0x2efd0
@@ -600,6 +610,8 @@ private:
     static constexpr uint32_t kLoginRetries = 20;
     static constexpr uint32_t kSessionEventIntervalMs = 1000;
     static constexpr uint32_t kSessionEventRetries = 10;
+    static constexpr uint32_t kSessionModeKeepAliveGraceMs = 3000;
+    static constexpr uint8_t kCheckedPlayerCarStateFlags = 0xb;
     static constexpr uint32_t kSessionUpdateIntervalMs = 3000;
     static constexpr uint32_t kGetSessionInfosIntervalMs = 1000;
     static constexpr uint32_t kGetSessionInfosRetries = 2;
@@ -649,6 +661,11 @@ private:
     bool onRoundTripRequest( edStore &message, const int32_t senderIndex );
     bool onRoundTripAnswer( edStore &message, const int32_t senderIndex );
     bool onGameObjectDico( edStore &message, const int32_t senderIndex );
+    bool onCheckThisPlayerRequest( edStore &message, const int32_t senderIndex );
+    bool onCheckThisPlayerAnswer( edStore &message, const int32_t senderIndex );
+    void sendCheckThisPlayer( const int32_t index );
+    void snapUnreachablePlayer( const int32_t index,
+                                const Matrix4x4f_t &transform );
     bool onNotify( edStore &message );
     void sendUpdateFreeRide();
 
@@ -697,6 +714,7 @@ private:
                                 const int32_t exceptIndex,
                                 const uint32_t intervalMs,
                                 const uint32_t retries );
+    int32_t sendActionToLockedPlayers( const edStore &message );
     bool sendIncomingPlayer( const int32_t index );
     void sendKeepAlive();
     void sendNewConfig();
@@ -705,6 +723,7 @@ private:
 
     void clearCurrentSession();
     void resetSession();
+    void desactivateIsolatedPlayers( const bool bKeepCarState );
     bool uninstallRemoteCar( const int32_t index );
     void sendLeavingPlayer();
     bool sendLeavingPlayerTo( const int32_t index );

@@ -48,6 +48,12 @@ public:
         pFlashVariable = pPlayer;
     }
 
+    bool onAskLockStateWith( const int32_t playerIndex );
+    void onAnswerLockStateWith( const int32_t playerIndex,
+                                const int32_t answer );
+    void onAskIsolate( const int32_t playerIndex );
+    void onAnswerIsolate( const int32_t playerIndex, const bool bAccepted );
+
     void refreshDrivingHelpLabel();
     bool canOpenMenu();
     bool changeMenu( eInGameMenu menu );
@@ -83,6 +89,8 @@ private:
     void toggleWindows( bool bPlayAnim );
     void changeDrivingMode( bool bNext, bool bPlayAnim );
     void updatePlayersMenu( FlashPlayer *pPlayer );
+    void updateLockIsolateTimeouts();
+    void showPlayerPromptAnswer( const int32_t playerIndex, const bool bAccepted );
     void updateChronoMenu();
     void setChronoTime( float time );
     void setChronoAccelerateMessage();

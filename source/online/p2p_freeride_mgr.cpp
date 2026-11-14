@@ -4,6 +4,7 @@
 #include "core/ed_store.h"
 #include "core/locale.h"
 #include "core/time.h"
+#include "game/mng_ingame_menu.h"
 #include "game/scenaric/gs_scenaric.h"
 #include "game/scenaric/local_player.h"
 #include "game/scenaric/spots.h"
@@ -1039,11 +1040,31 @@ bool CP2PFreeRideMgr::onIncomingAction( const edNetAddress &sender,
     if ( messageID == edNetRPC::RLockStateWith() ) {
         return onLockStateWith( sender, senderIndex, message );
     }
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (r_ask_lock_state_with,
-                        // a_ask_lock_state_with,
-    // r_ask_isolate, a_ask_isolate, r_isolate_order: MngInGameMenu prompts
-    // FUN_006b7340 / FUN_006b6fe0 / FUN_006b6d40 / FUN_006b6c50 /
-    // FUN_006b6900)
+    if ( messageID == edNetRPC::RAskLockStateWith() ) {
+        return readSessionGameID( sender, senderIndex,
+                                  "CRC_R_ASK_LOCK_STATE_WITH", message ) &&
+               onAskLockStateWith( senderIndex, message );
+    }
+    if ( messageID == edNetRPC::AAskLockStateWith() ) {
+        return readSessionGameID( sender, senderIndex,
+                                  "CRC_A_ASK_LOCK_STATE_WITH", message ) &&
+               onAnswerLockStateWith( senderIndex, message );
+    }
+    if ( messageID == edNetRPC::RAskIsolate() ) {
+        return readSessionGameID( sender, senderIndex, "CRC_R_ASK_ISOLATE",
+                                  message ) &&
+               onAskIsolate( senderIndex, message );
+    }
+    if ( messageID == edNetRPC::AAskIsolate() ) {
+        return readSessionGameID( sender, senderIndex, "CRC_A_ASK_ISOLATE",
+                                  message ) &&
+               onAnswerIsolate( senderIndex, message );
+    }
+    if ( messageID == edNetRPC::RIsolateOrder() ) {
+        return readSessionGameID( sender, senderIndex, "CRC_R_ISOLATE_ORDER",
+                                  message ) &&
+               onIsolateOrder( senderIndex, message );
+    }
     if ( messageID == edNetRPC::EFreeRideElectConfirm() ) {
         return onElectConfirmMessage( senderIndex, message );
     }
@@ -1055,21 +1076,33 @@ bool CP2PFreeRideMgr::onIncomingAction( const edNetAddress &sender,
     return false;
 }
 
-bool CP2PFreeRideMgr::onLockStateWith( const edNetAddress &sender,
-                                       const int32_t senderIndex,
-                                       edStore &message ) {
+bool CP2PFreeRideMgr::readSessionGameID( const edNetAddress &sender,
+                                         const int32_t senderIndex,
+                                         const char *pRequestName,
+                                         edStore &message ) {
     // FUN_008631d0
     if ( senderIndex == -1 ) {
         return false;
     }
     const uint32_t messageGameID = message.readUInteger();
     if ( messageGameID != gpCP2PGameService->getGameID() ) {
-        OTDU_LOG_DEBUG( "at %.3f [%s,client %d] req:CRC_R_LOCK_STATE_WITH  "
+        OTDU_LOG_DEBUG( "at %.3f [%s,client %d] req:%s  "
                         "Inconsistency between packet infos & "
                         "edNetClient(packet says gameID %u but %u)\n",
                         CP2PGameService::GetTimeMs() / 1000.0,
-                        sender.toString().c_str(), senderIndex, messageGameID,
-                        gpCP2PGameService->getGameID() );
+                        sender.toString().c_str(), senderIndex, pRequestName,
+                        messageGameID, gpCP2PGameService->getGameID() );
+        return false;
+    }
+    return true;
+}
+
+bool CP2PFreeRideMgr::onLockStateWith( const edNetAddress &sender,
+                                       const int32_t senderIndex,
+                                       edStore &message ) {
+    // FUN_008631d0
+    if ( !readSessionGameID( sender, senderIndex, "CRC_R_LOCK_STATE_WITH",
+                             message ) ) {
         return false;
     }
     const int32_t index = message.readByte();
@@ -1132,4 +1165,258 @@ bool CP2PFreeRideMgr::onCreateFromThisSessionMessage(
     onSetupElectResultCreateFromThisSession( senderIndex, messageGameID,
                                              userIDs.data(), numUserIDs );
     return true;
+}
+
+bool CP2PFreeRideMgr::onAskLockStateWith( const int32_t senderIndex,
+                                          edStore &message ) {
+    // FUN_008631d0
+    message.readByte();
+    if ( gpMngInGameMenu == nullptr ) {
+        return false;
+    }
+    return gpMngInGameMenu->onAskLockStateWith( senderIndex );
+}
+
+bool CP2PFreeRideMgr::onAnswerLockStateWith( const int32_t senderIndex,
+                                             edStore &message ) {
+    // FUN_008631d0
+    const bool bAccepted = message.readByte() != 0;
+    if ( bAccepted ) {
+        P2PPlayer *pSender = gpCP2PGameService->getPlayer( senderIndex );
+        if ( pSender != nullptr ) {
+            pushGroupUserID( pSender->getUserID() );
+        }
+    }
+
+    if ( gpMngInGameMenu != nullptr ) {
+        gpMngInGameMenu->onAnswerLockStateWith( senderIndex,
+                                                bAccepted ? 1 : 0 );
+    }
+    return true;
+}
+
+bool CP2PFreeRideMgr::onAskIsolate( const int32_t senderIndex,
+                                    edStore &message ) {
+    // FUN_008631d0
+    if ( gpMngInGameMenu == nullptr ) {
+        return false;
+    }
+    gpMngInGameMenu->onAskIsolate( senderIndex );
+    return true;
+}
+
+bool CP2PFreeRideMgr::onAnswerIsolate( const int32_t senderIndex,
+                                       edStore &message ) {
+    // FUN_008631d0
+    const bool bAccepted = message.readByte() != 0;
+    if ( gpMngInGameMenu == nullptr ) {
+        return false;
+    }
+    gpMngInGameMenu->onAnswerIsolate( senderIndex, bAccepted );
+    return true;
+}
+
+bool CP2PFreeRideMgr::onIsolateOrder( const int32_t senderIndex,
+                                      edStore &message ) {
+    // FUN_008631d0
+    P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
+    if ( pLocal == nullptr ) {
+        return false;
+    }
+    pLocal->setState( P2PPlayer::S_KeptBySplit );
+    while ( message.isWithinBounds() ) {
+        const uint32_t userID = message.readUInteger();
+        for ( int32_t i = 0; i < CP2PGameService::kMaxPlayers; i++ ) {
+            P2PPlayer *pPlayer = gpCP2PGameService->getPlayer( i );
+            if ( pPlayer->isActive() && pPlayer->getUserID() == userID ) {
+                pPlayer->setState( P2PPlayer::S_KeptBySplit );
+            }
+        }
+    }
+    if ( gpMngInGameMenu == nullptr ) {
+        return false;
+    }
+    enterIsolatedSession();
+    return true;
+}
+
+void CP2PFreeRideMgr::pushGroupUserID( const uint32_t userID ) {
+    // FUN_004183e0
+    uint32_t *pUserIDs = extraInfos.GroupUserIDs;
+    for ( uint32_t i = edNetCreateOrJoinExtraInfos::kNumGroupUserIDs - 1u;
+          i > 0u; i-- ) {
+        pUserIDs[i] = pUserIDs[i - 1];
+    }
+    pUserIDs[0] = userID;
+}
+
+static bool IsSessionPlayer( const int32_t index ) {
+    return index >= 0 && index < CP2PGameService::kMaxPlayers;
+}
+
+bool CP2PFreeRideMgr::sendAskLockStateWith( const int32_t index ) {
+    // FUN_008612d0
+    if ( gpCP2PGameService->getLocalPlayer() == nullptr ||
+         !IsSessionPlayer( index ) ) {
+        return false;
+    }
+    OTDU_LOG_DEBUG( "at %.3f in CP2PFreeRideMgr::SendAskLockStateWith player "
+                    "%d %s\n",
+                    CP2PGameService::GetTimeMs() / 1000.0, index,
+                    gpCP2PGameService->getPlayer( index )->getName() );
+    uint8_t buffer[0x20];
+    edStore message;
+    message.bindExternalBuffer( buffer, sizeof( buffer ) );
+    message.updateCRC( edNetRPC::RAskLockStateWith() );
+    message.writeInteger( int32_t( gpCP2PGameService->getGameID() ) );
+    message.writeByte( uint8_t( index ) );
+    return gpCP2PGameService->sendActionToPlayer(
+        index, message, CP2PGameService::kSessionEventIntervalMs,
+        CP2PGameService::kSessionEventRetries );
+}
+
+bool CP2PFreeRideMgr::sendAnswerLockStateWith( const int32_t index,
+                                               const bool bAnswer ) {
+    // FUN_00861140
+    if ( !IsSessionPlayer( index ) ) {
+        return false;
+    }
+    P2PPlayer *pPlayer = gpCP2PGameService->getPlayer( index );
+    OTDU_LOG_DEBUG( "at %.3f in CP2PFreeRideMgr::SendAnswerLockStateWith "
+                    "player %d %s answer %s\n",
+                    CP2PGameService::GetTimeMs() / 1000.0, index,
+                    pPlayer->getName(), bAnswer ? "true" : "false" );
+    if ( gpCP2PGameService->getLocalPlayer() == nullptr ) {
+        return false;
+    }
+    uint8_t buffer[0x20];
+    edStore message;
+    message.bindExternalBuffer( buffer, sizeof( buffer ) );
+    message.updateCRC( edNetRPC::AAskLockStateWith() );
+    message.writeInteger( int32_t( gpCP2PGameService->getGameID() ) );
+    message.writeByte( uint8_t( bAnswer ) );
+    if ( bAnswer ) {
+        pushGroupUserID( pPlayer->getUserID() );
+    }
+    return gpCP2PGameService->sendActionToPlayer(
+        index, message, edNetActionClient::DefaultIntervalMs,
+        edNetActionClient::DefaultRetries );
+}
+
+bool CP2PFreeRideMgr::sendLockStateWith( const int32_t index ) {
+    // FUN_008614f0
+    P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
+    if ( pLocal == nullptr ) {
+        return false;
+    }
+    uint8_t buffer[0x20];
+    edStore message;
+    message.bindExternalBuffer( buffer, sizeof( buffer ) );
+    message.updateCRC( edNetRPC::RLockStateWith() );
+    message.writeInteger( int32_t( gpCP2PGameService->getGameID() ) );
+    message.writeByte( uint8_t( index ) );
+    message.writeByte( uint8_t( pLocal->isLockedWith( index ) ) );
+    return gpCP2PGameService->sendActionToOthers(
+               message, -1, edNetActionClient::DefaultIntervalMs,
+               edNetActionClient::DefaultRetries ) >= 0;
+}
+
+int32_t CP2PFreeRideMgr::sendAskIsolate() {
+    // FUN_008613d0
+    P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
+    if ( pLocal == nullptr ) {
+        return -1;
+    }
+    OTDU_LOG_DEBUG( "at %.3f in CP2PFreeRideMgr::SendAskIsolate player %d "
+                    "%s\n",
+                    CP2PGameService::GetTimeMs() / 1000.0,
+                    gpCP2PGameService->getLocalPlayerIndex(),
+                    pLocal->getName() );
+    uint8_t buffer[0x20];
+    edStore message;
+    message.bindExternalBuffer( buffer, sizeof( buffer ) );
+    message.updateCRC( edNetRPC::RAskIsolate() );
+    message.writeInteger( int32_t( gpCP2PGameService->getGameID() ) );
+    return gpCP2PGameService->sendActionToLockedPlayers( message );
+}
+
+bool CP2PFreeRideMgr::sendAnswerIsolate( const int32_t index,
+                                         const bool bAnswer ) {
+    // FUN_00860fe0
+    if ( !IsSessionPlayer( index ) ) {
+        return false;
+    }
+    OTDU_LOG_DEBUG( "at %.3f in CP2PFreeRideMgr::SendAnswerIsolate player %d "
+                    "%s answer %s\n",
+                    CP2PGameService::GetTimeMs() / 1000.0, index,
+                    gpCP2PGameService->getPlayer( index )->getName(),
+                    bAnswer ? "true" : "false" );
+    if ( gpCP2PGameService->getLocalPlayer() == nullptr ) {
+        return false;
+    }
+    uint8_t buffer[0x20];
+    edStore message;
+    message.bindExternalBuffer( buffer, sizeof( buffer ) );
+    message.updateCRC( edNetRPC::AAskIsolate() );
+    message.writeInteger( int32_t( gpCP2PGameService->getGameID() ) );
+    message.writeByte( uint8_t( bAnswer ) );
+    return gpCP2PGameService->sendActionToPlayer(
+        index, message, edNetActionClient::DefaultIntervalMs,
+        edNetActionClient::DefaultRetries );
+}
+
+bool CP2PFreeRideMgr::sendIsolateOrder( const bool *pbAccepted ) {
+    // FUN_00860e60
+    P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
+    for ( int32_t i = 0; i < CP2PGameService::kMaxPlayers; i++ ) {
+        if ( !pbAccepted[i] ||
+             !gpCP2PGameService->getPlayer( i )->isActive() ) {
+            continue;
+        }
+        uint8_t buffer[0x60];
+        edStore message;
+        message.bindExternalBuffer( buffer, sizeof( buffer ) );
+        message.updateCRC( edNetRPC::RIsolateOrder() );
+        message.writeInteger( int32_t( gpCP2PGameService->getGameID() ) );
+        message.writeInteger(
+            int32_t( pLocal != nullptr ? pLocal->getUserID() : 0u ) );
+        for ( int32_t j = 0; j < CP2PGameService::kMaxPlayers; j++ ) {
+            if ( pbAccepted[j] ) {
+                message.writeInteger(
+                    int32_t( gpCP2PGameService->getPlayer( j )->getUserID() ) );
+            }
+        }
+        if ( !gpCP2PGameService->sendActionToPlayer(
+                 i, message, edNetActionClient::DefaultIntervalMs,
+                 edNetActionClient::DefaultRetries ) ) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void CP2PFreeRideMgr::enterIsolatedSession() {
+    // FUN_006b6900
+    gpCP2PGameService->bIsolated = true;
+    gpCP2PGameService->changeSessionMode(
+        CP2PGameService::SM_FromIsolateListKeepCarstate );
+    bEnabled = false;
+    currentGameID = 0u;
+    setFreeRideState( FRS_Scanning );
+    scanStartTick = 0u;
+}
+
+void CP2PFreeRideMgr::leaveIsolatedSession() {
+    // FUN_006b8750 (inlined)
+    if ( gpCP2PGameService->getLocalPlayer() == nullptr ||
+         !gpCP2PGameService->isSessionIsolated() ) {
+        return;
+    }
+    if ( gpCP2PGameService->getSessionPlayerCount() > 1 ) {
+        gpCP2PGameService->sendLeavingPlayer();
+    }
+    gpCP2PGameService->bIsolated = false;
+    if ( gpPlayerData->getOnlineOp( 0 ) ) {
+        activate();
+    }
 }

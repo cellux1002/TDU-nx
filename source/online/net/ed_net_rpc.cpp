@@ -113,6 +113,15 @@ namespace edNetRPC {
         EPlayerPosLobby,
         "CP2GameAction::e_player_pos_lobby(byte index,edMatrix "
         "pos,uint score)" )
+    OTDU_NET_MESSAGE_ID( RCheckThisPlayer,
+                         "CP2GameAction::r_check_this_player(byte player "
+                         "index,uint gameid,byte player_to_check_index,uint "
+                         "player_to_check_userid)" )
+    OTDU_NET_MESSAGE_ID( ACheckThisPlayer,
+                         "CP2GameAction::a_check_this_player(byte player "
+                         "index,uint gameid,byte player_to_check_index,uint "
+                         "player_to_check_userid,uint duration_no_recv,"
+                         "edMatrix4 pos)" )
     OTDU_NET_MESSAGE_ID( ECarHasChanged,
                          "CP2GameAction::e_car_has_changed(byte index,int "
                          "car_id,int car_color,int rimIndice,int "
@@ -158,6 +167,19 @@ namespace edNetRPC {
     OTDU_NET_MESSAGE_ID( RLockStateWith,
                          "CP2GameAction::r_lock_state_with(uint gameid,byte "
                          "index, byte locked)" )
+    OTDU_NET_MESSAGE_ID( RAskLockStateWith,
+                         "CP2GameAction::r_ask_lock_state_with(uint gameid,"
+                         "byte index)" )
+    OTDU_NET_MESSAGE_ID( AAskLockStateWith,
+                         "CP2GameAction::a_ask_lock_state_with(uint gameid,"
+                         "byte answer)" )
+    OTDU_NET_MESSAGE_ID( RAskIsolate,
+                         "CP2GameAction::r_ask_isolate(uint gameid)" )
+    OTDU_NET_MESSAGE_ID( AAskIsolate,
+                         "CP2GameAction::a_ask_isolate(uint gameid, byte "
+                         "answer)" )
+    OTDU_NET_MESSAGE_ID( RIsolateOrder,
+                         "CP2GameAction::r_isolate_order(uint gameid)" )
 
     OTDU_NET_MESSAGE_ID(
         RCreateOrJoinFreeRideEx,

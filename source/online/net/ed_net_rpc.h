@@ -67,11 +67,18 @@ namespace edNetRPC {
     uint16_t RRoundTripUpdate();
     uint16_t ARoundTripUpdate();
     uint16_t EGameObjectDico();
+    uint16_t RCheckThisPlayer();
+    uint16_t ACheckThisPlayer();
 
     // CP2PFreeRideMgr (peer to peer)
     uint16_t EFreeRideElectConfirm();
     uint16_t EFreeRideElectCreateFromThisSession();
     uint16_t RLockStateWith();
+    uint16_t RAskLockStateWith();
+    uint16_t AAskLockStateWith();
+    uint16_t RAskIsolate();
+    uint16_t AAskIsolate();
+    uint16_t RIsolateOrder();
 
     // SessionMaster (GAMEMASTER handler)
     uint16_t RCreateOrJoinFreeRideEx();

@@ -62,6 +62,10 @@ constexpr int32_t kNumDrivingHelpLevels =
              sizeof( kDrivingHelpLevelHashcodes[0] ) );
 
 constexpr float kMenuNavigationTimeout = 5.0f; // DAT_00f41750
+constexpr float kLockIsolatePromptTimeout = 10.0f; // FLOAT_00f4166c
+constexpr float kLockIsolateAnswerDelay = 3.0f;    // DAT_00f416b4
+constexpr uint64_t kAskLockMessageHashcode = 0x3c38752;
+constexpr uint64_t kAskIsolateMessageHashcode = 0x3c200b2;
 
 constexpr int32_t kNumPlayerSlots = 10;
 constexpr uint64_t kPlayersMenuEntryHashcode = 0x33a3312;
@@ -80,6 +84,10 @@ constexpr uint64_t kChronoFeetHashcode = 0x3a68972;
 constexpr uint64_t kChronoMetersHashcode = 0x3974732;
 constexpr uint64_t kChronoMphHashcode = 0x3c50df2;
 constexpr uint64_t kChronoKmhHashcode = 0x3b5cbb2;
+
+static inline float GetMenuTime() {
+    return ( gpTimer != nullptr ) ? gpTimer->SystemTotalTime : 0.0f;
+}
 
 static eInGameMenu FindMenuByName( const char *pMenuName ) {
     // FUN_006b66f0
@@ -148,16 +156,181 @@ void MngInGameMenu::tick( float, float ) {
         updatePlayersMenu( pHudPlayer );
     }
 
-    if ( CurrentAskingLockPlayer != -1 || CurrentAskingToIsolate != -1 ||
-         TimeoutAskingToIsolate != 0.0f ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE/P2P (lock/isolate timeouts)
-    }
+    updateLockIsolateTimeouts();
 
-    const float now = ( gpTimer != nullptr ) ? gpTimer->SystemTotalTime : 0.0f;
+    const float now = GetMenuTime();
     if ( OpenedMenu != IGM_None && now > MenuCloseTimeLeft &&
          StateMenu != IGMS_Opening && StateMenu != IGMS_Closed ) {
         close();
     }
+}
+
+static inline bool IsSessionPlayerActive( const int32_t index ) {
+    P2PPlayer *pPlayer = gpCP2PGameService->getPlayer( index );
+    return pPlayer != nullptr && pPlayer->isActive();
+}
+
+static inline const char *GetSessionPlayerName( const int32_t index ) {
+    P2PPlayer *pPlayer = gpCP2PGameService->getPlayer( index );
+    return ( pPlayer != nullptr ) ? pPlayer->getName() : "";
+}
+
+void MngInGameMenu::updateLockIsolateTimeouts() {
+    // FUN_006b7e90 (inlined)
+    if ( CurrentAskingLockPlayer != -1 ) {
+        P2PPlayer *pAsking =
+            gpCP2PGameService->getPlayer( CurrentAskingLockPlayer );
+        if ( GetMenuTime() > TimeoutAskingLockPlayer ||
+             ( pAsking != nullptr && !pAsking->isActive() ) ) {
+            CurrentAskingLockPlayer = -1;
+            if ( gpFlash != nullptr ) {
+                gpFlash->setUseStick( true );
+            }
+            if ( pFlashVariable != nullptr ) {
+                pFlashVariable->showFrame( "default", "/HUD/msg_ig", false );
+            }
+            LockStateMenu = IGMS_Closing;
+        }
+    }
+
+    for ( int32_t i = 0; i < CP2PGameService::kMaxPlayers; i++ ) {
+        if ( GetMenuTime() > pTimeoutAskingToLockWith[i] ||
+             !gpCP2PGameService->getPlayer( i )->isActive() ) {
+            pbAskingToLockWith[i] = false;
+        }
+    }
+
+    if ( CurrentAskingToIsolate != -1 ) {
+        P2PPlayer *pAsking =
+            gpCP2PGameService->getPlayer( CurrentAskingToIsolate );
+        if ( GetMenuTime() > TimeoutAskingIsolate ||
+             ( pAsking != nullptr && !pAsking->isActive() ) ) {
+            CurrentAskingToIsolate = -1;
+            TimeoutAskingIsolate = 0.0f;
+            if ( gpFlash != nullptr ) {
+                gpFlash->setUseStick( true );
+            }
+            if ( pFlashVariable != nullptr ) {
+                pFlashVariable->showFrame( "default", "/HUD/msg_ig", false );
+            }
+            LockStateMenu = IGMS_Closing;
+        }
+    }
+
+    if ( TimeoutAskingToIsolate == 0.0f ||
+         GetMenuTime() <= TimeoutAskingToIsolate ) {
+        return;
+    }
+    CurrentAskingToIsolate = -1;
+    TimeoutAskingToIsolate = 0.0f;
+
+    int32_t numAccepted = 0;
+    for ( int32_t i = 0; i < CP2PGameService::kMaxPlayers; i++ ) {
+        if ( pbAcceptedToIsolateWith[i] ) {
+            numAccepted++;
+        }
+    }
+    P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
+    if ( pLocal != nullptr && numAccepted > 0 ) {
+        CP2PFreeRideMgr &freeRideMgr = gpCP2PGameService->FreeRideMgr;
+        freeRideMgr.sendIsolateOrder( pbAcceptedToIsolateWith );
+        pLocal->setState( P2PPlayer::S_KeptBySplit );
+        for ( int32_t i = 0; i < CP2PGameService::kMaxPlayers; i++ ) {
+            if ( pbAcceptedToIsolateWith[i] ) {
+                gpCP2PGameService->getPlayer( i )->setState(
+                    P2PPlayer::S_KeptBySplit );
+            }
+        }
+        freeRideMgr.enterIsolatedSession();
+    }
+    LockStateMenu = IGMS_Closing;
+}
+
+bool MngInGameMenu::onAskLockStateWith( const int32_t playerIndex ) {
+    // FUN_006b7340
+    if ( CurrentAskingLockPlayer != -1 || LockStateMenu != IGMS_Closed ) {
+        return false;
+    }
+    CurrentAskingLockPlayer = playerIndex;
+    TimeoutAskingLockPlayer = GetMenuTime() + kLockIsolatePromptTimeout;
+    gpMngFlashLocalize->setSysVar( "OTHERPLNA",
+                                   GetSessionPlayerName( playerIndex ) );
+    if ( pFlashVariable != nullptr ) {
+        gpMngFlashLocalize->setVarLocalized( pFlashVariable, "/:Msg",
+                                             kAskLockMessageHashcode );
+        pFlashVariable->showFrame( "invite", "/HUD/msg_ig", true );
+        pFlashVariable->showFrame( "menu", "/HUD/msg_ig/msg", false );
+    }
+    LockStateMenu = IGMS_Open;
+    gpMngFlashLocalize->clearAllSysVar();
+    if ( gpFlash != nullptr ) {
+        gpFlash->setUseStick( false );
+    }
+    return true;
+}
+
+void MngInGameMenu::showPlayerPromptAnswer( const int32_t playerIndex,
+                                            const bool bAccepted ) {
+    // FUN_006b6fe0 / FUN_006b6c50 (inlined)
+    if ( pFlashVariable == nullptr ) {
+        return;
+    }
+    pFlashVariable->setVariableValueNonLinked(
+        "/:cur_player_name", GetSessionPlayerName( playerIndex ) );
+    pFlashVariable->showFrame( "open", "/HUD/msg_ig", true );
+    pFlashVariable->showFrame( bAccepted ? "on" : "disabled", "/HUD/msg_ig/msg",
+                               false );
+}
+
+void MngInGameMenu::onAnswerLockStateWith( const int32_t playerIndex,
+                                           const int32_t answer ) {
+    // FUN_006b6fe0
+    pbAskingToLockWith[playerIndex] = false;
+    if ( answer == -1 ) {
+        return;
+    }
+    if ( answer == 1 ) {
+        P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
+        if ( pLocal != nullptr ) {
+            pLocal->setLockedWith( playerIndex, true );
+        }
+        P2PPlayer *pPlayer = gpCP2PGameService->getPlayer( playerIndex );
+        if ( pPlayer != nullptr ) {
+            pPlayer->setLockedWith( gpCP2PGameService->getLocalPlayerIndex(),
+                                    true );
+        }
+        gpCP2PGameService->FreeRideMgr.sendLockStateWith( playerIndex );
+    }
+    showPlayerPromptAnswer( playerIndex, answer == 1 );
+}
+
+void MngInGameMenu::onAskIsolate( const int32_t playerIndex ) {
+    // FUN_006b6d40
+    if ( CurrentAskingToIsolate != -1 ) {
+        return;
+    }
+    CurrentAskingToIsolate = playerIndex;
+    TimeoutAskingIsolate = GetMenuTime() + kLockIsolatePromptTimeout;
+    if ( pFlashVariable != nullptr ) {
+        pFlashVariable->setVariableValueNonLinked(
+            "/:Msg",
+            gpDatabase->getStringByHashcode( 0, kAskIsolateMessageHashcode ) );
+        pFlashVariable->showFrame( "invite", "/HUD/msg_ig", true );
+        pFlashVariable->showFrame( "menu", "/HUD/msg_ig/msg", false );
+    }
+    LockStateMenu = IGMS_Open;
+    if ( gpFlash != nullptr ) {
+        gpFlash->setUseStick( false );
+    }
+}
+
+void MngInGameMenu::onAnswerIsolate( const int32_t playerIndex,
+                                     const bool bAccepted ) {
+    // FUN_006b6c50
+    if ( bAccepted ) {
+        pbAcceptedToIsolateWith[playerIndex] = true;
+    }
+    showPlayerPromptAnswer( playerIndex, bAccepted );
 }
 
 static int32_t FindSessionPlayer( const int32_t menuSlot ) {
@@ -283,7 +456,7 @@ void MngInGameMenu::updatePlayersMenu( FlashPlayer *pPlayer ) {
         gpDatabase->getStringByHashcode( 0, kPlayersMenuEntryHashcode ) );
     pPlayer->setVariableValue(
         "/:IsSessionLocked",
-        int32_t( gpCP2PGameService->isNewGameMasterSuppressed() ) );
+        int32_t( gpCP2PGameService->isSessionIsolated() ) );
 }
 
 static PhysicsVehicle *GetLocalPlayerPhysVehicle() {
@@ -394,13 +567,30 @@ bool MngInGameMenu::onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
         return true;
     }
 
-    case FlashMessage( "lopl" ): // lock the session with the selected player
+    case FlashMessage( "lopl" ): { // lock the session with the selected player
         CurrentPlayer = ( pPlayer != nullptr )
                             ? FindSessionPlayer(
                                   pPlayer->getVariableAsInt( "/:NumPlayer" ) )
                             : -1;
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE/P2P
+        P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
+        if ( pLocal == nullptr || !IsSessionPlayerActive( CurrentPlayer ) ||
+             pbAskingToLockWith[CurrentPlayer] ) {
+            return true;
+        }
+        if ( !pLocal->isLockedWith( CurrentPlayer ) ) {
+            pbAskingToLockWith[CurrentPlayer] = true;
+            pTimeoutAskingToLockWith[CurrentPlayer] =
+                GetMenuTime() + kLockIsolatePromptTimeout;
+            gpCP2PGameService->FreeRideMgr.sendAskLockStateWith(
+                CurrentPlayer );
+            return true;
+        }
+        pLocal->setLockedWith( CurrentPlayer, false );
+        gpCP2PGameService->getPlayer( CurrentPlayer )
+            ->setLockedWith( gpCP2PGameService->getLocalPlayerIndex(), false );
+        gpCP2PGameService->FreeRideMgr.sendLockStateWith( CurrentPlayer );
         return true;
+    }
 
     case FlashMessage( "igpl" ): { // ignore the selected player
         const int32_t playerIndex =
@@ -419,10 +609,53 @@ bool MngInGameMenu::onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
     }
 
     case FlashMessage( "isse" ): // isolate the session
+        if ( gpCP2PGameService->getLocalPlayer() == nullptr ||
+             gpCP2PGameService->isSessionIsolated() ||
+             TimeoutAskingToIsolate != 0.0f || TimeoutAskingIsolate != 0.0f ) {
+            return true;
+        }
+        TimeoutAskingToIsolate = GetMenuTime() + kLockIsolatePromptTimeout;
+        for ( bool &bAccepted : pbAcceptedToIsolateWith ) {
+            bAccepted = false;
+        }
+        gpCP2PGameService->FreeRideMgr.sendAskIsolate();
+        return true;
+
     case FlashMessage( "nean" ): // lock/isolate prompt answer: no
+        if ( IsSessionPlayerActive( CurrentAskingLockPlayer ) ) {
+            gpCP2PGameService->FreeRideMgr.sendAnswerLockStateWith(
+                CurrentAskingLockPlayer, false );
+            CurrentAskingLockPlayer = -1;
+            LockStateMenu = IGMS_Closing;
+            return true;
+        }
+        if ( IsSessionPlayerActive( CurrentAskingToIsolate ) ) {
+            gpCP2PGameService->FreeRideMgr.sendAnswerIsolate(
+                CurrentAskingToIsolate, false );
+            CurrentAskingToIsolate = -1;
+            TimeoutAskingIsolate = 0.0f;
+            LockStateMenu = IGMS_Closing;
+        }
+        return true;
+
     case FlashMessage( "poan" ): // lock/isolate prompt answer: yes
+        if ( IsSessionPlayerActive( CurrentAskingLockPlayer ) ) {
+            gpCP2PGameService->FreeRideMgr.sendAnswerLockStateWith(
+                CurrentAskingLockPlayer, true );
+            LockStateMenu = IGMS_Closing;
+            TimeoutAskingLockPlayer = GetMenuTime() + kLockIsolateAnswerDelay;
+            return true;
+        }
+        if ( IsSessionPlayerActive( CurrentAskingToIsolate ) ) {
+            gpCP2PGameService->FreeRideMgr.sendAnswerIsolate(
+                CurrentAskingToIsolate, true );
+            LockStateMenu = IGMS_Closing;
+            TimeoutAskingIsolate = GetMenuTime() + kLockIsolateAnswerDelay;
+        }
+        return true;
+
     case FlashMessage( "quse" ): // quit the isolated session
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE/P2P
+        gpCP2PGameService->FreeRideMgr.leaveIsolatedSession();
         return true;
 
     default:
