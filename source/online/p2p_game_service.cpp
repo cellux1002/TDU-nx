@@ -1654,12 +1654,11 @@ bool CP2PGameService::sendToPeer( const edNetAddress &destination,
     OTDU_UNIMPLEMENTED; // TODO: ONLINE (FUN_008521f0 replay recorder for
                         // reliable sends)
     if ( !bReliable ) {
-        actionClient.callActionUnreliable( destination, message );
-        return true;
+        return pTransport->sendUnreliable( destination, message );
     }
-    actionClient.callAction( destination, message, std::move( callback ),
-                             GetTickCountMs(), intervalMs, retries );
-    return true;
+    return pTransport->sendReliable( destination, message, GetTickCountMs(),
+                                     intervalMs, retries,
+                                     std::move( callback ) );
 }
 
 bool CP2PGameService::sendToGameMaster( const edStore &message ) {
@@ -2285,6 +2284,8 @@ CP2PGameService::CP2PGameService()
       actionClient( proxy ),
       netBufferClient( proxy ),
       netBufferBank( proxy ),
+      directTransport( actionClient ),
+      pTransport( &directTransport ),
       bRefreshEnabled( false ),
       bGhostingDisabled( true ),
       sessionMode( SM_None ),

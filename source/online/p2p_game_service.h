@@ -14,6 +14,7 @@
 #include "p2p_car.h"
 #include "p2p_freeride_mgr.h"
 #include "p2p_net_stats.h"
+#include "p2p_transport.h"
 
 class CP2PGameService;
 struct TimeOfDay;
@@ -353,6 +354,9 @@ public:
         return netBufferClient;
     }
     inline edNetNetBufferBank &getNetBufferBank() { return netBufferBank; }
+    inline void setTransport( IP2PTransport *pValue ) {
+        pTransport = ( pValue != nullptr ) ? pValue : &directTransport;
+    }
     inline void setProxyHostInterface( edNetProxyListener *pListener ) {
         pProxyHostInterface = pListener;
     }
@@ -538,6 +542,8 @@ private:
     edNetActionClient actionClient;          // +0x26b94
     edNetNetBufferClient netBufferClient;    // +0x3e86c
     edNetNetBufferBank netBufferBank;        // 0x0102b428
+    P2PDirectTransport directTransport;
+    IP2PTransport *pTransport;
 
     bool bRefreshEnabled;                                           // +0x78
     bool bGhostingDisabled;                                         // +0x79
