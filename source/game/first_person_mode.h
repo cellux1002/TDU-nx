@@ -1,11 +1,13 @@
 #pragma once
 
 #include "first_person_pointer.h"
+#include "interior_interactors.h"
 #include "physics/gs_physics.h"
 
 class CameraFirstPerson;
 class FlashPlayer;
 class FlashSprite;
+class MngFlash;
 struct MoviePlayer;
 class CameraGame;
 class Entity;
@@ -35,6 +37,7 @@ public:
     inline int32_t getHoveredCar() const { return hoveredCar; }
     // Hovered car clicked this frame (-1 if none)
     inline int32_t getClickedCar() const { return clickedCar; }
+    inline InteriorInteractors &getInteractors() { return interactors; }
 #ifdef OTDU_DEVBUILD
     inline const Eigen::Vector4f &getSpawnPosition() const {
         return spawnPosition;
@@ -57,11 +60,23 @@ public:
     void showMoviePanel( const char *pMovieName, const char *pClipPath );
     void hideMoviePanel();
 
+    // Sends the message of the interactor clicked this frame (if any)
+    void dispatchTriggeredMessage( MngFlash &mngFlash, FlashPlayer *pPlayer );
+#ifdef OTDU_USE_IMGUI
+    void drawInteractorsEditor( MngFlash &mngFlash, FlashPlayer *pPlayer );
+#endif
+
 private:
     bool installCollision( SceneInterior *pScene );
     void hideAvatars( std::vector<EntityAvatar *> &avatars );
     void restoreHiddenAvatars();
     float measureOpenSpace( const Eigen::Vector4f &from );
+    bool applyPlacedSpawn( Eigen::Vector3f &viewDirection );
+    void findHeuristicSpawn( const bool bHasCollision,
+                             const bool bHasCameraPosition,
+                             const Eigen::Vector4f &cameraPosition,
+                             const Eigen::Vector3f &viewDirection,
+                             const Eigen::Vector4f &interiorPosition );
     void removeCollision();
 
 private:
@@ -78,6 +93,9 @@ private:
     std::vector<int32_t> hoverCarIndices;
     int32_t hoveredCar;
     int32_t clickedCar;
+
+    InteriorInteractors interactors;
+    FlashMessage triggeredMessage;
 
     MoviePlayer *pPanelMovie;
     std::vector<std::pair<FlashSprite *, bool>> panelClipsVisibility;

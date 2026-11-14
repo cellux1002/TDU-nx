@@ -42,6 +42,9 @@ public:
     bool executeAction( int32_t param_2,
                         void *param_3,
                         void *pData = nullptr ) override;
+#ifdef OTDU_USE_IMGUI
+    void drawDebug( float deltaTime ) override;
+#endif
     bool isDrawnInFakeDOF() override {
         // FUN_0042e5c0
         return sceneShop.getContent()->isDrawnInDOFPass();

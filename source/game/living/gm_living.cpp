@@ -289,6 +289,8 @@ void GMLiving::drawDebug( float deltaTime ) {
 
     ImGui::Checkbox( "Draw collision wireframe (gDrawCollisionVis)",
                      &gDrawCollisionVis );
+
+    firstPerson.drawInteractorsEditor( mngFlash, pFlashPlayer );
 }
 #endif
 
@@ -421,6 +423,7 @@ void GMLiving::tick( float deltaTime, float totalTime ) {
     }
 
     firstPerson.tick( sceneLiving.getContent(), pCinematicLoop );
+    firstPerson.dispatchTriggeredMessage( mngFlash, pFlashPlayer );
 
     OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
 }

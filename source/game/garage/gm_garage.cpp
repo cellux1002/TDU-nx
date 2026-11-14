@@ -247,6 +247,7 @@ void GMGarage::tick( float deltaTime, float totalTime ) {
     firstPerson.setExtraCollisionBodies( parkedCarBodies );
     firstPerson.updateHoveredCar( sceneGarage.getCarPark() );
     firstPerson.tick( &sceneGarage, pCinematicLoop );
+    firstPerson.dispatchTriggeredMessage( mngFlash, pFlashPlayer );
     updateFirstPersonStreaming();
 
     if ( firstPerson.getClickedCar() != -1 ) {

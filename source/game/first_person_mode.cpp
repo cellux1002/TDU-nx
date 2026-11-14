@@ -42,6 +42,7 @@ static constexpr float kCapsuleCylinderHeight = 1.0f;
 static constexpr float kSpawnProbeHeight = 2.0f;
 static constexpr float kSpawnFallbackHeight = 1.0f;
 static constexpr float kSpawnGroundClearance = 0.05f;
+static constexpr float kPlacedSpawnProbeHeight = 0.5f;
 static constexpr float kMaxSpawnDrop = 6.0f;
 static constexpr float kMinFloorNormalY = 0.7f;
 static constexpr int32_t kSpawnSettleSteps = 12;
@@ -78,6 +79,8 @@ FirstPersonMode::FirstPersonMode()
       hoverCarIndices(),
       hoveredCar( -1 ),
       clickedCar( -1 ),
+      interactors(),
+      triggeredMessage(),
       pPanelMovie( nullptr ),
       panelClipsVisibility(),
       hiddenAvatars(),
@@ -177,6 +180,146 @@ void FirstPersonMode::removeCollision() {
     pCollisionBody = nullptr;
 }
 
+bool FirstPersonMode::applyPlacedSpawn( Eigen::Vector3f &viewDirection ) {
+    Eigen::Vector4f placedPosition;
+    Eigen::Vector3f placedViewDirection;
+    if ( !interactors.getSpawnPoint( placedPosition, placedViewDirection ) ) {
+        return false;
+    }
+
+    spawnPosition = placedPosition;
+    if ( pCharacter != nullptr ) {
+        Eigen::Vector4f probe = placedPosition;
+        probe.y() += kPlacedSpawnProbeHeight;
+
+        float floorHeight = 0.0f;
+        Eigen::Vector4f floorNormal = Eigen::Vector4f::Zero();
+        if ( gpPhysics->probeSurface( probe, false, floorHeight,
+                                      floorNormal ) &&
+             floorHeight > placedPosition.y() - kMaxSpawnDrop ) {
+            spawnPosition.y() = floorHeight + kSpawnGroundClearance;
+        }
+    }
+
+    viewDirection = placedViewDirection;
+    pSpawnSource = "placed spawn point";
+    return true;
+}
+
+// TODO: REMOVEME: Crappy approach to find a spawn point in the scene (solely
+// heuristic based). Only used for interiors without a placed spawn point.
+void FirstPersonMode::findHeuristicSpawn(
+    const bool bHasCollision,
+    const bool bHasCameraPosition,
+    const Eigen::Vector4f &cameraPosition,
+    const Eigen::Vector3f &viewDirection,
+    const Eigen::Vector4f &interiorPosition ) {
+    Eigen::Vector4f candidates[16];
+    const char *candidateNames[16];
+    int32_t numCandidates = 0;
+
+    auto addCandidate = [&]( const char *pName,
+                             const Eigen::Vector4f &position ) {
+        if ( numCandidates < 16 ) {
+            candidates[numCandidates] = position;
+            candidateNames[numCandidates] = pName;
+            numCandidates++;
+        }
+    };
+
+    if ( bHasCameraPosition ) {
+        Eigen::Vector3f flatForward( viewDirection.x(), 0.0f,
+                                     viewDirection.z() );
+        if ( flatForward.squaredNorm() > 1.0e-6f ) {
+            flatForward.normalize();
+            for ( const float distance : { 3.0f, 1.5f } ) {
+                Eigen::Vector4f position = cameraPosition;
+                position.head<3>() += flatForward * distance;
+                addCandidate( "ahead of the camera", position );
+            }
+        }
+        addCandidate( "render camera", cameraPosition );
+    }
+
+    if ( bHasCollision ) {
+        Eigen::Vector4f hullCentre = ( hullMin + hullMax ) * 0.5f;
+        hullCentre.w() = 1.0f;
+        addCandidate( "hull centre", hullCentre );
+
+        const float spreadX = ( hullMax.x() - hullMin.x() ) * 0.25f;
+        const float spreadZ = ( hullMax.z() - hullMin.z() ) * 0.25f;
+        static const float kOffsets[4][2] = {
+            {1.0f,  0.0f },
+            {-1.0f, 0.0f },
+            {0.0f,  1.0f },
+            {0.0f,  -1.0f}
+        };
+        for ( const float( &offset )[2] : kOffsets ) {
+            Eigen::Vector4f position = hullCentre;
+            position.x() += offset[0] * spreadX;
+            position.z() += offset[1] * spreadZ;
+            addCandidate( "hull ring", position );
+        }
+    }
+
+    Eigen::Vector4f originProbe = interiorPosition;
+    originProbe.y() += kSpawnProbeHeight;
+    addCandidate( "interior origin", originProbe );
+
+    float bestOpenSpace = 0.0f;
+    for ( int32_t i = 0; i < numCandidates && pCharacter != nullptr; i++ ) {
+        float floorHeight = 0.0f;
+        Eigen::Vector4f floorNormal = Eigen::Vector4f::Zero();
+        if ( !gpPhysics->probeSurface( candidates[i], false, floorHeight,
+                                       floorNormal ) ) {
+            OTDU_LOG_DEBUG( "First person: candidate '%s' (%.1f %.1f %.1f) "
+                            "-> no floor below\n",
+                            candidateNames[i], candidates[i].x(),
+                            candidates[i].y(), candidates[i].z() );
+            continue;
+        }
+
+        const bool bUpFacing = floorNormal.y() > kMinFloorNormalY;
+        const bool bInReach = floorHeight > candidates[i].y() - kMaxSpawnDrop;
+        if ( !bUpFacing || !bInReach ) {
+            OTDU_LOG_DEBUG( "First person: candidate '%s' (%.1f %.1f %.1f) -> "
+                            "rejected (floor %.1f, normal %.2f %.2f %.2f)\n",
+                            candidateNames[i], candidates[i].x(),
+                            candidates[i].y(), candidates[i].z(), floorHeight,
+                            floorNormal.x(), floorNormal.y(), floorNormal.z() );
+            continue;
+        }
+
+        Eigen::Vector4f candidateSpawn = candidates[i];
+        candidateSpawn.y() = floorHeight + kSpawnGroundClearance;
+
+        gpPhysics->setCharacterPosition( pCharacter, candidateSpawn );
+
+        for ( int32_t step = 0; step < kSpawnSettleSteps; step++ ) {
+            gpPhysics->updateCharacter( pCharacter, Eigen::Vector3f::Zero(),
+                                        kSpawnSettleStep );
+        }
+
+        const bool bSupported = gpPhysics->isCharacterOnGround( pCharacter );
+        const Eigen::Vector4f settled =
+            gpPhysics->getCharacterPosition( pCharacter );
+        const bool bStayed =
+            settled.y() > candidateSpawn.y() - kSpawnSettleMaxDrop;
+
+        const float openSpace =
+            ( bSupported && bStayed ) ? measureOpenSpace( settled ) : 0.0f;
+
+        if ( openSpace > bestOpenSpace ) {
+            bestOpenSpace = openSpace;
+            spawnPosition = settled;
+            pSpawnSource = candidateNames[i];
+            if ( bestOpenSpace >= kOpenSpaceGoodEnough ) {
+                break;
+            }
+        }
+    }
+}
+
 void FirstPersonMode::enter( SceneInterior *pScene,
                              EntityCinematic *pLoopCine ) {
     if ( bActive || pScene == nullptr || gpCamera == nullptr ) {
@@ -235,69 +378,13 @@ void FirstPersonMode::enter( SceneInterior *pScene,
     hideAvatars( avatarsToHide );
     gpCamera->clearCinematicCameraOverride();
 
-#if 1
-    // TODO: REMOVEME: Crappy approach to find a spawn point in the scene
-    // (solely heuristic based). Should use a hand placed dummy instead.
-    Eigen::Vector4f candidates[16];
-    const char *candidateNames[16];
-    int32_t numCandidates = 0;
-
-    auto addCandidate = [&]( const char *pName,
-                             const Eigen::Vector4f &position ) {
-        if ( numCandidates < 16 ) {
-            candidates[numCandidates] = position;
-            candidateNames[numCandidates] = pName;
-            numCandidates++;
-        }
-    };
-
-    if ( bHasCameraPosition ) {
-        Eigen::Vector3f flatForward( viewDirection.x(), 0.0f,
-                                     viewDirection.z() );
-        if ( flatForward.squaredNorm() > 1.0e-6f ) {
-            flatForward.normalize();
-            for ( const float distance : { 3.0f, 1.5f } ) {
-                Eigen::Vector4f position = cameraPosition;
-                position.head<3>() += flatForward * distance;
-                addCandidate( "ahead of the camera", position );
-            }
-        }
-        addCandidate( "render camera", cameraPosition );
-    }
-
-    if ( bHasCollision ) {
-        Eigen::Vector4f hullCentre = ( hullMin + hullMax ) * 0.5f;
-        hullCentre.w() = 1.0f;
-        addCandidate( "hull centre", hullCentre );
-
-        const float spreadX = ( hullMax.x() - hullMin.x() ) * 0.25f;
-        const float spreadZ = ( hullMax.z() - hullMin.z() ) * 0.25f;
-        static const float kOffsets[4][2] = {
-            {1.0f,  0.0f },
-            {-1.0f, 0.0f },
-            {0.0f,  1.0f },
-            {0.0f,  -1.0f}
-        };
-        for ( const float( &offset )[2] : kOffsets ) {
-            Eigen::Vector4f position = hullCentre;
-            position.x() += offset[0] * spreadX;
-            position.z() += offset[1] * spreadZ;
-            addCandidate( "hull ring", position );
-        }
-    }
-
-    Eigen::Vector4f originProbe = interiorPosition;
-    originProbe.y() += kSpawnProbeHeight;
-    addCandidate( "interior origin", originProbe );
-
     if ( pCamera == nullptr ) {
         pCamera = new CameraFirstPerson();
     }
 
-    spawnPosition = originProbe;
-    spawnPosition.y() = interiorPosition.y() + kSpawnFallbackHeight;
+    spawnPosition = interiorPosition;
+    spawnPosition.y() += kSpawnFallbackHeight;
     pSpawnSource = "interior origin (nothing validated)";
-    float bestOpenSpace = 0.0f;
 
     if ( bHasCollision && gpPhysics != nullptr ) {
         pCharacter = gpPhysics->createCharacter( spawnPosition, kCapsuleRadius,
@@ -308,58 +395,11 @@ void FirstPersonMode::enter( SceneInterior *pScene,
                                                      extraCollisionBodies );
     }
 
-    for ( int32_t i = 0; i < numCandidates && pCharacter != nullptr; i++ ) {
-        float floorHeight = 0.0f;
-        Eigen::Vector4f floorNormal = Eigen::Vector4f::Zero();
-        if ( !gpPhysics->probeSurface( candidates[i], false, floorHeight,
-                                       floorNormal ) ) {
-            OTDU_LOG_DEBUG( "First person: candidate '%s' (%.1f %.1f %.1f) "
-                            "-> no floor below\n",
-                            candidateNames[i], candidates[i].x(),
-                            candidates[i].y(), candidates[i].z() );
-            continue;
-        }
-
-        const bool bUpFacing = floorNormal.y() > kMinFloorNormalY;
-        const bool bInReach = floorHeight > candidates[i].y() - kMaxSpawnDrop;
-        if ( !bUpFacing || !bInReach ) {
-            OTDU_LOG_DEBUG( "First person: candidate '%s' (%.1f %.1f %.1f) -> "
-                            "rejected (floor %.1f, normal %.2f %.2f %.2f)\n",
-                            candidateNames[i], candidates[i].x(),
-                            candidates[i].y(), candidates[i].z(), floorHeight,
-                            floorNormal.x(), floorNormal.y(), floorNormal.z() );
-            continue;
-        }
-
-        Eigen::Vector4f candidateSpawn = candidates[i];
-        candidateSpawn.y() = floorHeight + kSpawnGroundClearance;
-
-        gpPhysics->setCharacterPosition( pCharacter, candidateSpawn );
-
-        for ( int32_t step = 0; step < kSpawnSettleSteps; step++ ) {
-            gpPhysics->updateCharacter( pCharacter, Eigen::Vector3f::Zero(),
-                                        kSpawnSettleStep );
-        }
-
-        const bool bSupported = gpPhysics->isCharacterOnGround( pCharacter );
-        const Eigen::Vector4f settled =
-            gpPhysics->getCharacterPosition( pCharacter );
-        const bool bStayed =
-            settled.y() > candidateSpawn.y() - kSpawnSettleMaxDrop;
-
-        const float openSpace =
-            ( bSupported && bStayed ) ? measureOpenSpace( settled ) : 0.0f;
-
-        if ( openSpace > bestOpenSpace ) {
-            bestOpenSpace = openSpace;
-            spawnPosition = settled;
-            pSpawnSource = candidateNames[i];
-            if ( bestOpenSpace >= kOpenSpaceGoodEnough ) {
-                break;
-            }
-        }
+    interactors.bind( pScene );
+    if ( !applyPlacedSpawn( viewDirection ) ) {
+        findHeuristicSpawn( bHasCollision, bHasCameraPosition, cameraPosition,
+                            viewDirection, interiorPosition );
     }
-#endif
 
     if ( pCharacter != nullptr ) {
         gpPhysics->setCharacterPosition( pCharacter, spawnPosition );
@@ -435,6 +475,7 @@ void FirstPersonMode::leave() {
     bActive = false;
     hoveredCar = -1;
     clickedCar = -1;
+    interactors.unbind();
 
     gEdSys.setRelativeMouseMode( false );
     SetHUDMoviesPaused( false );
@@ -660,11 +701,29 @@ void FirstPersonMode::tick( SceneInterior *pScene,
 
     const bool bInputCaptured = IsFirstPersonInputCaptured();
     clickedCar = -1;
-    if ( bActive && !bInputCaptured && hoveredCar != -1 ) {
+    triggeredMessage = FlashMessage();
+
+    bool bInteractorHovered = false;
+    if ( bActive && !bInputCaptured && hoveredCar == -1 ) {
+        const Eigen::Vector3f eyePosition = pCamera->getWorldPosition();
+        interactors.updateHovered( eyePosition,
+                                   pCamera->getTarget() - eyePosition,
+                                   kHoverMaxDistance );
+        bInteractorHovered = interactors.getHovered() != -1;
+    } else {
+        interactors.clearHovered();
+    }
+
+    if ( bActive && !bInputCaptured &&
+         ( hoveredCar != -1 || bInteractorHovered ) ) {
         Device *pMouse = gEdDev.getDevice( eDeviceType::DT_Mouse, 0 );
         if ( pMouse != nullptr &&
              IsChannelJustPressed( pMouse->getChannel( kSelectChannel ) ) ) {
-            clickedCar = hoveredCar;
+            if ( hoveredCar != -1 ) {
+                clickedCar = hoveredCar;
+            } else {
+                interactors.getHoveredMessage( triggeredMessage );
+            }
         }
     }
 
@@ -672,8 +731,9 @@ void FirstPersonMode::tick( SceneInterior *pScene,
         gEdSys.setRelativeMouseMode( !bInputCaptured );
         if ( !bInputCaptured ) {
             pCamera->updateLook();
-            pointer.setHighlighted( hoveredCar != -1 );
+            pointer.setHighlighted( hoveredCar != -1 || bInteractorHovered );
             pointer.draw( gpTimer->SystemDeltaTime );
+            interactors.drawLabels( pCamera );
         }
     }
 
@@ -696,3 +756,48 @@ void FirstPersonMode::tick( SceneInterior *pScene,
 
     enter( pScene, pLoopCine );
 }
+
+void FirstPersonMode::dispatchTriggeredMessage( MngFlash &mngFlash,
+                                                FlashPlayer *pPlayer ) {
+    if ( triggeredMessage == 0u ) {
+        return;
+    }
+
+    const FlashMessage message = triggeredMessage;
+    triggeredMessage = FlashMessage();
+    DispatchInteriorMessage( mngFlash, message, pPlayer );
+
+    // Game mode transitions keep the walk camera until the game mode is
+    // paused; anything else (menus, panels) needs the regular cursor back
+    if ( gpActiveGameMode == nullptr ||
+         !gpActiveGameMode->hasRequestedExit() ) {
+        leave();
+    }
+}
+
+#ifdef OTDU_USE_IMGUI
+void FirstPersonMode::drawInteractorsEditor( MngFlash &mngFlash,
+                                             FlashPlayer *pPlayer ) {
+    Eigen::Vector3f eyePosition = Eigen::Vector3f::Zero();
+    Eigen::Vector3f viewDirection = Eigen::Vector3f::Zero();
+    Eigen::Vector3f feetPosition = Eigen::Vector3f::Zero();
+    if ( bActive && pCamera != nullptr ) {
+        eyePosition = pCamera->getWorldPosition();
+        viewDirection = pCamera->getTarget() - eyePosition;
+        if ( pCharacter != nullptr ) {
+            feetPosition =
+                gpPhysics->getCharacterPosition( pCharacter ).head<3>();
+        } else {
+            feetPosition = eyePosition;
+            feetPosition.y() -= pCamera->getEyeHeight();
+        }
+    }
+
+    FlashMessage testMessage;
+    if ( interactors.drawEditor( eyePosition, viewDirection, feetPosition,
+                                 testMessage ) ) {
+        triggeredMessage = testMessage;
+        dispatchTriggeredMessage( mngFlash, pPlayer );
+    }
+}
+#endif

@@ -335,6 +335,8 @@ void GMShop::tick( float deltaTime, float totalTime ) {
     firstPerson.setExtraCollisionBodies( parkedCarBodies );
     firstPerson.updateHoveredCar( sceneShop.getCarPark() );
     firstPerson.tick( sceneShop.getContent(), pCinematicLoop );
+    firstPerson.dispatchTriggeredMessage( mngFlash,
+                                          gpFlash->getFlashPlayer( "SHOPS" ) );
 
     if ( firstPerson.getClickedCar() != -1 ) {
         selectFirstPersonCar( firstPerson.getClickedCar() );
@@ -596,6 +598,13 @@ bool GMShop::onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
         return false;
     }
 }
+
+#ifdef OTDU_USE_IMGUI
+void GMShop::drawDebug( float deltaTime ) {
+    firstPerson.drawInteractorsEditor( mngFlash,
+                                       gpFlash->getFlashPlayer( "SHOPS" ) );
+}
+#endif
 
 bool GMShop::executeAction( int32_t param_2, void *param_3, void *pData ) {
     // FUN_00725aa0

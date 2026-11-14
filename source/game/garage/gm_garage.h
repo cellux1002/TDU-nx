@@ -59,6 +59,12 @@ public:
 
     bool onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) override;
 
+#ifdef OTDU_USE_IMGUI
+    void drawDebug( float deltaTime ) override {
+        firstPerson.drawInteractorsEditor( mngFlash, pFlashPlayer );
+    }
+#endif
+
     void watchCar( const int32_t slot );
     void exit();
 
