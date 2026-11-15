@@ -11,6 +11,7 @@ namespace TestDrive {
 #include "online/net/ed_net_proxy.h"
 #include "online_services.h"
 #include "online/lobby_session_client.h"
+#include "online/spectator_controller.h"
 
 class Driver;
 class edStore;
@@ -101,6 +102,7 @@ public:
     inline LobbySessionClient &getLobbySessionClient() {
         return lobbySessionClient;
     }
+    inline SpectatorController &getSpectatorController() { return spectator; }
     inline const char *getCorrectionDistribution() const {
         return pCorrectionDistribution;
     }
@@ -125,6 +127,7 @@ public:
 
     bool initialize( TestDriveGameInstance * ) override;
     void tick( float totalTime, float deltaTime ) override;
+    void draw( float deltaTime ) override;
     void terminate() override;
     void reset() override;
 
@@ -185,6 +188,7 @@ private:
     char pCorrectionDistribution[11]; // +0x7c0
     bool bServicesActive;             // +0x7cc
     SavegameRequest savegameSave;     // +0xa6d4
+    SpectatorController spectator;    // +0xa720
     SavegameRequest savegameCheck;    // +0xa6e4
     bool bLoggedIn;                   // +0xa711
     bool bLoginAnswered;              // +0xa712

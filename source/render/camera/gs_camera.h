@@ -78,6 +78,7 @@ public:
     inline bool isInteriorView() const { return bInterior; }
     inline void setInteriorView( const bool value ) { bInterior = value; }
     inline void setMouseCam( const bool value ) { bMouseCam = value; }
+    inline bool isMouseCam() const { return bMouseCam; }
     inline void setForcePlayerCamCockpit( const bool value ) {
         bForcePlayerCamCockpit = value;
     }
@@ -151,6 +152,10 @@ public:
 
     inline void setReplayMode( const bool bReplay ) {
         FUN_008e1e80( false, bReplay );
+    }
+    inline void setReplayMode( const bool bReplay,
+                               const bool bDisableInteriorView ) {
+        FUN_008e1e80( bDisableInteriorView, bReplay );
     }
 
     inline void forceReplayCameraSwitch() { bForceSwitch = true; }

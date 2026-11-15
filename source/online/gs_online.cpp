@@ -308,6 +308,7 @@ bool GSOnline::initialize( TestDriveGameInstance * ) {
     bLoggedIn = false;
 
     gLobbyNetworkService.initialize();
+    spectator.initialize();
 
     gpEdNetGamespyManager = new edNetGamespyManager();
     gpEdNetGamespyManager->initialize();
@@ -347,6 +348,13 @@ void GSOnline::tick( float totalTime, float deltaTime ) {
                                  // eBay check FUN_0087c5c0, custom challenge
                                  // check FUN_0087be70)
         refreshUserMap();
+    }
+}
+
+void GSOnline::draw( float ) {
+    // FUN_0087c5a0
+    if ( spectator.isActive() ) {
+        spectator.draw();
     }
 }
 
@@ -394,6 +402,7 @@ void GSOnline::refreshUserMap() {
 void GSOnline::terminate() {
     // FUN_0087c620
     bInitialized = false;
+    spectator.terminate();
     if ( gpEdNetGamespyManager != nullptr ) {
         gpEdNetGamespyManager->disconnect();
         delete gpEdNetGamespyManager;

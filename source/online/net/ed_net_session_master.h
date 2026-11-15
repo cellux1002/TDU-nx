@@ -311,6 +311,12 @@ namespace edNetSessionMaster {
         uint32_t GameID = 0u;
         uint16_t NumPlayers = 0u;
         uint32_t GameState = 0u;
+        bool bHasRules = false;
+        int32_t Collisions = 0;
+        int32_t DrivingAids = 0;
+        int32_t DrivingRules = 0;
+        bool bOffroad = false;
+        bool bSetting0x2c5 = false;
 
         void write( edStore &out ) const;
         bool parse( edStore &in );

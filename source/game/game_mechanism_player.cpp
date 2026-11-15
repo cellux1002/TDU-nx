@@ -30,6 +30,7 @@
 #include "game/mng_gps.h"
 #include "game/mng_hud.h"
 #include "game/mng_ingame_menu.h"
+#include "online/gs_online.h"
 #include "online/p2p_game_service.h"
 #include "tdu_instance.h"
 
@@ -597,8 +598,9 @@ bool PlayerGameMech::terminate() {
     if ( pDriverAvatar != nullptr ) {
         pDriverAvatar->removeInstanceReference();
     }
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (spectator controller term
-                             // FUN_0085f540 when gGSOnline +0xa730)
+    if ( gOnline.getSpectatorController().isActive() ) {
+        gOnline.getSpectatorController().exit();
+    }
     if ( bOnlineSession ) {
         gpCP2PGameService->FreeRideMgr.disable();
         if ( gpCP2PGameService->countPlayersInState( 8 ) > 0 ) {

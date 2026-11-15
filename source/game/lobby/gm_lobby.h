@@ -72,6 +72,7 @@ public:
     inline void restorePlayersViewTarget() {
         playersViewCamera.restoreTarget();
     }
+    void focusPlayersViewOnSlot( const int32_t playerIndex );
     inline void setLobbyState( const int32_t state ) { stateChange( state ); }
     inline bool isSpotChangeAllowed() const { return bSpotChangeAllowed; }
     bool isPlayersViewStreamed() const;

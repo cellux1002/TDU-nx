@@ -309,6 +309,15 @@ public:
     inline const char *getCarName() const { return pCarName; }
     inline const char *getCarGroup() const { return pCarGroup; }
     inline int32_t getPackLevel() const { return packLevel; }
+    inline int32_t getDBCarID() const { return dbCarID; }
+    inline int32_t getPaintIndex() const { return paintIndex; }
+    inline int32_t getRimID() const { return rimID; }
+    inline int32_t getInteriorID() const { return interiorID; }
+    inline uint8_t getDeluxePaintType() const { return deluxePaintType; }
+    inline const ColorRGBA &getDeluxeColor( const int32_t index ) const {
+        return deluxeColors[index];
+    }
+    inline uint64_t getPackHashcode() const { return packHashcode; }
 
 private:
     friend class P2PPlayer;

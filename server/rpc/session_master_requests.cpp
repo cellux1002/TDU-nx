@@ -702,6 +702,13 @@ bool SessionMasterService::onUpdate( RPCCall &call ) {
     pChallenge->Desc.NumPlayers = uint8_t(
         std::min<uint16_t>( request.NumPlayers, pChallenge->Desc.MaxPlayers ) );
     pChallenge->Desc.GameState = uint8_t( request.GameState );
+    if ( request.bHasRules ) {
+        pChallenge->Desc.Collisions = request.Collisions;
+        pChallenge->Desc.DrivingAids = request.DrivingAids;
+        pChallenge->Desc.DrivingRules = request.DrivingRules;
+        pChallenge->Desc.bOffroad = request.bOffroad;
+        pChallenge->Desc.bSetting0x2c5 = request.bSetting0x2c5;
+    }
     pChallenge->LastUpdateMs = server.getTimeMs();
     return true;
 }

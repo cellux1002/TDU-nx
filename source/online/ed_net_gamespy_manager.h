@@ -124,6 +124,7 @@ public:
     bool joinSessionMultiChallenge( const uint32_t gameID,
                                     const char *pPassword );
     void deleteSessionMultiChallenge();
+    bool reportSessionRules();
     void updateSessionInfo( const uint16_t numPlayers,
                             const uint32_t gameState );
     bool onSessionMasterAction( edStore &message );

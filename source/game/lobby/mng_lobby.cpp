@@ -31,6 +31,8 @@
 #include "filesystem/gs_file.h"
 #include "online/lobby_network_service.h"
 #include "online/ed_net_gamespy_manager.h"
+#include "online/net/ed_net_rpc.h"
+#include "core/ed_store.h"
 #include "physics/vehicle/physics_vehicle.h"
 #include "flash/implementation/flash_sprite.h"
 
@@ -64,8 +66,8 @@ static constexpr FlashMessage kMsgQuickMatch = FlashMessage( "qkma" );
 static constexpr FlashMessage kMsgPlayerQuit = FlashMessage( "plqu" );
 static constexpr FlashMessage kMsgPlayerQuitClub = FlashMessage( "jscb" );
 static constexpr FlashMessage kMsgPlayerInfoOut = FlashMessage( "piou" );
-static constexpr FlashMessage kMsgPrivateChat = FlashMessage( "prca" );
-static constexpr FlashMessage kMsgNoChat = FlashMessage( "neca" );
+static constexpr FlashMessage kMsgPreviousPlayer = FlashMessage( "prca" );
+static constexpr FlashMessage kMsgNextPlayer = FlashMessage( "neca" );
 static constexpr FlashMessage kMsgQuickGame = FlashMessage( "qkga" );
 static constexpr FlashMessage kMsgSavePrefs = FlashMessage( "sapr" );
 static constexpr FlashMessage kMsgReady = FlashMessage( "redy" );
@@ -361,15 +363,14 @@ void MngLobby::tick( float deltaTime, float totalTime ) {
         return;
     }
 
-    // NOTE: gGSOnline +0xa730 (spectator voice chat) is always false offline.
-    const bool bSpectatorChat = false;
+    const bool bSpectating = gOnline.getSpectatorController().isActive();
     const int32_t isSpectator =
         pFlashPlayer->getVariableAsInt( "/:IsSpectator" );
     if ( !pOwner->isSpectatorMode() ) {
-        if ( isSpectator == 1 && !bSpectatorChat ) {
+        if ( isSpectator == 1 && !bSpectating ) {
             pFlashPlayer->setVariableValue( "/:IsSpectator", 0 );
         }
-    } else if ( isSpectator == 0 && bSpectatorChat ) {
+    } else if ( isSpectator == 0 && bSpectating ) {
         pFlashPlayer->setVariableValue( "/:IsSpectator", 1 );
     }
 }
@@ -499,8 +500,11 @@ bool MngLobby::handleMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
         gamesList.startQuickMatch();
         return false;
     }
-    if ( *pMessage == kMsgPrivateChat || *pMessage == kMsgNoChat ) {
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (gGSOnline +0xa730 chat flags)
+    if ( *pMessage == kMsgPreviousPlayer || *pMessage == kMsgNextPlayer ) {
+        SpectatorController &spectator = gOnline.getSpectatorController();
+        if ( spectator.isActive() ) {
+            spectator.requestSwitch( *pMessage == kMsgPreviousPlayer );
+        }
         return false;
     }
     if ( *pMessage == kMsgQuickGame ) {
@@ -549,13 +553,29 @@ bool MngLobby::handleMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
         return true;
     }
 
-    if ( *pMessage == kMsgIgnorePlayer || *pMessage == kMsgCancelParams ||
-         *pMessage == kMsgPlayerInfoIn || *pMessage == kMsgChangePlayer ||
-         *pMessage == kMsgChangeSettings || *pMessage == kMsgFriendRequest ) {
-        if ( *pMessage == kMsgPlayerInfoIn ) {
-            bShowPlayerInfo = true;
-        }
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE
+    if ( *pMessage == kMsgPlayerInfoIn ) {
+        bShowPlayerInfo = true;
+        listPlayer.showPlayerInfo( *this );
+        return true;
+    }
+    if ( *pMessage == kMsgChangePlayer ) {
+        listPlayer.showPlayerInfo( *this );
+        return true;
+    }
+    if ( *pMessage == kMsgIgnorePlayer ) {
+        listPlayer.toggleIgnoreSelectedPlayer( *this );
+        return true;
+    }
+    if ( *pMessage == kMsgCancelParams ) {
+        cancelSessionSettings();
+        return true;
+    }
+    if ( *pMessage == kMsgChangeSettings ) {
+        applySessionSettings();
+        return true;
+    }
+    if ( *pMessage == kMsgFriendRequest ) {
+        OTDU_UNIMPLEMENTED; // TODO: ONLINE (frre FUN_00756e80 -> FUN_008683b0)
         return true;
     }
 
@@ -668,6 +688,45 @@ void MngLobby::loadSessionParams() {
              edNetSessionTDU::kPasswordLength );
     drivingAidsSetting.setupOptions( 0, 3, desc.DrivingAids,
                                      kGameParameterDrivingAidOptions );
+}
+
+void MngLobby::cancelSessionSettings() {
+    // FUN_00751300
+    const edNetSessionTDU &desc = gpEdNetGamespyManager->getSessionDesc();
+    offroadSetting.setValue( desc.bOffroad ? 1 : 0, false );
+    collisionsSetting.setValue( desc.Collisions, false );
+    drivingAidsSetting.setupOptions( 0, 3, desc.DrivingAids,
+                                     kGameParameterDrivingAidOptions );
+}
+
+void MngLobby::applySessionSettings() {
+    // FUN_00753040
+    static constexpr uint32_t kUpdateSessionBufferSize = 0x80;
+
+    edNetSessionTDU &desc = gpEdNetGamespyManager->getSessionDesc();
+    desc.bOffroad = offroadSetting.getValue() != 0;
+    desc.bSetting0x2c5 = setting0x8d8.getValue() != 0;
+    desc.Collisions = int32_t( collisionsSetting.getValue() );
+    desc.DrivingAids = int32_t( drivingAidsSetting.getValue() );
+    const bool bReported = gpEdNetGamespyManager->reportSessionRules();
+    pFlashPlayer->setVariableValueNonLinked( "/:LobbyAvailable", "1" );
+    pFlashPlayer->setVariableValueNonLinked( "/:ConnectOK", "1" );
+    pFlashPlayer->setVariableValueNonLinked( "/:CreateOK", "1" );
+
+    const int32_t spotIndex = gpScenaric->getCurrentSpotIndex();
+    if ( !bReported || spotIndex == -1 ) {
+        return;
+    }
+    uint8_t buffer[kUpdateSessionBufferSize];
+    edStore message;
+    message.bindExternalBuffer( buffer, sizeof( buffer ) );
+    message.updateCRC( edNetRPC::EUpdateSession() );
+    message.writeInteger( spotIndex );
+    message.writeInteger( int32_t( offroadSetting.getValue() ) );
+    message.writeInteger( int32_t( setting0x8d8.getValue() ) );
+    message.writeInteger( int32_t( collisionsSetting.getValue() ) );
+    message.writeInteger( int32_t( drivingAidsSetting.getValue() ) );
+    gpCP2PGameService->sendActionToOthers( message );
 }
 
 void MngLobby::loadSearchPrefs() {
@@ -803,8 +862,7 @@ void MngLobby::onPlayerListChanged( const int32_t code ) {
     }
 
     if ( bShowPlayerInfo ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (player info panel refresh
-                                 // FUN_00756920)
+        listPlayer.showPlayerInfo( *this );
     }
     if ( !bInSession ) {
         return;
@@ -1385,10 +1443,7 @@ void LobbyListPlayer::kickSelectedPlayer( MngLobby &lobby ) {
     }
 
     const int32_t row = pFlashPlayer->getVariableAsInt( "/:index_player" ) - 1;
-    // FUN_0042da70
-    P2PPlayer *pPlayer =
-        ( row >= 0 ) ? gpCP2PGameService->getPlayer( getSortedSlot( row ) )
-                     : nullptr;
+    P2PPlayer *pPlayer = getPlayerAtRow( row );
     if ( pPlayer == nullptr ||
          pPlayer->getSlotIndex() == gpCP2PGameService->getLocalPlayerIndex() ||
          !pPlayer->isActive() ) {
@@ -1399,12 +1454,131 @@ void LobbyListPlayer::kickSelectedPlayer( MngLobby &lobby ) {
     gLobbyNetworkService.declareEvent( CLobbyNetworkService::LE_Kick, params );
 }
 
+P2PPlayer *LobbyListPlayer::getPlayerAtRow( const int32_t row ) const {
+    // FUN_0042da70
+    return ( row >= 0 ) ? gpCP2PGameService->getPlayer( getSortedSlot( row ) )
+                        : nullptr;
+}
+
+void LobbyListPlayer::showPlayerInfo( MngLobby &lobby ) {
+    // FUN_00756920
+    static constexpr int32_t kDefaultPlayerLevel = 7;
+    static constexpr int32_t kFirstBikeConfigID = 1500;
+    static constexpr int32_t kLastBikeConfigID = 1999;
+
+    FlashPlayer *pMovie = lobby.getFlashPlayer();
+    if ( !gpCP2PGameService->isInSession() || pMovie == nullptr ) {
+        return;
+    }
+
+    const int32_t row = pMovie->getVariableAsInt( "/:index_player" ) - 1;
+    P2PPlayer *pPlayer = getPlayerAtRow( row );
+    if ( pPlayer != nullptr && pPlayer->isActive() ) {
+        SpectatorController &spectator = gOnline.getSpectatorController();
+        const int32_t slot = getSortedSlot( row );
+        if ( spectator.isActive() &&
+             slot != gpCP2PGameService->getLocalPlayerIndex() ) {
+            spectator.selectPlayer( slot );
+        }
+
+        // NOTE: Retail does not check the local player.
+        P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
+        const bool bCanKick =
+            pLocal != nullptr && pLocal->isMaster() && !pPlayer->isMaster();
+        pMovie->setVariableValue( "/:IsKickOK", bCanKick ? 1 : 0 );
+
+        const CommonDB &commonDB = gpDatabase->getCommonDB();
+        const char *pChecked = pPlayer->isIgnored() ? commonDB.CommonStrings[2]
+                                                    : commonDB.CommonStrings[3];
+        const char *pStatus = pPlayer->isIgnored() ? commonDB.CommonStrings[5]
+                                                   : commonDB.CommonStrings[4];
+        if ( pChecked != nullptr ) {
+            pMovie->setVariableValue( "/:IgnoreStatus", pStatus );
+        } else {
+            pMovie->setVariableValueNonLinked( "/:IgnoreStatus", " " );
+        }
+
+        pMovie->setVariableValue( "/:Current_player",
+                                  getPlayerAtRow( row )->getName() );
+        pMovie->showFrame( pPlayer->isReady() ? "green" : "red",
+                           "/player_infos/data/data/feu", false );
+        const bool bDefaultLevel = !gOnline.isRankedSession() &&
+                                   gpScenaric->getClubChallengeKind() == 0;
+        pMovie->setVariableValue( "/:player_level",
+                                  bDefaultLevel ? kDefaultPlayerLevel
+                                                : pPlayer->getLevel() + 1 );
+
+        if ( gpCP2PGameService->isLobbying() && lobby.getOwner() != nullptr ) {
+            lobby.getOwner()->focusPlayersViewOnSlot( slot );
+        }
+    }
+
+    P2PPlayer *pCarOwner = getPlayerAtRow( row );
+    if ( pCarOwner != nullptr && pCarOwner->getCar().getDBCarID() != -1 ) {
+        const CP2PCar &remoteCar = pCarOwner->getCar();
+        const int32_t configID = remoteCar.getDBCarID();
+        car.clear();
+
+        DBEntryCarPhysicsData *pEntry = gpDatabase->getCarDBEntry( configID );
+        const bool bKnownCar = pEntry != nullptr && IsCarEntryValid( pEntry ) &&
+                               gpDatabase->carBankExists( pEntry );
+        if ( bKnownCar ) {
+            car.setup( uint32_t( configID ), remoteCar.getPaintIndex(),
+                       remoteCar.getRimID(), remoteCar.getInteriorID(), 0u );
+            car.setPaintColors( ePaintType( remoteCar.getDeluxePaintType() ),
+                                remoteCar.getDeluxeColor( 0 ),
+                                remoteCar.getDeluxeColor( 1 ),
+                                &remoteCar.getDeluxeColor( 2 ), nullptr );
+            car.setPack(
+                gpDatabase->getAftermarketPack( remoteCar.getPackHashcode() ) );
+        } else {
+            const bool bBike =
+                configID >= kFirstBikeConfigID && configID < kLastBikeConfigID;
+            car.setup( uint32_t( bBike ? CarDesc::kDefaultBikeConfigID
+                                       : CarDesc::kDefaultCarConfigID ),
+                       remoteCar.getPaintIndex(), remoteCar.getRimID(),
+                       remoteCar.getInteriorID(), 0u );
+        }
+
+        pMovie->setVariableValue( "/:car_Name", remoteCar.getCarName() );
+        carSpecs.pMovie = pMovie;
+        carSpecs.watch( &car, pCarOwner );
+        if ( !bKnownCar ) {
+            pMovie->setVariableValueNonLinked( "/:cur_group",
+                                               remoteCar.getCarGroup() );
+            pMovie->setVariableValue(
+                "/:cur_upgrade",
+                remoteCar.getPackLevel() == -1 ? 0 : remoteCar.getPackLevel() );
+            pMovie->setVariableValueNonLinked( "/:cur_group_upg",
+                                               remoteCar.getCarGroup() );
+        }
+    }
+
+    pMovie->showFrame( "update", "/player_infos/data/data", true );
+}
+
+void LobbyListPlayer::toggleIgnoreSelectedPlayer( MngLobby &lobby ) {
+    // FUN_00756e00
+    FlashPlayer *pMovie = lobby.getFlashPlayer();
+    if ( !gpCP2PGameService->isInSession() || pMovie == nullptr ) {
+        return;
+    }
+
+    const int32_t row = pMovie->getVariableAsInt( "/:index_player" ) - 1;
+    P2PPlayer *pPlayer = getPlayerAtRow( row );
+    if ( gpCP2PGameService->getLocalPlayer() != nullptr && pPlayer != nullptr &&
+         pPlayer->isActive() ) {
+        pPlayer->toggleIgnored();
+    }
+    showPlayerInfo( lobby );
+}
+
 void MngLobby::hidePlayerInfo() {
     // FUN_00755bc0
     if ( pOwner != nullptr ) {
         pOwner->restorePlayersViewTarget();
     }
-    OTDU_UNIMPLEMENTED; // TODO: car specs panel observer
+    listPlayer.carSpecs.detach();
 }
 
 void MngLobby::changeVehicle() {

@@ -5,6 +5,7 @@
 class CarDesc;
 class EbayOffer;
 class FlashPlayer;
+class P2PPlayer;
 
 class FlashPanel : public Notifier {
 public:
@@ -78,12 +79,12 @@ public:
     ~FlashPanelCarSpecs();
 
     void tick() override;
-    void watch( CarDesc *pNewCar );
+    void watch( CarDesc *pNewCar, P2PPlayer *pNewPlayer = nullptr );
     void refresh( CarDesc *pDisplayedCar, const bool bUpgrade );
 
 private:
     CarDesc *pCar;
-    void *pUpgradeEntry;
+    P2PPlayer *pPlayer; // +0x48 (lobby player info)
     bool bPictureInstalled;
 };
 

@@ -985,7 +985,12 @@ bool GMLobby::stateProcess( const int32_t state,
                                      kViewFadeDuration );
             setSpectatorMode( true );
             ShowLocalPlayerCar( false );
-            OTDU_UNIMPLEMENTED; // TODO: ONLINE (spectator voice chat)
+            SpectatorController &spectator = gOnline.getSpectatorController();
+            if ( !spectator.isActive() ) {
+                spectator.enter();
+                spectator.scheduleAutoSwitch();
+                spectator.setSwitchAllowed( true );
+            }
             if ( pFlashPlayer->getVariableAsInt( "/:IsHostGame" ) == 0 ) {
                 pFlashPlayer->setVariableValue( "/:index_player", 1 );
                 pFlashPlayer->showFrame( "empty", "/lobby/b0", false );
@@ -999,7 +1004,9 @@ bool GMLobby::stateProcess( const int32_t state,
         }
         if ( process == SP_Term ) {
             OTDU_LOG_DEBUG( "GMLobby::StateProcess(SpectatorView.OnTerm)\n" );
-            OTDU_UNIMPLEMENTED; // TODO: ONLINE (spectator voice chat)
+            if ( gOnline.getSpectatorController().isActive() ) {
+                gOnline.getSpectatorController().exit();
+            }
             setSpectatorMode( false );
             gpMngWorld->setDisableStreamingOnCar( true );
             gpCamera->setMouseCam( false );
@@ -1096,6 +1103,14 @@ bool GMLobby::loadPlayerCar() {
                                  gpPlayerData->getRadialBlurIntensity() );
     pLocalCar->openConvertibleWindows();
     return true;
+}
+
+void GMLobby::focusPlayersViewOnSlot( const int32_t playerIndex ) {
+    // FUN_00756920 (inlined)
+    const Matrix4x4f_t startTransform = mngActor.placePlayerVehicle( 1, false );
+    const Matrix4x4f_t gridTransform = ComputeGridSlotTransform(
+        startTransform, kNumGridSlots, 7 - playerIndex, true );
+    playersViewCamera.setTarget( gridTransform.row( 3 ).transpose() );
 }
 
 void GMLobby::placeLocalPlayerCar() {
@@ -1317,10 +1332,16 @@ void GMLobby::onPlayerRemoving( const int32_t playerIndex ) {
         return;
     }
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (P3-M6: with the spectator camera
-                             // controller (gGSOnline +0xa730) the viewed
-                             // player CP2P +0x26b84 is shown instead)
-    const int32_t viewedIndex = gpCP2PGameService->getLocalPlayerIndex();
+    int32_t viewedIndex = gpCP2PGameService->getLocalPlayerIndex();
+    SpectatorController &spectator = gOnline.getSpectatorController();
+    if ( spectator.isActive() ) {
+        spectator.requestSwitch( false );
+        viewedIndex = gpCP2PGameService->getSpectatedPlayerIndex();
+        if ( viewedIndex == -1 ) {
+            spectator.requestSwitch( false );
+            return;
+        }
+    }
     const int32_t row = mngLobby.getListPlayer().findRow( viewedIndex );
     if ( row == -1 ) {
         return;

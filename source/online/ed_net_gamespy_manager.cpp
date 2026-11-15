@@ -389,6 +389,32 @@ void edNetGamespyManager::updateSessionInfo( const uint16_t numPlayers,
     lastHeartbeatMs = GetTickCountMs();
 }
 
+bool edNetGamespyManager::reportSessionRules() {
+    // FUN_00866180
+    sessionDesc.DrivingRules =
+        int32_t( ( ( uint32_t( sessionDesc.bOffroad ) |
+                     ( uint32_t( sessionDesc.bSetting0x2c5 ) << 8 ) )
+                   << 16 ) |
+                 uint32_t( sessionDesc.DrivingAids ) );
+
+    if ( hostedGameID == 0u ) {
+        return false;
+    }
+    edNetSessionMaster::UpdateRequest request;
+    request.GameID = hostedGameID;
+    request.NumPlayers = hostedNumPlayers;
+    request.GameState = hostedGameState;
+    request.bHasRules = true;
+    request.Collisions = sessionDesc.Collisions;
+    request.DrivingAids = sessionDesc.DrivingAids;
+    request.DrivingRules = sessionDesc.DrivingRules;
+    request.bOffroad = sessionDesc.bOffroad;
+    request.bSetting0x2c5 = sessionDesc.bSetting0x2c5;
+    edStore message;
+    request.write( message );
+    return SendSessionRequest( message );
+}
+
 void edNetGamespyManager::tickSessionHeartbeat() {
     if ( hostedGameID == 0u ||
          GetTickCountMs() < lastHeartbeatMs + kSessionHeartbeatMs ) {

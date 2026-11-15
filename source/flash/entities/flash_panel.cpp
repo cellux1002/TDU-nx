@@ -11,6 +11,7 @@
 #include "game/mng_logo_display.h"
 #include "game/vehicle/car_desc.h"
 #include "online/gs_online.h"
+#include "online/p2p_car.h"
 #include "online/p2p_game_service.h"
 #include "player_data/driver.h"
 #include "player_data/gs_playerdata.h"
@@ -202,7 +203,7 @@ void FlashPanelInfoCurCar::tick() {
 FlashPanelCarSpecs::FlashPanelCarSpecs()
     : FlashPanel(),
       pCar( nullptr ),
-      pUpgradeEntry( nullptr ),
+      pPlayer( nullptr ),
       bPictureInstalled( false ) {}
 
 FlashPanelCarSpecs::~FlashPanelCarSpecs() {
@@ -265,16 +266,29 @@ void FlashPanelCarSpecs::refresh( CarDesc *pDisplayedCar,
     DBEntryCarPhysicsData *pCarEntry = gpDatabase->getCarDBEntry( configID );
     const bool bValid = pCarEntry != nullptr && IsCarEntryValid( pCarEntry ) &&
                         gpDatabase->carBankExists( pCarEntry );
-    if ( !bValid ) {
-        if ( pUpgradeEntry != nullptr ) {
-            OTDU_UNIMPLEMENTED; // TODO: ONLINE (marketplace entry fallback)
-        }
-        return;
-    }
-
     auto SelectVar = [bUpgrade]( const char *pUpgradeVar, const char *pVar ) {
         return bUpgrade ? pUpgradeVar : pVar;
     };
+
+    if ( !bValid ) {
+        // Car unknown locally: show what the remote player sent instead.
+        if ( pPlayer == nullptr ) {
+            return;
+        }
+        const CP2PCar &remoteCar = pPlayer->getCar();
+        pMovie->setVariableValue( SelectVar( "/:newCarName", "/:Current_car" ),
+                                  remoteCar.getCarName() );
+        pMovie->setVariableValueNonLinked(
+            SelectVar( "/:cur_group_upg", "/:cur_group" ),
+            remoteCar.getCarGroup() );
+        pMovie->setVariableValue(
+            "/:cur_upgrade",
+            remoteCar.getPackLevel() == -1 ? 0 : remoteCar.getPackLevel() );
+        if ( gpMngLogoDisplay != nullptr ) {
+            gpMngLogoDisplay->setLogo( pMovie, "MarketPlaceBike", nullptr );
+        }
+        return;
+    }
 
     pMovie->setVariableValue(
         SelectVar( "/:newCarName", "/:Current_car" ),
@@ -560,10 +574,10 @@ void FlashPanelCarSpecs::refresh( CarDesc *pDisplayedCar,
                                          kBrakingBarScale ) ) );
 }
 
-void FlashPanelCarSpecs::watch( CarDesc *pNewCar ) {
-    // FUN_007902f0 (inlined)
+void FlashPanelCarSpecs::watch( CarDesc *pNewCar, P2PPlayer *pNewPlayer ) {
+    // FUN_007902f0 (inlined) / FUN_007192f0
     pCar = pNewCar;
-    pUpgradeEntry = nullptr;
+    pPlayer = pNewPlayer;
 
     detach();
     pTarget = pNewCar;

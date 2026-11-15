@@ -2,6 +2,8 @@
 
 #include "flash/mng_flash.h"
 #include "core/notifier.h"
+#include "flash/entities/flash_panel.h"
+#include "game/vehicle/car_desc.h"
 
 #include "game/scenaric/parameters/game_parameter.h"
 #include "lobby_list_games.h"
@@ -9,6 +11,7 @@
 #include "lobby_list_vehicles.h"
 
 class CarDesc;
+class P2PPlayer;
 class FlashPlayer;
 class GMLobby;
 
@@ -17,8 +20,10 @@ class GMLobby;
 struct LobbyListPlayer {
     static constexpr int32_t kMaxPlayers = 16;
 
-    int32_t Slots[kMaxPlayers]; // +0x00, -1 = empty row
-    int32_t Ranks[kMaxPlayers]; // +0x11c
+    int32_t Slots[kMaxPlayers];  // +0x00, -1 = empty row
+    FlashPanelCarSpecs carSpecs; // +0x40
+    CarDesc car;                 // +0xa8
+    int32_t Ranks[kMaxPlayers];  // +0x11c
 
     LobbyListPlayer();
 
@@ -30,6 +35,11 @@ struct LobbyListPlayer {
     void sortByLobbyScore();
     int32_t findRow( const int32_t slot ) const;
     void kickSelectedPlayer( MngLobby &lobby );
+    void showPlayerInfo( MngLobby &lobby );
+    void toggleIgnoreSelectedPlayer( MngLobby &lobby );
+
+private:
+    P2PPlayer *getPlayerAtRow( const int32_t row ) const;
 };
 
 // Flash listener of the CHALLENG movie: event setup lists, session browser,
@@ -135,6 +145,8 @@ private:
     void refreshPlayerSlots();
     void clearPlayerRow( const int32_t row );
     void hidePlayerInfo();
+    void cancelSessionSettings();
+    void applySessionSettings();
     void changeVehicle();
 
 private:
@@ -159,17 +171,17 @@ private:
     GameParameterChoice setting0x88;        // +0x88 (not listed)
     GameParameterChoice vehicleTypeSetting; // +0x188 "VETY"
     GameParameterVehicleRestriction vehicleRestrictionSetting; // +0x208 "VEH0"
-    GameParameterChoice levelMinSetting;    // +0x640 (not listed)
-    GameParameterChoice levelMaxSetting;    // +0x6c0 (not listed)
-    GameParameterBool privateSetting;       // +0x740 "Lpce"
-    GameParameterPassword passwordSetting;  // +0x7b0 "Lppp"
-    GameParameterBool offroadSetting;       // +0x868 "Lofr" (driving gauge)
-    GameParameterBool setting0x8d8;         // +0x8d8 (not listed)
-    GameParameterBool collisionsSetting;    // +0x948 "Lcol" (no collisions)
-    GameParameterChoice drivingAidsSetting; // +0x9b8 "LDrA"
-    GameParameterNumber playersSetting;     // +0xa38 "Lply"
-    GameParameterBool prefAllChallenges;    // +0xad0 "allc"
-    bool bPrefByTheme = false;              // +0xb40
+    GameParameterChoice levelMinSetting;       // +0x640 (not listed)
+    GameParameterChoice levelMaxSetting;       // +0x6c0 (not listed)
+    GameParameterBool privateSetting;          // +0x740 "Lpce"
+    GameParameterPassword passwordSetting;     // +0x7b0 "Lppp"
+    GameParameterBool offroadSetting;          // +0x868 "Lofr" (driving gauge)
+    GameParameterBool setting0x8d8;            // +0x8d8 (not listed)
+    GameParameterBool collisionsSetting;       // +0x948 "Lcol" (no collisions)
+    GameParameterChoice drivingAidsSetting;    // +0x9b8 "LDrA"
+    GameParameterNumber playersSetting;        // +0xa38 "Lply"
+    GameParameterBool prefAllChallenges;       // +0xad0 "allc"
+    bool bPrefByTheme = false;                 // +0xb40
     GameParameterChoice prefCollisionsSetting; // +0xb48 "colf"
     int32_t prefCollisions = 0;                // +0xbc8 (0 any, 1 on, 2 off)
     GameParameterBool prefFilterVehicle;       // +0xbd0 "allv"

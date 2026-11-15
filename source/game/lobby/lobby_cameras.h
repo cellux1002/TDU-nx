@@ -147,6 +147,7 @@ public:
         return spawnPosition;
     }
     inline void restoreTarget() { target = spawnPosition; }
+    inline void setTarget( const Eigen::Vector4f &value ) { target = value; }
 
 private:
     float angle;

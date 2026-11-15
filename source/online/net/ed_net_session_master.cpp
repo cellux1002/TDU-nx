@@ -669,12 +669,28 @@ namespace edNetSessionMaster {
         out.writeInteger( int32_t( GameID ) );
         out.writeUShort( NumPlayers );
         out.writeInteger( int32_t( GameState ) );
+        if ( bHasRules ) {
+            out.writeByte( 1u );
+            out.writeInteger( Collisions );
+            out.writeInteger( DrivingAids );
+            out.writeInteger( DrivingRules );
+            out.writeByte( bOffroad ? 1u : 0u );
+            out.writeByte( bSetting0x2c5 ? 1u : 0u );
+        }
     }
 
     bool UpdateRequest::parse( edStore &in ) {
         GameID = in.readUInteger();
         NumPlayers = in.readUShort();
         GameState = in.readUInteger();
+        bHasRules = in.isWithinBounds() && in.readByte() != 0u;
+        if ( bHasRules ) {
+            Collisions = in.readInteger();
+            DrivingAids = in.readInteger();
+            DrivingRules = in.readInteger();
+            bOffroad = in.readByte() != 0u;
+            bSetting0x2c5 = in.readByte() != 0u;
+        }
         return in.getStatus() == 0;
     }
 

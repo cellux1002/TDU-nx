@@ -505,7 +505,15 @@ bool GameMechanism::terminate() {
         }
     }
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (spectator reset, FUN_0085f540)
+    SpectatorController &spectator = gOnline.getSpectatorController();
+    if ( spectator.isActive() ) {
+        spectator.exit();
+        FlashPlayer *pHud =
+            ( gpMngHud != nullptr ) ? gpMngHud->getHudPlayer() : nullptr;
+        if ( pHud != nullptr ) {
+            pHud->setVariableValue( "/:IsSpectator", 0 );
+        }
+    }
 
     if ( mechType != MT_Player ) {
         if ( gpMngGPS != nullptr ) {
@@ -809,7 +817,8 @@ void GameMechanism::onRaceMessage( const int32_t senderIndex,
             ->setState( GameParticipant::PS_Finished );
         float score = finished.Score;
         if ( mechType == MT_Race ) {
-            score += finished.PenaltyRatio * kPenaltyScoreScale * finished.Score;
+            score +=
+                finished.PenaltyRatio * kPenaltyScoreScale * finished.Score;
         }
         GameParticipant::SessionParams &params =
             pGameSession->getParticipant( senderIndex )->getSessionParams();
@@ -830,7 +839,8 @@ void GameMechanism::onRaceMessage( const int32_t senderIndex,
     for ( GameMechComponent *pComponent : pComponents ) {
         if ( pComponent != nullptr ) {
             pComponent->onSessionRaceMessage(
-                senderIndex, static_cast<const RaceSessionMessage *>( &message ) );
+                senderIndex,
+                static_cast<const RaceSessionMessage *>( &message ) );
         }
     }
 }
@@ -2315,8 +2325,8 @@ bool GameMechanism::processInstallingResources( const eStateProcess process ) {
         if ( pGameSession->isOnline() &&
              CP2PGameService::GetTimeMs() >
                  gpCP2PGameService->getInstallStartTick() +
-                     uint32_t( gNetConfig.getInt(
-                         "P2P_RESOURCE_SYNC_TIMEOUT" ) ) ) {
+                     uint32_t(
+                         gNetConfig.getInt( "P2P_RESOURCE_SYNC_TIMEOUT" ) ) ) {
             if ( pOwner->getGameMechID() == kClubSpotType ) {
                 GameSessionOnline *pOnlineSession =
                     static_cast<GameSessionOnline *>( pGameSession );
@@ -2349,8 +2359,8 @@ bool GameMechanism::processWaitingOnlinePlayers( const eStateProcess process ) {
     case SP_Init: {
         OTDU_LOG_DEBUG( "OnInit(Waiting_Online_Players)\n" );
         FlashPlayer *pHud = GetHudPlayer();
-        const char *pWaitingText = gpDatabase->getStringByHashcode(
-            0, kWaitingOnlinePlayersHashcode );
+        const char *pWaitingText =
+            gpDatabase->getStringByHashcode( 0, kWaitingOnlinePlayersHashcode );
         if ( pWaitingText != nullptr ) {
             pHud->setVariableValue( "/:m_WaitingForPlayers", pWaitingText );
         } else {
@@ -2645,7 +2655,8 @@ bool GameMechanism::processRanking( const eStateProcess process ) {
                                     // declare lobby event 1, not ready)
             }
             if ( gpOnline->isRankedSession() ) {
-                static_cast<GMMission *>( pOwner )->setSessionLossIgnored( true );
+                static_cast<GMMission *>( pOwner )->setSessionLossIgnored(
+                    true );
                 gpCP2PGameService->dropGameMasters();
             }
         }
@@ -2950,8 +2961,11 @@ bool GameMechanism::processFinished( const eStateProcess process ) {
     case SP_Init:
         pOwner->setBlockPauseByStart( true );
         gpCamera->setForcePlayerCamCockpit( false );
-        if ( false /* DAT_011ecfe0 spectator */ ) {
-            OTDU_UNIMPLEMENTED; // TODO: ONLINE (FUN_0085f540, /:IsSpectator)
+        if ( gOnline.getSpectatorController().isActive() ) {
+            gOnline.getSpectatorController().exit();
+            if ( pHud != nullptr ) {
+                pHud->setVariableValue( "/:IsSpectator", 0 );
+            }
         }
         finishTime = gpTimer->GameTotalTime -
                      static_cast<GameMechTime *>( pComponents[CS_Time] )
@@ -3006,10 +3020,25 @@ bool GameMechanism::processFinished( const eStateProcess process ) {
         }
         pOwner->updateOdometerAutosave();
         pOwner->updateOdometer();
-        if ( pGameSession->isOnline() ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (spectator switch after
-                                     // 1.5 s: phantom car, FUN_0085f410,
-                                     // /:IsSpectator)
+        SpectatorController &spectator = gOnline.getSpectatorController();
+        if ( !spectator.isActive() && elapsed > kRaceOverDelay ) {
+            CarState *pLocalCar = gpScenaric->getLocalPlayer().getCarState();
+            if ( pLocalCar != nullptr &&
+                 pLocalCar->getPhysicsVehicle() != nullptr &&
+                 pGameSession->isOnline() ) {
+                ShowLocalPlayerCar( false );
+                SetLocalPlayerAutopilot( false );
+                PauseLocalPlayerPhysics();
+            }
+            if ( pGameSession->isOnline() ) {
+                ShowLocalPlayerCar( false );
+                pGameSession->onRaceStopped();
+                spectator.enter();
+                spectator.setSwitchAllowed( true );
+                if ( pHud != nullptr ) {
+                    pHud->setVariableValue( "/:IsSpectator", 1 );
+                }
+            }
         }
 
         if ( firstFinisherIndex >= 0 && countdownDelay >= remaining ) {
@@ -3020,8 +3049,11 @@ bool GameMechanism::processFinished( const eStateProcess process ) {
         return false;
     }
     case SP_Term:
-        if ( false /* DAT_011ecfe0 spectator */ ) {
-            OTDU_UNIMPLEMENTED; // TODO: ONLINE (FUN_0085f540, /:IsSpectator)
+        if ( gOnline.getSpectatorController().isActive() ) {
+            gOnline.getSpectatorController().exit();
+            if ( pHud != nullptr ) {
+                pHud->setVariableValue( "/:IsSpectator", 0 );
+            }
         }
         if ( pGameSession->isOnline() ) {
             ShowLocalPlayerCar( false );
