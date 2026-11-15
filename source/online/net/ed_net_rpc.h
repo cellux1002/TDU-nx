@@ -51,6 +51,13 @@ namespace edNetRPC {
     uint16_t RankingRReadGlobalUsers();
     uint16_t RankingAReadGlobal();
 
+    // Check (anti-cheat)
+    uint16_t CheckRCheckPhys();
+    uint16_t CheckEBadPhys();
+    uint16_t CheckEInvalidPack();
+    uint16_t CheckENoAnswer();
+    uint16_t CheckACheckPhysV4();
+
     uint16_t SavegameRCheck();
     uint16_t SavegameACheck();
     uint16_t SavegameRSave();

@@ -49,6 +49,10 @@
 #include "world/weather/time_of_day.h"
 #include "game/vehicle/gs_car_state.h"
 #include "tdu_instance.h"
+#include "gs_cd_key.h"
+#include "flash/modal_message_box.h"
+#include "game/login/gm_login.h"
+#include "system/gs_pc_options.h"
 
 NetworkTimings gNetworkTimings[kNumNetworkTimings] = {
     {"LAN",    0.0f,  0.01f, 0, 0.0f,  false, 1, 30.0f},
@@ -852,6 +856,9 @@ bool CP2PGameService::onIncomingAction( edNetActionClient::Request &request ) {
     if ( messageID == edNetRPC::RDeclareEvent() ) {
         return onDeclareEvent( message );
     }
+    if ( onCheckMessage( message, messageID ) ) {
+        return true;
+    }
 
     OTDU_UNIMPLEMENTED; // TODO: ONLINE (remaining handlers of FUN_00859d30)
     if ( pSessionListener != nullptr && senderIndex != -1 &&
@@ -863,6 +870,161 @@ bool CP2PGameService::onIncomingAction( edNetActionClient::Request &request ) {
         "CActionListP2PGame::OnIncomingAction(%s, 0x%04X) unhandled\n",
         request.Sender.toString().c_str(), messageID );
     return false;
+}
+
+bool CP2PGameService::onCheckMessage( edStore &message,
+                                      const uint16_t messageID ) {
+    // FUN_00859d30 (Check::*)
+    if ( messageID == edNetRPC::CheckRCheckPhys() ) {
+        const int32_t userID = message.readInteger();
+        const int32_t mode = message.readInteger();
+        const int32_t withAddonKey = message.readInteger();
+        onCheckPhysAndPack( userID, mode, withAddonKey );
+        return true;
+    }
+
+    const bool bBadPhys = messageID == edNetRPC::CheckEBadPhys();
+    const bool bInvalidPack = messageID == edNetRPC::CheckEInvalidPack();
+    if ( bBadPhys || bInvalidPack ) {
+        if ( gpPlayerData->isOnline() ) {
+            message.readInteger();
+            const int32_t delay = rand() % 2000;
+            checkKickTick = uint32_t( GetTickCountMs() ) + 1000u + delay;
+            if ( bInvalidPack ) {
+                bCheckInvalidPack = true;
+            }
+        }
+        return true;
+    }
+
+    return messageID == edNetRPC::CheckENoAnswer();
+}
+
+void CP2PGameService::onCheckPhysAndPack( const int32_t userID,
+                                          const int32_t mode,
+                                          const int32_t withAddonKey ) {
+    // FUN_008540e0
+    if ( uint32_t( userID ) != gpPlayerData->getLoadedSave()->getDriver()->ID ||
+         gpOnline->getServices().Check.IP == 0u ) {
+        return;
+    }
+
+    int32_t carID = 0;
+    uint64_t packHashcode = 0ull;
+    uint32_t value = 0u;
+    CarState *pLocalCar = gpScenaric->getLocalPlayer().getCarState();
+    PhysicsVehicle *pVehicle =
+        ( pLocalCar != nullptr ) ? pLocalCar->getPhysicsVehicle() : nullptr;
+    if ( pVehicle != nullptr && pVehicle->isActive() ) {
+        carID = pLocalCar->getCarID();
+        value = pVehicle->measureCheckValue( mode, &packHashcode );
+        if ( packHashcode == 0xffffffffffffffffull ) {
+            packHashcode = 0ull;
+        }
+    }
+
+    const char *pAddonKey = gpCDKey->getAddonKey();
+    const bool bSendAddonKey = withAddonKey != 0 && pAddonKey[0] != '\0';
+
+    edStore message;
+    message.updateCRC( edNetRPC::CheckACheckPhysV4() );
+    message.writeInteger( userID );
+    message.writeInteger( carID );
+    message.writeInteger( mode );
+    message.writeInteger( withAddonKey );
+    message.writeULongLong( packHashcode );
+    float valueBits = 0.0f;
+    memcpy( &valueBits, &value, sizeof( float ) );
+    message.writeFloat( valueBits );
+    if ( bSpeedSamplesReady ) {
+        message.writeInteger( speedSampleCarID );
+        for ( const float peak : speedSamplePeaks ) {
+            message.writeFloat( peak );
+        }
+    } else {
+        message.writeInteger( 0 );
+        for ( int32_t i = 0; i < 3; i++ ) {
+            message.writeFloat( 0.0f );
+        }
+    }
+    if ( bSendAddonKey ) {
+        char addonKey[20];
+        strncpy( addonKey, pAddonKey, sizeof( addonKey ) );
+        addonKey[sizeof( addonKey ) - 1] = '\0';
+        message.writeString( addonKey );
+    }
+
+    if ( !actionClient.callAction( gpOnline->getServices().Check, message, {},
+                                   GetTickCountMs() ) ) {
+        OTDU_LOG_DEBUG( "CP2PGameService::OnCheckPhysAndPack =>FAILED no "
+                        "more Action Available\n" );
+        return;
+    }
+
+    for ( float &peak : speedSamplePeaks ) {
+        peak = 0.0f;
+    }
+    bSpeedSamplesReady = false;
+}
+
+static void OnCheckKickPopupAnswer( ePopupAnswer /*answer*/,
+                                    void * /*pUserData*/,
+                                    int32_t userData ) {
+    // FUN_008582d0
+    if ( userData != CP2PGameService::kCheckKickPopupUserData ) {
+        return;
+    }
+    gpPhysics->setPlayerSlowDownForced( false );
+    GMLogin::ChangeProfile( gpPCOptions->getActiveProfileHashcode() );
+}
+
+void CP2PGameService::dropOffline() {
+    // FUN_008595f0
+    gpOnline->resetForProfileChange();
+    if ( getSessionPlayerCount() > 0 && gpActiveGameMode != nullptr ) {
+        const eGameMode currentGameMode =
+            gpActiveGameMode->getCurrentGameMode();
+        const bool bInstantChallengeVsHuman =
+            gpScenaric->isInstantChallenge() &&
+            !gpScenaric->getICEChallengers()[0].bBot;
+        if ( bInstantChallengeVsHuman || currentGameMode == GM_Mission ||
+             currentGameMode == GM_Lobby || currentGameMode == GM_Club ) {
+            gpScenaric->setClubChallengeKind( 0 );
+            gpActiveGameMode->requestExit();
+            gpTestDriveInstance->setNextGameMode( GM_FreeRide );
+        }
+    }
+    changeSessionMode( -1 );
+    if ( gpActiveGameMode != nullptr &&
+         gpActiveGameMode->getCurrentGameMode() == GM_FreeRide ) {
+        gpAI->setDisableBots( false );
+        gpAI->setDisableCops( false );
+        gpAI->setOnlineSession( false );
+    }
+}
+
+void CP2PGameService::refreshCheckKick() {
+    // FUN_0085cb70 (anti-cheat kick)
+    if ( checkKickTick != 0u && uint32_t( GetTickCountMs() ) > checkKickTick ) {
+        checkKickTick = 1u;
+        dropOffline();
+    }
+    if ( checkKickTick != 1u || !TestDrive::IsModalPromptAvailable() ) {
+        return;
+    }
+
+    checkKickTick = 0u;
+    gpPhysics->setPlayerSlowDownForced( true );
+    const uint64_t messageHashcode =
+        bCheckInvalidPack ? kCheckInvalidPackMessage : kCheckBadPhysMessage;
+    const char *pDefaultMessage = bCheckInvalidPack
+                                      ? kCheckInvalidPackDefaultMessage
+                                      : kCheckBadPhysDefaultMessage;
+    bCheckInvalidPack = false;
+    TestDrive::DisplayModalPrompt(
+        false, messageHashcode, kCheckPopupDatabaseIndex,
+        OnCheckKickPopupAnswer, nullptr, nullptr, kCheckKickPopupUserData,
+        pDefaultMessage, true, false, MPT_Warning, gpFlashMessageBox );
 }
 
 bool CP2PGameService::callGameMaster( const edStore &message,
@@ -2731,6 +2893,11 @@ CP2PGameService::CP2PGameService()
       pSessionChallengeName{},
       sessionSpotHashcode( 0ull ),
       installStartTick( 0u ),
+      bCheckInvalidPack( false ),
+      checkKickTick( 0u ),
+      speedSampleCarID( 0 ),
+      speedSamplePeaks{},
+      bSpeedSamplesReady( false ),
       bTrackUsersDirty( false ),
       lastTrackUsersSeconds( 0.0 ),
       lastSessionDensitySeconds( 0.0 ),
@@ -2855,7 +3022,8 @@ void CP2PGameService::refresh() {
     OTDU_UNIMPLEMENTED; //  TODO: ONLINE (news popup, HUD
                         //  flag timer, replay server)
     refreshTrackerPolls();
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (anti-cheat kick, speed sampler)
+    refreshCheckKick();
+    OTDU_UNIMPLEMENTED; // TODO: ONLINE (speed sampler FUN_008550a0)
     pollSocket();
 
     const uint64_t now = GetTickCountMs();

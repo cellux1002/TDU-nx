@@ -406,6 +406,7 @@ public:
 #if OTDU_DEVBUILD
     void startCarTester();
     void selectCarTesterMenuEntry( int32_t menuKey );
+    void startCheckReferenceDump( const char *pPath );
 #endif
 
 private:
@@ -550,6 +551,9 @@ private:
     void drawVehicleShapes();
     void updateGMeterToggle();
     void tickCarTester( float deltaTime );
+#if OTDU_DEVBUILD
+    void tickCheckReferenceDump();
+#endif
     void reloadCarTesterVehicle();
     void updateCarTester3DToggle();
     uint32_t addCarTesterPlane( float planeHeight, float halfExtent );

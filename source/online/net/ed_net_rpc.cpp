@@ -70,6 +70,13 @@ namespace edNetRPC {
                          "int,int,int,string)" )
     OTDU_NET_MESSAGE_ID( RankingAUpdateStatsSolo,
                          "Ranking::a_update_stats_solo(int)" )
+    OTDU_NET_MESSAGE_ID( CheckRCheckPhys, "Check::r_check_phys(int,int,int)" )
+    OTDU_NET_MESSAGE_ID( CheckEBadPhys, "Check::e_check_bad_phys(int)" )
+    OTDU_NET_MESSAGE_ID( CheckEInvalidPack, "Check::e_check_invalid_pack(int)" )
+    OTDU_NET_MESSAGE_ID( CheckENoAnswer, "Check::e_check_no_answer(int)" )
+    OTDU_NET_MESSAGE_ID( CheckACheckPhysV4,
+                         "Check::a_check_phys_v4(int,int,int,int,longlong,"
+                         "float,int,float,float[,string])" )
     OTDU_NET_MESSAGE_ID( RankingRUpdateStatsMulti,
                          "Ranking::r_update_stats_multi(byte,int,int,int,array,"
                          "array,array,array,array)" )

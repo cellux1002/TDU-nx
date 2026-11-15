@@ -6,10 +6,14 @@
 #include "game/scenaric/gs_scenaric.h"
 #include "gs_flash.h"
 #include "gs_timer.h"
+#include "implementation/flash_player.h"
 #include "implementation/flash_sprite.h"
 #include "mng_flash_localize.h"
 #include "online/ed_net_gamespy_manager.h"
 #include "system/gs_keyboard_pc.h"
+#include "system/gs_pc_options.h"
+#include "player_data/save_game_manager.h"
+#include "game/gm_base.h"
 
 ModalMessageBox *gpFlashMessageBox = nullptr;
 ModalMessageBox gFlashMessageBox = {};
@@ -265,6 +269,25 @@ bool ModalMessageBox::FUN_00403100() {
         return false;
     }
     return true;
+}
+
+bool ModalMessageBox::isReadyForPrompt() const {
+    // FUN_0099fd90
+    return pFlashPlayer != nullptr && pFlashPlayer->spriteExists( "/avert" ) &&
+           displayState == eDisplayState::MMBDS_Closed &&
+           !gpPCOptions->isMainMenuOpened();
+}
+
+bool TestDrive::IsModalPromptAvailable() {
+    // FUN_0099a6e0
+    return gpActiveGameMode != nullptr &&
+           !gpActiveGameMode->isMessageBoxVisible() &&
+           !gpActiveGameMode->hasRequestedExit() &&
+           gpFlashMessageBox != nullptr &&
+           gpFlashMessageBox->getInputState() ==
+               ModalMessageBox::eInputState::MMBIS_None &&
+           !gSavegameManager.isDwordDiffFromPendingSaveCount() &&
+           gpFlashMessageBox->isReadyForPrompt();
 }
 
 const char *ModalMessageBox::getFrameToDisplay( const float param_1 ) const {

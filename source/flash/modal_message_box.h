@@ -27,6 +27,7 @@ namespace TestDrive {
                              bool bNoData,
                              eModalPromptType promptType,
                              ModalMessageBox *pMessageBox );
+    bool IsModalPromptAvailable();
 } // namespace TestDrive
 
 class ModalMessageBox {
@@ -72,6 +73,7 @@ public:
     void forceClose();
     void FUN_0099feb0();
     bool FUN_00403100();
+    bool isReadyForPrompt() const;
     void FUN_0099fcc0();
     void FUN_009a0110();
     void FUN_0099fc80();

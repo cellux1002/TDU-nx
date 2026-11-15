@@ -332,6 +332,16 @@ public:
     static constexpr int32_t kFreeRideMaxPlayers = 16;
     static constexpr int32_t kNumBotNameLabels = 16;
     static constexpr int32_t kChallengeNameLength = 32;
+    static constexpr int32_t kCheckKickPopupUserData = 0x7e;
+    static constexpr int32_t kCheckPopupDatabaseIndex = 0xb;
+    static constexpr uint64_t kCheckBadPhysMessage = 0x5c6a9cull;
+    static constexpr uint64_t kCheckInvalidPackMessage = 0x5df13cull;
+    static constexpr const char *kCheckBadPhysDefaultMessage =
+        "_Vous avez ete deconnecte suite a une incoherence de donnees du "
+        "jeu"; // DAT_f24ca8
+    static constexpr const char *kCheckInvalidPackDefaultMessage =
+        "_Votre contenu telecharge n'a pas ete enregistre, vous allez etre "
+        "deconnecte"; // DAT_f24cf0
 
     enum eSessionMode : int32_t {
         SM_None = -1,
@@ -654,6 +664,11 @@ private:
     char pSessionChallengeName[kChallengeNameLength + 1]; // +0x30c71
     uint64_t sessionSpotHashcode;                         // +0x30c98
     uint32_t installStartTick;                            // +0x3f4bc
+    bool bCheckInvalidPack;                               // +0x3f4c0
+    uint32_t checkKickTick;                               // +0x3f4c4
+    int32_t speedSampleCarID;                             // +0x30c00
+    float speedSamplePeaks[3];                            // +0x30c54
+    bool bSpeedSamplesReady;                              // +0x30c70
     bool bTrackUsersDirty;                                // +0x3f4b8
     double lastTrackUsersSeconds;                         // DAT_016a2d38
     double lastSessionDensitySeconds;                     // DAT_016a2d3c
@@ -737,6 +752,12 @@ private:
     bool onDeclarePlayerState( edStore &message, const int32_t senderIndex );
     bool onStartSignal( edStore &message, const int32_t senderIndex );
     bool onCheckThisPlayerAnswer( edStore &message, const int32_t senderIndex );
+    bool onCheckMessage( edStore &message, const uint16_t messageID );
+    void onCheckPhysAndPack( const int32_t userID,
+                             const int32_t mode,
+                             const int32_t withAddonKey );
+    void refreshCheckKick();
+    void dropOffline();
     void sendCheckThisPlayer( const int32_t index );
     void snapUnreachablePlayer( const int32_t index,
                                 const Matrix4x4f_t &transform );

@@ -60,6 +60,17 @@ static CmdLineArg CmdLineArgDuplication( "sim_dup", []( const char *pArg ) {
     gServerConfig.SimulatedDuplication = float( atof( pArg ) );
 } );
 
+static CmdLineArg CmdLineArgForcePhysCheck( "force_phys_check",
+                                            []( const char *pArg ) {
+                                                gServerConfig.bForcePhysCheck =
+                                                    true;
+                                            } );
+
+static CmdLineArg
+    CmdLineArgCheckReference( "check_reference", []( const char *pArg ) {
+        gServerConfig.CheckReferencePath = pArg;
+    } );
+
 static std::atomic<bool> gbRunning( true );
 
 static void OnSignal( int ) { gbRunning = false; }

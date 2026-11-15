@@ -18,6 +18,10 @@
 #include "database/db_aftermarket_pack.h"
 #include "player_data/gs_playerdata.h"
 #include "game/vehicle/gs_car_state.h"
+#include "game/vehicle/car_state.h"
+#include "player_data/driver.h"
+#include "player_data/player_data_interface.h"
+#include "player_data/saved_garage.h"
 #include "ai/ai_vehicle.h"
 #include "core/mutex.h"
 #include "core/arg_parser.h"
@@ -4548,6 +4552,134 @@ void PhysicsVehicle::rebuildGripCalibration() {
         wheel.BrakeGripLat = axle.LatBrake * invAccelCoef;
         wheel.ReactionScale = axle.Resistive * invAccelCoef;
     }
+}
+
+static inline uint32_t FloatToUIntLow( const double value ) {
+    // FUN_00674eb4
+    return uint32_t( int64_t( value ) );
+}
+
+static inline uint32_t PackCheckWords( const uint32_t hi, const uint32_t lo ) {
+    return ( hi << 16 ) + ( lo & 0xffffu );
+}
+
+uint32_t PhysicsVehicle::measureCheckValue( const int32_t mode,
+                                            uint64_t *pOutPackHashcode ) {
+    // FUN_008292c0
+    constexpr double kWattToPS = 0.0013596193166449666;   // DAT_00f41694
+    constexpr double kRadPerSecToRpm = 9.549296379089355; // DAT_00f41698
+    constexpr float kPowerToWeightLo = 0.15f;             // DAT_00fab53c
+    constexpr float kPowerToWeightHi = 0.30f;             // DAT_00fab538
+    constexpr double kPerMille = 1000.0;                  // DAT_00f41718
+    constexpr double kMsToKmh = 3.6;                      // DAT_00f41768
+
+    const PhysicsEngineSim &engine = vehicle.Engine;
+    float peakPower = 0.0f;
+    float omegaAtPeakPower = 0.0f;
+    float peakTorque = 0.0f;
+    float omegaAtPeakTorque = 0.0f;
+    for ( int32_t i = 0; i < engine.CurveCount; i++ ) {
+        const PhysicsEngineSim::CurvePoint &point = engine.CurveMax[i];
+        if ( peakTorque < point.Torque ) {
+            omegaAtPeakTorque = point.Omega;
+            peakTorque = point.Torque;
+        }
+        const float power = point.Torque * point.Omega;
+        if ( peakPower < power ) {
+            omegaAtPeakPower = point.Omega;
+            peakPower = power;
+        }
+    }
+
+    CarState *pOwner = nullptr;
+    CarState *pCarStates = gpCarState->getCarStates();
+    for ( uint32_t i = 0; i < kMaxNumVehicles; i++ ) {
+        if ( gpCarState->isCarStateUsed( int32_t( i ) ) &&
+             pCarStates[i].getPhysicsVehicle() == this ) {
+            pOwner = &pCarStates[i];
+            break;
+        }
+    }
+    if ( pOwner != nullptr ) {
+        const DBEntryCarPhysicsData *pCarEntry =
+            gpDatabase->getCarDBEntry( pOwner->getCarID() );
+        IPlayerData *pSave = gpPlayerData->getLoadedSave();
+        const Driver *pDriver = pSave->getDriver();
+        const uint64_t packHashcode =
+            pSave->getGarage()->pCars[pDriver->CurrentCar].packHashcode;
+        const DBEntryAftermarketPack *pPack =
+            ( packHashcode != 0ull )
+                ? gpDatabase->getAftermarketPack( packHashcode )
+                : nullptr;
+        if ( pCarEntry != nullptr && pPack != nullptr &&
+             pOutPackHashcode != nullptr ) {
+            *pOutPackHashcode = packHashcode;
+        }
+    }
+
+    switch ( mode ) {
+    case 0:
+        return PackCheckWords(
+            FloatToUIntLow( double( peakPower ) * kWattToPS ),
+            FloatToUIntLow( double( omegaAtPeakPower ) * kRadPerSecToRpm ) );
+    case 1:
+        return PackCheckWords(
+            FloatToUIntLow( double( peakTorque ) ),
+            FloatToUIntLow( double( omegaAtPeakTorque ) * kRadPerSecToRpm ) );
+    case 2:
+        return FloatToUIntLow( double( vehicle.Mass ) );
+    case 3:
+        break;
+    case 4: {
+        const int32_t topGear = vehicle.GearBox.NumGears - 1;
+        const float topGearRatio =
+            ( topGear >= 0 && topGear < vehicle.GearBox.NumGears )
+                ? vehicle.GearBox.Ratios[topGear] * vehicle.GearBox.FinalDrive
+                : 0.0f;
+        const float radius = vehicle.Wheels[vehicle.NumWheels - 1].Radius;
+        const float omega = engine.OmegaMax * kFinalDriveRedlineFrac;
+        return FloatToUIntLow( double( radius ) * double( omega ) /
+                               double( topGearRatio ) * kMsToKmh );
+    }
+    default:
+        return 0u;
+    }
+
+    const float axleBalance[2] = { gripAxleBalance, 1.0f / gripAxleBalance };
+    const float invAccelCoef = 1.0f / gripAccelCoef;
+    const float gripIndex = JPH::Clamp(
+        ( float( double( peakPower ) * kWattToPS ) / vehicle.Mass -
+          kPowerToWeightLo ) *
+                kGripIndexSpan / ( kPowerToWeightHi - kPowerToWeightLo ) +
+            kGripIndexFloor,
+        kGripIndexFloor, kGripIndexFloor + kGripIndexSpan );
+
+    const PhysicsConfig &config = *vehicle.pConfig;
+    const float friction[2] = {
+        config.FrontFrictionCoef > 0 ? config.FrontFrictionCoef : 1.7f,
+        config.RearFrictionCoef > 0 ? config.RearFrictionCoef : 1.7f };
+    const float lateral[2] = {
+        config.FrontLateralFrictionCoef > 0 ? config.FrontLateralFrictionCoef
+                                            : 1.4f,
+        config.RearLateralFrictionCoef > 0 ? config.RearLateralFrictionCoef
+                                           : 1.4f };
+
+    float longSum = 0.0f;
+    float latSum = 0.0f;
+    for ( int32_t i = 0; i < vehicle.NumWheels; i++ ) {
+        const PhysicsWheelState &wheel = vehicle.Wheels[i];
+        const int32_t axle = wheel.AxleIndex;
+        const float expectedLong =
+            friction[axle] * axleBalance[axle] * gripAccelCoef * gripIndex;
+        longSum += wheel.BaseGripLong / expectedLong;
+        latSum += ( wheel.BaseGripLat * wheel.BaseGripLong ) /
+                  ( lateral[axle] * expectedLong * invAccelCoef );
+    }
+
+    const double invNumWheels = 1.0 / double( float( vehicle.NumWheels ) );
+    return PackCheckWords(
+        FloatToUIntLow( invNumWheels * double( longSum ) * kPerMille ),
+        FloatToUIntLow( invNumWheels * double( latSum ) * kPerMille ) );
 }
 
 void PhysicsVehicle::resetChrono() {

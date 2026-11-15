@@ -47,6 +47,7 @@
 #include "game/avatar/gs_avatar.h"
 #include "ai/gs_ai.h"
 #include "ai/ai_config.h"
+#include "online/net/ed_net_check.h"
 #include "audio/vehicle/gs_vehicle_sound.h"
 #include "debug/ed_debug_text.h"
 
@@ -1628,6 +1629,9 @@ void GSPhysics::tick( float totalTime, float deltaTime ) {
     }
 
     tickCarTester( deltaTime );
+#if OTDU_DEVBUILD
+    tickCheckReferenceDump();
+#endif
 
     updateGMeterToggle();
 
@@ -2381,6 +2385,180 @@ void GSPhysics::tickCarTester( const float deltaTime ) {
 }
 
 #if OTDU_DEVBUILD
+static std::string gCheckReferenceDumpPath; // OpenTDU (-dump_check_reference)
+static CmdLineArg CmdLineArgDumpCheckReference( "dump_check_reference",
+                                                []( const char *pArg ) {
+                                                    gCheckReferenceDumpPath =
+                                                        pArg;
+                                                } );
+
+struct CheckReferenceDump {
+    static constexpr int32_t kMaxWaitTicks = 1200;
+    static constexpr int32_t kMaxSpawnRetries = 300;
+
+    bool bActive = false;
+    std::string Path;
+    bool bSavedSimuMode = false;
+    int32_t Pass = 0;
+    int32_t FirstCarID = -1;
+    int32_t CarID = -1;
+    std::vector<uint64_t> Packs;
+    size_t PackCursor = 0;
+    CarState *pCarState = nullptr;
+    int32_t WaitTicks = 0;
+    int32_t SpawnRetries = 0;
+    int32_t NumSkipped = 0;
+    Matrix4x4f_t Transform = Matrix4x4f_t::Identity();
+    std::vector<edNetCheck::ReferenceEntry> Entries;
+};
+static CheckReferenceDump gCheckReferenceDump;
+
+static std::vector<uint64_t> GatherCarPackHashcodes( const int32_t carID ) {
+    std::vector<uint64_t> packs = { 0xffffffffffffffffull };
+    const int32_t numPacks = CountCarPacks( carID );
+    for ( int32_t i = 0; i < numPacks; i++ ) {
+        DBEntryCarPack *pCarPack = FindCarPack( carID, i );
+        for ( int32_t slot = 0; pCarPack != nullptr && slot < 3; slot++ ) {
+            DBEntryAftermarketPack *pPack =
+                reinterpret_cast<DBEntryAftermarketPack *>(
+                    pCarPack->Upgrades[slot].PackHashcode );
+            void *pPackID = pPack != nullptr
+                                ? reinterpret_cast<void *>( pPack->PackID )
+                                : nullptr;
+            if ( pPackID == nullptr ||
+                 strcmp( static_cast<const char *>( pPackID ), "None" ) == 0 ) {
+                continue;
+            }
+            const uint64_t hashcode =
+                gpDatabase->getGameDB().Databases[0xc].getHashcodeForPointer(
+                    pPackID );
+            if ( std::find( packs.begin(), packs.end(), hashcode ) ==
+                 packs.end() ) {
+                packs.push_back( hashcode );
+            }
+        }
+    }
+    return packs;
+}
+
+void GSPhysics::startCheckReferenceDump( const char *pPath ) {
+    CheckReferenceDump &dump = gCheckReferenceDump;
+    if ( dump.bActive || gCarTesterState != 0 ) {
+        return;
+    }
+    dump = CheckReferenceDump();
+    dump.FirstCarID = GetNextAvailableCarID( kFirstIteratedCarID );
+    if ( dump.FirstCarID == -1 ) {
+        OTDU_LOG_ERROR( "Check reference: no car available\n" );
+        return;
+    }
+
+    CarState *pLocalCar = gpScenaric->getLocalPlayer().getCarState();
+    if ( pLocalCar != nullptr ) {
+        dump.Transform = pLocalCar->getBody()->WorldMatrix;
+        gpCarState->unloadVehicle( pLocalCar, false, false );
+        gpScenaric->getLocalPlayer().setCarState( nullptr );
+    }
+    gpAI->setPauseTraffic( true );
+    dump.bActive = true;
+    dump.Path = pPath;
+    dump.bSavedSimuMode = gbSimuModeEnabled;
+    gbSimuModeEnabled = false;
+    dump.CarID = dump.FirstCarID;
+    dump.Packs = GatherCarPackHashcodes( dump.CarID );
+    OTDU_LOG_ALWAYS( "Check reference: dumping to '%s'\n", pPath );
+}
+
+void GSPhysics::tickCheckReferenceDump() {
+    CheckReferenceDump &dump = gCheckReferenceDump;
+    if ( !gCheckReferenceDumpPath.empty() && gpScenaric != nullptr &&
+         gpScenaric->getLocalPlayer().getCarState() != nullptr ) {
+        startCheckReferenceDump( gCheckReferenceDumpPath.c_str() );
+        gCheckReferenceDumpPath.clear();
+    }
+    if ( !dump.bActive ) {
+        return;
+    }
+
+    const uint64_t packHashcode = dump.Packs[dump.PackCursor];
+    if ( dump.pCarState == nullptr ) {
+        VehicleSpawnParams params;
+        params.Transform = dump.Transform;
+        params.bSetPosition = true;
+        params.bAddPhysicsPaused = true;
+        params.PhantomMode = 1;
+        dump.pCarState = gpCarState->spawnVehicle(
+            dump.CarID, 0, 0, packHashcode, params, -1, 0, VIT_Player );
+        dump.WaitTicks = 0;
+        if ( dump.pCarState == nullptr &&
+             ++dump.SpawnRetries < CheckReferenceDump::kMaxSpawnRetries ) {
+            return;
+        }
+        dump.SpawnRetries = 0;
+        if ( dump.pCarState == nullptr ) {
+            OTDU_LOG_WARN( "Check reference: car %d pack %016llx: spawn "
+                           "failed\n",
+                           dump.CarID, (unsigned long long)packHashcode );
+            dump.NumSkipped++;
+        } else {
+            return;
+        }
+    } else {
+        PhysicsVehicle *pVehicle = dump.pCarState->getPhysicsVehicle();
+        if ( pVehicle == nullptr || !pVehicle->isActive() ||
+             pVehicle->getEngineCurveCount() == 0 ) {
+            if ( ++dump.WaitTicks < CheckReferenceDump::kMaxWaitTicks ) {
+                return;
+            }
+            OTDU_LOG_WARN( "Check reference: car %d pack %016llx: no physics "
+                           "vehicle, skipped\n",
+                           dump.CarID, (unsigned long long)packHashcode );
+            dump.NumSkipped++;
+        } else {
+            edNetCheck::ReferenceEntry entry;
+            entry.CarID = dump.pCarState->getCarID();
+            entry.PackHashcode =
+                ( packHashcode == 0xffffffffffffffffull ) ? 0ull : packHashcode;
+            entry.Flags = pVehicle->isSimuMode()
+                              ? edNetCheck::ReferenceEntry::kFlagSimuMode
+                              : 0u;
+            for ( int32_t mode = 0; mode < edNetCheck::kNumModes; mode++ ) {
+                entry.Values[mode] =
+                    pVehicle->measureCheckValue( mode, nullptr );
+            }
+            dump.Entries.push_back( entry );
+        }
+        gpCarState->unloadVehicle( dump.pCarState, false, false );
+        dump.pCarState = nullptr;
+    }
+
+    if ( ++dump.PackCursor < dump.Packs.size() ) {
+        return;
+    }
+    dump.PackCursor = 0;
+    dump.CarID = GetNextAvailableCarID( dump.CarID );
+    if ( dump.CarID == dump.FirstCarID || dump.CarID == -1 ) {
+        if ( dump.Pass == 0 ) {
+            dump.Pass = 1;
+            gbSimuModeEnabled = true;
+            dump.CarID = dump.FirstCarID;
+        } else {
+            gbSimuModeEnabled = dump.bSavedSimuMode;
+            gpAI->setPauseTraffic( false );
+            dump.bActive = false;
+            const bool bWritten =
+                edNetCheck::WriteReference( dump.Path.c_str(), dump.Entries );
+            OTDU_LOG_ALWAYS( "Check reference: %zu entries (%d skipped) %s "
+                             "'%s'\n",
+                             dump.Entries.size(), dump.NumSkipped,
+                             bWritten ? "written to" : "FAILED to write",
+                             dump.Path.c_str() );
+            return;
+        }
+    }
+    dump.Packs = GatherCarPackHashcodes( dump.CarID );
+}
+
 void GSPhysics::startCarTester() {
     CarState *pLocalCar = gpScenaric != nullptr
                               ? gpScenaric->getLocalPlayer().getCarState()
@@ -3723,6 +3901,17 @@ void GSPhysics::drawDebug( float ) {
     ImGui::Checkbox( "Hardcore mode", &gbSimuModeEnabled );
 
 #if OTDU_DEVBUILD
+    ImGui::SeparatorText( "Check (anti-cheat) reference" );
+    if ( gCheckReferenceDump.bActive ) {
+        ImGui::Text( "Dumping: pass %d car %d pack %zu/%zu, %zu entries",
+                     gCheckReferenceDump.Pass, gCheckReferenceDump.CarID,
+                     gCheckReferenceDump.PackCursor + 1,
+                     gCheckReferenceDump.Packs.size(),
+                     gCheckReferenceDump.Entries.size() );
+    } else if ( ImGui::Button( "Dump check_reference.bin" ) ) {
+        startCheckReferenceDump( edNetCheck::kFileName );
+    }
+
     ImGui::SeparatorText( "Physics trainer (car tester)" );
     if ( gCarTesterState == 0 ) {
         if ( ImGui::Button( "Start (teleports to the test track)" ) ) {

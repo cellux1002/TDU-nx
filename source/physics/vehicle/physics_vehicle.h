@@ -497,6 +497,9 @@ public:
     float getBrakeCoef() const { return gripBrakeCoef; }
     void setBrakeCoef( const float coef ) { gripBrakeCoef = coef; }
     void rebuildGripCalibration();
+    int32_t getEngineCurveCount() const { return vehicle.Engine.CurveCount; }
+    uint32_t measureCheckValue( const int32_t mode,
+                                uint64_t *pOutPackHashcode );
     float getCx() const { return aeroCx; }
     void setCx( const float cx ) {
         aeroCx = cx;

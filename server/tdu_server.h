@@ -18,6 +18,10 @@ struct ServerConfig {
     // Simulated network conditions on outgoing datagrams (testing only).
     float SimulatedLoss = 0.0f;
     float SimulatedDuplication = 0.0f;
+    // Leaderboard writes are held until the writer passed a Check::
+    // r_check_phys against the reference table (rejected on a mismatch).
+    bool bForcePhysCheck = false;
+    std::string CheckReferencePath = "opentdu_data/check_reference.bin";
 };
 
 class ProxyService;

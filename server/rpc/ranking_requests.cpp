@@ -2,6 +2,7 @@
 #include "ranking_requests.h"
 
 #include "database/database.h"
+#include "rpc/check_requests.h"
 #include "service/action_service.h"
 #include "service/proxy_service.h"
 #include "tdu_server.h"
@@ -42,6 +43,19 @@ namespace {
         }
 
         WriteReply reply;
+        const eCheckVerdict verdict =
+            RequestPhysCheck( server, call, request.CarID );
+        if ( verdict == eCheckVerdict::CV_Pending ) {
+            return false;
+        }
+        if ( verdict == eCheckVerdict::CV_Failed ) {
+            OTDU_LOG_WARN( "r_update_stats_solo rejected by the physics check "
+                           "(session %08X)\n",
+                           call.Session.SessionID );
+            reply.write( call.Reply, edNetRPC::RankingAUpdateStatsSolo() );
+            return true;
+        }
+
         Account account;
         // The session's account is trusted over the payload's user id.
         if ( call.Session.AccountID != 0u &&
@@ -207,6 +221,18 @@ namespace {
                 "r_update_stats_multi refused (session %08X, account "
                 "%u not in the race)\n",
                 call.Session.SessionID, call.Session.AccountID );
+            reply.write( call.Reply, edNetRPC::RankingAUpdateStatsMulti() );
+            return true;
+        }
+
+        const eCheckVerdict verdict = RequestPhysCheck( server, call, -1 );
+        if ( verdict == eCheckVerdict::CV_Pending ) {
+            return false;
+        }
+        if ( verdict == eCheckVerdict::CV_Failed ) {
+            OTDU_LOG_WARN( "r_update_stats_multi rejected by the physics check "
+                           "(session %08X)\n",
+                           call.Session.SessionID );
             reply.write( call.Reply, edNetRPC::RankingAUpdateStatsMulti() );
             return true;
         }
