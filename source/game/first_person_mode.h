@@ -4,6 +4,8 @@
 #include "interior_interactors.h"
 #include "physics/gs_physics.h"
 
+#include <functional>
+
 class CameraFirstPerson;
 class FlashPlayer;
 class FlashSprite;
@@ -27,6 +29,14 @@ void ApplyCarSpecsGauges( FlashPlayer *pPlayer, const char *pPanelPath );
 // First Person Mode for interior game modes (GMLiving/GMGarage/GMGoodies/etc.).
 class FirstPersonMode {
 public:
+    // Returns true if the game mode handled the interactor message (the
+    // message is then not sent to the movie)
+    using MessageHandler = std::function<bool( const FlashMessage message )>;
+
+public:
+    inline void setMessageHandler( MessageHandler handler ) {
+        messageHandler = std::move( handler );
+    }
     inline bool isActive() const { return bActive; }
     inline const Eigen::Vector4f &getHullMin() const { return hullMin; }
     inline const Eigen::Vector4f &getHullMax() const { return hullMax; }
@@ -70,7 +80,13 @@ private:
     bool installCollision( SceneInterior *pScene );
     void hideAvatars( std::vector<EntityAvatar *> &avatars );
     void restoreHiddenAvatars();
+    void rebuildCollision();
     float measureOpenSpace( const Eigen::Vector4f &from );
+    bool validateSpawnCandidate( const Eigen::Vector4f &candidate,
+                                 const char *pName,
+                                 Eigen::Vector4f &outSpawn,
+                                 float &outOpenSpace );
+    bool applyArrivalSpawn( Eigen::Vector3f &viewDirection );
     bool applyPlacedSpawn( Eigen::Vector3f &viewDirection );
     void findHeuristicSpawn( const bool bHasCollision,
                              const bool bHasCameraPosition,
@@ -84,6 +100,7 @@ private:
     PhysicsCharacter *pCharacter;
     CameraGame *pPreviousCamera;
     EntityCinematic *pLoopCinematic;
+    SceneInterior *pActiveScene;
     const void *pCollisionKey;
     RigidBody_t pCollisionBody;
     std::vector<const JPH::Body *> extraCollisionBodies;
@@ -96,6 +113,7 @@ private:
 
     InteriorInteractors interactors;
     FlashMessage triggeredMessage;
+    MessageHandler messageHandler;
 
     MoviePlayer *pPanelMovie;
     std::vector<std::pair<FlashSprite *, bool>> panelClipsVisibility;

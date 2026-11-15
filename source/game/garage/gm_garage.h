@@ -75,6 +75,8 @@ private:
     void updateFirstPersonSpecs();
     void selectFirstPersonCar( const int32_t carIndex );
     void updateFirstPersonStreaming();
+    bool onFirstPersonMessage( const FlashMessage message );
+    void openCarList();
     void swapCars();
 
 private:

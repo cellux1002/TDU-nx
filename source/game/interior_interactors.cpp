@@ -9,6 +9,7 @@
 #include "game/scene_interior.h"
 #include "render/camera/camera_game.h"
 #include "render/gs_render.h"
+#include "render/hierarchy_geometry.h"
 #include "render/text_renderer.h"
 #include "tdu_instance.h"
 
@@ -28,27 +29,32 @@ static constexpr float kLabelMaxDistance = 8.0f;
 static constexpr float kLabelNearPlane = 0.1f;
 static constexpr float kDefaultRadius = 0.5f;
 static constexpr float kSpawnLabelHeight = 1.0f;
+static const Eigen::Vector3f kDefaultVolumeHalfExtents( 0.5f, 1.25f, 0.5f );
 
 static bool gbShowSpawnPoint = false;
+static bool gbShowBlockingVolumes = true;
 
 struct InteractorPreset {
     eGameMode GameMode;
     const char *pMessage;
     const char *pLabel;
+    eGameMode Destination;
 };
 
 // Messages sent by the interior movies menus (see the game modes onMessage)
 static constexpr InteractorPreset kPresets[] = {
-    {GM_Living,  "gofr", "Go driving" },
-    {GM_Living,  "gain", "Garage"     },
-    {GM_Living,  "avin", "Wardrobe"   },
-    {GM_Living,  "liou", "Exit house" },
-    {GM_Garage,  "gofr", "Go driving" },
-    {GM_Garage,  "liin", "Living room"},
-    {GM_Garage,  "gaou", "Exit garage"},
-    {GM_Shop,    "gofr", "Go driving" },
-    {GM_Invalid, "goma", "Map"        },
-    {GM_Invalid, "spwn", "Spawn point"},
+    {GM_Living,  "gofr", "Go driving",      GM_FreeRide},
+    {GM_Living,  "gain", "Garage",          GM_Garage  },
+    {GM_Living,  "avin", "Wardrobe",        GM_Dressing},
+    {GM_Living,  "liou", "Exit house",      GM_Home    },
+    {GM_Garage,  "gofr", "Go driving",      GM_FreeRide},
+    {GM_Garage,  "liin", "Living room",     GM_Living  },
+    {GM_Garage,  "gaou", "Exit garage",     GM_Home    },
+    {GM_Garage,  "otcl", "Car list",        GM_Invalid },
+    {GM_Shop,    "gofr", "Go driving",      GM_FreeRide},
+    {GM_Invalid, "goma", "Map",             GM_Map     },
+    {GM_Invalid, "spwn", "Spawn point",     GM_Invalid },
+    {GM_Invalid, "blck", "Blocking volume", GM_Invalid },
 };
 
 static std::map<std::string, std::vector<InteriorInteractor>> gInteractors;
@@ -85,8 +91,27 @@ static void LoadDatabase() {
         char bank[32];
         char message[8];
         InteriorInteractor entry;
+        entry.HalfExtents = Eigen::Vector3f::Zero();
+        entry.Radius = 0.0f;
         entry.Yaw = 0.0f;
         int32_t labelOffset = 0;
+        if ( sscanf( line.c_str(), "%31s %7s", bank, message ) == 2 &&
+             FlashMessage( message ) == InteriorInteractor::kBlockingVolume ) {
+            if ( sscanf( line.c_str(), "%31s %7s %f %f %f %f %f %f %f", bank,
+                         message, &entry.LocalPosition.x(),
+                         &entry.LocalPosition.y(), &entry.LocalPosition.z(),
+                         &entry.HalfExtents.x(), &entry.HalfExtents.y(),
+                         &entry.HalfExtents.z(), &entry.Yaw ) < 9 ) {
+                OTDU_LOG_WARN( "%s: malformed line '%s'\n", kDatabasePath,
+                               line.c_str() );
+                continue;
+            }
+            entry.Message = InteriorInteractor::kBlockingVolume;
+            gInteractors[bank].push_back( entry );
+            numEntries++;
+            continue;
+        }
+
         const int32_t numFields = sscanf(
             line.c_str(), "%31s %7s %f %f %f %f %f %n", bank, message,
             &entry.LocalPosition.x(), &entry.LocalPosition.y(),
@@ -117,10 +142,22 @@ static void LoadDatabase() {
 
 static std::string SerializeDatabase() {
     std::string content =
-        "# bank message localX localY localZ radius yaw label\n";
+        "# bank message localX localY localZ radius yaw label\n"
+        "# bank blck localX localY localZ halfX halfY halfZ yaw\n";
     char line[256];
     for ( const auto &bank : gInteractors ) {
         for ( const InteriorInteractor &entry : bank.second ) {
+            if ( entry.isBlockingVolume() ) {
+                snprintf( line, sizeof( line ),
+                          "%s blck %.3f %.3f %.3f %.3f %.3f %.3f %.1f\n",
+                          bank.first.c_str(), entry.LocalPosition.x(),
+                          entry.LocalPosition.y(), entry.LocalPosition.z(),
+                          entry.HalfExtents.x(), entry.HalfExtents.y(),
+                          entry.HalfExtents.z(), entry.Yaw );
+                content += line;
+                continue;
+            }
+
             snprintf( line, sizeof( line ),
                       "%s %s %.3f %.3f %.3f %.2f %.1f %s\n", bank.first.c_str(),
                       MessageToString( entry.Message ).c_str(),
@@ -133,21 +170,26 @@ static std::string SerializeDatabase() {
     return content;
 }
 
-static const char *GetPresetLabel( const FlashMessage message ) {
+static const InteractorPreset *FindPreset( const FlashMessage message ) {
     const eGameMode activeGM = ( gpTestDriveInstance != nullptr )
                                    ? gpTestDriveInstance->getActiveGameMode()
                                    : GM_Invalid;
-    const char *pFallback = nullptr;
+    const InteractorPreset *pFallback = nullptr;
     for ( const InteractorPreset &preset : kPresets ) {
         if ( FlashMessage( preset.pMessage ) != message ) {
             continue;
         }
         if ( preset.GameMode == activeGM ) {
-            return preset.pLabel;
+            return &preset;
         }
-        pFallback = preset.pLabel;
+        pFallback = &preset;
     }
     return pFallback;
+}
+
+static const char *GetPresetLabel( const FlashMessage message ) {
+    const InteractorPreset *pPreset = FindPreset( message );
+    return ( pPreset != nullptr ) ? pPreset->pLabel : nullptr;
 }
 
 static const char *GetDisplayLabel( const InteriorInteractor &entry ) {
@@ -253,7 +295,7 @@ void InteriorInteractors::updateHovered( const Eigen::Vector3f &eyePosition,
     float nearestDistance = std::numeric_limits<float>::max();
     for ( size_t i = 0; i < pEntries->size(); i++ ) {
         const InteriorInteractor &entry = ( *pEntries )[i];
-        if ( entry.isSpawnPoint() ) {
+        if ( !entry.isHotspot() ) {
             continue;
         }
 
@@ -310,6 +352,80 @@ bool InteriorInteractors::getSpawnPoint(
     return false;
 }
 
+bool InteriorInteractors::getHotspotLeadingTo(
+    const eGameMode gameMode, Eigen::Vector3f &outPosition ) const {
+    std::vector<InteriorInteractor> *pEntries = getEntries();
+    if ( pEntries == nullptr || gameMode == GM_Invalid ) {
+        return false;
+    }
+
+    for ( const InteriorInteractor &entry : *pEntries ) {
+        if ( !entry.isHotspot() ) {
+            continue;
+        }
+
+        const InteractorPreset *pPreset = FindPreset( entry.Message );
+        if ( pPreset != nullptr && pPreset->Destination == gameMode ) {
+            outPosition = toWorld( entry.LocalPosition );
+            return true;
+        }
+    }
+    return false;
+}
+
+void InteriorInteractors::getBlockingVolumeCorners(
+    const InteriorInteractor &entry,
+    Eigen::Vector3f ( &outCorners )[8] ) const {
+    const float yaw = entry.Yaw * kDegToRad;
+    const float cosYaw = cosf( yaw );
+    const float sinYaw = sinf( yaw );
+    for ( int32_t i = 0; i < 8; i++ ) {
+        const float x =
+            ( ( i & 1 ) != 0 ) ? entry.HalfExtents.x() : -entry.HalfExtents.x();
+        const float y =
+            ( ( i & 2 ) != 0 ) ? entry.HalfExtents.y() : -entry.HalfExtents.y();
+        const float z =
+            ( ( i & 4 ) != 0 ) ? entry.HalfExtents.z() : -entry.HalfExtents.z();
+        const Eigen::Vector3f localCorner(
+            x * cosYaw + z * sinYaw, y, z * cosYaw - x * sinYaw );
+        outCorners[i] = toWorld( entry.LocalPosition + localCorner );
+    }
+}
+
+void InteriorInteractors::appendBlockingVolumes(
+    HierarchyTriangleSoup &soup ) const {
+    // Corner bits: 1 = +X, 2 = +Y, 4 = +Z
+    static constexpr uint32_t kBoxIndices[36] = {
+        0, 2, 3, 0, 3, 1, // -Z
+        4, 5, 7, 4, 7, 6, // +Z
+        0, 4, 6, 0, 6, 2, // -X
+        1, 3, 7, 1, 7, 5, // +X
+        0, 1, 5, 0, 5, 4, // -Y
+        2, 6, 7, 2, 7, 3, // +Y
+    };
+
+    std::vector<InteriorInteractor> *pEntries = getEntries();
+    if ( pEntries == nullptr ) {
+        return;
+    }
+
+    for ( const InteriorInteractor &entry : *pEntries ) {
+        if ( !entry.isBlockingVolume() ) {
+            continue;
+        }
+
+        Eigen::Vector3f corners[8];
+        getBlockingVolumeCorners( entry, corners );
+
+        const uint32_t baseIndex = (uint32_t)soup.Vertices.size();
+        soup.Vertices.insert( soup.Vertices.end(), std::begin( corners ),
+                              std::end( corners ) );
+        for ( const uint32_t index : kBoxIndices ) {
+            soup.Indices.push_back( baseIndex + index );
+        }
+    }
+}
+
 void InteriorInteractors::drawLabels( CameraGame *pCamera ) {
     std::vector<InteriorInteractor> *pEntries = getEntries();
     if ( pEntries == nullptr || pCamera == nullptr || gpRender == nullptr ) {
@@ -339,7 +455,8 @@ void InteriorInteractors::drawLabels( CameraGame *pCamera ) {
 
     for ( size_t i = 0; i < pEntries->size(); i++ ) {
         const InteriorInteractor &entry = ( *pEntries )[i];
-        if ( entry.isSpawnPoint() && !gbShowSpawnPoint ) {
+        if ( entry.isBlockingVolume() ||
+             ( entry.isSpawnPoint() && !gbShowSpawnPoint ) ) {
             continue;
         }
 
@@ -375,18 +492,106 @@ void InteriorInteractors::drawLabels( CameraGame *pCamera ) {
 }
 
 #ifdef OTDU_USE_IMGUI
-bool InteriorInteractors::drawEditor( const Eigen::Vector3f &eyePosition,
-                                      const Eigen::Vector3f &viewDirection,
+void InteriorInteractors::drawBlockingVolumes( CameraGame *pCamera ) const {
+    static constexpr int32_t kEdges[12][2] = {
+        {0, 1},
+        {2, 3},
+        {4, 5},
+        {6, 7},
+        {0, 2},
+        {1, 3},
+        {4, 6},
+        {5, 7},
+        {0, 4},
+        {1, 5},
+        {2, 6},
+        {3, 7}
+    };
+
+    std::vector<InteriorInteractor> *pEntries = getEntries();
+    if ( pEntries == nullptr || pCamera == nullptr ) {
+        return;
+    }
+
+    const Eigen::Vector3f eyePosition = pCamera->getWorldPosition();
+    const Eigen::Vector3f viewDirection = pCamera->getTarget() - eyePosition;
+    if ( viewDirection.squaredNorm() < 1.0e-6f ) {
+        return;
+    }
+
+    const Eigen::Vector3f forward = viewDirection.normalized();
+    const Eigen::Vector3f right =
+        forward.cross( Eigen::Vector3f::UnitY() ).normalized();
+    const Eigen::Vector3f up = right.cross( forward );
+    const float tanHalfFov = pCamera->getTanHalfFov();
+    const float aspectRatio = pCamera->getAspectRatio();
+    const ImVec2 displaySize = ImGui::GetIO().DisplaySize;
+    ImDrawList *pDrawList = ImGui::GetBackgroundDrawList();
+
+    for ( size_t i = 0; i < pEntries->size(); i++ ) {
+        const InteriorInteractor &entry = ( *pEntries )[i];
+        if ( !entry.isBlockingVolume() ) {
+            continue;
+        }
+
+        Eigen::Vector3f corners[8];
+        getBlockingVolumeCorners( entry, corners );
+
+        const ImU32 color = IM_COL32( 255, 64, 64, 255 );
+        for ( const int32_t( &edge )[2] : kEdges ) {
+            Eigen::Vector3f start = corners[edge[0]] - eyePosition;
+            Eigen::Vector3f end = corners[edge[1]] - eyePosition;
+            float startDepth = start.dot( forward );
+            float endDepth = end.dot( forward );
+            if ( startDepth < kLabelNearPlane && endDepth < kLabelNearPlane ) {
+                continue;
+            }
+
+            // Clip against the near plane
+            if ( startDepth < kLabelNearPlane || endDepth < kLabelNearPlane ) {
+                const float t =
+                    ( kLabelNearPlane - startDepth ) / ( endDepth - startDepth );
+                const Eigen::Vector3f clipped = start + ( end - start ) * t;
+                if ( startDepth < kLabelNearPlane ) {
+                    start = clipped;
+                    startDepth = kLabelNearPlane;
+                } else {
+                    end = clipped;
+                    endDepth = kLabelNearPlane;
+                }
+            }
+
+            auto project = [&]( const Eigen::Vector3f &point,
+                                const float depth ) {
+                const float ndcX =
+                    point.dot( right ) / ( depth * tanHalfFov * aspectRatio );
+                const float ndcY = point.dot( up ) / ( depth * tanHalfFov );
+                return ImVec2( ( ndcX * 0.5f + 0.5f ) * displaySize.x,
+                               ( 0.5f - ndcY * 0.5f ) * displaySize.y );
+            };
+            pDrawList->AddLine( project( start, startDepth ),
+                                project( end, endDepth ), color, 2.0f );
+        }
+    }
+}
+
+bool InteriorInteractors::drawEditor( CameraGame *pCamera,
                                       const Eigen::Vector3f &feetPosition,
-                                      FlashMessage &outTestMessage ) {
+                                      FlashMessage &outTestMessage,
+                                      bool &bOutVolumesChanged ) {
     static float sPlacementDistance = 1.5f;
     static std::string sStatus;
 
+    bOutVolumesChanged = false;
+
     ImGui::SeparatorText( "Interactors" );
-    if ( !isBound() ) {
+    if ( !isBound() || pCamera == nullptr ) {
         ImGui::TextDisabled( "Enter walk mode to edit the interactors." );
         return false;
     }
+
+    const Eigen::Vector3f eyePosition = pCamera->getWorldPosition();
+    const Eigen::Vector3f viewDirection = pCamera->getTarget() - eyePosition;
 
     ImGui::Text( "Bank '%s'", bankName.c_str() );
     ImGui::SliderFloat( "Placement distance", &sPlacementDistance, 0.0f, 5.0f,
@@ -400,6 +605,11 @@ bool InteriorInteractors::drawEditor( const Eigen::Vector3f &eyePosition,
     const float viewYaw = worldDirectionToYaw( direction );
 
     ImGui::Checkbox( "Show spawn point", &gbShowSpawnPoint );
+    ImGui::SameLine();
+    ImGui::Checkbox( "Show blocking volumes", &gbShowBlockingVolumes );
+    if ( gbShowBlockingVolumes ) {
+        drawBlockingVolumes( pCamera );
+    }
 
     const eGameMode activeGM = gpTestDriveInstance->getActiveGameMode();
     for ( const InteractorPreset &preset : kPresets ) {
@@ -413,6 +623,7 @@ bool InteriorInteractors::drawEditor( const Eigen::Vector3f &eyePosition,
         if ( ImGui::Button( buttonLabel ) ) {
             InteriorInteractor entry;
             entry.Message = FlashMessage( preset.pMessage );
+            entry.HalfExtents = Eigen::Vector3f::Zero();
             entry.Radius = kDefaultRadius;
             entry.Yaw = 0.0f;
 
@@ -427,6 +638,12 @@ bool InteriorInteractors::drawEditor( const Eigen::Vector3f &eyePosition,
                     entries.end() );
                 entry.LocalPosition = toLocal( feetPosition );
                 entry.Yaw = viewYaw;
+            } else if ( entry.isBlockingVolume() ) {
+                entry.LocalPosition = toLocal( aimPosition );
+                entry.HalfExtents = kDefaultVolumeHalfExtents;
+                entry.Radius = 0.0f;
+                entry.Yaw = viewYaw;
+                bOutVolumesChanged = true;
             } else {
                 entry.LocalPosition = toLocal( aimPosition );
             }
@@ -439,6 +656,7 @@ bool InteriorInteractors::drawEditor( const Eigen::Vector3f &eyePosition,
         InteriorInteractor entry;
         entry.Message = FlashMessage( "????" );
         entry.LocalPosition = toLocal( aimPosition );
+        entry.HalfExtents = Eigen::Vector3f::Zero();
         entry.Radius = kDefaultRadius;
         entry.Yaw = 0.0f;
         entry.Label = "Custom";
@@ -469,35 +687,53 @@ bool InteriorInteractors::drawEditor( const Eigen::Vector3f &eyePosition,
             }
 
             ImGui::TableNextColumn();
-            char message[5];
-            memcpy( message, entry.Message.pAsChar, 4 );
-            message[4] = '\0';
-            ImGui::SetNextItemWidth( -FLT_MIN );
-            if ( ImGui::InputText( "##message", message, sizeof( message ) ) ) {
-                entry.Message = StringToMessage( message );
+            if ( entry.isBlockingVolume() ) {
+                ImGui::TextUnformatted( "blck" );
+            } else {
+                char message[5];
+                memcpy( message, entry.Message.pAsChar, 4 );
+                message[4] = '\0';
+                ImGui::SetNextItemWidth( -FLT_MIN );
+                if ( ImGui::InputText( "##message", message,
+                                       sizeof( message ) ) ) {
+                    entry.Message = StringToMessage( message );
+                }
             }
 
             ImGui::TableNextColumn();
-            char label[128];
-            snprintf( label, sizeof( label ), "%s", entry.Label.c_str() );
-            ImGui::SetNextItemWidth( -FLT_MIN );
-            const char *pHint = GetPresetLabel( entry.Message );
-            if ( ImGui::InputTextWithHint( "##label",
-                                           ( pHint != nullptr ) ? pHint : "",
-                                           label, sizeof( label ) ) ) {
-                entry.Label = label;
+            if ( entry.isBlockingVolume() ) {
+                // Half extents in place of the label
+                ImGui::SetNextItemWidth( -FLT_MIN );
+                ImGui::DragFloat3( "##extents", entry.HalfExtents.data(), 0.01f,
+                                   0.01f, 50.0f, "%.2f m" );
+                bOutVolumesChanged |= ImGui::IsItemDeactivatedAfterEdit();
+            } else {
+                char label[128];
+                snprintf( label, sizeof( label ), "%s", entry.Label.c_str() );
+                ImGui::SetNextItemWidth( -FLT_MIN );
+                const char *pHint = GetPresetLabel( entry.Message );
+                if ( ImGui::InputTextWithHint(
+                         "##label", ( pHint != nullptr ) ? pHint : "", label,
+                         sizeof( label ) ) ) {
+                    entry.Label = label;
+                }
             }
 
             ImGui::TableNextColumn();
             ImGui::SetNextItemWidth( -FLT_MIN );
             ImGui::DragFloat3( "##position", entry.LocalPosition.data(), 0.01f,
                                0.0f, 0.0f, "%.3f" );
+            // Collision is rebuilt once the drag is released
+            bOutVolumesChanged |= ImGui::IsItemDeactivatedAfterEdit() &&
+                                  entry.isBlockingVolume();
 
             ImGui::TableNextColumn();
             ImGui::SetNextItemWidth( -FLT_MIN );
-            if ( entry.isSpawnPoint() ) {
+            if ( entry.isSpawnPoint() || entry.isBlockingVolume() ) {
                 ImGui::DragFloat( "##yaw", &entry.Yaw, 0.5f, -180.0f, 180.0f,
                                   "%.1f deg" );
+                bOutVolumesChanged |= ImGui::IsItemDeactivatedAfterEdit() &&
+                                      entry.isBlockingVolume();
             } else {
                 ImGui::DragFloat( "##radius", &entry.Radius, 0.01f, 0.05f, 5.0f,
                                   "%.2f m" );
@@ -508,6 +744,11 @@ bool InteriorInteractors::drawEditor( const Eigen::Vector3f &eyePosition,
                 if ( ImGui::SmallButton( "Move here" ) ) {
                     entry.LocalPosition = toLocal( feetPosition );
                     entry.Yaw = viewYaw;
+                }
+            } else if ( entry.isBlockingVolume() ) {
+                if ( ImGui::SmallButton( "Move to aim" ) ) {
+                    entry.LocalPosition = toLocal( aimPosition );
+                    bOutVolumesChanged = true;
                 }
             } else {
                 if ( ImGui::SmallButton( "Move to aim" ) ) {
@@ -528,6 +769,8 @@ bool InteriorInteractors::drawEditor( const Eigen::Vector3f &eyePosition,
         ImGui::EndTable();
 
         if ( entryToRemove != -1 ) {
+            bOutVolumesChanged |=
+                ( *pEntries )[entryToRemove].isBlockingVolume();
             pEntries->erase( pEntries->begin() + entryToRemove );
             hovered = -1;
         }
@@ -545,6 +788,7 @@ bool InteriorInteractors::drawEditor( const Eigen::Vector3f &eyePosition,
     if ( ImGui::Button( "Reload" ) ) {
         LoadDatabase();
         hovered = -1;
+        bOutVolumesChanged = true;
         sStatus = std::string( "Reloaded " ) + kDatabasePath;
     }
     ImGui::SameLine();
