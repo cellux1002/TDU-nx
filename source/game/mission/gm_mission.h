@@ -2,6 +2,8 @@
 
 #include "game/gm_world.h"
 
+#include "core/popup_callback.h"
+
 #include "ai/ai_race.h"
 #include "core/random/bcpl.h"
 #include "game/mission/mission_extra_challenge.h"
@@ -80,13 +82,26 @@ private:
     bool isInstantChallengeBotSlot( const int32_t index ) const;
 };
 
-class GMMission : public GameModeWorld, public AiRaceDescriptor {
+class GMMission : public GameModeWorld,
+                  public AiRaceDescriptor,
+                  public PopupCallback {
 public:
+    static constexpr int32_t kPopupSessionError = 1;
+    static constexpr int32_t kPopupLastPlayer = 2;
+
+    // +0x103230 popup callback (vtable 0xf37224): session error (user data 1)
+    // and last player left (user data 2) prompts
+    void onClose( ePopupAnswer answer, void *pData, int32_t userData ) override;
+
     inline const Matrix4x4f_t &getSpawnFrame() const { return spawnFrame; }
     inline bool getSavedFreeRideBool3() const { return bSavedFreeRideBool3; }
     inline MissionInfo &getMissionInfo() { return missionInfo; }
     inline GameSession *getGameSession() const { return pGameSession; }
     inline void setRankingShown( const bool bShown ) { bRankingShown = bShown; }
+    inline void setSessionLossIgnored( const bool bValue ) {
+        bSessionLossIgnored = bValue;
+    }
+    inline bool isSessionLossIgnored() const { return bSessionLossIgnored; }
 
 public:
     GMMission();
@@ -122,6 +137,8 @@ private:
     bool isSoloEvent();
     void quitMission();
     void exitMission();
+    void pauseOnlineRace();
+    void resumeOnlineRace();
     bool attachOffroadWarningSample();
     void startRestartFade();
 
@@ -147,6 +164,7 @@ private:
     bool bQuitRequested;
     bool bLastPlayerPromptShown;
     bool bRankingShown;
+    bool bSessionLossIgnored; // +0x107081
     bool field_0x107098;
     bool bRelockChallengeRoads;
     MissionExtraChallenge extraChallenge;

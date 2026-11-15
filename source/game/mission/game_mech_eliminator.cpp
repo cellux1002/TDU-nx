@@ -328,7 +328,7 @@ int32_t GameMechEliminator::fillResults( FlashPlayer *pPlayer ) {
             const char *pNetworkName = gpDatabase->getStringByHashcode(
                 0, kNetworkPlayerNameHashcode );
             strcat( timeList,
-                    ( pParticipant->isRemote() && pNetworkName != nullptr )
+                    ( pParticipant->isInLobby() && pNetworkName != nullptr )
                         ? pNetworkName
                         : "--" );
         }

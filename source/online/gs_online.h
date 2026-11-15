@@ -13,6 +13,14 @@ namespace TestDrive {
 
 class Driver;
 class edStore;
+class MngLobby;
+
+// gGSOnline+0x20: lobby session client (challenge session create / browse /
+// join through the session listing).
+struct LobbySessionClient {
+    bool bJoined = false;       // +0x08
+    MngLobby *pLobby = nullptr; // +0x638
+};
 
 // Database/Leaderboards.ini row
 struct LeaderboardChallenge {
@@ -92,6 +100,10 @@ public:
     }
     inline void setNatType( const int32_t type ) { natType = type; }
     inline int32_t getNatType() const { return natType; }
+    inline bool isRankedSession() const { return bRankedSession; }
+    inline LobbySessionClient &getLobbySessionClient() {
+        return lobbySessionClient;
+    }
     inline const char *getCorrectionDistribution() const {
         return pCorrectionDistribution;
     }
@@ -156,6 +168,7 @@ public:
 private:
     edNetProxyHostInterfaceTDU proxyHostInterface;
     OnlineServices services;
+    LobbySessionClient lobbySessionClient; // +0x20
 
     char pServerAddress[40];          // +0x660
     uint16_t serverPort;              // +0x688
@@ -165,6 +178,7 @@ private:
     char pLogin[20];                  // +0x70e
     char pPassword[20];               // +0x722
     eLoginState loginState;           // +0x73c
+    bool bRankedSession;              // +0x29
     bool bMatchmakingEnabled;         // +0x740
     bool bOnlineEnabled;              // +0x741
     char pLobbyAddress[30];           // +0x742

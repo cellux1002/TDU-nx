@@ -2,6 +2,15 @@
 
 #include "online/net/ed_net_action.h"
 
+// edNetGamespyManager +0xa10: the hosted / joined challenge session description
+// (the lobby settings the GameSpy keys carry)
+struct edNetSessionTDU {
+    int32_t Collisions = 0;  // +0x2b8 "Lcol"
+    int32_t DrivingAids = 0; // +0x2c0 "LDrA"
+    bool bOffroad = false;   // +0x2c4 "Lofr"
+    bool bSetting0x2c5 = false;
+};
+
 class edNetGamespyManager {
 public:
     enum eState : int32_t {
@@ -70,6 +79,7 @@ public:
     inline eError getLastError() const { return lastError; }
     inline eGPState getGPState() const { return gpState; }
     inline uint32_t getProfileID() const { return profileID; }
+    inline edNetSessionTDU &getSessionDesc() { return sessionDesc; }
 
 public:
     edNetGamespyManager();
@@ -109,6 +119,8 @@ private:
     char password[32]; // config +0xd0
     char email[52];    // config +0xf0
     char cdKey[66];    // config +0x13a
+
+    edNetSessionTDU sessionDesc; // +0xa10
 
 private:
     bool startConnect();

@@ -89,6 +89,12 @@ public:
     void terminate() override;
 
     void setSpot( const SpotMap *pNewSpot, FlashPlayer *pPlayer );
+    inline const SpotMap *getSpot() const { return pSpot; }
+    // As the "chch" message (kMsgChooseChallenge) does
+    inline void chooseSpot( const SpotMap *pChosen ) {
+        pSelectedSpot = pChosen;
+        pSpot = pChosen;
+    }
     bool onFlashMessage( const FlashMessage *pMessage );
 
 private:

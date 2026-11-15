@@ -62,6 +62,9 @@ public:
     void activate();
     void preActivateJoinGameID( const uint32_t gameID );
     void deactivate();
+#ifdef OTDU_DEVBUILD
+    void suspendKeepingSession();
+#endif
     void reset();
     void setFreeRideState( const eFreeRideState state );
     void refresh();

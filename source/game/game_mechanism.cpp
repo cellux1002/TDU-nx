@@ -44,7 +44,13 @@
 #include "game/vehicle/car_desc.h"
 #include "game/vehicle/car_state.h"
 #include "game/vehicle/gs_car_state.h"
+#include "online/game_session_online.h"
+#include "flash/modal_message_box.h"
+#include "online/gs_online.h"
+#include "online/ed_net_gamespy_manager.h"
+#include "online/net/ed_net_rpc.h"
 #include "online/p2p_game_service.h"
+#include "online/net/ed_net_config.h"
 #include "physics/gs_physics.h"
 #include "physics/replay.h"
 #include "physics/vehicle/physics_vehicle.h"
@@ -641,7 +647,14 @@ void GameMechanism::setGameSession( GameSession *pSession ) {
 
 static constexpr uint32_t kSoloSpotType = 0xc0c0;
 static constexpr uint32_t kClubSpotType = 0xc0c2;
+static constexpr uint32_t kMultiSpotType = 0xc0c1;
+static constexpr uint32_t kBackToLobbyDelayMs = 10000u;
+static constexpr float kStreamFadeDuration = 0.5f; // FLOAT_00f41674
 
+static constexpr int32_t kRaceMessageBackToLobby = 10;
+static constexpr int32_t kEndReasonRaceOver = 2;
+static constexpr float kPenaltyScoreScale = 0.1f; // FLOAT_00f41668
+static constexpr float kFinalScoreScale = 100.0f; // DAT_00f41708
 static constexpr int32_t kSessionEventWaitingOnline = 0x99;
 static constexpr int32_t kSessionEventWaitingHUD = 0x9a;
 static constexpr int32_t kSessionEventInstall = 0x9b;
@@ -671,6 +684,7 @@ static float gStartCameraForward = 40.0f;     // DAT_00fab974
 
 static constexpr uint64_t kQuitHostHashcode = 0x364c582;
 static constexpr uint64_t kWaitingForPlayersHashcode = 0x36c66a2;
+static constexpr uint64_t kWaitingOnlinePlayersHashcode = 0x3435ad2;
 static constexpr uint64_t kPauseQuitEditorHashcode = 0x3ab89bf;
 static constexpr uint64_t kPauseQuitHashcode = 0x39c477f;
 static constexpr uint64_t kShoppingGirlNameHashcode = 0x3725a12;
@@ -679,15 +693,6 @@ static constexpr uint64_t kHitchHikerNameHashcode = 0x3819c52;
 static constexpr uint64_t kTransporterNameHashcode = 0x3a020d2;
 static constexpr uint64_t kExtraChallengeFailedHashcode = 0x38fcd22;
 static constexpr uint64_t kExtraChallengeSucceededHashcode = 0x394d632;
-
-struct RacePlayerFinishedMessage : public AiRaceMessage {
-    float Score = 0.0f;
-    float PenaltyRatio = 0.0f;
-    int32_t PlayerLevel = 0;
-    float TimeOutDuration = 0.0f;
-    float CountdownDelay = 0.0f;
-    int32_t EndReason = 0;
-};
 
 static Eigen::Vector4f GetWorldShift() {
     if ( gpWorldStreaming != nullptr && gpWorldStreaming->isEnabled() ) {
@@ -710,6 +715,138 @@ static void DiscoverLocalCarRoad() {
 
 static FlashPlayer *GetHudPlayer() {
     return ( gpMngHud != nullptr ) ? gpMngHud->getHudPlayer() : nullptr;
+}
+
+static bool SendSessionSettings( const int32_t playerIndex ) {
+    // FUN_00733050
+    static constexpr uint32_t kUpdateSessionBufferSize = 0x80;
+
+    const int32_t spotIndex = gpScenaric->getCurrentSpotIndex();
+    if ( spotIndex == -1 ) {
+        return false;
+    }
+
+    const edNetSessionTDU &sessionDesc =
+        gpEdNetGamespyManager->getSessionDesc();
+    uint8_t buffer[kUpdateSessionBufferSize];
+    edStore message;
+    message.bindExternalBuffer( buffer, sizeof( buffer ) );
+    message.updateCRC( edNetRPC::EUpdateSession() );
+    message.writeInteger( spotIndex );
+    message.writeInteger( sessionDesc.bOffroad ? 1 : 0 );
+    message.writeInteger( sessionDesc.bSetting0x2c5 ? 1 : 0 );
+    message.writeInteger( sessionDesc.Collisions );
+    message.writeInteger( sessionDesc.DrivingAids );
+    if ( playerIndex != -1 ) {
+        return gpCP2PGameService->sendActionToPlayer( playerIndex, message );
+    }
+    return gpCP2PGameService->sendActionToOthers( message ) > 0;
+}
+
+void GameMechanism::onIncomingPlayer( const int32_t playerIndex ) {
+    // FUN_00733d80
+    GameParticipant *pParticipant = pGameSession->getParticipant( playerIndex );
+    OTDU_LOG_DEBUG( "CGameMech::OnIncomingPlayer()\n" );
+    if ( pParticipant != nullptr ) {
+        GameParticipant::SessionParams &params =
+            pParticipant->getSessionParams();
+        const int32_t state = params.State;
+        params = GameParticipant::SessionParams();
+        params.State = state;
+
+        P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
+        if ( pGameSession->isOnline() && pLocal != nullptr &&
+             pLocal->isMaster() ) {
+            SendSessionSettings( playerIndex );
+        }
+    }
+    if ( gpMngGPS != nullptr ) {
+        gpMngGPS->onPlayerJoined( gpCP2PGameService->getSessionPlayerCount(),
+                                  playerIndex );
+    }
+}
+
+void GameMechanism::onLeavingPlayerBegin( const int32_t playerIndex ) {
+    // FUN_00732880
+    OTDU_LOG_DEBUG( "CGameMech::OnLeavingPlayerBegin()\n" );
+    if ( pComponents[CS_InstantChallenge] != nullptr ) {
+        for ( int32_t i = 0; i < kNumICEChallengers; i++ ) {
+            ICEChallenger &challenger = gpScenaric->getICEChallengers()[i];
+            if ( challenger.ID == uint32_t( playerIndex ) ) {
+                challenger.bRefusedICE = true;
+                break;
+            }
+        }
+    }
+    if ( gpMngGPS != nullptr && gpCP2PGameService->getGameState() != -1 ) {
+        gpMngGPS->onPlayerLeft( gpCP2PGameService->getSessionPlayerCount(),
+                                playerIndex );
+    }
+}
+
+void GameMechanism::onLeavingPlayerEnd( const int32_t /*playerIndex*/ ) {
+    // FUN_00731190
+}
+
+void GameMechanism::onRaceMessage( const int32_t senderIndex,
+                                   const AiRaceMessage &message ) {
+    // FUN_00731a90
+    if ( getCurrentState() == MS_SessionError ) {
+        return;
+    }
+    if ( message.Type == kRaceMessageBackToLobby ) {
+        disconnectTick = uint32_t( CP2PGameService::GetTimeMs() );
+        FlashPlayer *pHud = GetHudPlayer();
+        if ( pHud != nullptr ) {
+            pHud->showFrame( "back_lobby", "waiting_pop", true );
+        }
+        return;
+    }
+    if ( message.Type == kRaceMessagePlayerFinished ) {
+        const RacePlayerFinishedMessage &finished =
+            static_cast<const RacePlayerFinishedMessage &>( message );
+        pGameSession->getParticipant( senderIndex )
+            ->setState( GameParticipant::PS_Finished );
+        float score = finished.Score;
+        if ( mechType == MT_Race ) {
+            score += finished.PenaltyRatio * kPenaltyScoreScale * finished.Score;
+        }
+        GameParticipant::SessionParams &params =
+            pGameSession->getParticipant( senderIndex )->getSessionParams();
+        params.FinalScore = uint32_t( score * kFinalScoreScale );
+        params.Penalty = finished.PenaltyRatio;
+        params.Level = uint32_t( finished.PlayerLevel );
+
+        if ( pGameSession->getLocalParticipant()->getState() !=
+                 GameParticipant::PS_Finished &&
+             finished.EndReason == kEndReasonRaceOver &&
+             firstFinisherIndex < 0 ) {
+            firstFinisherIndex = finished.ID;
+            countdownDelay = finished.CountdownDelay;
+            timeOutDuration = finished.TimeOutDuration;
+            firstFinishTime = finished.Score;
+        }
+    }
+    for ( GameMechComponent *pComponent : pComponents ) {
+        if ( pComponent != nullptr ) {
+            pComponent->onSessionRaceMessage(
+                senderIndex, static_cast<const RaceSessionMessage *>( &message ) );
+        }
+    }
+}
+
+void GameMechanism::onChatMessage( const int32_t senderIndex,
+                                   const char *pMessage ) {
+    // FUN_007314f0
+    GameParticipant *pParticipant = pGameSession->getParticipant( senderIndex );
+    OTDU_LOG_DEBUG( "%s said %s.\n", pParticipant->getName(), pMessage );
+}
+
+void GameMechanism::onSessionLost() {
+    // FUN_00731550
+    if ( getCurrentState() != MS_SessionError ) {
+        stateChange( MS_SessionError );
+    }
 }
 
 static void ShowLocalPlayerCar( const bool bShow ) {
@@ -872,11 +1009,15 @@ void GameMechanism::placeParticipantsOnGrid( const bool bPausePhysics ) {
             continue;
         }
 
+        gpCP2PGameService->resetCorrection( i );
+
         Matrix4x4f_t gridFrame;
         GMMission *pMission = static_cast<GMMission *>( pOwner );
         if ( pGameSession->isOnline() ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_00854720, instant
-                                     // challenge reversed grid)
+            if ( gpScenaric->isInstantChallenge() ) {
+                OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (IC reversed grid when
+                                         // P2P +0x30bd8 > 1)
+            }
             gridFrame = pMission->computeGridMatrix( onlineGridIndex, 8 );
         } else {
             gridFrame = pMission->computeGridMatrix(
@@ -1357,7 +1498,7 @@ int32_t GameMechanism::sortParticipantsByScore( const bool bHighestFirst ) {
     for ( int32_t i = 0; i < pGameSession->getCapacity(); i++ ) {
         GameParticipant *pParticipant = pGameSession->getParticipant( i );
         if ( pParticipant == nullptr || !pParticipant->isActive() ||
-             pParticipant->isRemote() ) {
+             pParticipant->isInLobby() ) {
             continue;
         }
 
@@ -1746,7 +1887,7 @@ void GameMechanism::showResults() {
             if ( mechType != MT_ExtraChallenge &&
                  !gpScenaric->isInstantChallenge() && !bUnknown75C &&
                  !gpScenaric->isTrainingLevel() && pLocal != nullptr &&
-                 !pLocal->isRemote() && !bCustomRace ) {
+                 !pLocal->isInLobby() && !bCustomRace ) {
                 OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (DAT_011e28d9 ranked
                                          // session flag)
                 gpPlayerData->getLoadedSave()
@@ -2036,9 +2177,7 @@ bool GameMechanism::stateProcess( const int32_t state,
     case MS_LoadingMap:
         return processLoadingMap( process );
     case MS_WaitingOnlinePlayers:
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (0x73638c: "/waiting" clip,
-                                 // session event 0x99, ready flag polling)
-        return false;
+        return processWaitingOnlinePlayers( process );
     case MS_WaitingStart:
         return processWaitingStart( process );
     case MS_Running:
@@ -2054,9 +2193,49 @@ bool GameMechanism::stateProcess( const int32_t state,
     case MS_Finished:
         return processFinished( process );
     case MS_SessionError:
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (0x736d37: session lost popup
-                                 // FUN_009a03e0, player car phantom)
-        return process == SP_Update;
+        return processSessionError( process );
+    default:
+        return false;
+    }
+}
+
+bool GameMechanism::processSessionError( const eStateProcess process ) {
+    // FUN_00736d37 (state 12)
+    GMMission *pMission = ( pOwner->getCurrentGameMode() == GM_Mission )
+                              ? static_cast<GMMission *>( pOwner )
+                              : nullptr;
+    switch ( process ) {
+    case SP_Init: {
+        if ( gpCP2PGameService->getSessionListener() != nullptr &&
+             !gpTestDriveInstance->hasRequestedExit() ) {
+            uint64_t hashcode = 0ull;
+            uint32_t database = 0u;
+            GetSessionLostMessage(
+                static_cast<GameSessionOnline *>( pGameSession )
+                    ->getLostReason(),
+                hashcode, database );
+            TestDrive::DisplayModalPrompt(
+                false, hashcode, int32_t( database ), nullptr, pMission,
+                nullptr, GMMission::kPopupSessionError, nullptr, true, false,
+                MPT_Warning, gpFlashMessageBox );
+        }
+        CarState *pLocalCar = gpScenaric->getLocalPlayer().getCarState();
+        PhysicsVehicle *pVehicle =
+            ( pLocalCar != nullptr ) ? pLocalCar->getPhysicsVehicle() : nullptr;
+        if ( pVehicle != nullptr ) {
+            pVehicle->requestPhantomMode( 1, 0.0f );
+            PhysicsLock lock;
+            pVehicle->setPostponedPause( 1 );
+        }
+        return true;
+    }
+    case SP_Update:
+        return true;
+    case SP_Term:
+        if ( pMission != nullptr ) {
+            pMission->setRankingShown( false );
+        }
+        return true;
     default:
         return false;
     }
@@ -2069,7 +2248,7 @@ bool GameMechanism::processWaitingHUD( const eStateProcess process ) {
         memset( field_0x800, 0, sizeof( field_0x800 ) );
         if ( pGameSession->isOnline() ) {
             pGameSession->onRaceStopped();
-            OTDU_UNIMPLEMENTED; // TODO: ONLINE (FUN_00852650)
+            gpCP2PGameService->resetRanks();
             numOnlineParticipants = pGameSession->getNumParticipants();
         }
         if ( pCountdownCinematic != nullptr &&
@@ -2127,14 +2306,26 @@ bool GameMechanism::processInstallingResources( const eStateProcess process ) {
         pGameSession->onEvent( kSessionEventInstall );
         placeParticipantsOnGrid( true );
         if ( pGameSession->isOnline() ) {
-            OTDU_UNIMPLEMENTED; // TODO: ONLINE (FUN_0042e1c0)
+            gpCP2PGameService->markInstallStart();
         }
         return true;
     }
     case SP_Update:
         updateStartLineCamera();
-        if ( pGameSession->isOnline() ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (install timeout)
+        if ( pGameSession->isOnline() &&
+             CP2PGameService::GetTimeMs() >
+                 gpCP2PGameService->getInstallStartTick() +
+                     uint32_t( gNetConfig.getInt(
+                         "P2P_RESOURCE_SYNC_TIMEOUT" ) ) ) {
+            if ( pOwner->getGameMechID() == kClubSpotType ) {
+                GameSessionOnline *pOnlineSession =
+                    static_cast<GameSessionOnline *>( pGameSession );
+                pOnlineSession->setLostReason(
+                    GameSessionOnline::LR_NoGameMaster );
+                pOnlineSession->onSessionLost( gpCP2PGameService->getGameID(),
+                                               0 );
+            }
+            gpCP2PGameService->changeSessionMode( CP2PGameService::SM_None );
         }
         if ( pGameSession->onEvent( kSessionEventPollInstall ) != 0 ) {
             OTDU_LOG_DEBUG( "in CGameMech::StateProcess STATE "
@@ -2146,6 +2337,54 @@ bool GameMechanism::processInstallingResources( const eStateProcess process ) {
         }
         return true;
     case SP_Term:
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool GameMechanism::processWaitingOnlinePlayers( const eStateProcess process ) {
+    // FUN_00735e10
+    switch ( process ) {
+    case SP_Init: {
+        OTDU_LOG_DEBUG( "OnInit(Waiting_Online_Players)\n" );
+        FlashPlayer *pHud = GetHudPlayer();
+        const char *pWaitingText = gpDatabase->getStringByHashcode(
+            0, kWaitingOnlinePlayersHashcode );
+        if ( pWaitingText != nullptr ) {
+            pHud->setVariableValue( "/:m_WaitingForPlayers", pWaitingText );
+        } else {
+            pHud->setVariableValueNonLinked( "/:m_WaitingForPlayers", "..." );
+        }
+        return false;
+    }
+    case SP_Update:
+        updateStartLineCamera();
+        if ( pGameSession->trySetLocalParticipantState(
+                 GameParticipant::PS_Installed ) ) {
+            stateChange( MS_WaitingStart );
+            return true;
+        }
+        updateWaitingForPlayersText( pGameSession->countParticipantsInState(
+            GameParticipant::PS_Installed ) );
+        if ( pGameSession->isOnline() &&
+             pGameSession->getNumParticipants() == 0 &&
+             !gpScenaric->isInstantChallenge() ) {
+            pOwner->requestExit();
+            gpTestDriveInstance->setNextGameMode( GM_Lobby );
+            gpCP2PGameService->setSessionListener( nullptr );
+        }
+        if ( pGameSession->isOnline() && gpScenaric->isInstantChallenge() &&
+             pGameSession->getNumParticipants() <= 1 ) {
+            stateChange( MS_WaitingStart );
+        }
+        return true;
+    case SP_Term:
+        gpCP2PGameService->resetAllCorrections();
+        GetHudPlayer()->showFrame( "out", "/waiting", true );
+        pGameSession->onEvent( kSessionEventWaitingOnline );
+        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (DAT_013a7088 = 1,
+                                 // gpMngWorld +0x21 = 0)
         return true;
     default:
         return false;
@@ -2239,10 +2478,10 @@ bool GameMechanism::processWaitingStart( const eStateProcess process ) {
         pGameSession->sendRaceMessage( AiRaceMessage{ 0, ARM_Prepare } );
         placeParticipantsOnGrid( false );
         resetParticipantsRaceData();
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_00854760)
+        gpCP2PGameService->resetAllCorrections();
         return true;
     case SP_Update:
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_00854760)
+        gpCP2PGameService->resetAllCorrections();
         if ( bCountdownGo ) {
             if ( pOwner->getMissionDescription()->getCockpitView().getValue() ==
                  1 ) { // Cock +0x1500
@@ -2391,9 +2630,24 @@ bool GameMechanism::processRanking( const eStateProcess process ) {
         gpFlash->getFlashSound()->playFrontEndMusic( false );
         showResults();
         if ( pGameSession->isOnline() ) {
-            OTDU_UNIMPLEMENTED; // TODO: ONLINE (FUN_00853290, fade, GameSpy
-                                // results FUN_00418bb0 / FUN_0087ff60, players
-                                // reset FUN_008526a0)
+            gpCP2PGameService->addRankPoints();
+            gpCP2PGameService->setLobbying( true );
+            if ( gpMngFade != nullptr ) {
+                gpMngFade->setTransitionFlags( gpMngFade->getTransitionFlags() |
+                                               8u );
+                gpMngFade->clearTransitionCallback();
+                field_0x7ef = false;
+            }
+            P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
+            if ( pLocal != nullptr ) {
+                pLocal->setReady( false );
+                OTDU_UNIMPLEMENTED; // TODO: ONLINE (P3 lobby: FUN_0087ff60
+                                    // declare lobby event 1, not ready)
+            }
+            if ( gpOnline->isRankedSession() ) {
+                static_cast<GMMission *>( pOwner )->setSessionLossIgnored( true );
+                gpCP2PGameService->dropGameMasters();
+            }
         }
         pOwner->setBlockPauseByStart( true );
         OTDU_UNIMPLEMENTED; // TODO: SCENARIC (FUN_00732110 drive-in results)
@@ -2429,8 +2683,7 @@ bool GameMechanism::processRanking( const eStateProcess process ) {
             }
         }
         if ( pGameSession->isOnline() ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (stream fade, leaderboard
-                                     // writes, 10 s session timeout)
+            updateOnlineRanking();
         }
         return true;
     case SP_Term:
@@ -2447,6 +2700,60 @@ bool GameMechanism::processRanking( const eStateProcess process ) {
     default:
         return false;
     }
+}
+
+void GameMechanism::updateOnlineRanking() {
+    // FUN_00735e10 (Ranking update, online part)
+    if ( !field_0x7ef && gpMngFade != nullptr &&
+         gpWorld->isStreamedAround( gpWorld->getStreamPosition(), true,
+                                    false ) ) {
+        field_0x7ef = true;
+        gpMngFade->restartTransition(
+            ( gpMngFade->getTransitionFlags() & ~8u ) | 5u,
+            kStreamFadeDuration );
+    }
+    if ( pUnknown1C != nullptr ) {
+        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (P3-M7 leaderboards
+                                 // FUN_008825e0 / FUN_00882e00 / FUN_00882640)
+    }
+    if ( disconnectTick == 0u ) {
+        return;
+    }
+    const uint32_t elapsed = CP2PGameService::GetTimeMs() - disconnectTick;
+    if ( elapsed <= kBackToLobbyDelayMs ) {
+        FlashPlayer *pHud = GetHudPlayer();
+        if ( pHud != nullptr ) {
+            pHud->setVariableValue(
+                "/:Countdown",
+                int32_t( ( kBackToLobbyDelayMs - elapsed ) / 1000u ) );
+        }
+        return;
+    }
+
+    disconnectTick = 0u;
+    if ( mechID != kMultiSpotType && mechID != kClubSpotType ) {
+        return;
+    }
+    CarState *pLocalCar = gpScenaric->getLocalPlayer().getCarState();
+    if ( pLocalCar != nullptr && pGameSession->isOnline() ) {
+        ShowLocalPlayerCar( false );
+        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_0090dd20 local car)
+        if ( PhysicsVehicle *pVehicle = pLocalCar->getPhysicsVehicle() ) {
+            PhysicsLock lock;
+            pVehicle->setPostponedPause( 1 );
+        }
+    }
+    if ( gpOnline->isRankedSession() ) {
+        gpCP2PGameService->changeSessionMode( CP2PGameService::SM_None );
+        gpCP2PGameService->setLobbying( false );
+    } else {
+        gpCP2PGameService->changeSessionMode(
+            CP2PGameService::SM_FromCurrentListKeepCarstate );
+        gpCP2PGameService->setLobbying( true );
+    }
+    pOwner->requestExit();
+    gpTestDriveInstance->setNextGameMode( GM_Lobby );
+    gpCP2PGameService->setSessionListener( nullptr );
 }
 
 void GameMechanism::OnRankingFadedOut( void *pData, void * /*pSource*/ ) {

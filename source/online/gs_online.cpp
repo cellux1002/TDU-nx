@@ -234,6 +234,7 @@ GSOnline::GSOnline()
       pLogin( "none" ),
       pPassword( "edenpwd" ),
       loginState( LS_Idle ),
+      bRankedSession( false ),
       bMatchmakingEnabled( false ),
       bOnlineEnabled( false ),
       pLobbyAddress{},

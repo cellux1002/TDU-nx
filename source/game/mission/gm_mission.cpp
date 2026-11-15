@@ -35,6 +35,9 @@
 #include "audio/gs_audio.h"
 #include "audio/implementation/ed_audio_stream_entry.h"
 #include "game/scenaric/entity/entity_sound_emitter.h"
+#include "flash/modal_message_box.h"
+#include "game/scenaric/local_player.h"
+#include "online/game_session_online.h"
 #include "online/p2p_game_service.h"
 #include "physics/gs_physics.h"
 #include "physics/replay.h"
@@ -68,6 +71,9 @@ static constexpr FlashMessage kMsgQuit = FlashMessage( "quit" );
 static constexpr FlashMessage kMsgRestart = FlashMessage( "rest" );
 static constexpr FlashMessage kMsgGoChallenge = FlashMessage( "goch" );
 static constexpr FlashMessage kMsgCountdown = FlashMessage( "321g" );
+static constexpr FlashMessage kMsgContinue = FlashMessage( "cont" );
+static constexpr int32_t kRaceMessageBackToLobby = 10;
+static constexpr int32_t kBackToLobbyDelayMs = 10000;
 static constexpr FlashMessage kMsgRequestRestart = FlashMessage( "rqre" );
 static constexpr FlashMessage kMsgResults = FlashMessage( "resu" );
 static constexpr FlashMessage kMsgEndRace = FlashMessage( "endr" );
@@ -111,6 +117,7 @@ GMMission::GMMission()
       bQuitRequested( false ),
       bLastPlayerPromptShown( false ),
       bRankingShown( false ),
+      bSessionLossIgnored( false ),
       field_0x107098( false ),
       bRelockChallengeRoads( false ),
       extraChallenge( this ) {
@@ -270,9 +277,15 @@ void GMMission::initialize() {
 
     mngActor.preparePlayerSpawnStreaming( kMissionSpawnMode );
 
-    if ( gameMechID == kMultiSpotType && !gpScenaric->isTrainingLevel() ) {
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (GameSessionOnline FUN_00807230)
-        pGameSession = nullptr;
+    const int32_t sessionMode = gpCP2PGameService->getSessionMode();
+    if ( gpScenaric->isInstantChallenge() ) {
+        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (IC vs human: DAT_01214750 &&
+                                 // !DAT_01214860 creates the online session)
+    }
+    if ( sessionMode == CP2PGameService::SM_FromCurrentList ||
+         sessionMode == CP2PGameService::SM_FromCurrentListKeepCarstate ||
+         ( gameMechID == kMultiSpotType && !gpScenaric->isTrainingLevel() ) ) {
+        pGameSession = new GameSessionOnline();
         bOnlineSession = true;
     } else {
         gpAI->getGameSession().setMissionInfo( &missionInfo );
@@ -381,7 +394,11 @@ void GMMission::reset() {
         gpMngSectorName->bEnabled = false;
     }
 
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE ("/:WhatPlayer" host / guest)
+    P2PPlayer *pLocalP2PPlayer = gpCP2PGameService->getLocalPlayer();
+    if ( pHudPlayer != nullptr && pLocalP2PPlayer != nullptr ) {
+        pHudPlayer->setVariableValueNonLinked(
+            "/:WhatPlayer", pLocalP2PPlayer->isMaster() ? "host" : "guest" );
+    }
 
     SetConfigPCChallengeState( 1 );
 
@@ -394,9 +411,39 @@ void GMMission::tick( float deltaTime, float totalTime ) {
     // FUN_007408f0
     GameModeWorld::tick( deltaTime, totalTime );
 
-    if ( pGameMech != nullptr && !gpScenaric->isInstantChallenge() ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (session lost / last player
-                                 // left prompt)
+    if ( pGameMech != nullptr && pGameMech->getGameSession()->isOnline() &&
+         !gpScenaric->isInstantChallenge() ) {
+        if ( !bSessionLossIgnored && !gpCP2PGameService->hasGameMaster() ) {
+            GameSessionOnline *pOnlineSession =
+                static_cast<GameSessionOnline *>( pGameMech->getGameSession() );
+            pOnlineSession->setLostReason( GameSessionOnline::LR_NoGameMaster );
+            pOnlineSession->onSessionLost( gpCP2PGameService->getGameID(), 0 );
+            gpCP2PGameService->changeSessionMode( CP2PGameService::SM_None );
+        }
+
+        // NOTE: gGSOnline +0xaec0 (solo launch) skips the prompt; nothing
+        // sets it.
+        static constexpr bool bAllowSoloRace = false;
+        if ( gpCP2PGameService->hasGameMaster() && !bAllowSoloRace &&
+             !gpActiveGameMode->hasRequestedExit() ) {
+            int32_t numRacers = 0;
+            for ( int32_t i = 0; i < CP2PGameService::kMaxPlayers; i++ ) {
+                P2PPlayer *pPlayer = gpCP2PGameService->getPlayer( i );
+                if ( pPlayer->isActive() && !pPlayer->isInLobby() ) {
+                    numRacers++;
+                }
+            }
+            if ( numRacers == 1 && !bLastPlayerPromptShown ) {
+                static constexpr uint64_t kLastPlayerHashcode = 0x54c97c;
+                static constexpr int32_t kLastPlayerDatabase = 0xb;
+                bLastPlayerPromptShown = true;
+                gpPhysics->setPlayerSlowDownForced( true );
+                TestDrive::DisplayModalPrompt(
+                    false, kLastPlayerHashcode, kLastPlayerDatabase, nullptr,
+                    this, nullptr, kPopupLastPlayer, nullptr, true, false,
+                    MPT_Warning, gpFlashMessageBox );
+            }
+        }
     }
 
     if ( bRestartRequested ) {
@@ -517,7 +564,7 @@ void GMMission::destroy() {
         pOffroadWarningClient = nullptr;
     }
     if ( bOnlineSession && pGameSession != nullptr ) {
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (free GameSessionOnline)
+        delete pGameSession;
     }
     pGameSession = nullptr;
     bLastPlayerPromptShown = false;
@@ -704,7 +751,27 @@ bool GMMission::onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
         return false;
     }
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE ("frre", "cont", "sppr", "spne",
+    if ( *pMessage == kMsgContinue && pGameMech != nullptr &&
+         pGameMech->getBackToLobbyTick() == 0u ) {
+        if ( gpCP2PGameService->getSessionPlayerCount() != 0 ) {
+            pGameMech->setBackToLobbyTick( CP2PGameService::GetTimeMs() );
+            pGameMech->getGameSession()->sendRaceMessage(
+                AiRaceMessage{ kRaceMessageBackToLobby, kBackToLobbyDelayMs } );
+            FlashPlayer *pHudPlayer =
+                ( gpMngHud != nullptr ) ? gpMngHud->getHudPlayer() : nullptr;
+            if ( pHudPlayer != nullptr ) {
+                pHudPlayer->showFrame( "back_lobby", "waiting_pop", true );
+            }
+        } else {
+            gpCP2PGameService->changeSessionMode( CP2PGameService::SM_None );
+            bSessionLossIgnored = true;
+            exitMission();
+            gpScenaric->getIntroTutorial().onMissionQuit();
+        }
+        return false;
+    }
+
+    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE ("frre", "sppr", "spne",
                              // instant challenge "btic"/"caic"/"revg") and
                              // race data ("lead", "your")
     return GameModeWorld::onMessage( pMessage, pPlayer );
@@ -782,11 +849,71 @@ bool GMMission::restart() {
     return true;
 }
 
+void GMMission::onClose( ePopupAnswer /*answer*/,
+                         void * /*pData*/,
+                         const int32_t userData ) {
+    // FUN_0073f2e0
+    // NOTE: Retail also clears +0x103228 on a session error, a field nothing
+    // reads.
+    switch ( userData ) {
+    case kPopupSessionError:
+        if ( !bRankingShown ) {
+            exitMission();
+        }
+        break;
+    case kPopupLastPlayer:
+        gpPhysics->setPlayerSlowDownForced( false );
+        exitMission();
+        break;
+    default:
+        return;
+    }
+    gpCP2PGameService->changeSessionMode( CP2PGameService::SM_None );
+    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (P3-M5: LNS +0x81a8 session id = 0)
+}
+
+static PhysicsVehicle *GetLocalSimulatedVehicle() {
+    CarState *pLocalCar = gpScenaric->getLocalPlayer().getCarState();
+    PhysicsVehicle *pVehicle =
+        ( pLocalCar != nullptr ) ? pLocalCar->getPhysicsVehicle() : nullptr;
+    return ( pVehicle != nullptr && pVehicle->isSimulated() ) ? pVehicle
+                                                              : nullptr;
+}
+
+void GMMission::pauseOnlineRace() {
+    // FUN_0073de90
+    PhysicsVehicle *pVehicle = GetLocalSimulatedVehicle();
+    if ( pVehicle != nullptr ) {
+        pVehicle->requestPhantomMode( 5, 0.0f );
+        pVehicle->setRespawnForced( true );
+    }
+    P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
+    if ( pLocal != nullptr ) {
+        pLocal->setPaused( true );
+        gpCP2PGameService->sendPlayerState();
+    }
+    gpPhysics->setPlayerSlowDownForced( true );
+}
+
+void GMMission::resumeOnlineRace() {
+    // FUN_0073de00
+    gpPhysics->setPlayerSlowDownForced( false );
+    P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
+    if ( pLocal != nullptr ) {
+        pLocal->setPaused( false );
+        gpCP2PGameService->sendPlayerState();
+    }
+    PhysicsVehicle *pVehicle = GetLocalSimulatedVehicle();
+    if ( pVehicle != nullptr ) {
+        pVehicle->requestPhantomMode( 2, 2.0f );
+    }
+}
+
 void GMMission::onPauseMenuRequested( bool bOpened ) {
     // FUN_0073dfe0
     const bool bSolo = isSoloEvent();
     if ( !bSolo ) {
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (FUN_0073de90)
+        pauseOnlineRace();
     }
     GameModeWorld::onPauseMenuRequested( bSolo );
 }
@@ -795,7 +922,7 @@ void GMMission::onMenuPauseExit( bool bRestoreState ) {
     // FUN_0073dfb0
     const bool bSolo = isSoloEvent();
     if ( !bSolo ) {
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (FUN_0073de00)
+        resumeOnlineRace();
     }
     GameModeWorld::onMenuPauseExit( bSolo );
 }

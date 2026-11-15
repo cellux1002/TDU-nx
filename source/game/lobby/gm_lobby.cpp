@@ -38,6 +38,13 @@
 #include "game/vehicle/gs_car_state.h"
 #include "game/vehicle/vehicle_base.h"
 #include "online/p2p_game_service.h"
+#include "online/net/ed_net_rpc.h"
+#include "online/gs_online.h"
+#include "online/game_session_online.h"
+#include "online/ed_net_gamespy_manager.h"
+#include "online/lobby_network_service.h"
+#include "core/arg_parser.h"
+#include "core/ed_store.h"
 #include "physics/gs_physics.h"
 #include "physics/vehicle/physics_vehicle.h"
 #include "player_data/driver.h"
@@ -108,6 +115,83 @@ static void ShowLocalPlayerCar( const bool bShow ) {
     if ( pPhysicsVehicle != nullptr && !pPhysicsVehicle->isPaused() ) {
         PhysicsLock lock;
         pPhysicsVehicle->setPostponedPause( 1 );
+    }
+}
+
+#ifdef OTDU_DEVBUILD
+// -lobby_host <gameId> / -lobby_join <ip:port/gameId>: once the lobby shows its
+// track preview, stand in for the session listing create / join result (the
+// listing itself is P3-M5)
+static uint32_t gDebugLobbyHostGameID = 0u;
+static std::string gDebugLobbyJoin;
+static CmdLineArg CmdLineArgLobbyHost( "lobby_host", []( const char *pArg ) {
+    gDebugLobbyHostGameID = uint32_t( strtoul( pArg, nullptr, 10 ) );
+} );
+static CmdLineArg CmdLineArgLobbyJoin( "lobby_join", []( const char *pArg ) {
+    gDebugLobbyJoin = pArg;
+} );
+
+// -lobby_ready_after <s> / -lobby_launch_after <s>: once the session holds two
+// players, post the movie's "redy" / "host" message after that delay
+// -lobby_change_spot <ID> [-lobby_change_spot_after <s>]: once the session
+// holds two players, pick that challenge on the lobby map (host)
+static char gDebugLobbyChangeSpot[sizeof( uint64_t ) + 1] = {};
+static uint32_t gDebugLobbyChangeSpotAfterMs = 10000u;
+static CmdLineArg
+    CmdLineArgLobbyChangeSpot( "lobby_change_spot", []( const char *pArg ) {
+        strncpy( gDebugLobbyChangeSpot, pArg, sizeof( uint64_t ) );
+    } );
+static CmdLineArg CmdLineArgLobbyChangeSpotAfter(
+    "lobby_change_spot_after", []( const char *pArg ) {
+        gDebugLobbyChangeSpotAfterMs = uint32_t( atof( pArg ) * 1000.0 );
+    } );
+
+static uint32_t gDebugLobbyReadyAfterMs = 0u;
+static uint32_t gDebugLobbyLaunchAfterMs = 0u;
+static CmdLineArg
+    CmdLineArgLobbyReadyAfter( "lobby_ready_after", []( const char *pArg ) {
+        gDebugLobbyReadyAfterMs = uint32_t( atof( pArg ) * 1000.0 );
+    } );
+static CmdLineArg
+    CmdLineArgLobbyLaunchAfter( "lobby_launch_after", []( const char *pArg ) {
+        gDebugLobbyLaunchAfterMs = uint32_t( atof( pArg ) * 1000.0 );
+    } );
+#endif
+
+void ShowLobbyPlayerCar( const int32_t playerIndex, const bool bShow ) {
+    // FUN_0075c090
+    P2PPlayer *pPlayer = gpCP2PGameService->getPlayer( playerIndex );
+    CarState *pCar = ( pPlayer != nullptr ) ? pPlayer->getCarState() : nullptr;
+    if ( pCar == nullptr ) {
+        return;
+    }
+
+    VehicleBase *pVehicle = pCar->getVehicleInstance();
+    if ( pVehicle == nullptr ) {
+        return;
+    }
+    if ( bShow && !pVehicle->shouldDraw() ) {
+        pVehicle->setShouldDraw( true );
+        GhostMode &ghost = pPlayer->getCar().getGhost();
+        ghost.MaxTransparency = 0xff;
+        ghost.bGhost = true;
+        ghost.bChanging = false;
+        ghost.CurTransparency = ghost.MaxTransparency;
+        ghost.stopGhost();
+    } else {
+        pVehicle->setShouldDraw( bShow );
+    }
+
+    EntityDriver *pDriver = pCar->getDriver();
+    if ( pDriver == nullptr ) {
+        return;
+    }
+    while ( ( pDriver->getInstanceRefCount() > 0 ) != bShow ) {
+        if ( bShow ) {
+            pDriver->addInstanceReference();
+        } else if ( pDriver->getInstanceRefCount() > 0 ) {
+            pDriver->removeInstanceReference();
+        }
     }
 }
 
@@ -195,6 +279,7 @@ GMLobby::GMLobby()
       maxCheckpointIndex( 0 ),
       routeDistanceKm( 0.0f ),
       pLurePicture( nullptr ),
+      bLureReleasePending( false ),
       pPendingLureSpot( nullptr ),
       playersViewCamera( this ),
       pPendingTeamSpot( nullptr ),
@@ -207,6 +292,7 @@ GMLobby::GMLobby()
       nbGamesRefreshTime( 0u ),
       spotChangeTimeout( 0u ),
       bSpotChangeAllowed( false ),
+      unknown0x11a59c( 0u ),
       bQuickmatchJoin( false ) {
     // FUN_0075dde0
     gpScenaric->setInstantChallenge( false );
@@ -224,12 +310,12 @@ GMLobby::GMLobby()
     mngTracRoadMap.setOwner( &mngSpots );
     mngLobby.setOwner( this );
 
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (register the P2P game listener)
+    gpCP2PGameService->setSessionListener( this );
 }
 
 GMLobby::~GMLobby() {
     // FUN_0075dcd0
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (unregister the P2P game listener)
+    gpCP2PGameService->setSessionListener( nullptr );
 }
 
 void GMLobby::initialize() {
@@ -395,21 +481,29 @@ void GMLobby::reset() {
     }
     pFlashPlayer->setVariableValue( "/:AskRanked", 1 );
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (return to an existing session,
-                             // quickmatch join; the "lobby_return" branch
-                             // clears setP2PLoginFromInvite at 0x761fe2)
+    const int32_t sessionMode = gpCP2PGameService->getSessionMode();
+    const bool bFromRace =
+        sessionMode == CP2PGameService::SM_FromCurrentListKeepCarstate ||
+        sessionMode == CP2PGameService::SM_FromCurrentList;
+    if ( bFromRace && gpCP2PGameService->getLocalPlayer() != nullptr ) {
+        returnToSession();
+    } else {
+        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (LNS JoinState 2/6: invite /
+                                 // quickmatch join, "lobby_return" frame and
+                                 // JoinState 2 -> JoinAsync)
 
-    stateChange( LS_TrackPreview );
-    ShowLocalPlayerCar( false );
+        stateChange( LS_TrackPreview );
+        ShowLocalPlayerCar( false );
 
-    AiPool *pAIPool = gpAI->getAIPool();
-    pAIPool->setTrafficPaused( false );
-    pAIPool->setField0x7C( true );
-    pAIPool->setField0x85( true );
-    gpAI->setPauseTraffic( false );
-    pFlashPlayer->setVariableValue( "/:AskRanked", 1 );
+        AiPool *pAIPool = gpAI->getAIPool();
+        pAIPool->setTrafficPaused( false );
+        pAIPool->setField0x7C( true );
+        pAIPool->setField0x85( true );
+        gpAI->setPauseTraffic( false );
+        pFlashPlayer->setVariableValue( "/:AskRanked", 1 );
+    }
 
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (CP2PGameService +0x3f458 = 0)
+    gpCP2PGameService->setRaceLaunched( false );
     gpScenaric->setTrainingLevel( false );
 
     const int32_t tutorialStep = gpScenaric->getIntroTutorial().getStep();
@@ -425,6 +519,7 @@ void GMLobby::tick( float deltaTime, float totalTime ) {
     if ( bExitPending ) {
         return;
     }
+    tickDebugSession();
 
     if ( spotChangeTimeout != 0u && spotChangeTimeout < GetTickCountMs() ) {
         spotChangeTimeout = 0u;
@@ -709,9 +804,80 @@ void GMLobby::quitToSpotOrFreeRide() {
 
 void GMLobby::onMapSpotChanged() {
     // FUN_00760600
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (FUN_007601a0, FUN_00866140, map
-                        // viewer selected spot broadcast)
+    static constexpr uint32_t kSpotChangeLockMs = 5000u;
+
+    SpotMap *pMapSpot = const_cast<SpotMap *>( gpMngMapViewer->getSpot() );
+    if ( pMapSpot != nullptr && pMapSpot->Hashcode != pSpot->Hashcode ) {
+        pSpot = pMapSpot;
+        changeSpot();
+        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (P3-M5: session desc spot keys
+                                 // +0x278/+0x27c/+0x280, UpdateSessionInfo
+                                 // FUN_00866140)
+        spotChangeTimeout = GetTickCountMs() + kSpotChangeLockMs;
+        bSpotChangeAllowed = false;
+        sendUpdateSession( -1 );
+    }
     stateChange( LS_PlayersView );
+}
+
+void GMLobby::changeSpot() {
+    // FUN_007601a0
+    P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
+    if ( pLocal != nullptr ) {
+        pLocal->setReady( false );
+        CP2PGameService::LobbyEventParams params;
+        params.Values[0] = pLocal->isReady() ? 1u : 0u;
+        gpCP2PGameService->declareEvent( CLobbyNetworkService::LE_PlayerIsReady,
+                                         params );
+    }
+    mngLobby.onPlayerListChanged( MngLobby::kSessionDataChanged );
+
+    char spotName[sizeof( uint64_t ) + 1] = {};
+    memcpy( spotName, &pSpot->Hashcode, sizeof( uint64_t ) );
+    gpScenaric->setCurrentSpotIndex(
+        gpScenaric->getSpotList().getSpotMapIndex( pSpot->Hashcode ) );
+
+    bool bRemoved = false;
+    do {
+        bRemoved = false;
+        for ( int32_t i = 0; i < mngActor.getActorCount(); i++ ) {
+            Entity *pActor = mngActor.getActor( i );
+            if ( pActor->getType() == eEntityType::ET_CHPT ||
+                 pActor->getType() == eEntityType::ET_CARP ) {
+                MngActor::Uninstanciate( &mngActor, pActor );
+                bRemoved = true;
+            }
+        }
+    } while ( bRemoved );
+
+    EventParameters &eventParameters = gpScenaric->getSelectedEventParameters();
+    LoadIGEFile( &gIGEFileRequest, spotName, &mngActor, false, &eventParameters,
+                 false, nullptr, nullptr );
+    gameType = eventParameters.getGameType();
+    spotType = eventParameters.getSpotType();
+    resetCheckpoints();
+    pPendingLureSpot = pSpot;
+    releasePreviewCamera();
+    gpRender->setSceneViewports( 0.0f, 0.0f, 1.0f, 1.0f );
+    gpMngFade->setFadeRect( Eigen::Vector2f::Zero(), 1.0f, 1.0f );
+    updateTrackPreview( pSpot );
+    refreshChallengeInfos();
+    for ( int32_t i = 0; i < CP2PGameService::kMaxPlayers; i++ ) {
+        ShowLobbyPlayerCar( i, false );
+    }
+
+    if ( pFlashPlayer != nullptr ) {
+        const int32_t gameTypeIndex = eventParameters.getGameType();
+        pFlashPlayer->setVariableValueNonLinked(
+            "/:WhatPage", ( gameTypeIndex >= 0 && gameTypeIndex < 8 )
+                              ? GetSpotDisplayName( gameTypeIndex )
+                              : "" );
+        pFlashPlayer->showFrame( "change", "title", true );
+    }
+    requestPlaceCar();
+    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (P3-M5: session desc spot keys
+                             // +0x278/+0x27c/+0x280, Peer key "multiplayer"
+                             // FUN_006311d0)
 }
 
 EntityCheckPoint *GMLobby::findCheckpoint( const int32_t index ) {
@@ -973,6 +1139,397 @@ void GMLobby::placeLocalPlayerCar() {
     OTDU_UNIMPLEMENTED; // TODO: ONLINE (SendPosToOthers)
 }
 
+void GMLobby::returnToSession() {
+    // FUN_00761380 (0x761e63..0x7622c5)
+    bReturningToSession = true;
+    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (P3-M5: session listing EndGame,
+                             // GP status 3 + Peer end game)
+    gpAI->setTrafficCategories( false, 0u );
+
+    const bool bHost = gpCP2PGameService->getLocalPlayer()->isMaster();
+    pFlashPlayer->setVariableValue( "/:IsHostGame", bHost ? 1 : 0 );
+    pFlashPlayer->setVariableValueNonLinked( "/:WhatPlayer",
+                                             bHost ? "host" : "guest" );
+    pFlashPlayer->showFrame( "lobby_return", "/", true );
+    gpScenaric->setP2PLoginFromInvite( false );
+
+    LobbyListPlayer &listPlayer = mngLobby.getListPlayer();
+    listPlayer.clear();
+
+    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (club rejoin: SetSpectatorOrPlayer
+                             // OnJoin FUN_00880130, /:IsSpectator)
+    pFlashPlayer->setVariableValueNonLinked( "/:WhereFrom", "multi" );
+    pFlashPlayer->setVariableValueNonLinked( "/:WhereDisco", "multi" );
+    stateChange( LS_PlayersView );
+    ShowLocalPlayerCar( true );
+
+    int32_t numSlots = 0;
+    for ( int32_t i = 0; i < gpCP2PGameService->getMaxPlayers(); i++ ) {
+        P2PPlayer *pPlayer = gpCP2PGameService->getPlayer( i );
+        if ( pPlayer == nullptr || !pPlayer->isActive() ) {
+            continue;
+        }
+        listPlayer.Slots[numSlots++] = i;
+        pPlayer->setInLobby( true );
+    }
+
+    listPlayer.sortByLobbyScore();
+    if ( gpCP2PGameService->getLocalPlayerIndex() != -1 ) {
+        bSpotChangeAllowed = true;
+        unknown0x11a59c = 0u;
+    }
+}
+
+bool GMLobby::isPlayersViewStreamed() const {
+    // FUN_007cb770 on the players view spawn position
+    return gpWorld->isStreamedAround( &playersViewCamera.getSpawnPosition(),
+                                      true, false );
+}
+
+void GMLobby::showLocalPlayerCar( const bool bShow ) {
+    ShowLocalPlayerCar( bShow );
+}
+
+GMLobby *GetActiveLobby() {
+    if ( gpActiveGameMode == nullptr ||
+         gpActiveGameMode->getCurrentGameMode() != GM_Lobby ||
+         gpActiveGameMode->hasRequestedExit() ) {
+        return nullptr;
+    }
+    return static_cast<GMLobby *>( gpActiveGameMode );
+}
+
+void GMLobby::tickDebugSession() {
+#ifdef OTDU_DEVBUILD
+    static constexpr uint32_t kDebugSessionDelayMs = 3000u;
+    static constexpr int32_t kRaceMaxPlayers = 8; // D11
+
+    if ( gpCP2PGameService->getSessionPlayerCount() > 1 ) {
+        static uint32_t sSessionFullMs = 0u;
+        if ( sSessionFullMs == 0u ) {
+            sSessionFullMs = GetTickCountMs();
+        }
+        const uint32_t elapsedMs = GetTickCountMs() - sSessionFullMs;
+        if ( gDebugLobbyReadyAfterMs != 0u &&
+             elapsedMs >= gDebugLobbyReadyAfterMs ) {
+            gDebugLobbyReadyAfterMs = 0u;
+            OTDU_LOG_ALWAYS( "[P2P debug] posting redy\n" );
+            FlashMessage message( "redy" );
+            mngLobby.onMessage( &message, pFlashPlayer );
+        }
+        if ( gDebugLobbyChangeSpot[0] != '\0' &&
+             elapsedMs >= gDebugLobbyChangeSpotAfterMs ) {
+            uint64_t hashcode = 0ull;
+            memcpy( &hashcode, gDebugLobbyChangeSpot, sizeof( hashcode ) );
+            SpotMap *pChosen = gpScenaric->getSpotList().getSpotMap( hashcode );
+            OTDU_LOG_ALWAYS( "[P2P debug] choosing spot %s on the map\n",
+                             gDebugLobbyChangeSpot );
+            gDebugLobbyChangeSpot[0] = '\0';
+            if ( pChosen != nullptr ) {
+                mngMapViewer.chooseSpot( pChosen );
+                onMapSpotChanged();
+            }
+        }
+        if ( gDebugLobbyLaunchAfterMs != 0u &&
+             elapsedMs >= gDebugLobbyLaunchAfterMs ) {
+            gDebugLobbyLaunchAfterMs = 0u;
+            OTDU_LOG_ALWAYS( "[P2P debug] posting host\n" );
+            FlashMessage message( "host" );
+            mngLobby.onMessage( &message, pFlashPlayer );
+        }
+    }
+
+    if ( ( gDebugLobbyHostGameID == 0u && gDebugLobbyJoin.empty() ) ||
+         curState != LS_TrackPreview ||
+         gpCP2PGameService->getSessionMode() != CP2PGameService::SM_None ) {
+        return;
+    }
+    static uint32_t sDeadlineMs = 0u;
+    if ( sDeadlineMs == 0u ) {
+        sDeadlineMs = GetTickCountMs() + kDebugSessionDelayMs;
+        return;
+    }
+    if ( GetTickCountMs() < sDeadlineMs ) {
+        return;
+    }
+
+    gpPlayerData->setOnline( true );
+    gpCP2PGameService->setMaxPlayers( kRaceMaxPlayers );
+    LobbySessionClient &lobbyClient = gOnline.getLobbySessionClient();
+    lobbyClient.pLobby = &mngLobby;
+
+    if ( gDebugLobbyHostGameID != 0u ) {
+        OTDU_LOG_ALWAYS( "[P2P debug] hosting lobby session %u\n",
+                         gDebugLobbyHostGameID );
+        // FUN_008805b0 (session created)
+        // NOTE: stands in for "hoga" (FUN_00752390), which fills the session
+        // description from the lobby settings before creating the session
+        edNetSessionTDU &sessionDesc = gpEdNetGamespyManager->getSessionDesc();
+        sessionDesc.bOffroad = mngLobby.getOffroadSetting().getValue() != 0;
+        sessionDesc.bSetting0x2c5 = mngLobby.getSetting0x8d8().getValue() != 0;
+        sessionDesc.Collisions =
+            int32_t( mngLobby.getCollisionsSetting().getValue() );
+        sessionDesc.DrivingAids =
+            int32_t( mngLobby.getDrivingAidsSetting().getValue() );
+        gpCP2PGameService->setGameID( gDebugLobbyHostGameID );
+        gDebugLobbyHostGameID = 0u;
+        gpCP2PGameService->changeSessionMode( CP2PGameService::SM_CreateP2P );
+        gpCP2PGameService->setLobbying( true );
+        gpCP2PGameService->getLocalPlayer()->setInLobby( true );
+        mngLobby.onHostGameResult( true );
+        return;
+    }
+
+    const size_t separator = gDebugLobbyJoin.find( '/' );
+    const size_t colon = gDebugLobbyJoin.find( ':' );
+    if ( separator == std::string::npos || colon == std::string::npos ||
+         colon > separator ) {
+        OTDU_LOG_ERROR( "[P2P debug] -lobby_join expects ip:port/gameId\n" );
+        gDebugLobbyJoin.clear();
+        return;
+    }
+    const std::string host = gDebugLobbyJoin.substr( 0, colon );
+    const uint16_t port = uint16_t( atoi(
+        gDebugLobbyJoin.substr( colon + 1, separator - colon - 1 ).c_str() ) );
+    const uint32_t joinGameID = uint32_t( strtoul(
+        gDebugLobbyJoin.substr( separator + 1 ).c_str(), nullptr, 10 ) );
+    gDebugLobbyJoin.clear();
+
+    edNetAddress address;
+    if ( !edNetAddress::Resolve( host.c_str(), port, address ) ) {
+        OTDU_LOG_ERROR( "[P2P debug] cannot resolve %s\n", host.c_str() );
+        return;
+    }
+    OTDU_LOG_ALWAYS( "[P2P debug] joining lobby session %u at %s\n", joinGameID,
+                     address.toString().c_str() );
+    // FUN_008805b0 (session joined)
+    lobbyClient.bJoined = true;
+    gpCP2PGameService->setGameID( joinGameID );
+    gpCP2PGameService->setHostAddress( address );
+    gpCP2PGameService->changeSessionMode( CP2PGameService::SM_JoinP2P );
+    mngLobby.onJoinSessionResult( true, true );
+#endif
+}
+
+void GMLobby::onPlayerJoined( const int32_t playerIndex ) {
+    // FUN_0075d790
+    OTDU_LOG_DEBUG( "GMLobby::OnIncomingPlayer %d\n", playerIndex );
+    mngLobby.onPlayerListChanged( playerIndex );
+    placeCarRequestTime = 0u;
+    if ( gpCP2PGameService->getLocalPlayerIndex() == playerIndex ) {
+        requestPlaceCar();
+        return;
+    }
+
+    ShowLobbyPlayerCar( playerIndex, false );
+    if ( gpCP2PGameService->getLocalPlayerIndex() == -1 ) {
+        return;
+    }
+    requestPlaceCar();
+    if ( gpCP2PGameService->getLocalPlayer()->isMaster() ) {
+        sendUpdateSession( playerIndex );
+    }
+}
+
+void GMLobby::onPlayerRemoving( const int32_t playerIndex ) {
+    // FUN_0075d140
+    P2PPlayer *pPlayer = gpCP2PGameService->getPlayer( playerIndex );
+    if ( !mngLobby.isShowingPlayerInfo() || pPlayer == nullptr ||
+         pPlayer->isMaster() || pFlashPlayer == nullptr ) {
+        return;
+    }
+
+    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (P3-M6: with the spectator camera
+                             // controller (gGSOnline +0xa730) the viewed
+                             // player CP2P +0x26b84 is shown instead)
+    const int32_t viewedIndex = gpCP2PGameService->getLocalPlayerIndex();
+    const int32_t row = mngLobby.getListPlayer().findRow( viewedIndex );
+    if ( row == -1 ) {
+        return;
+    }
+    pFlashPlayer->setVariableValue( "/:index_player", row );
+    pFlashPlayer->setVariableValueNonLinked(
+        "/:Current_player",
+        gpCP2PGameService->getPlayer( viewedIndex )->getName() );
+    pFlashPlayer->showFrame( "change", "/player_infos/sur", false );
+    pFlashPlayer->showFrame( "change", "/player_infos/data", false );
+}
+
+void GMLobby::onPlayerRemoved( const int32_t playerIndex ) {
+    // FUN_0075d010
+    OTDU_LOG_DEBUG( "GMLobby::OnLeavingPlayerEnd %d\n", playerIndex );
+    mngLobby.onPlayerListChanged( MngLobby::kPlayerLeftCode + playerIndex );
+    if ( gpCP2PGameService->getLocalPlayerIndex() != -1 ) {
+        requestPlaceCar();
+    }
+    if ( gpScenaric->getClubChallengeKind() == 2 ) {
+        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (inter-club: team keys reset,
+                                 // /:ClubNameH /:ClubNameJ, Peer
+                                 // SetSessionState(0) FUN_00631250)
+    }
+}
+
+bool GMLobby::onGameModeAction( const int32_t /*senderIndex*/,
+                                edStore &message,
+                                edStore & /*reply*/ ) {
+    // FUN_007606b0
+    static constexpr int32_t kRaceMessageBackToLobby = 10;
+
+    const uint16_t crc = message.getStreamCRC();
+    if ( crc == edNetRPC::EGMechanics() ) {
+        // FUN_00423470
+        if ( message.readByte() == kRaceMessageBackToLobby ) {
+            stateChange( LS_PlayersView );
+            for ( int32_t i = 0; i < CP2PGameService::kMaxPlayers; i++ ) {
+                gpCP2PGameService->getPlayer( i )->setInLobby( true );
+            }
+            gpCP2PGameService->setLobbying( true );
+            requestPlaceCar();
+            ShowLocalPlayerCar( true );
+        }
+        return true;
+    }
+
+    if ( crc == edNetRPC::EInterClubInfo() ) {
+        OTDU_UNIMPLEMENTED; // TODO: ONLINE (inter-club team join, answered
+                            // with gmclub::r_inter_club_info)
+        return true;
+    }
+
+    if ( crc != edNetRPC::EUpdateSession() ) {
+        return false;
+    }
+
+    const int32_t spotIndex = message.readInteger();
+    const int32_t offroad = message.readInteger();
+    const int32_t value0x8d8 = message.readInteger();
+    const int32_t collisions = message.readInteger();
+    const int32_t drivingAids = message.readInteger();
+    mngLobby.getOffroadSetting().setValue( offroad, false );
+    mngLobby.getSetting0x8d8().setValue( value0x8d8, false );
+    mngLobby.getCollisionsSetting().setValue( collisions, false );
+    mngLobby.getDrivingAidsSetting().setupOptions(
+        0, 3, drivingAids, kGameParameterDrivingAidOptions );
+    edNetSessionTDU &sessionDesc = gpEdNetGamespyManager->getSessionDesc();
+    sessionDesc.bOffroad = mngLobby.getOffroadSetting().getValue() != 0;
+    sessionDesc.bSetting0x2c5 = mngLobby.getSetting0x8d8().getValue() != 0;
+    sessionDesc.Collisions =
+        int32_t( mngLobby.getCollisionsSetting().getValue() );
+    sessionDesc.DrivingAids =
+        int32_t( mngLobby.getDrivingAidsSetting().getValue() );
+
+    SpotMap *pSessionSpot =
+        gpScenaric->getSpotList().getWorldSpotChecked( spotIndex );
+    if ( pSessionSpot != nullptr && pSpot != nullptr &&
+         pSessionSpot->Hashcode != pSpot->Hashcode ) {
+        pSpot = pSessionSpot;
+        changeSpot();
+        stateChange( gpCP2PGameService->isLobbying() ? LS_PlayersView
+                                                     : LS_SpectatorView );
+        if ( pFlashPlayer != nullptr ) {
+            // FUN_009afbc0
+            const int32_t gameTypeIndex =
+                gpScenaric->getSelectedEventParameters().getGameType();
+            pFlashPlayer->setVariableValueNonLinked(
+                "/:WhatPage", ( gameTypeIndex >= 0 && gameTypeIndex < 8 )
+                                  ? GetSpotDisplayName( gameTypeIndex )
+                                  : "" );
+            pFlashPlayer->showFrame( "change", "title", true );
+        }
+        requestPlaceCar();
+    }
+
+    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (load the settings into the
+                             // movie FUN_00751740)
+    mngLobby.resetVehicleList();
+    return true;
+}
+
+void GMLobby::onSessionLost( const uint32_t gameID, const int32_t reason ) {
+    // FUN_0075ce60
+    static constexpr uint64_t kEmptyArrayHashcode = 0x3834a02ull;
+
+    OTDU_LOG_DEBUG( "at %.3f GMLobby::OnSessionLost gameid %u\n",
+                    float( CP2PGameService::GetTimeMs() ) * 0.001f, gameID );
+    pFlashPlayer->setVariableValue(
+        "/:empty_array",
+        gpDatabase->getStringByHashcode( 0, kEmptyArrayHashcode ) );
+    if ( gpScenaric->getSelectedEventParameters().getSpotType() == EST_Solo ) {
+        return;
+    }
+
+    FlashClip avertClip;
+    if ( pFlashPlayer != nullptr &&
+         pFlashPlayer->getClipPlayer( "/avert", &avertClip ) ) {
+        uint32_t database = 0;
+        uint64_t hashcode = 0ull;
+        GetSessionLostMessage( reason, hashcode, database );
+        const char *pText =
+            gpDatabase->getStringByHashcode( database, hashcode );
+        if ( pText == nullptr ) {
+            pText = "#translation not found";
+        }
+        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (LNS JoinState 4 ->
+                                 // ResetCreateJoinRequestState)
+        if ( gpScenaric->getClubChallengeKind() != 0 ) {
+            pFlashPlayer->setVariableValue( "/:msg", pText );
+            pFlashPlayer->setVariableValueNonLinked( "/avert/:action",
+                                                     "host_quit" );
+            pFlashPlayer->showFrame( "club", "/avert", true );
+            leaveLobbySession();
+            return;
+        }
+        pFlashPlayer->showFrame( "hostHasQuit", "/avert", true );
+        pFlashPlayer->setVariableValue( "/:m_AvertText", pText );
+        avertClip.setProperty( eFlashProperty::FP_Visible, true );
+    }
+    leaveLobbySession();
+}
+
+bool GMLobby::sendUpdateSession( const int32_t playerIndex ) {
+    // FUN_0075d690
+    static constexpr uint32_t kUpdateSessionBufferSize = 0x80;
+
+    const int32_t spotIndex =
+        gpScenaric->getSpotList().getSpotMapIndex( pSpot->Hashcode );
+    if ( spotIndex == -1 ) {
+        return false;
+    }
+
+    uint8_t buffer[kUpdateSessionBufferSize];
+    edStore message;
+    message.bindExternalBuffer( buffer, sizeof( buffer ) );
+    message.updateCRC( edNetRPC::EUpdateSession() );
+    message.writeInteger( spotIndex );
+    message.writeInteger( int32_t( mngLobby.getOffroadSetting().getValue() ) );
+    message.writeInteger( int32_t( mngLobby.getSetting0x8d8().getValue() ) );
+    message.writeInteger(
+        int32_t( mngLobby.getCollisionsSetting().getValue() ) );
+    message.writeInteger(
+        int32_t( mngLobby.getDrivingAidsSetting().getValue() ) );
+    if ( playerIndex != -1 ) {
+        return gpCP2PGameService->sendActionToPlayer( playerIndex, message );
+    }
+    return gpCP2PGameService->sendActionToOthers( message ) > 0;
+}
+
+void GMLobby::leaveLobbySession() {
+    // FUN_0075c970
+    gpCP2PGameService->setLobbying( false );
+    gpCP2PGameService->changeSessionMode( CP2PGameService::SM_None );
+    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (P3-M5: DeleteSessionMultiChallenge
+                             // FUN_00632ea0, gamespy manager +0xd10 = -1)
+    stateChange( LS_TrackPreview );
+
+    AiPool *pAIPool = gpAI->getAIPool();
+    pAIPool->setTrafficPaused( false );
+    pAIPool->setField0x7C( true );
+    pAIPool->setField0x85( true );
+    gpAI->setPauseTraffic( false );
+    ShowLocalPlayerCar( false );
+    // NOTE: Retail also clears MngLobby +0xd88, a field nothing reads.
+}
+
 bool GMLobby::refreshChallengeInfos() {
     // FUN_0075e8a0
     static constexpr uint64_t kGameModeHashcodes[4] = { 0x340be70, 0x35000b0,
@@ -1001,7 +1558,12 @@ bool GMLobby::refreshChallengeInfos() {
         }
     }
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (session challenge name and spot)
+    if ( pSpot != nullptr ) {
+        char spotHashcodeName[sizeof( uint64_t ) + 1] = {};
+        memcpy( spotHashcodeName, &pSpot->Hashcode, sizeof( uint64_t ) );
+        gpCP2PGameService->setSessionChallengeName( spotHashcodeName );
+        gpCP2PGameService->setSessionSpotHashcode( pSpot->Hashcode );
+    }
 
     // NOTE: Retail keys the driving rules and the cup lookup below with the
     // spot index (the high dword of the rules hashcode is uninitialized there).
@@ -1109,19 +1671,22 @@ bool GMLobby::refreshChallengeInfos() {
         pFlashPlayer->setVariableValueNonLinked( "/:GameMode", "" );
     }
 
-    // Offline: the online session state (gGSOnline +0xdc/+0xe0) is never set.
-    pFlashPlayer->setVariableValueNonLinked(
-        "/:WhatSpotType",
-        GetSpotDisplayTypeName( eventParameters.getSpotType() - EST_Solo ) );
-    pFlashPlayer->setVariableValueNonLinked(
-        "/:WhatSpot", ( gameTypeIndex >= 0 && gameTypeIndex < 4 )
-                          ? GetSpotDisplayName( gameTypeIndex )
-                          : "" );
-    IPlayerData *pSave = gpPlayerData->getLoadedSave();
-    const CarDesc &currentCar =
-        pSave->getGarage()->pCars[pSave->getDriver()->CurrentCar];
-    pFlashPlayer->setVariableValue( "/:player_car",
-                                    currentCar.getConfig()->FullName.c_str() );
+    if ( gAIConfig.NumOpponentsOverride < 0 && !gAIConfig.bAIReplacePlayer ) {
+        pFlashPlayer->setVariableValueNonLinked(
+            "/:WhatSpotType", GetSpotDisplayTypeName(
+                                  eventParameters.getSpotType() - EST_Solo ) );
+        pFlashPlayer->setVariableValueNonLinked(
+            "/:WhatSpot", ( gameTypeIndex >= 0 && gameTypeIndex < 4 )
+                              ? GetSpotDisplayName( gameTypeIndex )
+                              : "" );
+        IPlayerData *pSave = gpPlayerData->getLoadedSave();
+        const CarDesc &currentCar =
+            pSave->getGarage()->pCars[pSave->getDriver()->CurrentCar];
+        pFlashPlayer->setVariableValue(
+            "/:player_car", currentCar.getConfig()->FullName.c_str() );
+    } else {
+        pFlashPlayer->setVariableValueNonLinked( "/:WhatSpotType", "solo" );
+    }
 
     updateTrackPreview( pSpot );
 
@@ -1371,7 +1936,16 @@ void GMLobby::updateLurePicture() {
     }
 
     if ( lurePictureBank.isReady() ) {
-        pLurePicture = nullptr;
+        // NOTE: The Flash draw list of this frame is already recorded and may
+        // still use the material, so the bank is released on the next tick.
+        if ( !bLureReleasePending ) {
+            gFlashCallbacksRegister.removeAllSynonyms(
+                &GMLobby::LurePictureDrawCallback );
+            pLurePicture = nullptr;
+            bLureReleasePending = true;
+            return;
+        }
+        bLureReleasePending = false;
         lurePictureBank.release();
         return;
     }

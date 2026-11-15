@@ -1,6 +1,9 @@
 #include "shared.h"
 #include "lobby_list_vehicles.h"
 
+#include "online/lobby_network_service.h"
+#include "online/p2p_game_service.h"
+
 #include "gm_lobby.h"
 #include "mng_lobby.h"
 
@@ -227,7 +230,14 @@ void LobbyListVehicles::open() {
     sort( 0 );
     carSpecs.watch( &GetGarage()->pCars[getSelectedSlot()] );
 
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (declare the local car to the session)
+    if ( gpCP2PGameService->getSessionPlayerCount() != 0 ) {
+        P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
+        pLocal->setReady( false );
+        CP2PGameService::LobbyEventParams params;
+        params.Values[0] = pLocal->isReady() ? 1u : 0u;
+        gpCP2PGameService->declareEvent( CLobbyNetworkService::LE_PlayerIsReady,
+                                         params );
+    }
 
     GetGarage()->subscribe( &notifier );
 }

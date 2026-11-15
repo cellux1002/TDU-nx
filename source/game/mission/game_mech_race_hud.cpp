@@ -1091,7 +1091,7 @@ int32_t GameMechRaceHUD::fillResults( FlashPlayer *pPlayer ) {
             strcat( timeList, timeText );
         } else {
             const char *pNetworkName =
-                ( pSession->isOnline() && pParticipant->isRemote() )
+                ( pSession->isOnline() && pParticipant->isInLobby() )
                     ? gpDatabase->getStringByHashcode(
                           0, kNetworkPlayerNameHashcode )
                     : nullptr;

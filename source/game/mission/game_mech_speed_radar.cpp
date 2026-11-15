@@ -577,7 +577,7 @@ int32_t GameMechSpeedRadar::fillResults( FlashPlayer *pPlayer ) {
     for ( int32_t i = 0; i < pSession->getCapacity(); i++ ) {
         GameParticipant *pParticipant = pSession->getParticipant( i );
         if ( pParticipant == nullptr || !pParticipant->isActive() ||
-             !pParticipant->isRemote() || numPlayers >= kMaxResultPlayers ) {
+             !pParticipant->isInLobby() || numPlayers >= kMaxResultPlayers ) {
             continue;
         }
         numPlayers++;

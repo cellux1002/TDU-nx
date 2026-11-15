@@ -12,6 +12,7 @@ class GameModeWorld;
 class GMInstantChallenge;
 class GameParticipant;
 class GameSession;
+struct AiRaceMessage;
 
 struct CheckpointPassedParam {
     int32_t CheckpointIndex;
@@ -174,6 +175,10 @@ public:
 
 public:
     inline int32_t getMechType() const { return mechType; }
+    inline uint32_t getBackToLobbyTick() const { return disconnectTick; }
+    inline void setBackToLobbyTick( const uint32_t tick ) {
+        disconnectTick = tick;
+    }
     inline uint32_t getMechID() const { return mechID; }
     inline void setOwner( GameModeWorld *pGameMode ) { pOwner = pGameMode; }
     inline GameModeWorld *getOwner() const { return pOwner; }
@@ -235,6 +240,14 @@ public:
     virtual void initializeDriven();
     virtual void setGameSession( GameSession *pSession );
 
+    void onIncomingPlayer( const int32_t playerIndex );
+    void onLeavingPlayerBegin( const int32_t playerIndex );
+    void onLeavingPlayerEnd( const int32_t playerIndex );
+    void onRaceMessage( const int32_t senderIndex,
+                        const AiRaceMessage &message );
+    void onChatMessage( const int32_t senderIndex, const char *pMessage );
+    void onSessionLost();
+
     bool isGMEChallengeValid( GMInstantChallenge *pEditor ) const;
     void gmeUpdatePlacement( GMInstantChallenge *pEditor );
 
@@ -271,7 +284,10 @@ protected:
     void showCustomTimeTrialResults( FlashPlayer *pPlayer ); // OTDU_ADDITION
 
     bool processWaitingHUD( const eStateProcess process );
+    bool processSessionError( const eStateProcess process );
     bool processInstallingResources( const eStateProcess process );
+    bool processWaitingOnlinePlayers( const eStateProcess process );
+    void updateOnlineRanking();
     bool processLoadingMap( const eStateProcess process );
     bool processWaitingStart( const eStateProcess process );
     bool processRunning( const eStateProcess process );

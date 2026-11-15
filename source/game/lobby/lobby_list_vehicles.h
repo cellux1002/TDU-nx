@@ -41,6 +41,7 @@ public:
     void selectedLineChanged() override;
 
     void onGarageUpdated();
+    inline void resetList() { reset(); }
 
 private:
     void populate();

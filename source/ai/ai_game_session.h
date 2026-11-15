@@ -16,6 +16,15 @@ struct RaceSessionMessage : public AiRaceMessage {
     int32_t Lap = 0;
 };
 
+struct RacePlayerFinishedMessage : public AiRaceMessage {
+    float Score = 0.0f;
+    float PenaltyRatio = 0.0f;
+    int32_t PlayerLevel = 0;
+    float TimeOutDuration = 0.0f;
+    float CountdownDelay = 0.0f;
+    int32_t EndReason = 0;
+};
+
 // CGameOpponent: a race participant.
 class GameParticipant {
 public:
@@ -56,7 +65,7 @@ public:
 
     virtual bool isActive() const = 0;
     virtual bool isMaster() const = 0;
-    virtual bool isRemote() const { return false; }
+    virtual bool isInLobby() const { return false; }
     virtual void addToWorld() = 0;
     virtual void removeFromWorld() = 0;
     virtual int32_t getState() const { return params.State; }
@@ -122,7 +131,11 @@ public:
     virtual ~GameSession() {}
 
     virtual void setListener( GameMechanism *pListener ) = 0;
-    virtual bool unknown1( int32_t, int32_t ) { return false; }
+    virtual bool sendRaceMessageTo( const int32_t /*index*/,
+                                    const AiRaceMessage & /*message*/ ) {
+        // FUN_008075c0
+        return false;
+    }
     virtual bool sendRaceMessage( const AiRaceMessage &message ) = 0;
     virtual bool trySetLocalParticipantState( const int32_t state ) = 0;
     virtual void setLocalParticipantState( const int32_t state ) = 0;
@@ -140,8 +153,11 @@ public:
         // FUN_008074c0
         return 0;
     }
-    virtual bool unknownD( int32_t ) { return true; }
-    virtual int32_t getMaxPlayers() const = 0;
+    virtual bool changeSessionMode( const int32_t /*mode*/ ) {
+        // FUN_008074b0
+        return true;
+    }
+    virtual int32_t getSessionMode() const = 0;
     virtual int32_t onEvent( const int32_t eventID ) = 0;
     virtual bool isOnline() const = 0;
     virtual void onRaceStarted() {}
@@ -177,7 +193,10 @@ public:
     GameParticipant *getParticipant( const int32_t index ) override;
     GameParticipant *findByCarID( const uint32_t carID ) override;
     GameParticipant *getLocalParticipant() override { return &participants[0]; }
-    int32_t getMaxPlayers() const override { return kMaxNumPlayers; }
+    int32_t getSessionMode() const override {
+        // FUN_008074a0
+        return kMaxNumPlayers;
+    }
     int32_t onEvent( const int32_t eventID ) override;
     bool isOnline() const override { return false; }
 

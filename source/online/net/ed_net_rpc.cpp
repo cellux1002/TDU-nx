@@ -113,6 +113,18 @@ namespace edNetRPC {
         EPlayerPosLobby,
         "CP2GameAction::e_player_pos_lobby(byte index,edMatrix "
         "pos,uint score)" )
+    OTDU_NET_MESSAGE_ID( EDeclarePlayerState,
+                         "CP2GameAction::e_declare_player_state(int "
+                         "player_index,uint state)" )
+    OTDU_NET_MESSAGE_ID( EStartSignal,
+                         "CP2GameAction::e_start_signal(byte "
+                         "gamemaster_index, [byte player_index],...)" )
+    OTDU_NET_MESSAGE_ID( EGMechanics, "CP2GameAction::e_gmechanics()" )
+    OTDU_NET_MESSAGE_ID( EUpdateSession, "CP2GameAction::e_update_session()V2" )
+    OTDU_NET_MESSAGE_ID( EInterClubInfo, "gmclub::e_inter_club_info()" )
+    OTDU_NET_MESSAGE_ID(
+        RDeclareEvent,
+        "clobby::r_declare_event(ushort,int,int,int,int,int,int,ulonglong)" )
     OTDU_NET_MESSAGE_ID( RCheckThisPlayer,
                          "CP2GameAction::r_check_this_player(byte player "
                          "index,uint gameid,byte player_to_check_index,uint "

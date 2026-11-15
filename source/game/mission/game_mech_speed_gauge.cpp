@@ -261,7 +261,7 @@ int32_t GameMechSpeedGauge::fillResults( FlashPlayer *pPlayer ) {
     for ( int32_t i = 0; i < pSession->getCapacity(); i++ ) {
         GameParticipant *pParticipant = pSession->getParticipant( i );
         if ( pParticipant == nullptr || !pParticipant->isActive() ||
-             !pParticipant->isRemote() || numPlayers >= kMaxNumListedPlayers ) {
+             !pParticipant->isInLobby() || numPlayers >= kMaxNumListedPlayers ) {
             continue;
         }
 

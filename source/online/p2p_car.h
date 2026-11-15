@@ -306,6 +306,9 @@ public:
     inline const Matrix4x4f_t &getTransform() const { return transformMatrix; }
     inline edStore &getAvatarDesc() { return avatarDesc; }
     inline bool isKnownCar() const { return bKnownCar; }
+    inline const char *getCarName() const { return pCarName; }
+    inline const char *getCarGroup() const { return pCarGroup; }
+    inline int32_t getPackLevel() const { return packLevel; }
 
 private:
     friend class P2PPlayer;

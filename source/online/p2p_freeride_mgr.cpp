@@ -232,6 +232,15 @@ void CP2PFreeRideMgr::deactivate() {
     gpCP2PGameService->changeSessionMode( CP2PGameService::SM_None );
 }
 
+#ifdef OTDU_DEVBUILD
+void CP2PFreeRideMgr::suspendKeepingSession() {
+    bEnabled = false;
+    currentGameID = 0u;
+    setFreeRideState( FRS_Scanning );
+    scanStartTick = 0u;
+}
+#endif
+
 void CP2PFreeRideMgr::refresh() {
     // FUN_00862cf0
     const uint32_t now = GetTickCountMs();

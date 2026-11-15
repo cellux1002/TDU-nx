@@ -5,6 +5,7 @@
 
 #include "core/color.h"
 #include "core/ed_store.h"
+#include "core/notifier.h"
 #include "online/net/ed_net_action.h"
 #include "online/net/ed_net_gps_tracker.h"
 #include "online/net/ed_net_netbuffer.h"
@@ -51,6 +52,12 @@ public:
     virtual void onPlayerJoined( const int32_t playerIndex ) = 0;   // +0x00
     virtual void onPlayerRemoving( const int32_t playerIndex ) = 0; // +0x04
     virtual void onPlayerRemoved( const int32_t playerIndex ) = 0;  // +0x08
+    virtual void onStartSignal( const int32_t gameMasterIndex ) {}  // +0x0c
+    virtual bool onGameModeAction( const int32_t senderIndex,
+                                   edStore &message,
+                                   edStore &reply ) {
+        return false;
+    } // +0x10
     virtual void onSessionCreateOrJoin( const int32_t kind ) {}     // +0x1c
     virtual void onSessionLost( const uint32_t gameID,
                                 const int32_t reason ) = 0;      // +0x20
@@ -151,8 +158,7 @@ public:
 
     bool isActive() const override { return bActive; }
     bool isMaster() const override { return hasFlag( F_Master ); }
-    bool isRemote() const override { return isInLobby(); }
-    inline bool isInLobby() const { return hasFlag( F_Lobby ); }
+    bool isInLobby() const override { return hasFlag( F_Lobby ); }
     void addToWorld() override {}
     void removeFromWorld() override;
     char *getName() override { return pNickname; }
@@ -326,6 +332,7 @@ public:
     static constexpr int32_t kDefaultMaxPlayers = 8;
     static constexpr int32_t kFreeRideMaxPlayers = 16;
     static constexpr int32_t kNumBotNameLabels = 16;
+    static constexpr int32_t kChallengeNameLength = 32;
 
     enum eSessionMode : int32_t {
         SM_None = -1,
@@ -420,6 +427,15 @@ public:
     inline uint8_t getSpotDensity( const int32_t worldIndex ) const {
         return spotDensity[worldIndex];
     }
+    inline const char *getSessionChallengeName() const {
+        return pSessionChallengeName;
+    }
+    inline void setSessionChallengeName( const char *pName ) {
+        strncpy( pSessionChallengeName, pName, kChallengeNameLength );
+        pSessionChallengeName[kChallengeNameLength] = '\0';
+    }
+    inline void setLobbying( const bool bValue ) { bIsLobbying = bValue; }
+    inline bool isLobbying() const { return bIsLobbying; }
     inline void setSessionSpotHashcode( const uint64_t hashcode ) {
         sessionSpotHashcode = hashcode;
     }
@@ -475,6 +491,30 @@ public:
     bool changeSessionMode( const int32_t mode );
     void setKeepAliveTolerance( const int32_t tolerance );
     int32_t countPlayersInState( const int32_t state );
+    bool sendMessageToPlayer( const int32_t index, const edStore &message );
+    bool sendMessageToOthers( const edStore &message );
+    inline bool sendActionToPlayer( const int32_t index,
+                                    const edStore &message ) {
+        return sendActionToPlayer( index, message,
+                                   edNetActionClient::DefaultIntervalMs,
+                                   edNetActionClient::DefaultRetries );
+    }
+    inline int32_t sendActionToOthers( const edStore &message ) {
+        return sendActionToOthers( message, -1,
+                                   edNetActionClient::DefaultIntervalMs,
+                                   edNetActionClient::DefaultRetries );
+    }
+    int32_t onGameSessionEvent( const int32_t eventID );
+    void resetCorrection( const int32_t index );
+    void resetAllCorrections();
+    void resetRanks();
+    void addRankPoints();
+    void dropGameMasters();
+    inline void markInstallStart() {
+        // FUN_0042e1c0
+        installStartTick = GetTimeMs();
+    }
+    inline uint32_t getInstallStartTick() const { return installStartTick; }
     int32_t countPlayersWithCar();
     P2PPlayer *findPlayerByUserID( const uint32_t userID );
 
@@ -482,6 +522,21 @@ public:
     void getSessionTimeOfDay( TimeOfDay &outTime ) const;
     void startProxy( const edNetAddress &orbAddress );
     bool sendPlayerState();
+    bool hasGameMaster();
+
+    // clobby::r_declare_event payload (FUN_0087fbe0)
+    struct LobbyEventParams {
+        uint32_t Values[5] = {};
+        uint64_t Value64[2] = {};
+        int32_t Value = 0;
+    };
+    bool declareEvent( const uint16_t eventID, const LobbyEventParams &params );
+    bool uninstallRemoteCar( const int32_t index );
+    void installDeclaredCar( const int32_t index,
+                             const LobbyEventParams &params );
+    inline Notifiable &getGameDataNotifiable() { return gameDataNotifiable; }
+    inline bool isRaceLaunched() const { return bRaceLaunched; }
+    inline void setRaceLaunched( const bool bValue ) { bRaceLaunched = bValue; }
     int32_t sendUnreliableToOthers( const edStore &message );
     uint32_t getNetTimeMs() const;
     static uint32_t GetTimeMs();
@@ -489,7 +544,6 @@ public:
     float getPeerRoundTripSeconds( const int32_t index ) const;
     float getPeerRoundTripDeviation( const int32_t index ) const;
 
-    void resetCorrection( const int32_t index );
     void sendPosToOthers( const bool bLobby );
     void attachLocalCar( CarState *pCarState );
     void sendCarHasChanged( const int32_t carID,
@@ -549,6 +603,8 @@ private:
     bool bGhostingDisabled;                                         // +0x79
     int32_t sessionMode;                                            // +0x8c4
     bool bIsLobbying;                                               // +0x8c8
+    Notifiable gameDataNotifiable;                                  // +0x5c
+    bool bRaceLaunched;                                             // +0x3f458
     int32_t gameState;                                              // +0x8cc
     std::array<P2PPlayer, kMaxPlayers> players;                     // +0x1a80
     int32_t localPlayerIndex;                                       // +0x26b80
@@ -591,7 +647,9 @@ private:
     int32_t numTrackUsers;         // +0x2e0c8
     std::array<edNetGPSTracker::TrackUser, edNetGPSTracker::kMaxTrackUsers>
         trackUsers;                   // +0x2e0d0
+    char pSessionChallengeName[kChallengeNameLength + 1]; // +0x30c71
     uint64_t sessionSpotHashcode;     // +0x30c98
+    uint32_t installStartTick;        // +0x3f4bc
     bool bTrackUsersDirty;            // +0x3f4b8
     double lastTrackUsersSeconds;     // DAT_016a2d38
     double lastSessionDensitySeconds; // DAT_016a2d3c
@@ -616,6 +674,8 @@ private:
     static constexpr uint32_t kLoginRetries = 20;
     static constexpr uint32_t kSessionEventIntervalMs = 1000;
     static constexpr uint32_t kSessionEventRetries = 10;
+    static constexpr uint32_t kGameMessageIntervalMs = 250;
+    static constexpr uint32_t kGameMessageRetries = 20;
     static constexpr uint32_t kSessionModeKeepAliveGraceMs = 3000;
     static constexpr uint8_t kCheckedPlayerCarStateFlags = 0xb;
     static constexpr uint32_t kSessionUpdateIntervalMs = 3000;
@@ -667,8 +727,10 @@ private:
     bool onRoundTripRequest( edStore &message, const int32_t senderIndex );
     bool onRoundTripAnswer( edStore &message, const int32_t senderIndex );
     bool onGameObjectDico( edStore &message, const int32_t senderIndex );
-    bool onCheckThisPlayerRequest( edStore &message,
-                                   const int32_t senderIndex );
+    bool onCheckThisPlayerRequest( edStore &message, const int32_t senderIndex );
+    bool onDeclareEvent( edStore &message );
+    bool onDeclarePlayerState( edStore &message, const int32_t senderIndex );
+    bool onStartSignal( edStore &message, const int32_t senderIndex );
     bool onCheckThisPlayerAnswer( edStore &message, const int32_t senderIndex );
     void sendCheckThisPlayer( const int32_t index );
     void snapUnreachablePlayer( const int32_t index,
@@ -731,7 +793,9 @@ private:
     void clearCurrentSession();
     void resetSession();
     void desactivateIsolatedPlayers( const bool bKeepCarState );
-    bool uninstallRemoteCar( const int32_t index );
+    int32_t installSessionResources();
+    bool areSessionResourcesInstalled();
+    void validateInstalledResources();
     void sendLeavingPlayer();
     bool sendLeavingPlayerTo( const int32_t index );
     void sendIamTheNewGameMaster();

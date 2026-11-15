@@ -68,6 +68,12 @@ namespace edNetRPC {
     uint16_t ARoundTripUpdate();
     uint16_t EGameObjectDico();
     uint16_t RCheckThisPlayer();
+    uint16_t EDeclarePlayerState();
+    uint16_t EStartSignal();
+    uint16_t EGMechanics();
+    uint16_t EUpdateSession();
+    uint16_t RDeclareEvent();
+    uint16_t EInterClubInfo();
     uint16_t ACheckThisPlayer();
 
     // CP2PFreeRideMgr (peer to peer)

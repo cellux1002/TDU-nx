@@ -10,6 +10,7 @@
 #include "game/mng_logo_display.h"
 #include "game/scenaric/mng_spots.h"
 #include "online/mng_chat.h"
+#include "online/p2p_game_service.h"
 #include "render/mng_cam_gps.h"
 
 #include "lobby_cameras.h"
@@ -21,7 +22,9 @@ class FlashPlayer;
 struct Material;
 
 // Challenge spot lobby
-class GMLobby : public GameModeWorldBase, public PopupCallback {
+class GMLobby : public GameModeWorldBase,
+                public PopupCallback,
+                public IP2PSessionListener {
 public:
     enum eLobbyState : int32_t {
         LS_None = -1,
@@ -64,6 +67,10 @@ public:
     inline void restorePlayersViewTarget() {
         playersViewCamera.restoreTarget();
     }
+    inline void setLobbyState( const int32_t state ) { stateChange( state ); }
+    inline bool isSpotChangeAllowed() const { return bSpotChangeAllowed; }
+    bool isPlayersViewStreamed() const;
+    void showLocalPlayerCar( const bool bShow );
     inline void releasePreviewCamera() {
         if ( pPreviewCamera != nullptr ) {
             pPreviewCamera->term();
@@ -85,11 +92,27 @@ public:
 
     void onClose( ePopupAnswer answer, void *pData, int32_t userData ) override;
 
+    // IP2PSessionListener (retail GMLobby +0xffdc0, vtable 0xf3526c)
+    void onPlayerJoined( const int32_t playerIndex ) override;
+    void onPlayerRemoving( const int32_t playerIndex ) override;
+    void onPlayerRemoved( const int32_t playerIndex ) override;
+    bool onGameModeAction( const int32_t senderIndex,
+                           edStore &message,
+                           edStore &reply ) override;
+    void onSessionLost( const uint32_t gameID, const int32_t reason ) override;
+    void onPlayerState( const int32_t playerIndex ) override {}
+    void onBecameGameMaster() override {}
+
+    bool sendUpdateSession( const int32_t playerIndex );
+    void tickDebugSession();
+    void leaveLobbySession();
+
     void showPlayersView();
     void showTrackPreview();
     void snapStreamingToPlayerSpawn();
     void quitLobby();
     void onMapSpotChanged();
+    void changeSpot();
 
     EntityCheckPoint *findCheckpoint( const int32_t index );
     inline int32_t getMaxCheckpointIndex() const { return maxCheckpointIndex; }
@@ -122,7 +145,13 @@ private:
                                          FlashResource *pResource,
                                          const char *pClipName );
 
+    inline void requestPlaceCar() {
+        bPlaceCarRequest = true;
+        placeCarRequestTime = 0u;
+    }
+
     void quitToSpotOrFreeRide();
+    void returnToSession();
     void resetCheckpoints();
     bool loadPlayerCar();
     void placeLocalPlayerCar();
@@ -174,6 +203,7 @@ private:
     float routeDistanceKm;
 
     Material *pLurePicture;
+    bool bLureReleasePending; // OTDU_ADDITION (see updateLurePicture)
     SpotMap *pPendingLureSpot;
 
     LobbyCameraPlayersView playersViewCamera;
@@ -188,6 +218,7 @@ private:
     uint32_t nbGamesRefreshTime;
     uint32_t spotChangeTimeout;
     bool bSpotChangeAllowed;
+    uint32_t unknown0x11a59c;
     bool bQuickmatchJoin;
 
     // OTDU_ADDITION: Custom Race
@@ -199,3 +230,7 @@ private:
     bool bCustomRaceVehicleListSeen = false;
     bool bCustomRaceVehicleAccepted = false;
 };
+
+// GM_Lobby when it is the active game mode and not exiting
+GMLobby *GetActiveLobby();
+void ShowLobbyPlayerCar( const int32_t playerIndex, const bool bShow );
