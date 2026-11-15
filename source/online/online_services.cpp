@@ -485,6 +485,82 @@ bool OnlineServices::sendSavegameSave(
                                 edNetRPC::SavegameASave(), userID, descriptor );
 }
 
+template <typename Request_t>
+bool OnlineServices::sendRankingRequest( RankingRequest &result,
+                                         const char *pName,
+                                         const Request_t &request,
+                                         const uint16_t replyID ) {
+    if ( Ranking.IP == 0u ) {
+        OTDU_LOG_DEBUG( "CSysMessageMgr::%s() =>IsRankingServerAvailable = "
+                        "False\n",
+                        pName );
+        result.fail();
+        return false;
+    }
+
+    edStore message;
+    request.write( message );
+    result.start();
+    gpCP2PGameService->getActionClient().callAction(
+        Ranking, message, result.makeCallback( replyID ), GetTickCountMs() );
+    return true;
+}
+
+bool OnlineServices::sendRankingWriteSolo(
+    RankingWriteStatus &status,
+    const edNetRanking::SoloWriteRequest &request ) {
+    // FUN_008773b0
+    return sendRankingRequest( status, "RankingWriteSolo", request,
+                               edNetRPC::RankingAUpdateStatsSolo() );
+}
+
+bool OnlineServices::sendRankingWriteMulti(
+    RankingWriteStatus &status,
+    const edNetRanking::MultiWriteRequest &request ) {
+    // FUN_00877220
+    return sendRankingRequest( status, "RankingWriteMulti", request,
+                               edNetRPC::RankingAUpdateStatsMulti() );
+}
+
+bool OnlineServices::sendRankingReadChallByRank(
+    RankingSoloResult &result, const edNetRanking::SoloRankRequest &request ) {
+    // FUN_00877a10
+    return sendRankingRequest( result, "RankingReadChallByRank", request,
+                               edNetRPC::RankingAReadSoloChall() );
+}
+
+bool OnlineServices::sendRankingReadChallAroundUser(
+    RankingSoloResult &result,
+    const edNetRanking::SoloAroundRequest &request ) {
+    // FUN_00877910
+    return sendRankingRequest( result, "RankingReadChallByAroundUser", request,
+                               edNetRPC::RankingAReadSoloChall() );
+}
+
+bool OnlineServices::sendRankingReadGlobalByRank(
+    RankingGlobalResult &result,
+    const edNetRanking::GlobalRankRequest &request ) {
+    // FUN_008776f0
+    return sendRankingRequest( result, "RankingReadGlobalByRank", request,
+                               edNetRPC::RankingAReadGlobal() );
+}
+
+bool OnlineServices::sendRankingReadGlobalAroundUser(
+    RankingGlobalResult &result,
+    const edNetRanking::GlobalAroundRequest &request ) {
+    // FUN_008775e0
+    return sendRankingRequest( result, "RankingReadGlobalAroundUser", request,
+                               edNetRPC::RankingAReadGlobal() );
+}
+
+bool OnlineServices::sendRankingReadGlobalByUsers(
+    RankingGlobalResult &result,
+    const edNetRanking::GlobalUsersRequest &request ) {
+    // FUN_008774f0
+    return sendRankingRequest( result, "RankingReadGlobalByUsers", request,
+                               edNetRPC::RankingAReadGlobal() );
+}
+
 bool OnlineServices::sendSavegameRequest(
     SavegameRequest &request,
     const char *pName,

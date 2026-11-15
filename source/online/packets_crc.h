@@ -72,9 +72,10 @@ namespace TestDrive {
         static TDUOnlineCRC r_ranking_server( "Ranking::r_ranking_server()" );
         static TDUOnlineCRC a_read_stats_solo_chall(
             "Ranking::a_read_stats_solo_chall(SoloChallResultHeader,"
-            "SoloChallResultRow [])" );
+            "SoloChallResultRow[])" );
         static TDUOnlineCRC r_read_stats_solo_chall_around(
-            "Ranking::r_read_stats_solo_chall_around(byte,longlong,int,int)" );
+            "Ranking::r_read_stats_solo_chall_around(byte,longlong,int,int,"
+            "int)" );
 
         static TDUOnlineCRC
             e_check_no_answer( "Check::e_check_no_answer(int)" );

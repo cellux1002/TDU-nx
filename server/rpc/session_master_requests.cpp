@@ -709,6 +709,10 @@ bool SessionMasterService::onUpdate( RPCCall &call ) {
         pChallenge->Desc.bOffroad = request.bOffroad;
         pChallenge->Desc.bSetting0x2c5 = request.bSetting0x2c5;
     }
+    if ( request.bHasSpot ) {
+        pChallenge->Desc.SpotHashcode = request.SpotHashcode;
+        pChallenge->Desc.Theme = request.Theme;
+    }
     pChallenge->LastUpdateMs = server.getTimeMs();
     return true;
 }

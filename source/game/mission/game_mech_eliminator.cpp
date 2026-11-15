@@ -281,6 +281,27 @@ void GameMechEliminator::eliminate( const int32_t index ) {
     pSession->getParticipant( index )->removeFromWorld();
 }
 
+int32_t GameMechEliminator::getParticipantRank( const int32_t index ) const {
+    // FUN_009bd0c0
+    GameParticipant *pParticipant =
+        pMech->getGameSession()->getParticipant( index );
+    const GameMechRaceHUD *pRaceHud = static_cast<GameMechRaceHUD *>(
+        pMech->getComponent( GameMechanism::CS_RaceHUD ) );
+    if ( pRaceHud == nullptr ) {
+        return -1;
+    }
+    int32_t rank = 1;
+    for ( GameParticipant *pRanked = pRaceHud->getRankingHead();
+          pRanked != nullptr;
+          pRanked = pRanked->getSessionParams().pRankNextPlayer ) {
+        if ( pRanked == pParticipant ) {
+            return rank;
+        }
+        rank++;
+    }
+    return -1;
+}
+
 int32_t GameMechEliminator::fillResults( FlashPlayer *pPlayer ) {
     // FUN_009bd450
     char rankText[0x20] = "??";

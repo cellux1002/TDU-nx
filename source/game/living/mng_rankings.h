@@ -16,14 +16,11 @@ class GMLiving;
 class MngFlash;
 struct Material;
 
-// Leaderboard filters (+ the movie they are read from)
-struct RankingsFilter {
+class MngRankingsFilter : public RankingsFilter {
+public:
     MngRankings *pOwner = nullptr;
-    bool bLevel = false;
-    bool bCountry = false;
-    bool bFriends = false;
 
-    FlashPlayer *getPlayer() const;
+    FlashPlayer *getPlayer() const override;
 };
 
 struct SoloChallengeStats {
@@ -56,6 +53,7 @@ public:
     inline void setGameMode( GMLiving *pGameMode ) { pOwner = pGameMode; }
     inline FlashPlayer *getMovie() const { return pMovie; }
     inline MngFlash *getMngFlash() const { return pMngFlash; }
+    inline FlashRankingTable *getActiveTable() const { return pActiveTable; }
     inline void setActiveTable( FlashRankingTable *pTable ) {
         pActiveTable = pTable;
     }
@@ -101,18 +99,28 @@ private:
     static Entity *const kNoLureMission;
 
 private:
-    RankingsFilter filter;
+    MngRankingsFilter filter;
     FlashPlayer *pMovie;
     GMLiving *pOwner;
     MngFlash *pMngFlash;
     FlashRankingTable *pActiveTable;
 
     FlashRankingTableLocal soloRanks[kNumSoloRanks];
-    FlashRankingTableOnline standardRanks[kNumStandardRanks];
+    FlashRankingTableGlobal standardRanks[kNumStandardRanks];
     FlashRankingTableOnline clubRanks[kNumClubRanks];
     FlashRankingTableMissions missionRanks[kNumMissionRanks];
-    FlashRankingTableOnline eloRanks[kNumOnlineChallengeRanks];
-    FlashRankingTableOnline challengeRanks[kNumOnlineChallengeRanks];
+    FlashRankingTableElo eloRanks[kNumOnlineChallengeRanks];
+    FlashRankingTableChallenge challengeRanks[kNumOnlineChallengeRanks];
+
+    enum ePersonalRank : int32_t {
+        PR_MultiSpeed = 0,
+        PR_MultiRace = 1,
+        PR_Year = 2,
+        PR_Month = 3,
+        PR_InstantChallenge = 4,
+        PR_Count
+    };
+    RankingGlobalResult personalRanks[PR_Count];
 
     bool bLeaderboardsRequested;
     bool bClubRankRequested;
@@ -153,6 +161,9 @@ private:
     void scanSpots();
     void publishSoloChallengeStats();
     void resetOnlineRankFields();
+    bool requestPersonalRank( const ePersonalRank rank );
+    void updatePersonalRanks();
+    void publishPersonalRanks();
     void updateLurePicture();
     void loadLurePicture();
     void onLurePictureLoaded();

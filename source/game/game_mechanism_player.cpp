@@ -1,5 +1,8 @@
 #include "shared.h"
 #include "game_mechanism_player.h"
+#include "game/freeride/mng_fr_meeting_ic.h"
+#include "player_data/driver.h"
+#include "online/net/ed_net_ranking.h"
 
 #include "game/scenaric/entity/entity_extra_challenge.h"
 
@@ -212,7 +215,7 @@ PlayerGameMech::PlayerGameMech()
       bReconnectRequested( false ),
       bOnlineSession( false ),
       retryTime( 0.0f ),
-      bPendingGameIDQuery( false ) {
+      bICERankRequested( false ) {
     // FUN_00737730
     OTDU_UNIMPLEMENTED; // TODO: GameLogic
     gpCP2PGameService->setSessionListener( this );
@@ -547,17 +550,33 @@ bool PlayerGameMech::processPlaying( const eStateProcess process ) {
     switch ( process ) {
     case SP_Init:
         botsReenableCountdown = kBotsReenableDelay;
-        bPendingGameIDQuery = false;
-        gpCP2PGameService->setPendingJoinGameID( 0ull );
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_008774f0(OnlineServices,
-                                 // 7, 1, &userID) pending-join query; true
-                                 // sets bPendingGameIDQuery)
+        bICERankRequested = false;
+        gpCP2PGameService->setLocalICERank( 0ull );
+        {
+            edNetRanking::GlobalUsersRequest request;
+            request.Type = edNetRanking::GT_InstantChallenge;
+            request.UserIDs.push_back(
+                gpPlayerData->getLoadedSave()->getDriver()->ID );
+            if ( gpOnline->getServices().sendRankingReadGlobalByUsers(
+                     gpOnline->getICERatingResult(), request ) ) {
+                bICERankRequested = true;
+            }
+        }
         return true;
     case SP_Update: {
-        if ( bPendingGameIDQuery ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (GSOnline +0xa208 vtbl
-                                     // +0xc / +0x8 answer -> pending join
-                                     // game ID)
+        if ( bICERankRequested ) {
+            const RankingGlobalResult &result = gpOnline->getICERatingResult();
+            if ( result.isFailed() ) {
+                bICERankRequested = false;
+                gpCP2PGameService->setLocalICERank( 0ull );
+            }
+            if ( result.isSuccess() ) {
+                bICERankRequested = false;
+                if ( !result.getReply().Rows.empty() ) {
+                    gpCP2PGameService->setLocalICERank( uint64_t(
+                        uint32_t( result.getReply().Rows[0].Rank ) ) );
+                }
+            }
         }
         bool bWantSession = bReconnectRequested;
         bReconnectRequested = false;
@@ -568,7 +587,7 @@ bool PlayerGameMech::processPlaying( const eStateProcess process ) {
              static_cast<GMFreeride *>( gpActiveGM )->isIntroCineDone() ) {
             bWantSession = true;
         }
-        if ( !bPendingGameIDQuery && bWantSession &&
+        if ( !bICERankRequested && bWantSession &&
              !gpScenaric->getIntroTutorial().isActive() ) {
             if ( gpCP2PGameService->getSessionMode() ==
                  CP2PGameService::SM_None ) {

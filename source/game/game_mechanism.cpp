@@ -47,6 +47,7 @@
 #include "online/game_session_online.h"
 #include "flash/modal_message_box.h"
 #include "online/gs_online.h"
+#include "game/leaderboards_manager.h"
 #include "online/ed_net_gamespy_manager.h"
 #include "online/net/ed_net_rpc.h"
 #include "online/p2p_game_service.h"
@@ -176,7 +177,7 @@ void GameMechComponent::printDebug() {
 
 GameMechanism::GameMechanism( const int32_t type, const uint32_t id )
     : StateMachine(),
-      pUnknown1C( nullptr ),
+      pLeaderboards( nullptr ),
       countdownFrame( Matrix4x4f_t::Identity() ),
       pCountdownCinematic( nullptr ),
       field_0x6e4( false ),
@@ -338,7 +339,11 @@ bool GameMechanism::initialize() {
             }
         }
 
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+        if ( curState != MS_Driven ) {
+            pLeaderboards =
+                new LeaderboardsManager( this, mechType, spotHashcode );
+            pLeaderboards->setLeaderboardIdFromSpotId();
+        }
 
         if ( gpMngGPS != nullptr ) {
             bSavedGPSVoice = gpMngGPS->isVoiceEnabled();
@@ -493,8 +498,10 @@ void GameMechanism::tick( const float deltaTime ) {
 
 bool GameMechanism::terminate() {
     // FUN_00733e60
-    if ( pUnknown1C != nullptr ) {
-        OTDU_UNIMPLEMENTED; // TODO: GMMission (FUN_00882eb0 + FUN_0042e090)
+    if ( pLeaderboards != nullptr ) {
+        pLeaderboards->close();
+        delete pLeaderboards;
+        pLeaderboards = nullptr;
     }
 
     for ( GameMechComponent *&pComponent : pComponents ) {
@@ -1941,7 +1948,9 @@ void GameMechanism::showResults() {
             gpPlayerData->requestSave( 2 );
         }
     }
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_00882f70 leaderboards)
+    if ( pLeaderboards != nullptr ) {
+        pLeaderboards->bindResultsTables( &pOwner->getFlashManager(), pPlayer );
+    }
 }
 
 void GameMechanism::showCustomTimeTrialResults( FlashPlayer *pPlayer ) {
@@ -2272,8 +2281,8 @@ bool GameMechanism::processWaitingHUD( const eStateProcess process ) {
         gpPhysics->setPlayerSlowDownForced( true );
         gpPhysics->setPlayerParkedForced( true );
         gpCamera->setForcePlayerCamCockpit( false );
-        if ( pUnknown1C != nullptr ) {
-            OTDU_UNIMPLEMENTED; // TODO: ONLINE (leaderboards FUN_00883760)
+        if ( pLeaderboards != nullptr ) {
+            pLeaderboards->onWaitingHUD();
         }
         return true;
     }
@@ -2447,7 +2456,8 @@ bool GameMechanism::processLoadingMap( const eStateProcess process ) {
             }
         }
 
-        const bool bStatsRead = ( pUnknown1C == nullptr );
+        const bool bStatsRead =
+            pLeaderboards == nullptr || pLeaderboards->areStatsReadInterclub();
         if ( !bStatsRead && !gpScenaric->isTrainingLevel() &&
              mechType != MT_ExtraChallenge ) {
             return true;
@@ -2526,8 +2536,8 @@ bool GameMechanism::processRunning( const eStateProcess process ) {
             }
         }
         pGameSession->setLocalParticipantState( GameParticipant::PS_Racing );
-        if ( pUnknown1C != nullptr ) {
-            OTDU_UNIMPLEMENTED; // TODO: ONLINE (leaderboards FUN_00882bf0)
+        if ( pLeaderboards != nullptr ) {
+            pLeaderboards->onRaceStarted();
         }
         pOwner->setPauseMenuLocked( false ); // +0x103228
         if ( gpMngInGameMenu != nullptr ) {
@@ -2693,9 +2703,7 @@ bool GameMechanism::processRanking( const eStateProcess process ) {
                 bReplayExitPending = false;
             }
         }
-        if ( pGameSession->isOnline() ) {
-            updateOnlineRanking();
-        }
+        updateRanking();
         return true;
     case SP_Term:
         gpFlash->getFlashSound()->stopFrontEndMusic();
@@ -2713,9 +2721,9 @@ bool GameMechanism::processRanking( const eStateProcess process ) {
     }
 }
 
-void GameMechanism::updateOnlineRanking() {
-    // FUN_00735e10 (Ranking update, online part)
-    if ( !field_0x7ef && gpMngFade != nullptr &&
+void GameMechanism::updateRanking() {
+    // FUN_00735e10
+    if ( pGameSession->isOnline() && !field_0x7ef && gpMngFade != nullptr &&
          gpWorld->isStreamedAround( gpWorld->getStreamPosition(), true,
                                     false ) ) {
         field_0x7ef = true;
@@ -2723,9 +2731,9 @@ void GameMechanism::updateOnlineRanking() {
             ( gpMngFade->getTransitionFlags() & ~8u ) | 5u,
             kStreamFadeDuration );
     }
-    if ( pUnknown1C != nullptr ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (P3-M7 leaderboards
-                                 // FUN_008825e0 / FUN_00882e00 / FUN_00882640)
+    if ( pLeaderboards != nullptr &&
+         pLeaderboards->areOthersDone( pGameSession ) ) {
+        pLeaderboards->writeFinalPlayersStats();
     }
     if ( disconnectTick == 0u ) {
         return;
@@ -2741,6 +2749,13 @@ void GameMechanism::updateOnlineRanking() {
         return;
     }
 
+    if ( pLeaderboards != nullptr ) {
+        pLeaderboards->writeFinalPlayersStats();
+        if ( pLeaderboards->isActive() && !pLeaderboards->isAllWritten() &&
+             !pLeaderboards->isWriteFailed() ) {
+            return;
+        }
+    }
     disconnectTick = 0u;
     if ( mechID != kMultiSpotType && mechID != kClubSpotType ) {
         return;

@@ -1,10 +1,12 @@
 #include "shared.h"
 #include "lobby_list_vehicles.h"
 
+#include "online/ed_net_gamespy_manager.h"
 #include "online/lobby_network_service.h"
 #include "online/p2p_game_service.h"
 
 #include "gm_lobby.h"
+#include "lobby_list_games.h"
 #include "mng_lobby.h"
 
 #include "database/gs_database.h"
@@ -131,8 +133,8 @@ void LobbyListVehicles::populate() {
             bAllowed =
                 IsCarAllowedOnSpot( pCar, pOwner->getOwner()->getSpot() );
         } else {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_0075cce0, GameSpy
-                                     // session vehicle filter)
+            bAllowed = IsCarAllowedInSession(
+                *pCar, gpEdNetGamespyManager->getSessionDesc() );
         }
 
         if ( bAllowed ) {

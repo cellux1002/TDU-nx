@@ -70,6 +70,15 @@ public:
                              const int32_t index ) const {
         return challengeLeaderboards[kind][index];
     }
+    int32_t findChallengeLeaderboardID( const eChallengeLeaderboard kind,
+                                        const uint64_t spotHashcode ) const;
+    inline RankingWriteStatus &getRankingSoloWriteStatus() {
+        return rankingSoloWriteStatus;
+    }
+    inline RankingWriteStatus &getRankingMultiWriteStatus() {
+        return rankingMultiWriteStatus;
+    }
+    inline RankingGlobalResult &getICERatingResult() { return iceRatingResult; }
     inline const char *getORBAddress() const { return pORBAddress; }
     inline uint16_t getORBPort() const { return orbPort; }
     inline void setNewsReaderOpen( const bool bOpen ) {
@@ -170,35 +179,38 @@ private:
     OnlineServices services;
     LobbySessionClient lobbySessionClient; // +0x20
 
-    char pServerAddress[40];          // +0x660
-    uint16_t serverPort;              // +0x688
-    char pORBAddress[128];            // +0x68a
-    uint16_t orbPort;                 // +0x70a
-    uint16_t lobbyPort;               // +0x70c
-    char pLogin[20];                  // +0x70e
-    char pPassword[20];               // +0x722
-    eLoginState loginState;           // +0x73c
-    bool bRankedSession;              // +0x29
-    bool bMatchmakingEnabled;         // +0x740
-    bool bOnlineEnabled;              // +0x741
-    char pLobbyAddress[30];           // +0x742
-    char pDbgCOM[30];                 // +0x760
-    char pGPSTracker[30];             // +0x77e
-    char pUsername[16];               // +0x79c
-    char pCorrectionDistribution[11]; // +0x7c0
-    bool bServicesActive;             // +0x7cc
-    SavegameRequest savegameSave;     // +0xa6d4
-    SpectatorController spectator;    // +0xa720
-    SavegameRequest savegameCheck;    // +0xa6e4
-    bool bLoggedIn;                   // +0xa711
-    bool bLoginAnswered;              // +0xa712
-    bool field_0xa713;                // +0xa713
-    bool bInitialized;                // +0xaec1
-    char pFreerideVersion[32];        // +0xaec2
-    int32_t natType;                  // +0xaee4
-    uint32_t userID;                  // +0x7ac
-    uint32_t teamID;                  // +0x7b0
-    uint64_t teamSpotHash;            // +0x7b8
+    char pServerAddress[40];                    // +0x660
+    uint16_t serverPort;                        // +0x688
+    char pORBAddress[128];                      // +0x68a
+    uint16_t orbPort;                           // +0x70a
+    uint16_t lobbyPort;                         // +0x70c
+    char pLogin[20];                            // +0x70e
+    char pPassword[20];                         // +0x722
+    eLoginState loginState;                     // +0x73c
+    bool bRankedSession;                        // +0x29
+    bool bMatchmakingEnabled;                   // +0x740
+    bool bOnlineEnabled;                        // +0x741
+    char pLobbyAddress[30];                     // +0x742
+    char pDbgCOM[30];                           // +0x760
+    char pGPSTracker[30];                       // +0x77e
+    char pUsername[16];                         // +0x79c
+    char pCorrectionDistribution[11];           // +0x7c0
+    bool bServicesActive;                       // +0x7cc
+    SavegameRequest savegameSave;               // +0xa6d4
+    RankingWriteStatus rankingSoloWriteStatus;  // +0xa1e8
+    RankingWriteStatus rankingMultiWriteStatus; // +0xa1f8
+    RankingGlobalResult iceRatingResult;        // +0xa208
+    SpectatorController spectator;              // +0xa720
+    SavegameRequest savegameCheck;              // +0xa6e4
+    bool bLoggedIn;                             // +0xa711
+    bool bLoginAnswered;                        // +0xa712
+    bool field_0xa713;                          // +0xa713
+    bool bInitialized;                          // +0xaec1
+    char pFreerideVersion[32];                  // +0xaec2
+    int32_t natType;                            // +0xaee4
+    uint32_t userID;                            // +0x7ac
+    uint32_t teamID;                            // +0x7b0
+    uint64_t teamSpotHash;                      // +0x7b8
     uint32_t serverTime;
     std::vector<uint8_t> identityBuffer;
     bool bORBFromIni;

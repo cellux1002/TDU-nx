@@ -17,7 +17,10 @@
 CLobbyNetworkService gLobbyNetworkService;
 
 CLobbyNetworkService::CLobbyNetworkService()
-    : bInitialized( false ), bServicesActive( false ), bP2PInit( false ) {}
+    : bInitialized( false ),
+      joinState( JS_None ),
+      bServicesActive( false ),
+      bP2PInit( false ) {}
 
 void CLobbyNetworkService::initialize() {
     // FUN_00880030
@@ -25,7 +28,9 @@ void CLobbyNetworkService::initialize() {
         return;
     }
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (debug CRC -> message name
+                             // registry, FUN_0087e0d0..FUN_0087db80; logs
+                             // only)
 
     bInitialized = true;
     bServicesActive = true;
@@ -38,8 +43,11 @@ void CLobbyNetworkService::initialize() {
 
 void CLobbyNetworkService::refresh() {
     // FUN_00880cf0
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (JoinState machine: lobby
-                             // session join / JoinAsync, Phase 3)
+    if ( joinState == JS_Requested ) {
+        OTDU_UNIMPLEMENTED; // TODO: ONLINE (game invite join: JoinState 1 is
+                            // only set by the GameSpy buddy invite flow,
+                            // needs friends / frre)
+    }
 
     if ( bServicesActive ) {
         gpCP2PGameService->pollSocket();
@@ -174,8 +182,7 @@ void CLobbyNetworkService::onNetworkEvent(
         TestDrive::DisplayModalPrompt(
             false, kKickedHashcode, kKickedDatabaseIndex, nullptr, nullptr,
             nullptr, 0, nullptr, true, false, MPT_Warning, gpFlashMessageBox );
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (P3-M5: lobby session client
-                                 // vtable +0xc)
+        gOnline.getLobbySessionClient().leave();
         GMLobby *pLobby = GetActiveLobby();
         if ( gpTestDriveInstance->getActiveGameMode() == GM_Lobby &&
              pLobby != nullptr ) {

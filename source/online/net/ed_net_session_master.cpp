@@ -664,18 +664,29 @@ namespace edNetSessionMaster {
         return in.getStatus() == 0;
     }
 
+    static constexpr uint8_t kUpdateHasRules = 1u << 0;
+    static constexpr uint8_t kUpdateHasSpot = 1u << 1;
+
     void UpdateRequest::write( edStore &out ) const {
         out.updateCRC( edNetRPC::RUpdate() );
         out.writeInteger( int32_t( GameID ) );
         out.writeUShort( NumPlayers );
         out.writeInteger( int32_t( GameState ) );
+        if ( !bHasRules && !bHasSpot ) {
+            return;
+        }
+        out.writeByte( uint8_t( ( bHasRules ? kUpdateHasRules : 0u ) |
+                                ( bHasSpot ? kUpdateHasSpot : 0u ) ) );
         if ( bHasRules ) {
-            out.writeByte( 1u );
             out.writeInteger( Collisions );
             out.writeInteger( DrivingAids );
             out.writeInteger( DrivingRules );
             out.writeByte( bOffroad ? 1u : 0u );
             out.writeByte( bSetting0x2c5 ? 1u : 0u );
+        }
+        if ( bHasSpot ) {
+            out.writeULongLong( SpotHashcode );
+            out.writeInteger( Theme );
         }
     }
 
@@ -683,13 +694,19 @@ namespace edNetSessionMaster {
         GameID = in.readUInteger();
         NumPlayers = in.readUShort();
         GameState = in.readUInteger();
-        bHasRules = in.isWithinBounds() && in.readByte() != 0u;
+        const uint8_t blocks = in.isWithinBounds() ? in.readByte() : 0u;
+        bHasRules = ( blocks & kUpdateHasRules ) != 0u;
+        bHasSpot = ( blocks & kUpdateHasSpot ) != 0u;
         if ( bHasRules ) {
             Collisions = in.readInteger();
             DrivingAids = in.readInteger();
             DrivingRules = in.readInteger();
             bOffroad = in.readByte() != 0u;
             bSetting0x2c5 = in.readByte() != 0u;
+        }
+        if ( bHasSpot ) {
+            SpotHashcode = in.readULongLong();
+            Theme = in.readInteger();
         }
         return in.getStatus() == 0;
     }

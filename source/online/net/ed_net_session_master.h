@@ -317,6 +317,10 @@ namespace edNetSessionMaster {
         int32_t DrivingRules = 0;
         bool bOffroad = false;
         bool bSetting0x2c5 = false;
+        // QR2 SpotH/L + Theme (FUN_00866140)
+        bool bHasSpot = false;
+        uint64_t SpotHashcode = 0ull;
+        int32_t Theme = 0;
 
         void write( edStore &out ) const;
         bool parse( edStore &in );

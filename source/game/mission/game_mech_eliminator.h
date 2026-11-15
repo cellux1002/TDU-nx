@@ -14,6 +14,7 @@ public:
     bool setupHUD() override;
     void printDebug() override;
     int32_t fillResults( FlashPlayer *pPlayer ) override;
+    int32_t getParticipantRank( const int32_t index ) const;
     bool onMechStateProcess( const int32_t state,
                              const float deltaTime,
                              const eStateProcess process ) override;

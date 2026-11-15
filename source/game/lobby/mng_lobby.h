@@ -94,6 +94,7 @@ public:
     void onPlayerListChanged( const int32_t code );
     void onHostGameResult( const bool bSuccess );
     void onJoinSessionResult( const bool bSuccess, const bool bFromLobby );
+    void selectFirstSessionCar();
     void swapLocalCar( const CarDesc &car, const bool bOnline );
 
 public:

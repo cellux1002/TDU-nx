@@ -58,7 +58,7 @@ public:
                                    edStore &reply ) {
         return false;
     } // +0x10
-    virtual void onSessionCreateOrJoin( const int32_t kind ) {}     // +0x1c
+    virtual void onSessionCreateOrJoin( const int32_t kind ) {} // +0x1c
     virtual void onSessionLost( const uint32_t gameID,
                                 const int32_t reason ) = 0;      // +0x20
     virtual void onPlayerState( const int32_t playerIndex ) = 0; // +0x24
@@ -217,9 +217,7 @@ public:
         nextStrengthTick = tick;
     }
     inline void setLobbyScore( const uint32_t value ) { lobbyScore = value; }
-    inline void setPendingGameID( const uint64_t value ) {
-        pendingGameID = value;
-    }
+    inline void setICERank( const uint64_t value ) { iceRank = value; }
     inline void setGamespyProfileID( const uint32_t value ) {
         gamespyProfileID = value;
     }
@@ -242,6 +240,7 @@ public:
     inline bool isReady() const { return hasFlag( F_Ready ); }
     inline bool isSimuMode() const { return hasFlag( F_SimuMode ); }
     inline int32_t getLevel() const { return level; }
+    inline int32_t getCountry() const { return country; }
     inline bool isReachable() const { return bReachable; }
     inline uint32_t getLastCheckTick() const { return lastCheckTick; }
     inline void setLastCheckTick( const uint32_t tick ) {
@@ -291,7 +290,7 @@ private:
     int32_t country;                         // +0x20d8
     int32_t slotIndex;                       // +0x21a4
     int32_t remoteSlotIndex;                 // +0x21e4
-    uint64_t pendingGameID;                  // +0x24b8 [?]
+    uint64_t iceRank;                        // +0x24b8
     uint32_t gamespyProfileID;               // +0x24c0
     ExtendedInfoGamespy extInfo;             // +0x24c8
     bool bActive;                            // +0x20d0
@@ -402,9 +401,9 @@ public:
     inline void setCorrectionMode( const int32_t mode ) {
         qosConfig.CorrectionActive = mode;
     }
-    inline uint64_t getPendingJoinGameID() const { return pendingJoinGameID; }
-    inline void setPendingJoinGameID( const uint64_t value ) {
-        pendingJoinGameID = value;
+    inline uint64_t getLocalICERank() const { return localICERank; }
+    inline void setLocalICERank( const uint64_t value ) {
+        localICERank = value;
     }
 
     inline int32_t getNumTrackUsers() const { return numTrackUsers; }
@@ -603,43 +602,43 @@ private:
     P2PDirectTransport directTransport;
     IP2PTransport *pTransport;
 
-    bool bRefreshEnabled;                                           // +0x78
-    bool bGhostingDisabled;                                         // +0x79
-    int32_t sessionMode;                                            // +0x8c4
-    bool bIsLobbying;                                               // +0x8c8
-    Notifiable gameDataNotifiable;                                  // +0x5c
-    bool bRaceLaunched;                                             // +0x3f458
-    int32_t gameState;                                              // +0x8cc
-    std::array<P2PPlayer, kMaxPlayers> players;                     // +0x1a80
+    bool bRefreshEnabled;                                            // +0x78
+    bool bGhostingDisabled;                                          // +0x79
+    int32_t sessionMode;                                             // +0x8c4
+    bool bIsLobbying;                                                // +0x8c8
+    Notifiable gameDataNotifiable;                                   // +0x5c
+    bool bRaceLaunched;                                              // +0x3f458
+    int32_t gameState;                                               // +0x8cc
+    std::array<P2PPlayer, kMaxPlayers> players;                      // +0x1a80
     char sessionPassword[edNetSessionTDU::kPasswordLength + 1] = {}; // +0x2e7e1
-    int32_t localPlayerIndex;                                       // +0x26b80
-    int32_t spectatedPlayerIndex;                                   // +0x26b84
-    int32_t incomingPlayerCount;                                    // +0x26b88
-    int32_t sessionPlayerCount;                                     // +0x26b8c
-    int32_t gameMasterIndex;                                        // +0x26b90
-    int32_t keepAliveTolerance;                                     // +0x28a00
-    uint32_t gameID;                                                // +0x28a04
-    edNetAddress hostAddress;                                       // +0x2bcc8
-    uint32_t sessionUpdateTick;                                     // +0x2bd08
-    bool bIsolated;                                                 // +0x2bd0c
-    IP2PSessionListener *pSessionListener;                          // +0x2efb8
-    IP2PSessionListener *pSecondaryListener;                        // +0x2efbc
-    uint32_t netClockLocalMs;                                       // +0x2efd0
-    uint32_t netClockServerMs;                                      // +0x2efd4
-    uint32_t densityUpdateTick;                                     // +0x2efd8
-    bool bGameMasterConfirmed;                                      // +0x2efdc
-    uint32_t probeStartTick;                                        // +0x2efe8
-    bool bP2PLoginInProgress;                                       // +0x2efec
-    bool bProbeInProgress;                                          // +0x2efed
-    uint64_t pendingJoinGameID;                                     // +0x30bd0
-    int32_t maxPlayers;                                             // +0x30ca0
-    P2PCarReceiver carReceiver;                                     // +0x28324
-    P2PCarSender carSender;                                         // +0x28334
-    std::array<P2PCorrectionRecord, kMaxPlayers> correctionRecords; // +0x30cb0
-    std::array<P2PPoseRing, kMaxPlayers> poseRings;                 // +0x349b0
-    bool bRemoteCarInstallAllowed;                                  // +0x3eeac
-    P2PNetStats netStats;                                           // +0x2eff0
-    std::recursive_mutex replicationMutex;                          // +0x3f45c
+    int32_t localPlayerIndex;                                        // +0x26b80
+    int32_t spectatedPlayerIndex;                                    // +0x26b84
+    int32_t incomingPlayerCount;                                     // +0x26b88
+    int32_t sessionPlayerCount;                                      // +0x26b8c
+    int32_t gameMasterIndex;                                         // +0x26b90
+    int32_t keepAliveTolerance;                                      // +0x28a00
+    uint32_t gameID;                                                 // +0x28a04
+    edNetAddress hostAddress;                                        // +0x2bcc8
+    uint32_t sessionUpdateTick;                                      // +0x2bd08
+    bool bIsolated;                                                  // +0x2bd0c
+    IP2PSessionListener *pSessionListener;                           // +0x2efb8
+    IP2PSessionListener *pSecondaryListener;                         // +0x2efbc
+    uint32_t netClockLocalMs;                                        // +0x2efd0
+    uint32_t netClockServerMs;                                       // +0x2efd4
+    uint32_t densityUpdateTick;                                      // +0x2efd8
+    bool bGameMasterConfirmed;                                       // +0x2efdc
+    uint32_t probeStartTick;                                         // +0x2efe8
+    bool bP2PLoginInProgress;                                        // +0x2efec
+    bool bProbeInProgress;                                           // +0x2efed
+    uint64_t localICERank;                                           // +0x30bd0
+    int32_t maxPlayers;                                              // +0x30ca0
+    P2PCarReceiver carReceiver;                                      // +0x28324
+    P2PCarSender carSender;                                          // +0x28334
+    std::array<P2PCorrectionRecord, kMaxPlayers> correctionRecords;  // +0x30cb0
+    std::array<P2PPoseRing, kMaxPlayers> poseRings;                  // +0x349b0
+    bool bRemoteCarInstallAllowed;                                   // +0x3eeac
+    P2PNetStats netStats;                                            // +0x2eff0
+    std::recursive_mutex replicationMutex;                           // +0x3f45c
 
     std::array<uint8_t, edNetGPSTracker::kDensityMapSize>
         playerDensityMap; // +0x2c36c
@@ -651,14 +650,14 @@ private:
     int32_t spotDensityNumSpots;   // +0x2ce3c
     int32_t numTrackUsers;         // +0x2e0c8
     std::array<edNetGPSTracker::TrackUser, edNetGPSTracker::kMaxTrackUsers>
-        trackUsers;                   // +0x2e0d0
+        trackUsers;                                       // +0x2e0d0
     char pSessionChallengeName[kChallengeNameLength + 1]; // +0x30c71
-    uint64_t sessionSpotHashcode;     // +0x30c98
-    uint32_t installStartTick;        // +0x3f4bc
-    bool bTrackUsersDirty;            // +0x3f4b8
-    double lastTrackUsersSeconds;     // DAT_016a2d38
-    double lastSessionDensitySeconds; // DAT_016a2d3c
-    double lastDensityMapSeconds;     // DAT_016a2d40
+    uint64_t sessionSpotHashcode;                         // +0x30c98
+    uint32_t installStartTick;                            // +0x3f4bc
+    bool bTrackUsersDirty;                                // +0x3f4b8
+    double lastTrackUsersSeconds;                         // DAT_016a2d38
+    double lastSessionDensitySeconds;                     // DAT_016a2d3c
+    double lastDensityMapSeconds;                         // DAT_016a2d40
 
 private:
     // A message built on the physics thread, sent by refresh()
@@ -732,7 +731,8 @@ private:
     bool onRoundTripRequest( edStore &message, const int32_t senderIndex );
     bool onRoundTripAnswer( edStore &message, const int32_t senderIndex );
     bool onGameObjectDico( edStore &message, const int32_t senderIndex );
-    bool onCheckThisPlayerRequest( edStore &message, const int32_t senderIndex );
+    bool onCheckThisPlayerRequest( edStore &message,
+                                   const int32_t senderIndex );
     bool onDeclareEvent( edStore &message );
     bool onDeclarePlayerState( edStore &message, const int32_t senderIndex );
     bool onStartSignal( edStore &message, const int32_t senderIndex );

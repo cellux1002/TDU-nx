@@ -905,7 +905,7 @@ void MngLobby::onHostGameResult( const bool bSuccess ) {
                 gpDatabase->getStringByHashcode( 0, kCreateFailedHashcode ) );
             pFlashPlayer->setVariableValueNonLinked( "/:CreateOK", "0" );
         }
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FreeRideMgr +0x154ac = 1)
+        gpCP2PGameService->setRemoteCarInstallAllowed( true );
         gpCP2PGameService->changeSessionMode( CP2PGameService::SM_None );
         return;
     }
@@ -922,8 +922,10 @@ void MngLobby::onHostGameResult( const bool bSuccess ) {
     listPlayer.Slots[0] = 0;
     listPlayer.sortByLobbyScore();
     pOwner->setLobbyState( GMLobby::LS_PlayersView );
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (P3-M5: session vehicle filter
-                             // FUN_0075cce0, else FUN_007612b0)
+    if ( !IsCarAllowedInSession( GetLobbyCurrentCar(),
+                                 gpEdNetGamespyManager->getSessionDesc() ) ) {
+        selectFirstSessionCar();
+    }
     pFlashPlayer->setVariableValueNonLinked( "/:LobbyAvailable", "1" );
     pFlashPlayer->setVariableValueNonLinked( "/:CreateOK", "1" );
 }
@@ -1304,6 +1306,20 @@ void MngLobby::onHostLaunch() {
     gpCP2PGameService->setRaceLaunched( true );
     // NOTE: StartGame always succeeds, so the retail failure popup is dead.
     gLobbyNetworkService.startGame();
+}
+
+void MngLobby::selectFirstSessionCar() {
+    // FUN_007612b0
+    Garage *pGarage = gpPlayerData->getLoadedSave()->getGarage();
+    for ( int32_t i = 0; i < pGarage->getNumCars(); i++ ) {
+        const GarageSlot *pCar = pGarage->getCarAtIndex( i, 0ull, false );
+        if ( pCar->state != CarDesc::eState::CDS_PutOnEbay &&
+             IsCarAllowedInSession(
+                 *pCar, gpEdNetGamespyManager->getSessionDesc() ) ) {
+            swapLocalCar( *pCar, true );
+            return;
+        }
+    }
 }
 
 void MngLobby::swapLocalCar( const CarDesc &car, const bool bOnline ) {

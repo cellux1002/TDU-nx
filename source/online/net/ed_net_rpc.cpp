@@ -65,6 +65,39 @@ namespace edNetRPC {
         EUserStatisticsUpdateV2,
         "Stats::e_user_statistics_update_v2(object userrights)" )
     OTDU_NET_MESSAGE_ID( UserStatisticsV1, "Stats::user_statistics_v1()" )
+    OTDU_NET_MESSAGE_ID( RankingRUpdateStatsSolo,
+                         "Ranking::r_update_stats_solo(int,byte,longlong,int,"
+                         "int,int,int,string)" )
+    OTDU_NET_MESSAGE_ID( RankingAUpdateStatsSolo,
+                         "Ranking::a_update_stats_solo(int)" )
+    OTDU_NET_MESSAGE_ID( RankingRUpdateStatsMulti,
+                         "Ranking::r_update_stats_multi(byte,int,int,int,array,"
+                         "array,array,array,array)" )
+    OTDU_NET_MESSAGE_ID( RankingAUpdateStatsMulti,
+                         "Ranking::a_update_stats_multi(int)" )
+    OTDU_NET_MESSAGE_ID(
+        RankingRReadSoloChallRank,
+        "Ranking::r_read_stats_solo_chall_rank(byte,longlong,int,int)" )
+    OTDU_NET_MESSAGE_ID(
+        RankingRReadSoloChallAround,
+        "Ranking::r_read_stats_solo_chall_around(byte,longlong,int,int,int)" )
+    OTDU_NET_MESSAGE_ID(
+        RankingRReadSoloChallUsers,
+        "Ranking::r_read_stats_solo_chall_users(byte,longlong,int,array)" )
+    OTDU_NET_MESSAGE_ID( RankingAReadSoloChall,
+                         "Ranking::a_read_stats_solo_chall("
+                         "SoloChallResultHeader,SoloChallResultRow[])" )
+    OTDU_NET_MESSAGE_ID(
+        RankingRReadGlobalRank,
+        "Ranking::r_read_stats_global_rank(byte,int,int,filters)" )
+    OTDU_NET_MESSAGE_ID(
+        RankingRReadGlobalAround,
+        "Ranking::r_read_stats_global_around(byte,int,int,int,filters)" )
+    OTDU_NET_MESSAGE_ID( RankingRReadGlobalUsers,
+                         "Ranking::r_read_stats_global_users(byte,int,array)" )
+    OTDU_NET_MESSAGE_ID(
+        RankingAReadGlobal,
+        "Ranking::a_read_stats_global(GlobalResultHeader,GlobalResultRow[])" )
     OTDU_NET_MESSAGE_ID( SavegameRCheck, "Savegame::r_check()" )
     OTDU_NET_MESSAGE_ID( SavegameACheck, "Savegame::a_check()" )
     OTDU_NET_MESSAGE_ID( SavegameRSave, "Savegame::r_save()" )

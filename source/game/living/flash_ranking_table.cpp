@@ -5,10 +5,14 @@
 #include "flash/mng_flash.h"
 #include "flash/implementation/flash_player.h"
 #include "game/game_mechanism_player.h"
+#include "game/scenaric/event_parameters.h"
 #include "game/scenaric/gs_scenaric.h"
+#include "game/scenaric/ige_file.h"
 #include "game/scenaric/spots.h"
 #include "game/scenaric/entity/entity_extra_challenge.h"
 #include "online/gs_online.h"
+#include "player_data/achievements_data.h"
+#include "player_data/driver.h"
 #include "player_data/gs_playerdata.h"
 #include "player_data/player_data_interface.h"
 #include "player_data/saved_item_table.h"
@@ -16,10 +20,22 @@
 
 #include "mng_rankings.h"
 
-static constexpr float kMetersPerSecondToMph = 2.2374146f; // DAT_00f419f4
-static constexpr float kMetersPerSecondToKmh = 3.6f;       // DAT_00f41768
-static constexpr float kSecondsToCentiseconds = 100.0f;    // DAT_00f41708
+static constexpr float kMetersPerSecondToMph = 2.2374146f;   // DAT_00f419f4
+static constexpr float kMetersPerSecondToKmh = 3.6f;         // DAT_00f41768
+static constexpr float kSecondsToCentiseconds = 100.0f;      // DAT_00f41708
+static constexpr float kSpeedScoreToMetersPerSecond = 0.01f; // DAT_00f416d4
 static constexpr int32_t kSoloChallengeGameModeID = 0xc0c0;
+static constexpr uint32_t kSoloFriendsRowsPerPage = 3u;
+static constexpr uint64_t kNoRankingMessageHashcode = 0x57f9e4ull;
+static constexpr const char *kNoValue = "----";
+static constexpr const char *kNoRank = "--";
+
+static constexpr int32_t kNumLevelNames = 14;
+static constexpr uint64_t kLevelNameHashcodes[kNumLevelNames] = {
+    // DAT_00f946c0
+    0x37add73, 0x38a1fb3, 0x3a8a433, 0x39961f3, 0x3b7e673,
+    0x6339522, 0x3326ae2, 0x341ad22, 0x350ef62, 0x3b7ee92,
+    0x3326ae2, 0x341ad22, 0x350ef62, 0x3b7ee92 };
 
 static void FormatChallengeTime( const uint32_t centiseconds,
                                  char *pOutBuffer,
@@ -34,6 +50,38 @@ static void FormatChallengeTime( const uint32_t centiseconds,
               ( minutes < 10u ) ? "0" : "", minutes,
               ( remainingSeconds < 10u ) ? "0" : "", remainingSeconds,
               ( cents < 10u ) ? "0" : "", cents );
+}
+
+static void FormatSpeed( const float metersPerSecond,
+                         char *pOutBuffer,
+                         const size_t bufferSize ) {
+    const CommonDB &commonDB = gpDatabase->getCommonDB();
+    if ( gpPlayerData->isUsingImperialUnits() ) {
+        snprintf( pOutBuffer, bufferSize, "%.2f %s",
+                  double( metersPerSecond * kMetersPerSecondToMph ),
+                  commonDB.CommonStrings[0] );
+    } else {
+        snprintf( pOutBuffer, bufferSize, "%.2f %s",
+                  double( metersPerSecond * kMetersPerSecondToKmh ),
+                  commonDB.CommonStrings[1] );
+    }
+}
+
+static const char *GetLevelName( const int32_t level ) {
+    if ( level < 0 || level >= kNumLevelNames ) {
+        return "";
+    }
+
+    const char *pName =
+        gpDatabase->getStringByHashcode( 0, kLevelNameHashcodes[level] );
+    return ( pName != nullptr ) ? pName : "";
+}
+
+static void
+CopyNickname( const edNetRanking::Row &row,
+              char ( &pOutNickname )[edNetRanking::kNicknameLength + 1] ) {
+    memcpy( pOutNickname, row.Nickname, edNetRanking::kNicknameLength );
+    pOutNickname[edNetRanking::kNicknameLength] = '\0';
 }
 
 static GSOnline::eChallengeLeaderboard
@@ -65,6 +113,233 @@ static eEntityType GetMissionEntityType( const uint32_t tableID ) {
     }
 }
 
+static Driver *GetLocalDriver() {
+    return gpPlayerData->getLoadedSave()->getDriver();
+}
+
+RankingsFilter::RankingsFilter()
+    : bLevel( false ),
+      bCountry( false ),
+      bFriends( false ),
+      soloPages(),
+      globalPages() {
+    // FUN_007637d0
+    OTDU_UNIMPLEMENTED; // TODO: ONLINE (country flag widget: BankResource +0xc,
+                        // FUN_00781260  widget +0x29c)
+}
+
+void RankingsFilter::resetFilters() {
+    // FUN_00764a00
+    bFriends = false;
+    bCountry = false;
+    bLevel = false;
+
+    FlashPlayer *pPlayer = getPlayer();
+    if ( pPlayer != nullptr ) {
+        pPlayer->setVariableValue( "/:F_Level", 0u );
+        pPlayer->setVariableValue( "/:F_Country", 0u );
+        pPlayer->setVariableValue( "/:F_Friends", 0u );
+    }
+}
+
+RankingPagination::RankingPagination( FlashRankingTable *pOwnerTable )
+    : pSoloPages(),
+      pGlobalPages(),
+      firstPageIndex( 0u ),
+      numPages( 0u ),
+      firstRank( 0u ),
+      lastRank( 0u ),
+      rowCount( 0 ),
+      type( 0u ),
+      spotHashcode( 0ull ),
+      pageBeingRead( 0u ),
+      bSolo( false ),
+      filters(),
+      pTable( pOwnerTable ) {
+    // FUN_00779ae0 (inlined)
+}
+
+RankingRequest *RankingPagination::getPage( const uint32_t pageSlot ) const {
+    if ( bSolo ) {
+        return pSoloPages[pageSlot];
+    }
+    return pGlobalPages[pageSlot];
+}
+
+const std::vector<edNetRanking::Row> *
+RankingPagination::getPageRows( const uint32_t pageSlot ) const {
+    if ( bSolo ) {
+        return ( pSoloPages[pageSlot] != nullptr )
+                   ? &pSoloPages[pageSlot]->getReply().Rows
+                   : nullptr;
+    }
+    return ( pGlobalPages[pageSlot] != nullptr )
+               ? &pGlobalPages[pageSlot]->getReply().Rows
+               : nullptr;
+}
+
+void RankingPagination::onRankingResult( RankingRequest & ) {
+    // FUN_00879150
+    uint32_t newFirstRank = 0u;
+    uint32_t newLastRank = 0u;
+    int32_t newRowCount = 0;
+    for ( uint32_t i = firstPageIndex; i < firstPageIndex + numPages; i++ ) {
+        const std::vector<edNetRanking::Row> *pRows =
+            getPageRows( i % kNumPages );
+        if ( pRows == nullptr || pRows->empty() ) {
+            continue;
+        }
+
+        newRowCount += int32_t( pRows->size() );
+        const uint32_t pageFirstRank = uint32_t( pRows->front().Rank );
+        const uint32_t pageLastRank = uint32_t( pRows->back().Rank );
+        if ( newFirstRank == 0u || pageFirstRank < newFirstRank ) {
+            newFirstRank = pageFirstRank;
+        }
+        if ( newLastRank == 0u || newLastRank < pageLastRank ) {
+            newLastRank = pageLastRank;
+        }
+    }
+
+    firstRank = newFirstRank;
+    lastRank = newLastRank;
+    rowCount = newRowCount;
+    OTDU_LOG_DEBUG( "RankingPagination::OnPageRead() ==> _first_rank=%u "
+                    "_last_rank=%u _row_count=%u _nb_pages=%u "
+                    "_first_page_index=%u _current_page_being_read=%u\n",
+                    firstRank, lastRank, rowCount, numPages, firstPageIndex,
+                    pageBeingRead );
+
+    if ( pTable != nullptr ) {
+        pTable->onPageRead();
+        pTable->reset();
+    }
+}
+
+void RankingPagination::reset() {
+    // FUN_008717d0
+    firstPageIndex = 0u;
+    numPages = 0u;
+    firstRank = 0u;
+    lastRank = 0u;
+    rowCount = 0;
+    pageBeingRead = 0u;
+
+    for ( uint32_t i = 0; i < kNumPages; i++ ) {
+        RankingRequest *pPage = getPage( i );
+        if ( pPage != nullptr ) {
+            pPage->reset();
+            pPage->setListener( this );
+        }
+    }
+
+    filters = edNetRanking::Filters();
+}
+
+void RankingPagination::selectPage( const uint32_t rank ) {
+    // FUN_008716e0
+    const uint32_t windowLength =
+        ( rowCount < 0 ) ? numPages * FlashRankingTable::kOnlinePageLength
+                         : uint32_t( rowCount );
+    if ( rank < firstRank ) {
+        firstPageIndex = ( firstPageIndex + 2u ) % kNumPages;
+        if ( numPages != kNumPages ) {
+            numPages++;
+        } else {
+            lastRank =
+                ( lastRank > uint32_t( FlashRankingTable::kOnlinePageLength ) )
+                    ? lastRank - FlashRankingTable::kOnlinePageLength
+                    : 0u;
+        }
+        pageBeingRead = firstPageIndex;
+        return;
+    }
+
+    if ( rank <= firstRank - 1u + windowLength ) {
+        firstPageIndex = 0u;
+        firstRank = 0u;
+        lastRank = 0u;
+        rowCount = 0;
+        pageBeingRead = 0u;
+        numPages = 1u;
+        return;
+    }
+
+    OTDU_LOG_DEBUG( "COUCOU\n" );
+    if ( numPages == kNumPages ) {
+        firstRank += FlashRankingTable::kOnlinePageLength;
+        firstPageIndex = ( firstPageIndex + 1u ) % kNumPages;
+        pageBeingRead = ( firstPageIndex + 2u ) % kNumPages;
+        return;
+    }
+
+    pageBeingRead = ( firstPageIndex + numPages ) % kNumPages;
+    numPages++;
+}
+
+void RankingPagination::setFilters( const bool bLevel,
+                                    const bool bCountry,
+                                    const int32_t country,
+                                    const int32_t level ) {
+    // FUN_008717a0
+    filters.Level = level;
+    filters.Country = country;
+    filters.Mode = uint8_t( ( bLevel ? 2 : 0 ) + ( bCountry ? 1 : 0 ) );
+}
+
+const edNetRanking::Row *
+RankingPagination::findRowByRank( const int32_t rank ) const {
+    // FUN_00871500 (global) / FUN_00871630 (solo)
+    for ( uint32_t i = 0; i < numPages; i++ ) {
+        const std::vector<edNetRanking::Row> *pRows =
+            getPageRows( ( firstPageIndex + i ) % kNumPages );
+        if ( pRows == nullptr ) {
+            continue;
+        }
+
+        for ( const edNetRanking::Row &row : *pRows ) {
+            if ( row.Rank == rank ) {
+                return &row;
+            }
+        }
+    }
+    return nullptr;
+}
+
+const edNetRanking::Row *
+RankingPagination::findRowByUserID( const uint32_t userID ) const {
+    // FUN_00871480 (global) / FUN_008715b0 (solo)
+    for ( uint32_t i = 0; i < numPages; i++ ) {
+        const std::vector<edNetRanking::Row> *pRows =
+            getPageRows( ( firstPageIndex + i ) % kNumPages );
+        if ( pRows == nullptr ) {
+            continue;
+        }
+
+        for ( const edNetRanking::Row &row : *pRows ) {
+            if ( row.UserID == userID ) {
+                return &row;
+            }
+        }
+    }
+    return nullptr;
+}
+
+const edNetRanking::Row *
+RankingPagination::getRow( const uint32_t pageSlot,
+                           const uint32_t rowIndex ) const {
+    // FUN_00871580 (global) / FUN_008716b0 (solo)
+    if ( numPages <= pageSlot ) {
+        return nullptr;
+    }
+
+    const std::vector<edNetRanking::Row> *pRows = getPageRows( pageSlot );
+    if ( pRows == nullptr || pRows->size() <= rowIndex ) {
+        return nullptr;
+    }
+    return &( *pRows )[rowIndex];
+}
+
 FlashRankingTable::FlashRankingTable()
     : FlashList(),
       pOwner( nullptr ),
@@ -73,15 +348,16 @@ FlashRankingTable::FlashRankingTable()
       bResultsDisplayed( true ),
       category( 0 ),
       bOnline( false ),
-      field_0xb4( 0 ),
-      field_0xb8( 0 ),
-      bRefreshPending( false ),
+      firstLineRank( 0 ),
+      aroundRank( 0u ),
+      bAroundPending( false ),
       onlineLength( 0 ),
       bRegistered( false ),
       pID(),
       subPageIndex( 0 ),
       numSubPages( 1 ),
-      label() {
+      label(),
+      pagination( this ) {
     // FUN_00779ae0
     levelIndex = 1;
     field16_0x67 = true;
@@ -100,8 +376,47 @@ void FlashRankingTable::bind( MngRankings *pRankings,
     setPlayer( pPlayer, pPath );
     bOnline = false;
     category = tableCategory;
-    strncpy( pID, pTableID, sizeof( pID ) - 1 );
-    pID[sizeof( pID ) - 1] = '\0';
+    setID( pTableID );
+}
+
+void FlashRankingTable::bindResults( RankingsFilter *pRankingsFilter,
+                                     FlashPlayer *pPlayer,
+                                     const char *pPath ) {
+    // FUN_00882f70 (inlined)
+    pFilter = pRankingsFilter;
+    pFilterPlayer = pRankingsFilter->getPlayer();
+    setPlayer( pPlayer, pPath );
+    setLabel( pPath );
+}
+
+void FlashRankingTable::setupChallenge( RankingsFilter *pRankingsFilter,
+                                        const uint8_t type ) {
+    // FUN_00779460
+    pagination.type = type;
+    pagination.spotHashcode = 0ull;
+    pagination.bSolo = true;
+    bOnline = true;
+    for ( int32_t i = 0; i < RankingPagination::kNumPages; i++ ) {
+        pagination.pSoloPages[i] = ( pRankingsFilter != nullptr )
+                                       ? &pRankingsFilter->soloPages[i]
+                                       : nullptr;
+        pagination.pGlobalPages[i] = nullptr;
+    }
+}
+
+void FlashRankingTable::setupGlobal( RankingsFilter *pRankingsFilter,
+                                     const uint8_t type ) {
+    // FUN_007794e0
+    pagination.type = type;
+    pagination.spotHashcode = 0ull;
+    pagination.bSolo = false;
+    bOnline = true;
+    for ( int32_t i = 0; i < RankingPagination::kNumPages; i++ ) {
+        pagination.pSoloPages[i] = nullptr;
+        pagination.pGlobalPages[i] = ( pRankingsFilter != nullptr )
+                                         ? &pRankingsFilter->globalPages[i]
+                                         : nullptr;
+    }
 }
 
 void FlashRankingTable::registerWidget( MngFlash *pMngFlash ) {
@@ -130,48 +445,35 @@ int32_t FlashRankingTable::getListLength() const {
         return kForcedListLength;
     }
 
-    if ( !gpPlayerData->isOnline() ) {
+    if ( !gpPlayerData->isOnline() ||
+         !gpOnline->getServices().isRankingServerAvailable() ) {
         onlineLength = 0;
-    } else {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (DAT_011e4e28 session check)
     }
-
     return onlineLength;
 }
 
 void FlashRankingTable::open() {
     // FUN_0077d210
+    pagination.reset();
     FlashList::open();
-
-    pFilter->bLevel = false;
-    pFilter->bCountry = false;
-    pFilter->bFriends = false;
-
-    FlashPlayer *pPlayer = pFilter->getPlayer();
-    if ( pPlayer != nullptr ) {
-        pPlayer->setVariableValue( "/:F_Level", 0u );
-        pPlayer->setVariableValue( "/:F_Country", 0u );
-        pPlayer->setVariableValue( "/:F_Friends", 0u );
-    }
+    pFilter->resetFilters();
 
     if ( pOwner != nullptr ) {
         pOwner->setActiveTable( this );
         pOwner->registerActiveTableEloRanks();
     }
 
-    field_0xb4 = 0;
-    field_0xb8 = 0;
-    bRefreshPending = false;
+    firstLineRank = 0;
+    aroundRank = 0u;
+    bAroundPending = false;
     onlineLength = kOnlinePageLength;
 }
 
 void FlashRankingTable::close() {
     // FUN_0077e110
-    if ( pFilterPlayer != nullptr ) {
-        pFilterPlayer->setVariableValue( "/:RankingLoading", 0 );
-    }
-
-    bResultsDisplayed = true;
+    OTDU_UNIMPLEMENTED; // TODO: ONLINE (country flag widget: remove its draw
+                        // callbacks FUN_00781630 / FUN_00781610)
+    setResultsDisplayed( true );
     if ( pOwner != nullptr ) {
         pOwner->setRankingsLoading( false );
     }
@@ -200,14 +502,76 @@ void FlashRankingTable::selectedLineChanged() {
     requestPageIfNeeded();
 }
 
+void FlashRankingTable::setResultsDisplayed( const bool bDisplayed ) {
+    // FUN_0077ad30
+    if ( pFilterPlayer != nullptr ) {
+        pFilterPlayer->setVariableValue( "/:RankingLoading",
+                                         bDisplayed ? 0 : 1 );
+    }
+    bResultsDisplayed = bDisplayed;
+}
+
+void FlashRankingTable::buildFilters() {
+    // FUN_00763840 + FUN_008717a0 (inlined)
+    IPlayerData *pSave = gpPlayerData->getLoadedSave();
+    const int32_t level = pSave->getAchievements()->getPlayerLevel();
+    const int32_t country = int32_t( pSave->getDriver()->getLocale() );
+    pagination.setFilters( pFilter->bLevel, pFilter->bCountry, country, level );
+}
+
+bool FlashRankingTable::sendPageByRank( const uint32_t startRank ) {
+    const uint32_t pageSlot = pagination.pageBeingRead;
+    if ( pagination.bSolo ) {
+        RankingSoloResult *pPage = pagination.pSoloPages[pageSlot];
+        if ( pPage == nullptr ) {
+            return false;
+        }
+
+        edNetRanking::SoloRankRequest request;
+        request.Type = uint8_t( category );
+        request.SpotHashcode = pagination.spotHashcode;
+        request.StartRank = int32_t( startRank );
+        request.NumRows = kOnlinePageLength;
+        return gpOnline->getServices().sendRankingReadChallByRank( *pPage,
+                                                                   request );
+    }
+
+    RankingGlobalResult *pPage = pagination.pGlobalPages[pageSlot];
+    if ( pPage == nullptr ) {
+        return false;
+    }
+
+    edNetRanking::GlobalRankRequest request;
+    request.Type = pagination.type;
+    request.StartRank = int32_t( startRank );
+    request.NumRows = kOnlinePageLength;
+    request.Filter = pagination.filters;
+    return gpOnline->getServices().sendRankingReadGlobalByRank( *pPage,
+                                                                request );
+}
+
 void FlashRankingTable::refresh() {
     // FUN_0077cf80
-    bRefreshPending = false;
+    bAroundPending = false;
     if ( !bOnline || pFilter->bFriends ) {
         return;
     }
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (leaderboard request)
+    pagination.reset();
+    jumpToLine( 0, 0 );
+    if ( pFilter->bFriends ) {
+        jumpToLine( 0, 0 );
+        reset();
+        return;
+    }
+
+    firstLineRank = 0;
+    buildFilters();
+    pagination.selectPage( 1u );
+    if ( sendPageByRank( 1u ) ) {
+        setResultsDisplayed( false );
+    }
+    reset();
 }
 
 void FlashRankingTable::requestAroundPlayer() {
@@ -216,7 +580,208 @@ void FlashRankingTable::requestAroundPlayer() {
         return;
     }
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (leaderboard request)
+    pagination.reset();
+    if ( pFilter->bFriends ) {
+        jumpToLine( 0, 0 );
+        reset();
+        return;
+    }
+
+    buildFilters();
+    pagination.selectPage( 1u );
+
+    const uint32_t userID = GetLocalDriver()->ID;
+    const uint32_t pageSlot = pagination.pageBeingRead;
+    bool bSent = false;
+    if ( pagination.bSolo ) {
+        RankingSoloResult *pPage = pagination.pSoloPages[pageSlot];
+        if ( pPage != nullptr ) {
+            edNetRanking::SoloAroundRequest request;
+            request.Type = uint8_t( category );
+            request.SpotHashcode = pagination.spotHashcode;
+            request.UserID = userID;
+            request.NumRows = kOnlinePageLength;
+            request.NumLines = numLines;
+            bSent = gpOnline->getServices().sendRankingReadChallAroundUser(
+                *pPage, request );
+        }
+    } else {
+        RankingGlobalResult *pPage = pagination.pGlobalPages[pageSlot];
+        if ( pPage != nullptr ) {
+            edNetRanking::GlobalAroundRequest request;
+            request.Type = pagination.type;
+            request.UserID = userID;
+            request.NumRows = kOnlinePageLength;
+            request.NumLines = numLines;
+            request.Filter = pagination.filters;
+            bSent = gpOnline->getServices().sendRankingReadGlobalAroundUser(
+                *pPage, request );
+        }
+    }
+
+    if ( bSent ) {
+        setResultsDisplayed( false );
+    }
+    bAroundPending = true;
+    aroundRank = 0u;
+    reset();
+}
+
+void FlashRankingTable::onPageRead() {
+    // FUN_0077cce0
+    setResultsDisplayed( true );
+    if ( firstLineRank == 0 ) {
+        firstLineRank = int32_t( pagination.firstRank );
+    }
+
+    if ( bAroundPending && aroundRank == 0u ) {
+        firstLineRank = 1;
+        aroundRank = pagination.firstRank;
+
+        int32_t playerLine = 0;
+        int32_t selectedLine = 0;
+        const edNetRanking::Row *pRow =
+            pagination.findRowByUserID( GetLocalDriver()->ID );
+        if ( pRow != nullptr ) {
+            playerLine = pRow->Rank - 1;
+            selectedLine = pRow->Rank - int32_t( aroundRank );
+        }
+
+        if ( aroundRank == 0u ) {
+            refresh();
+            return;
+        }
+        jumpToLine( playerLine, selectedLine );
+    }
+
+    onlineLength = pagination.rowCount;
+    if ( pFilter->bFriends ) {
+        return;
+    }
+
+    if ( uint32_t( pagination.rowCount ) ==
+         pagination.numPages * kOnlinePageLength ) {
+        onlineLength = kUnboundedListLength;
+    } else {
+        onlineLength = int32_t( pagination.lastRank );
+    }
+}
+
+static int32_t GetNextPageStartRank( const int32_t rank,
+                                     const int32_t lastRank ) {
+    return ( rank < lastRank + FlashRankingTable::kOnlinePageLength )
+               ? lastRank + 1
+               : rank;
+}
+
+void FlashRankingTable::requestPageIfNeeded() {
+    // FUN_0077d0f0
+    if ( !bOnline || pFilter->bFriends ) {
+        return;
+    }
+
+    int32_t rank = firstLineRank + firstLine + selectedLineIndex;
+    if ( uint32_t( onlineLength ) <= uint32_t( rank ) ) {
+        return;
+    }
+
+    const int32_t firstRank = int32_t( pagination.firstRank );
+    const int32_t lastRank = int32_t( pagination.lastRank );
+    if ( rank < firstRank ) {
+        const int32_t previousPageRank = firstRank - kOnlinePageLength;
+        if ( previousPageRank < rank ) {
+            rank = ( previousPageRank > 0 ) ? previousPageRank : 1;
+        } else if ( lastRank < rank ) {
+            rank = GetNextPageStartRank( rank, lastRank );
+        }
+    } else if ( rank <= lastRank ) {
+        return;
+    } else {
+        rank = GetNextPageStartRank( rank, lastRank );
+    }
+
+    pagination.selectPage( uint32_t( rank ) );
+    if ( sendPageByRank( uint32_t( rank ) ) ) {
+        setResultsDisplayed( false );
+    }
+}
+
+void FlashRankingTable::refetchFiltered( const bool bFriends ) {
+    // FUN_0077b210 / FUN_0077bf20 / FUN_0077c3f0 / FUN_0077c860
+    pagination.reset();
+    buildFilters();
+    pagination.selectPage( 1u );
+    firstLineRank = 0;
+    bAroundPending = false;
+
+    bool bSent = false;
+    if ( bFriends ) {
+        RankingGlobalResult *pPage =
+            pagination.pGlobalPages[pagination.pageBeingRead];
+        if ( pPage != nullptr ) {
+            edNetRanking::GlobalUsersRequest request;
+            request.Type = pagination.type;
+            request.UserIDs.push_back( GetLocalDriver()->ID );
+            bSent = gpOnline->getServices().sendRankingReadGlobalByUsers(
+                *pPage, request );
+        }
+    } else {
+        bSent = sendPageByRank( 1u );
+    }
+
+    if ( bSent ) {
+        setResultsDisplayed( false );
+    }
+    reset();
+}
+
+bool FlashRankingTable::beginOnlineLine( const int32_t absoluteIndex,
+                                         const int32_t lineIndex ) {
+    if ( getListLength() <= absoluteIndex ) {
+        setLineState( eLineState::FLLS_Empty, lineIndex );
+        setLineCountry( lineIndex, 0 );
+        return false;
+    }
+
+    char clipPath[128];
+    char validityPath[128];
+    snprintf( clipPath, sizeof( clipPath ), "%s/line%d", movieName.c_str(),
+              lineIndex + 1 );
+    snprintf( validityPath, sizeof( validityPath ), "%s/line%d/:IsValid",
+              movieName.c_str(), lineIndex + 1 );
+    pMovie->setVariableValue( validityPath, 1 );
+    pMovie->showFrame( "normal", clipPath, false );
+    return true;
+}
+
+const edNetRanking::Row *
+FlashRankingTable::findLineRow( const int32_t absoluteIndex,
+                                const uint32_t rowsPerPage ) const {
+    if ( pFilter->bFriends ) {
+        return pagination.getRow( uint32_t( absoluteIndex ) / rowsPerPage,
+                                  uint32_t( absoluteIndex ) % rowsPerPage );
+    }
+    return pagination.findRowByRank( firstLineRank + absoluteIndex );
+}
+
+void FlashRankingTable::setLineCountry( const int32_t lineIndex,
+                                        const int32_t country ) {
+    (void)lineIndex;
+    (void)country;
+    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (country flag widget)
+}
+
+void FlashRankingTable::drawMissingRow( const int32_t lineIndex ) {
+    // FUN_0077ad60
+    const char *pMessage =
+        gpDatabase->getStringByHashcode( 11, kNoRankingMessageHashcode );
+    setLineFieldNonLinked( lineIndex, "col_3",
+                           ( pMessage != nullptr ) ? pMessage : "" );
+    setLineFieldNonLinked( lineIndex, "col_2", "" );
+    setLineFieldNonLinked( lineIndex, "col_4", "" );
+    setLineFieldNonLinked( lineIndex, "col_5", "" );
+    setLineFieldNonLinked( lineIndex, "col_6", "" );
+    setLineFieldNonLinked( lineIndex, "col_7", "" );
 }
 
 void FlashRankingTable::nextSubPage() {
@@ -227,16 +792,6 @@ void FlashRankingTable::nextSubPage() {
 void FlashRankingTable::previousSubPage() {
     // FUN_007793e0
     subPageIndex = ( ( subPageIndex != 0 ) ? subPageIndex : numSubPages ) - 1;
-}
-
-bool FlashRankingTable::requestPageIfNeeded() {
-    // FUN_0077d0f0
-    if ( !bOnline || pFilter->bFriends ) {
-        return false;
-    }
-
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (leaderboard page request)
-    return false;
 }
 
 FlashRankingTableLocal::FlashRankingTableLocal()
@@ -355,16 +910,7 @@ void FlashRankingTableLocal::update( int32_t absoluteIndex,
 
     char scoreString[128];
     if ( kind == GSOnline::CL_Speed ) {
-        const CommonDB &commonDB = gpDatabase->getCommonDB();
-        if ( gpPlayerData->isUsingImperialUnits() ) {
-            snprintf( scoreString, sizeof( scoreString ), "%.2f %s",
-                      double( bestScore * kMetersPerSecondToMph ),
-                      commonDB.CommonStrings[0] );
-        } else {
-            snprintf( scoreString, sizeof( scoreString ), "%.2f %s",
-                      double( bestScore * kMetersPerSecondToKmh ),
-                      commonDB.CommonStrings[1] );
-        }
+        FormatSpeed( bestScore, scoreString, sizeof( scoreString ) );
     } else {
         const uint32_t centiseconds = uint32_t(
             int64_t( double( bestScore ) * double( kSecondsToCentiseconds ) ) );
@@ -394,7 +940,7 @@ void FlashRankingTableLocal::update( int32_t absoluteIndex,
 
     const int32_t result = pRanking->getChallengeResult( spotHashcode );
     if ( result == -1 ) {
-        strcpy( scoreString, "----" );
+        strcpy( scoreString, kNoValue );
     }
     setLineFieldNonLinked( lineIndex, "col_2", scoreString );
 
@@ -542,6 +1088,274 @@ void FlashRankingTableMissions::selectedLineChanged() {
         findGoldMission( missionIndexes[firstLine + selectedLineIndex] );
 }
 
+FlashRankingTableChallenge::FlashRankingTableChallenge(
+    const GSOnline::eChallengeLeaderboard kind )
+    : FlashRankingTable(), leaderboard( kind ), challengeName() {}
+
+void FlashRankingTableChallenge::open() {
+    // FUN_0077e7c0 (time) / FUN_0077e4b0 (race) / FUN_0077e1a0 (speed)
+    uint64_t spotHashcode = pagination.spotHashcode;
+    if ( pOwner != nullptr ) {
+        const FlashRankingTable *pActiveTable = pOwner->getActiveTable();
+        if ( pActiveTable != nullptr && pActiveTable != this ) {
+            subPageIndex = pActiveTable->getSelectedAbsoluteLine();
+        }
+        spotHashcode =
+            gpOnline->getChallengeLeaderboard( leaderboard, subPageIndex )
+                .SpotHashcode;
+    }
+
+    FlashRankingTable::open();
+
+    Spots &spots = gpScenaric->getSpotList();
+    const SpotMap *pSpot =
+        spots.getWorldSpotChecked( spots.getSpotMapIndex( spotHashcode ) );
+    if ( pSpot == nullptr || pSpot->Type != ST_Challenge ||
+         GetSpotGameModeID( pSpot ) != kSoloChallengeGameModeID ) {
+        pFilterPlayer->setVariableValueNonLinked( "/:ChallengeName", "" );
+    } else {
+        std::unique_ptr<EventParameters> pParameters =
+            std::make_unique<EventParameters>();
+        char spotName[9] = {};
+        memcpy( spotName, &spotHashcode, sizeof( spotHashcode ) );
+        LoadIGEFile( &gIGEFileRequest, spotName, nullptr, true,
+                     pParameters.get(), false, nullptr, nullptr );
+
+        GameParameterDBString &databaseName = pParameters->getDatabaseName();
+        const char *pName = ( databaseName.getValue() >= 0 )
+                                ? databaseName.getDisplayText()
+                                : pParameters->getName();
+        strncpy( challengeName, pName, sizeof( challengeName ) - 1 );
+        challengeName[sizeof( challengeName ) - 1] = '\0';
+        pFilterPlayer->setVariableValue( "/:ChallengeName", challengeName );
+    }
+
+    pagination.spotHashcode = spotHashcode;
+    pagination.reset();
+    pagination.selectPage( 1u );
+    firstLineRank = 0;
+    bAroundPending = false;
+    const bool bSent = sendPageByRank( 1u );
+    if ( pOwner != nullptr ) {
+        pOwner->setRankingsLoading( true );
+    }
+    if ( bSent ) {
+        setResultsDisplayed( false );
+    }
+    reset();
+    OTDU_UNIMPLEMENTED; // TODO: ONLINE (country flag widget FUN_00781260 /
+                        // FUN_007816a0 setup on "%s/line")
+}
+
+void FlashRankingTableChallenge::update( const int32_t absoluteIndex,
+                                         const int32_t lineIndex ) {
+    // FUN_0077bc40 (time) / FUN_0077b960 (race) / FUN_0077b630 (speed)
+    if ( !beginOnlineLine( absoluteIndex, lineIndex ) ) {
+        return;
+    }
+
+    const edNetRanking::Row *pRow =
+        findLineRow( absoluteIndex, kSoloFriendsRowsPerPage );
+    if ( pRow == nullptr ) {
+        setLineCountry( lineIndex, 0 );
+        drawMissingRow( lineIndex );
+        return;
+    }
+
+    char nickname[edNetRanking::kNicknameLength + 1];
+    CopyNickname( *pRow, nickname );
+    if ( pRow->Rank == 0 ) {
+        setLineCountry( lineIndex, 0 );
+        setLineFieldNonLinked( lineIndex, "col_2", kNoRank );
+        setLineFieldNonLinked( lineIndex, "col_3", nickname );
+        setLineFieldNonLinked( lineIndex, "col_4", kNoValue );
+        setLineFieldNonLinked( lineIndex, "col_5", kNoValue );
+        setLineFieldNonLinked( lineIndex, "col_6", kNoValue );
+        return;
+    }
+
+    setLineCountry( lineIndex, pRow->Country );
+
+    char text[128];
+    snprintf( text, sizeof( text ), " %u", uint32_t( pRow->Rank ) );
+    setLineFieldNonLinked( lineIndex, "col_2", text );
+    setLineFieldNonLinked( lineIndex, "col_3", nickname );
+
+    if ( leaderboard == GSOnline::CL_Speed ) {
+        FormatSpeed( float( uint32_t( pRow->Score ) ) *
+                         kSpeedScoreToMetersPerSecond,
+                     text, sizeof( text ) );
+    } else {
+        FormatChallengeTime( uint32_t( pRow->Score ), text, sizeof( text ) );
+    }
+    setLineFieldNonLinked( lineIndex, "col_4", text );
+    setLineFieldNonLinked( lineIndex, "col_5", GetLevelName( pRow->Level ) );
+
+    const CarConfig *pCarConfig = gpDatabase->getCarConfig( pRow->CarID );
+    setLineField( lineIndex, "col_6",
+                  ( pCarConfig != nullptr ) ? pCarConfig->FullName.c_str()
+                                            : kNoValue );
+}
+
+void FlashRankingTableGlobal::open() {
+    // FUN_0077d730
+    pagination.reset();
+    if ( pFilter != nullptr ) {
+        pFilter->resetFilters();
+    }
+    onFilterChanged( false, false, false );
+
+    if ( pOwner != nullptr ) {
+        pOwner->setActiveTable( this );
+        pOwner->registerActiveTableEloRanks();
+        pOwner->setRankingsLoading( true );
+    }
+    OTDU_UNIMPLEMENTED; // TODO: ONLINE (country flag widget FUN_00781260 /
+                        // FUN_007816a0 setup on "%s/line" + "%s/filters/flag")
+
+    FlashList::open();
+    firstLineRank = 0;
+    aroundRank = 0u;
+    bAroundPending = false;
+    onlineLength = kOnlinePageLength;
+}
+
+void FlashRankingTableGlobal::update( const int32_t absoluteIndex,
+                                      const int32_t lineIndex ) {
+    // FUN_0077b390
+    if ( !beginOnlineLine( absoluteIndex, lineIndex ) ) {
+        return;
+    }
+
+    const edNetRanking::Row *pRow =
+        findLineRow( absoluteIndex, kOnlinePageLength );
+    if ( pRow == nullptr ) {
+        setLineCountry( lineIndex, 0 );
+        drawMissingRow( lineIndex );
+        return;
+    }
+
+    char nickname[edNetRanking::kNicknameLength + 1];
+    CopyNickname( *pRow, nickname );
+    if ( !pFilter->bFriends && pRow->Rank == 0 ) {
+        setLineCountry( lineIndex, 0 );
+        setLineFieldNonLinked( lineIndex, "col_2", kNoRank );
+        setLineFieldNonLinked( lineIndex, "col_3", nickname );
+        setLineFieldNonLinked( lineIndex, "col_4", kNoValue );
+        setLineFieldNonLinked( lineIndex, "col_5", kNoValue );
+        return;
+    }
+
+    setLineCountry( lineIndex, pRow->Country );
+
+    char text[128];
+    if ( pFilter->bFriends ) {
+        strcpy( text, kNoRank );
+    } else {
+        snprintf( text, sizeof( text ), " %u", uint32_t( pRow->Rank ) );
+    }
+    setLineFieldNonLinked( lineIndex, "col_2", text );
+    setLineFieldNonLinked( lineIndex, "col_3", nickname );
+    snprintf( text, sizeof( text ), "%u", uint32_t( pRow->Score ) );
+    setLineFieldNonLinked( lineIndex, "col_4", text );
+    setLineFieldNonLinked( lineIndex, "col_5", GetLevelName( pRow->Level ) );
+}
+
+void FlashRankingTableGlobal::onFilterChanged( const bool,
+                                               const bool,
+                                               const bool bFriends ) {
+    // FUN_0077b210
+    refetchFiltered( bFriends );
+}
+
+FlashRankingTableElo::FlashRankingTableElo(
+    const GSOnline::eChallengeLeaderboard kind )
+    : FlashRankingTable(), leaderboard( kind ) {}
+
+void FlashRankingTableElo::open() {
+    // FUN_0077dc10 (time) / FUN_0077da90 (race) / FUN_0077d910 (speed)
+    FlashRankingTable::open();
+    if ( pFilter != nullptr ) {
+        pFilter->resetFilters();
+    }
+    onFilterChanged( false, false, false );
+    pFilterPlayer->setVariableValueNonLinked( "/:ChallengeName", "" );
+
+    if ( pOwner != nullptr ) {
+        pOwner->setRankingsLoading( true );
+    }
+    OTDU_UNIMPLEMENTED; // TODO: ONLINE (country flag widget FUN_00781260 /
+                        // FUN_007816a0 setup on
+                        // "/ss_menu/table/tables/m_elo/line" +
+                        // ".../m_elo/filters/flag")
+}
+
+void FlashRankingTableElo::update( const int32_t absoluteIndex,
+                                   const int32_t lineIndex ) {
+    // FUN_0077c9b0 (time) / FUN_0077c540 (race) / FUN_0077c070 (speed)
+    if ( !beginOnlineLine( absoluteIndex, lineIndex ) ) {
+        return;
+    }
+
+    const edNetRanking::Row *pRow =
+        findLineRow( absoluteIndex, kOnlinePageLength );
+    if ( pRow == nullptr ) {
+        setLineCountry( lineIndex, 0 );
+        drawMissingRow( lineIndex );
+        return;
+    }
+
+    char nickname[edNetRanking::kNicknameLength + 1];
+    CopyNickname( *pRow, nickname );
+    if ( !pFilter->bFriends && pRow->Rank == 0 ) {
+        setLineCountry( lineIndex, 0 );
+        setLineFieldNonLinked( lineIndex, "col_2", kNoRank );
+        setLineFieldNonLinked( lineIndex, "col_3", nickname );
+        setLineFieldNonLinked( lineIndex, "col_4", kNoValue );
+        setLineFieldNonLinked( lineIndex, "col_5", "--/--" );
+        setLineFieldNonLinked( lineIndex, "col_6", kNoValue );
+        setLineFieldNonLinked( lineIndex, "col_7", kNoValue );
+        return;
+    }
+
+    setLineCountry( lineIndex, pRow->Country );
+
+    char text[128];
+    if ( pFilter->bFriends ) {
+        strcpy( text, kNoRank );
+    } else {
+        snprintf( text, sizeof( text ), " %u", uint32_t( pRow->Rank ) );
+    }
+    setLineFieldNonLinked( lineIndex, "col_2", text );
+    setLineFieldNonLinked( lineIndex, "col_3", nickname );
+    snprintf( text, sizeof( text ), "%u", uint32_t( pRow->Score ) );
+    setLineFieldNonLinked( lineIndex, "col_4", text );
+
+    const uint32_t numChallengesDone = uint32_t( pRow->CarID );
+    snprintf(
+        text, sizeof( text ), "%u/%u", numChallengesDone,
+        uint32_t( gpOnline->getNumChallengeLeaderboards( leaderboard ) ) );
+    setLineFieldNonLinked( lineIndex, "col_5", text );
+
+    if ( leaderboard == GSOnline::CL_Speed ) {
+        FormatSpeed(
+            float( uint32_t( pRow->Score ) ) /
+                ( float( numChallengesDone ) * kSecondsToCentiseconds ),
+            text, sizeof( text ) );
+    } else {
+        FormatChallengeTime( uint32_t( pRow->Score ), text, sizeof( text ) );
+    }
+    setLineFieldNonLinked( lineIndex, "col_6", text );
+    setLineFieldNonLinked( lineIndex, "col_7", GetLevelName( pRow->Level ) );
+}
+
+void FlashRankingTableElo::onFilterChanged( const bool,
+                                            const bool,
+                                            const bool bFriends ) {
+    // FUN_0077c860 (time) / FUN_0077c3f0 (race) / FUN_0077bf20 (speed)
+    refetchFiltered( bFriends );
+}
+
 void FlashRankingTableOnline::update( const int32_t absoluteIndex,
                                       const int32_t lineIndex ) {
     if ( getListLength() <= absoluteIndex ) {
@@ -549,11 +1363,11 @@ void FlashRankingTableOnline::update( const int32_t absoluteIndex,
         return;
     }
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (leaderboard rows)
+    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (club leaderboard rows)
 }
 
 void FlashRankingTableOnline::onFilterChanged( const bool,
                                                const bool,
                                                const bool ) {
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (leaderboard filters)
+    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (club leaderboard filters)
 }

@@ -13,6 +13,16 @@ public:
         LE_Kick = 7,
     };
 
+    // Create/join request state (game invite, quickmatch, club join)
+    enum eJoinState : int32_t {
+        JS_None = 0,
+        JS_Requested = 1,
+        JS_JoinPending = 2,
+        JS_JoinAsync = 3,
+        JS_JoinP2P = 4, // "_create_join_session_state == JoinP2P"
+        JS_Unknown6 = 6,
+    };
+
     static constexpr uint32_t kOnlineEventField124 = 0xc0c0c0de;
 
     CLobbyNetworkService();
@@ -29,9 +39,11 @@ public:
                          const CP2PGameService::LobbyEventParams &params );
 
     inline bool areServicesActive() const { return bServicesActive; }
+    inline int32_t getJoinState() const { return joinState; }
 
 private:
     bool bInitialized;    // +0x8258
+    int32_t joinState;    // +0x825c
     bool bServicesActive; // +0x85cc
     bool bP2PInit;        // +0x85cd
 };

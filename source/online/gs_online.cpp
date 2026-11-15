@@ -65,7 +65,8 @@ static CmdLineArg CmdLineArgP2PConnect( "p2p_connect", []( const char *pArg ) {
 static void TickDebugConnect() {
     switch ( gDebugConnectState ) {
     case DCS_Pending:
-        if ( gpTestDriveInstance->getActiveGameMode() != GM_FreeRide ||
+        if ( ( gpTestDriveInstance->getActiveGameMode() != GM_FreeRide &&
+               gpTestDriveInstance->getActiveGameMode() != GM_Living ) ||
              gpPlayerData->getLoadedSave() == nullptr ||
              gpEdNetGamespyManager == nullptr ) {
             return;
@@ -894,6 +895,18 @@ void GSOnline::onNewGameComplete( const edNetActionClient::Reply &reply ) {
     if ( gpPlayerData->isSaveEnabled() && gbSaveAllowed ) {
         gpPlayerData->flushSaveRequest();
     }
+}
+
+int32_t
+GSOnline::findChallengeLeaderboardID( const eChallengeLeaderboard kind,
+                                      const uint64_t spotHashcode ) const {
+    // FUN_0087b250 (time) / FUN_0087b200 (speed) / FUN_0087b1b0 (race)
+    for ( int32_t i = 0; i < numChallengeLeaderboards[kind]; i++ ) {
+        if ( challengeLeaderboards[kind][i].SpotHashcode == spotHashcode ) {
+            return challengeLeaderboards[kind][i].LeaderboardID;
+        }
+    }
+    return 0;
 }
 
 void GSOnline::addChallengeLeaderboard( const eChallengeLeaderboard kind,

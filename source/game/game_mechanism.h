@@ -7,6 +7,7 @@ class Entity;
 class EntityCinematic;
 class FlashPlayer;
 class GameMechanism;
+class LeaderboardsManager;
 class GameMechTime;
 class GameModeWorld;
 class GMInstantChallenge;
@@ -287,7 +288,7 @@ protected:
     bool processSessionError( const eStateProcess process );
     bool processInstallingResources( const eStateProcess process );
     bool processWaitingOnlinePlayers( const eStateProcess process );
-    void updateOnlineRanking();
+    void updateRanking();
     bool processLoadingMap( const eStateProcess process );
     bool processWaitingStart( const eStateProcess process );
     bool processRunning( const eStateProcess process );
@@ -298,7 +299,7 @@ protected:
     bool processFinished( const eStateProcess process );
 
 protected:
-    void *pUnknown1C;
+    LeaderboardsManager *pLeaderboards; // +0x1c
     Matrix4x4f_t countdownFrame;
     EntityCinematic *pCountdownCinematic;
     bool field_0x6e4;

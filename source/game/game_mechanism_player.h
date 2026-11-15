@@ -116,7 +116,7 @@ private:
     bool bReconnectRequested; // +0x888
     bool bOnlineSession;      // +0x8d0
     float retryTime;          // +0x8d4
-    bool bPendingGameIDQuery; // +0x930
+    bool bICERankRequested;   // +0x930
 };
 
 void ActivateFreeRideOnline();

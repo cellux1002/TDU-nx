@@ -1,5 +1,8 @@
 #include "shared.h"
 #include "mng_rankings.h"
+#include "player_data/driver.h"
+#include "online/net/ed_net_ranking.h"
+#include "online/gs_online.h"
 
 #include "database/gs_database.h"
 #include "flash/flash_callbacks_register.h"
@@ -43,7 +46,7 @@ static bool IsBackSoundMessage( const FlashMessage *pMessage ) {
            strcmp( pMessage[1].pAsChar, "back" ) == 0;
 }
 
-FlashPlayer *RankingsFilter::getPlayer() const {
+FlashPlayer *MngRankingsFilter::getPlayer() const {
     // FUN_0042d750
     return pOwner->getMovie();
 }
@@ -59,8 +62,12 @@ MngRankings::MngRankings()
       standardRanks(),
       clubRanks(),
       missionRanks(),
-      eloRanks(),
-      challengeRanks(),
+      eloRanks{ FlashRankingTableElo( GSOnline::CL_Time ),
+                FlashRankingTableElo( GSOnline::CL_Race ),
+                FlashRankingTableElo( GSOnline::CL_Speed ) },
+      challengeRanks{ FlashRankingTableChallenge( GSOnline::CL_Time ),
+                      FlashRankingTableChallenge( GSOnline::CL_Race ),
+                      FlashRankingTableChallenge( GSOnline::CL_Speed ) },
       bLeaderboardsRequested( false ),
       bClubRankRequested( false ),
       bRankingsLoading( false ),
@@ -129,10 +136,12 @@ void MngRankings::reset() {
 
     static constexpr const char *kEloIDs[kNumOnlineChallengeRanks] = {
         "stig", "srag", "sspg" };
+    static constexpr uint8_t kOnlineChallengeTypes[kNumOnlineChallengeRanks] = {
+        1u, 0u, 2u };
     for ( int32_t i = 0; i < kNumOnlineChallengeRanks; i++ ) {
         eloRanks[i].bind( this, &filter, pMovie, "/ss_menu/table/tables/m_elo",
                           kEloIDs[i], kSoloCategories[i] );
-        eloRanks[i].setOnline( true ); // FUN_007794e0
+        eloRanks[i].setupGlobal( &filter, kOnlineChallengeTypes[i] );
     }
 
     static constexpr const char *kChallengeIDs[kNumOnlineChallengeRanks] = {
@@ -142,17 +151,21 @@ void MngRankings::reset() {
                                 "/ss_menu/table/tables/s_chall",
                                 kChallengeIDs[i], kSoloCategories[i] );
         challengeRanks[i].setLabel( "/ss_menu/table/tables/s_chall" );
-        challengeRanks[i].setOnline( true ); // FUN_00779460
+        challengeRanks[i].setupChallenge( &filter, kOnlineChallengeTypes[i] );
     }
 
     static constexpr const char *kStandardIDs[kNumStandardRanks] = {
         "year", "mont", "mrac", "mspe", "icer" };
+    static constexpr uint8_t kStandardTypes[kNumStandardRanks] = {
+        edNetRanking::GT_Year, edNetRanking::GT_Month,
+        edNetRanking::GT_MultiRace, edNetRanking::GT_MultiSpeed,
+        edNetRanking::GT_InstantChallenge };
     for ( int32_t i = 0; i < kNumStandardRanks; i++ ) {
         standardRanks[i].bind( this, &filter, pMovie,
                                "/ss_menu/table/tables/all_standard",
                                kStandardIDs[i], -1 );
         standardRanks[i].setLabel( "/ss_menu/table/tables/all_standard" );
-        standardRanks[i].setOnline( true ); // FUN_007794e0
+        standardRanks[i].setupGlobal( &filter, kStandardTypes[i] );
     }
 
     clubRanks[0].bind( this, &filter, pMovie, "/ss_menu/table/tables/club_mbrs",
@@ -170,7 +183,7 @@ void MngRankings::tick( float, float ) {
     }
 
     if ( bLeaderboardsRequested || bClubRankRequested ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (leaderboard queries)
+        updatePersonalRanks();
     }
 
     if ( bLureReloadPending ) {
@@ -297,7 +310,9 @@ bool MngRankings::onMessage( FlashMessage *pMessage ) {
     }
 
     case FlashMessage( "rain" ): // ranking in
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (5 leaderboard queries)
+        for ( RankingGlobalResult &result : personalRanks ) {
+            result.reset();
+        }
         buildStatistics();
         resetOnlineRankFields();
         bForceListLength = false;
@@ -697,9 +712,98 @@ void MngRankings::publishSoloChallengeStats() {
     pMovie->setVariableValue( "/:RaceDoneM", numRaceChallengesMultiDone );
 }
 
+static constexpr uint8_t kPersonalRankTypes[] = {
+    edNetRanking::GT_MultiSpeed, edNetRanking::GT_MultiRace,
+    edNetRanking::GT_Year, edNetRanking::GT_Month,
+    edNetRanking::GT_InstantChallenge };
+
+bool MngRankings::requestPersonalRank( const ePersonalRank rank ) {
+    // Inlined in FUN_00763e30 / FUN_00765c60
+    RankingGlobalResult &result = personalRanks[rank];
+    if ( result.isInFlight() ) {
+        return true;
+    }
+    edNetRanking::GlobalAroundRequest request;
+    request.Type = kPersonalRankTypes[rank];
+    request.UserID = gpPlayerData->getLoadedSave()->getDriver()->ID;
+    request.NumRows = 1;
+    request.NumLines = 1;
+    result.reset();
+    return gpOnline->getServices().sendRankingReadGlobalAroundUser( result,
+                                                                    request );
+}
+
+void MngRankings::updatePersonalRanks() {
+    // FUN_00765c60
+    if ( bClubRankRequested ) {
+        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (club Stats reads)
+    }
+    if ( bLeaderboardsRequested ) {
+        if ( personalRanks[PR_InstantChallenge].isDone() ) {
+            bLeaderboardsRequested = false;
+        } else if ( personalRanks[PR_Month].isDone() ) {
+            requestPersonalRank( PR_InstantChallenge );
+        } else if ( personalRanks[PR_Year].isDone() ) {
+            requestPersonalRank( PR_Month );
+        } else if ( personalRanks[PR_MultiRace].isDone() ) {
+            requestPersonalRank( PR_Year );
+        } else if ( personalRanks[PR_MultiSpeed].isDone() ) {
+            requestPersonalRank( PR_MultiRace );
+        }
+        if ( bLeaderboardsRequested ) {
+            return;
+        }
+    }
+    if ( !bClubRankRequested ) {
+        publishPersonalRanks();
+    }
+}
+
+void MngRankings::publishPersonalRanks() {
+    // FUN_007639b0
+    static constexpr const char *kRankFields[PR_Count][2] = {
+        {"/:SpeedRankM", "/:SpeedScoreM"},
+        {"/:RaceRankM",  "/:RaceScoreM" },
+        {"/:YearRank",   "/:YearScore"  },
+        {"/:MonthRank",  "/:MonthScore" },
+        {"/:IceRank",    "/:IceScore"   }
+    };
+
+    auto SetField = [this]( const char *pField, const int32_t value ) {
+        if ( value == 0 ) {
+            pMovie->setVariableValueNonLinked( pField, "---" );
+        } else {
+            pMovie->setVariableValue( pField, value );
+        }
+    };
+
+    for ( int32_t i = 0; i < PR_Count; i++ ) {
+        int32_t rank = 0;
+        int32_t score = 0;
+        const RankingGlobalResult &result = personalRanks[i];
+        if ( result.isSuccess() && !result.getReply().Rows.empty() ) {
+            rank = result.getReply().Rows[0].Rank;
+            score = result.getReply().Rows[0].Score;
+        }
+        SetField( kRankFields[i][0], rank );
+        SetField( kRankFields[i][1], score );
+    }
+
+    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (club ranks: GSOnline +0x9c00 /
+                             // +0x9f48 Stats results)
+    SetField( "/:IntraCbRank", 0 );
+    SetField( "/:IntraCbScore", 0 );
+    SetField( "/:InterCbRank", 0 );
+    SetField( "/:InterCbScore", 0 );
+}
+
 void MngRankings::resetOnlineRankFields() {
     // FUN_00763e30
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (ELO + club rank requests)
+    if ( requestPersonalRank( PR_MultiSpeed ) ) {
+        bLeaderboardsRequested = true;
+    }
+    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (club Stats reads FUN_00872ef0 /
+                             // FUN_00872ad0, +0x48c9)
 
     static constexpr const char *kRankFields[] = {
         "/:SpeedRankM",  "/:SpeedScoreM",  "/:RaceRankM",   "/:RaceScoreM",

@@ -186,7 +186,7 @@ P2PPlayer::P2PPlayer()
       country( 0 ),
       slotIndex( -1 ),
       remoteSlotIndex( -1 ),
-      pendingGameID( 0ull ),
+      iceRank( 0ull ),
       gamespyProfileID( 0u ),
       extInfo(),
       bActive( false ),
@@ -508,7 +508,7 @@ void P2PPlayer::serialize() {
         desc.writeByte( uint8_t( car.packLevel ) );
     }
 
-    desc.writeULongLong( pendingGameID );
+    desc.writeULongLong( iceRank );
 }
 
 void P2PPlayer::setupForP2PLogin( const edNetSessionClientDesc &session ) {
@@ -533,7 +533,7 @@ void P2PPlayer::setupForP2PLogin( const edNetSessionClientDesc &session ) {
     gamespyProfileID = ( gpEdNetGamespyManager != nullptr )
                            ? gpEdNetGamespyManager->getProfileID()
                            : 0u;
-    pendingGameID = gpCP2PGameService->getPendingJoinGameID();
+    iceRank = gpCP2PGameService->getLocalICERank();
 
     car.windowsState = 0;
     VehicleBase *pDisplay =
@@ -663,7 +663,7 @@ bool P2PPlayer::unserialize( Matrix4x4f_t *pOutMatrix ) {
     car.packLevel = desc.readByte();
 
     if ( desc.isWithinBounds() ) {
-        pendingGameID = desc.readULongLong();
+        iceRank = desc.readULongLong();
     }
 
     return true;
@@ -1784,7 +1784,7 @@ void CP2PGameService::installPlayer( const int32_t index,
     }
     pPlayer->setUserID( GetLocalUserID() );
     pPlayer->setNickname( desc.Nickname );
-    pPlayer->setPendingGameID( pendingJoinGameID );
+    pPlayer->setICERank( localICERank );
     pPlayer->setSimuMode( gbSimuModeEnabled );
 
     if ( pLocalCar == nullptr || pSave == nullptr ) {
@@ -2712,7 +2712,7 @@ CP2PGameService::CP2PGameService()
       probeStartTick( 0u ),
       bP2PLoginInProgress( false ),
       bProbeInProgress( false ),
-      pendingJoinGameID( 0ull ),
+      localICERank( 0ull ),
       maxPlayers( 0 ),
       carReceiver(),
       carSender(),
@@ -3092,7 +3092,7 @@ bool CP2PGameService::changeSessionMode( const int32_t mode ) {
         P2PPlayer *pLocal = getLocalPlayer();
         if ( pLocal != nullptr ) {
             pLocal->setReady( false );
-            pLocal->setPendingGameID( pendingJoinGameID );
+            pLocal->setICERank( localICERank );
             pLocal->setGamespyProfileID(
                 ( gpEdNetGamespyManager != nullptr )
                     ? gpEdNetGamespyManager->getProfileID()

@@ -5,6 +5,7 @@
 #include "rpc/core_requests.h"
 #include "rpc/database_requests.h"
 #include "rpc/resource_orb_requests.h"
+#include "rpc/ranking_requests.h"
 #include "database/database.h"
 #include "rpc/identity_requests.h"
 #include "rpc/debug_requests.h"
@@ -46,6 +47,7 @@ bool Server::initialize() {
     RegisterIdentityRequests( *this, pProxyService->getActionService() );
     RegisterDatabaseRequests( *this, pProxyService->getActionService() );
     RegisterResourceORBRequests( *this, pProxyService->getActionService() );
+    RegisterRankingRequests( *this, pProxyService->getActionService() );
     pSessionMaster = std::make_unique<SessionMasterService>(
         *this, pProxyService->getActionService(), *pProxyService );
     pSessionMaster->registerRequests();

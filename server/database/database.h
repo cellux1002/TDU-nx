@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 struct sqlite3;
 
@@ -10,6 +11,45 @@ struct Account {
     std::string Email;
     std::string PasswordHash;
     std::string PasswordSalt;
+};
+
+// One leaderboard row (Ranking::a_read_stats_*)
+struct LeaderboardRow {
+    int32_t Rank = 0;
+    uint32_t UserID = 0u;
+    std::string Nick;
+    int32_t Country = 0;
+    int32_t Level = 0;
+    int32_t CarID = 0;
+    int32_t Score = 0;
+};
+
+// Per spot solo challenge best score (Ranking::r_update_stats_solo)
+struct SoloScore {
+    uint64_t SpotHashcode = 0ull;
+    uint8_t Theme = 0u;
+    uint32_t UserID = 0u;
+    std::string Nick;
+    int32_t Region = 0;
+    int32_t Level = 0;
+    int32_t Score = 0;
+    int32_t CarID = 0;
+};
+
+// Multi race rating (Ranking::r_update_stats_multi)
+struct RatingEntry {
+    uint32_t UserID = 0u;
+    std::string Nick;
+    int32_t Country = 0;
+    int32_t Level = 0;
+};
+
+// Ranking global filters (Ranking::r_read_stats_global_*)
+struct RatingFilter {
+    bool bCountry = false;
+    bool bLevel = false;
+    int32_t Country = 0;
+    int32_t Level = 0;
 };
 
 // SQLite storage of the server's persistent state (accounts for now).
@@ -29,6 +69,48 @@ public:
                         const std::string &cdKey,
                         Account &outAccount );
     void touchAccountLogin( const uint32_t id );
+
+    // Keeps the best score per (spot, user); returns true when it improved.
+    bool submitSoloScore( const SoloScore &score, const bool bLowerIsBetter );
+    bool findSoloTheme( const uint64_t spotHashcode, uint8_t &outTheme );
+    std::vector<LeaderboardRow> readSoloByRank( const uint64_t spotHashcode,
+                                                const bool bLowerIsBetter,
+                                                const int32_t startRank,
+                                                const int32_t numRows );
+    // Retail club rating start (FUN_00883200: DAT_01312d00 used as a value)
+    static constexpr int64_t kDefaultRating = 20000000;
+
+    int64_t getRating( const uint8_t type, const uint32_t userID );
+    bool setRating( const uint8_t type,
+                    const RatingEntry &entry,
+                    const int64_t rating );
+    std::vector<LeaderboardRow> readRatingsByRank( const uint8_t type,
+                                                   const RatingFilter &filter,
+                                                   const int32_t startRank,
+                                                   const int32_t numRows );
+    int32_t findRatingRank( const uint8_t type,
+                            const RatingFilter &filter,
+                            const uint32_t userID );
+    std::vector<LeaderboardRow>
+    readRatingsByUsers( const uint8_t type,
+                        const std::vector<uint32_t> &userIDs );
+    std::vector<LeaderboardRow>
+    readSoloTotalsByRank( const uint8_t theme,
+                          const bool bLowerIsBetter,
+                          const RatingFilter &filter,
+                          const int32_t startRank,
+                          const int32_t numRows );
+    int32_t findSoloTotalsRank( const uint8_t theme,
+                                const bool bLowerIsBetter,
+                                const RatingFilter &filter,
+                                const uint32_t userID );
+    std::vector<LeaderboardRow>
+    readSoloTotalsByUsers( const uint8_t theme,
+                           const bool bLowerIsBetter,
+                           const std::vector<uint32_t> &userIDs );
+    int32_t findSoloRank( const uint64_t spotHashcode,
+                          const bool bLowerIsBetter,
+                          const uint32_t userID );
 
     static bool CheckPassword( const Account &account,
                                const std::string &password );

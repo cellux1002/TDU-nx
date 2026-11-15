@@ -1,5 +1,9 @@
 #include "shared.h"
 #include "game_mech_instant_challenge.h"
+#include "player_data/driver.h"
+#include "online/net/ed_net_ranking.h"
+#include "online/p2p_game_service.h"
+#include "online/gs_online.h"
 
 #include "ai/ai_game_session.h"
 #include "ai/ai_race.h"
@@ -52,9 +56,7 @@ bool GameMechInstantChallenge::initialize() {
 }
 
 bool GameMechInstantChallenge::onMechStateProcess(
-    const int32_t state,
-    const float deltaTime,
-    const eStateProcess process ) {
+    const int32_t state, const float deltaTime, const eStateProcess process ) {
     // FUN_00729cd0
     if ( state == GameMechanism::MS_Running ) {
         if ( process == SP_Init ) {
@@ -161,22 +163,74 @@ void GameMechInstantChallenge::requestPlayerStats() {
     if ( bStatsRequested || pChallengers[0].bBot ) {
         return;
     }
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (GameSpy stats query for the
-                             // challengers, FUN_008774f0)
+
+    edNetRanking::GlobalUsersRequest request;
+    request.Type = edNetRanking::GT_InstantChallenge;
+    for ( int32_t i = 0; i < kMaxNumPlayers; i++ ) {
+        uint32_t userID = 0u;
+        if ( i == 0 ) {
+            userID = gpPlayerData->getLoadedSave()->getDriver()->ID;
+        } else {
+            const ICEChallenger &challenger = pChallengers[i - 1];
+            P2PPlayer *pPlayer =
+                IsICEPlayerValid( challenger )
+                    ? gpCP2PGameService->getPlayer( int32_t( challenger.ID ) )
+                    : nullptr;
+            if ( pPlayer == nullptr ) {
+                continue;
+            }
+            userID = pPlayer->getUserID();
+        }
+        if ( userID != 0u ) {
+            request.UserIDs.push_back( userID );
+        }
+    }
+    gpOnline->getServices().sendRankingReadGlobalByUsers(
+        gpOnline->getICERatingResult(), request );
     bStatsRequested = true;
 }
 
-void GameMechInstantChallenge::getPlayerStats( const bool /*bRemote*/,
-                                               const ICEChallenger * /*pPlayer*/,
+void GameMechInstantChallenge::getPlayerStats( const bool bRemote,
+                                               const ICEChallenger *pChallenger,
                                                uint32_t *pOutRank,
                                                uint32_t *pOutPoints ) {
     // FUN_00729020
     *pOutRank = 0;
     *pOutPoints = 0;
-    if ( !bStatsRequested ) {
+    const RankingGlobalResult &result = gpOnline->getICERatingResult();
+    if ( !bStatsRequested || !result.isSuccess() ) {
         return;
     }
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (GameSpy stats results)
+
+    P2PPlayer *pPlayer = nullptr;
+    if ( !bRemote ) {
+        pPlayer = gpCP2PGameService->getLocalPlayer();
+    } else {
+        if ( pChallenger->ID >= uint32_t( CP2PGameService::kMaxPlayers ) ) {
+            return;
+        }
+        pPlayer = gpCP2PGameService->getPlayer( int32_t( pChallenger->ID ) );
+    }
+    if ( pPlayer == nullptr ) {
+        return;
+    }
+
+    const edNetRanking::Row *pFound = nullptr;
+    for ( const edNetRanking::Row &row : result.getReply().Rows ) {
+        if ( row.UserID == pPlayer->getUserID() ) {
+            pFound = &row;
+        }
+    }
+    if ( pFound == nullptr ) {
+        return;
+    }
+    *pOutRank = uint32_t( pFound->Rank );
+    *pOutPoints = uint32_t( pFound->Score );
+    pPlayer->setICERank( *pOutRank );
+    if ( !bRemote || int32_t( pChallenger->ID ) ==
+                         gpCP2PGameService->getLocalPlayerIndex() ) {
+        gpCP2PGameService->setLocalICERank( *pOutRank );
+    }
 }
 
 void GameMechInstantChallenge::fillPlayerRows() {

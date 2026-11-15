@@ -6,6 +6,7 @@
 #include <memory>
 #include "online/net/ed_net_rpc.h"
 #include "online/net/ed_net_socket.h"
+#include "online/ranking_request.h"
 
 // coreresquests::r_get_request_handlers_ex request
 struct GetRPCHandlersRequest {
@@ -77,6 +78,28 @@ public:
                            const uint32_t userID,
                            const PlayerSaveDescriptor &descriptor );
 
+    bool sendRankingWriteSolo( RankingWriteStatus &status,
+                               const edNetRanking::SoloWriteRequest &request );
+    bool
+    sendRankingWriteMulti( RankingWriteStatus &status,
+                           const edNetRanking::MultiWriteRequest &request );
+    bool
+    sendRankingReadChallByRank( RankingSoloResult &result,
+                                const edNetRanking::SoloRankRequest &request );
+    bool sendRankingReadChallAroundUser(
+        RankingSoloResult &result,
+        const edNetRanking::SoloAroundRequest &request );
+    bool sendRankingReadGlobalByRank(
+        RankingGlobalResult &result,
+        const edNetRanking::GlobalRankRequest &request );
+    bool sendRankingReadGlobalAroundUser(
+        RankingGlobalResult &result,
+        const edNetRanking::GlobalAroundRequest &request );
+    bool sendRankingReadGlobalByUsers(
+        RankingGlobalResult &result,
+        const edNetRanking::GlobalUsersRequest &request );
+    inline bool isRankingServerAvailable() const { return Ranking.IP != 0u; }
+
 public:
     edNetAddress Core;
     edNetAddress Log;
@@ -116,6 +139,11 @@ private:
     void onNetConfigDownloaded( const bool bSuccess );
     bool sendGetRPCHandlersEx( const uint32_t userID,
                                const uint32_t sessionID );
+    template <typename Request_t>
+    bool sendRankingRequest( RankingRequest &result,
+                             const char *pName,
+                             const Request_t &request,
+                             const uint16_t replyID );
     bool sendSavegameRequest( SavegameRequest &request,
                               const char *pName,
                               const uint16_t requestCRC,

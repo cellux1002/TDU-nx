@@ -37,6 +37,20 @@ namespace edNetRPC {
     // Stats / Savegame (sent right after login, never waited on)
     uint16_t EUserStatisticsUpdateV2();
     uint16_t UserStatisticsV1();
+    // Ranking (leaderboards)
+    uint16_t RankingRUpdateStatsSolo();
+    uint16_t RankingAUpdateStatsSolo();
+    uint16_t RankingRUpdateStatsMulti();
+    uint16_t RankingAUpdateStatsMulti();
+    uint16_t RankingRReadSoloChallRank();
+    uint16_t RankingRReadSoloChallAround();
+    uint16_t RankingRReadSoloChallUsers();
+    uint16_t RankingAReadSoloChall();
+    uint16_t RankingRReadGlobalRank();
+    uint16_t RankingRReadGlobalAround();
+    uint16_t RankingRReadGlobalUsers();
+    uint16_t RankingAReadGlobal();
+
     uint16_t SavegameRCheck();
     uint16_t SavegameACheck();
     uint16_t SavegameRSave();

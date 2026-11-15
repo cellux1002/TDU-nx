@@ -10,6 +10,7 @@ public:
     inline int32_t getNumRadars() const { return numRadars; }
     inline uint32_t getBaseScore() const { return baseScore; }
     inline const uint32_t *getRadarRecords() const { return pRecordTimes; }
+    inline uint32_t getFinalScoreRaw() const { return finalScore; }
     inline float getFinalScore() const {
         // FUN_00416800
         return float( finalScore ) * 0.001f;

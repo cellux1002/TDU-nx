@@ -373,7 +373,6 @@ void edNetGamespyManager::deleteSessionMultiChallenge() {
 
 void edNetGamespyManager::updateSessionInfo( const uint16_t numPlayers,
                                              const uint32_t gameState ) {
-    // FUN_00866140
     if ( hostedGameID == 0u ) {
         return;
     }
@@ -410,6 +409,23 @@ bool edNetGamespyManager::reportSessionRules() {
     request.DrivingRules = sessionDesc.DrivingRules;
     request.bOffroad = sessionDesc.bOffroad;
     request.bSetting0x2c5 = sessionDesc.bSetting0x2c5;
+    edStore message;
+    request.write( message );
+    return SendSessionRequest( message );
+}
+
+bool edNetGamespyManager::reportSessionSpot() {
+    // FUN_00866140
+    if ( hostedGameID == 0u ) {
+        return false;
+    }
+    edNetSessionMaster::UpdateRequest request;
+    request.GameID = hostedGameID;
+    request.NumPlayers = hostedNumPlayers;
+    request.GameState = hostedGameState;
+    request.bHasSpot = true;
+    request.SpotHashcode = sessionDesc.SpotHashcode;
+    request.Theme = sessionDesc.Theme;
     edStore message;
     request.write( message );
     return SendSessionRequest( message );

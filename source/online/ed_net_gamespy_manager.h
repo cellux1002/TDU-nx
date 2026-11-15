@@ -125,6 +125,7 @@ public:
                                     const char *pPassword );
     void deleteSessionMultiChallenge();
     bool reportSessionRules();
+    bool reportSessionSpot();
     void updateSessionInfo( const uint16_t numPlayers,
                             const uint32_t gameState );
     bool onSessionMasterAction( edStore &message );
