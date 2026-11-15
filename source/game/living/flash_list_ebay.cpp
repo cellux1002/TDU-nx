@@ -1026,7 +1026,8 @@ void FlashListEBayGarage::update( const int32_t listIndex,
         car.getCarID() == pGarage->pCars[pDriver->CurrentCar].getCarID();
     if ( bIsCurrentCar ) {
         showLineValidity( lineIndex, "gold", false );
-    } else if ( ( ( pCarEntry->BitField >> 5 ) & 1 ) != 0 ) {
+    } else if ( pCarEntry != nullptr &&
+                ( ( pCarEntry->BitField >> 5 ) & 1 ) != 0 ) {
         showLineValidity( lineIndex, "blue", true );
     } else if ( car.state == CarDesc::eState::CDS_Invalid ||
                 car.state == CarDesc::eState::CDS_PutOnEbay ||
