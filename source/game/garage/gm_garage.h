@@ -75,8 +75,9 @@ private:
     void updateFirstPersonSpecs();
     void selectFirstPersonCar( const int32_t carIndex );
     void updateFirstPersonStreaming();
+    void updateFirstPersonInnerView();
     bool onFirstPersonMessage( const FlashMessage message );
-    void openCarList();
+    bool openCarList();
     void swapCars();
 
 private:
@@ -99,4 +100,5 @@ private:
     CarDesc *pSpecsRestoreCar;
     bool bSpecsShowHoveredCar;
     int32_t firstPersonStreamedCar;
+    int32_t firstPersonInnerViewCar;
 };

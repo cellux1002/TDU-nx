@@ -59,8 +59,18 @@ public:
     ~FirstPersonMode();
 
     void tick( SceneInterior *pScene, EntityCinematic *pLoopCinematic );
-    void enter( SceneInterior *pScene, EntityCinematic *pLoopCinematic );
+    void enter( SceneInterior *pScene,
+                EntityCinematic *pLoopCinematic,
+                const bool bResumeLastPosition = false );
     void leave();
+
+    void resumeOnClipLabels( FlashPlayer *pPlayer,
+                             const char *pClipPath,
+                             std::vector<const char *> labels,
+                             std::function<bool()> canResume = nullptr,
+                             const char *pReturnLabel = nullptr,
+                             const bool bHideUntilLeft = false );
+    void cancelResume();
 
     void
     setExtraCollisionBodies( const std::vector<const JPH::Body *> &bodies );
@@ -94,6 +104,13 @@ private:
                              const Eigen::Vector3f &viewDirection,
                              const Eigen::Vector4f &interiorPosition );
     void removeCollision();
+    bool isResumeClipAtLabel() const;
+    bool isResumeClipReturning() const;
+    void hideReturnClips();
+    void restoreReturnClips();
+    void clearPendingResume();
+    void tickPendingResume( SceneInterior *pScene,
+                            EntityCinematic *pLoopCinematic );
 
 private:
     CameraFirstPerson *pCamera;
@@ -110,6 +127,8 @@ private:
     std::vector<int32_t> hoverCarIndices;
     int32_t hoveredCar;
     int32_t clickedCar;
+    int32_t pressedCar;
+    int32_t pressedInteractor;
 
     InteriorInteractors interactors;
     FlashMessage triggeredMessage;
@@ -120,6 +139,20 @@ private:
     std::vector<std::pair<EntityAvatar *, bool>> hiddenAvatars;
 
     Eigen::Vector4f spawnPosition;
+    Eigen::Vector4f lastPosition;
+    Eigen::Vector3f lastViewDirection;
+    bool bHasLastPosition;
+
+    struct PendingResume {
+        FlashPlayer *pPlayer = nullptr;
+        const char *pClipPath = nullptr;
+        std::vector<const char *> Labels;
+        std::function<bool()> CanResume;
+        const char *pReturnLabel = nullptr;
+        bool bHideUntilLeft = false;
+        bool bLeftLabels = false;
+    } pendingResume;
+    std::vector<std::pair<FlashSprite *, bool>> returnHiddenClips;
     Eigen::Vector4f hullMin;
     Eigen::Vector4f hullMax;
     uint32_t hullNumTriangles;

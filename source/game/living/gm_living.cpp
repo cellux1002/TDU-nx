@@ -8,6 +8,7 @@
 #include "flash/gs_flash.h"
 #include "flash/mng_fade.h"
 #include "flash/implementation/flash_player.h"
+#include "flash/implementation/flash_sprite.h"
 #include "game/mng_music.h"
 #include "game/cinematic/mng_cinematics.h"
 #include "game/scenaric/gs_scenaric.h"
@@ -31,6 +32,11 @@
 
 bool gbEnteringLivingHub = false;                       // BOOL_00f94778
 static constexpr float kArrestedTimeReset = -144000.0f; // DAT_00f41a00
+
+static constexpr int32_t kLivingMenuInfos = 1;
+static constexpr int32_t kLivingMenuETrade = 3;
+static constexpr const char *kLivingIdleLabels[] = { "hall_stop", "default" };
+static constexpr const char *kLivingReturnLabel = "living_in";
 
 static inline void BuildHouseBankName( const SpotMap *pSpot,
                                        char ( &outName )[9] ) {
@@ -67,6 +73,10 @@ GMLiving::GMLiving()
 
     mngCollection.setGameMode( this );
     mngRankings.setGameMode( this );
+
+    firstPerson.setMessageHandler( [this]( const FlashMessage message ) {
+        return onFirstPersonMessage( message );
+    } );
 
     setTransitionFlags( 0x27 );
 
@@ -426,6 +436,96 @@ void GMLiving::tick( float deltaTime, float totalTime ) {
     firstPerson.dispatchTriggeredMessage( mngFlash, pFlashPlayer );
 
     OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+}
+
+bool GMLiving::onFirstPersonMessage( const FlashMessage message ) {
+    bool bSelected = false;
+    switch ( message ) {
+    case InteriorInteractor::kOpenInfos:
+        bSelected = selectLivingMenu( kLivingMenuInfos, "diary" );
+        break;
+    case InteriorInteractor::kOpenETrade:
+        bSelected = selectLivingMenu( kLivingMenuETrade, "trading" );
+        break;
+    default:
+        return false;
+    }
+
+    if ( bSelected ) {
+        firstPerson.resumeOnClipLabels(
+            pFlashPlayer, "/",
+            std::vector<const char *>( std::begin( kLivingIdleLabels ),
+                                       std::end( kLivingIdleLabels ) ),
+            [this]() { return !tradingMenu.isOpen() && bSceneResumeAllowed; },
+            kLivingReturnLabel );
+    }
+    return true;
+}
+
+bool GMLiving::selectLivingMenu( const int32_t menuIndex,
+                                 const char *pWhereFrom ) {
+    const bool bIdle =
+        pFlashPlayer != nullptr &&
+        std::any_of( std::begin( kLivingIdleLabels ),
+                     std::end( kLivingIdleLabels ),
+                     [this]( const char *pLabel ) {
+                         return pFlashPlayer->isClipAtLabel( "/", pLabel );
+                     } );
+    if ( !bIdle || pFlashPlayer->getVariableAsInt( "/:release_button" ) != 0 ) {
+        return false;
+    }
+
+    FlashSounds *pSounds = gpFlash->getFlashSound();
+    auto isLocked = [this]( const int32_t index ) {
+        char variable[32];
+        snprintf( variable, sizeof( variable ), "/menu:lock_%d", index );
+        return pFlashPlayer->getVariableAsInt( variable ) != 0;
+    };
+    auto playLabel = [this]( const int32_t index, const char *pSubClip,
+                             const char *pLabel, const bool bPlay ) {
+        char path[64];
+        snprintf( path, sizeof( path ), "/menu/c_0%d%s", index, pSubClip );
+        FlashClip clip;
+        if ( pFlashPlayer->getClipPlayer( path, &clip ) ) {
+            clip.goToLabelAndPlay( pLabel, bPlay );
+        }
+    };
+
+    const bool bLocked = isLocked( menuIndex );
+
+    // Release
+    pFlashPlayer->setVariableValue( "/:num_menu", menuIndex );
+    pFlashPlayer->setVariableValue( "/:release_button", 1 );
+    pFlashPlayer->setVariableValueNonLinked( "/:WhereFrom", pWhereFrom );
+    pFlashPlayer->setVariableValue( "/:rent_test", 0 );
+    pFlashPlayer->setVariableValueNonLinked( "/:AfterValid", "scene_change" );
+
+    if ( bLocked ) {
+        pSounds->playFrontEndSound( "wrong", 0, false );
+        FlashClip message;
+        if ( pFlashPlayer->getClipPlayer( "/message", &message ) ) {
+            message.goToLabelAndPlay( "locked", true );
+        }
+        return false;
+    }
+
+    const int32_t numMenus = pFlashPlayer->getVariableAsInt( "/:nb_menus" );
+    for ( int32_t i = 1; i <= numMenus; i++ ) {
+        playLabel( i, "", isLocked( i ) ? "off_lock" : "off", false );
+        playLabel( i, "/cart", "off", false );
+    }
+    playLabel( menuIndex, "", "on", false );
+
+    pSounds->playFrontEndSound( "bigvalid", 0, false );
+    playLabel( menuIndex, "", "up", false );
+    playLabel( menuIndex, "/cart", "up", false );
+
+    FlashClip root;
+    if ( !pFlashPlayer->getClipPlayer( "/", &root ) ) {
+        return false;
+    }
+    root.goToLabelAndPlay( "scene_change", true );
+    return true;
 }
 
 void GMLiving::pause() {

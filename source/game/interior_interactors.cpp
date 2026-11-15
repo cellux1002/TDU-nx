@@ -47,6 +47,8 @@ static constexpr InteractorPreset kPresets[] = {
     {GM_Living,  "gain", "Garage",          GM_Garage  },
     {GM_Living,  "avin", "Wardrobe",        GM_Dressing},
     {GM_Living,  "liou", "Exit house",      GM_Home    },
+    {GM_Living,  "otin", "Infos",           GM_Invalid },
+    {GM_Living,  "otet", "ETrade",          GM_Invalid },
     {GM_Garage,  "gofr", "Go driving",      GM_FreeRide},
     {GM_Garage,  "liin", "Living room",     GM_Living  },
     {GM_Garage,  "gaou", "Exit garage",     GM_Home    },
@@ -386,8 +388,8 @@ void InteriorInteractors::getBlockingVolumeCorners(
             ( ( i & 2 ) != 0 ) ? entry.HalfExtents.y() : -entry.HalfExtents.y();
         const float z =
             ( ( i & 4 ) != 0 ) ? entry.HalfExtents.z() : -entry.HalfExtents.z();
-        const Eigen::Vector3f localCorner(
-            x * cosYaw + z * sinYaw, y, z * cosYaw - x * sinYaw );
+        const Eigen::Vector3f localCorner( x * cosYaw + z * sinYaw, y,
+                                           z * cosYaw - x * sinYaw );
         outCorners[i] = toWorld( entry.LocalPosition + localCorner );
     }
 }
@@ -538,7 +540,7 @@ void InteriorInteractors::drawBlockingVolumes( CameraGame *pCamera ) const {
         getBlockingVolumeCorners( entry, corners );
 
         const ImU32 color = IM_COL32( 255, 64, 64, 255 );
-        for ( const int32_t( &edge )[2] : kEdges ) {
+        for ( const int32_t ( &edge )[2] : kEdges ) {
             Eigen::Vector3f start = corners[edge[0]] - eyePosition;
             Eigen::Vector3f end = corners[edge[1]] - eyePosition;
             float startDepth = start.dot( forward );
@@ -549,8 +551,8 @@ void InteriorInteractors::drawBlockingVolumes( CameraGame *pCamera ) const {
 
             // Clip against the near plane
             if ( startDepth < kLabelNearPlane || endDepth < kLabelNearPlane ) {
-                const float t =
-                    ( kLabelNearPlane - startDepth ) / ( endDepth - startDepth );
+                const float t = ( kLabelNearPlane - startDepth ) /
+                                ( endDepth - startDepth );
                 const Eigen::Vector3f clipped = start + ( end - start ) * t;
                 if ( startDepth < kLabelNearPlane ) {
                     start = clipped;
@@ -724,8 +726,8 @@ bool InteriorInteractors::drawEditor( CameraGame *pCamera,
             ImGui::DragFloat3( "##position", entry.LocalPosition.data(), 0.01f,
                                0.0f, 0.0f, "%.3f" );
             // Collision is rebuilt once the drag is released
-            bOutVolumesChanged |= ImGui::IsItemDeactivatedAfterEdit() &&
-                                  entry.isBlockingVolume();
+            bOutVolumesChanged |=
+                ImGui::IsItemDeactivatedAfterEdit() && entry.isBlockingVolume();
 
             ImGui::TableNextColumn();
             ImGui::SetNextItemWidth( -FLT_MIN );

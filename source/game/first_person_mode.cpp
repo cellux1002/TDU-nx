@@ -82,6 +82,8 @@ FirstPersonMode::FirstPersonMode()
       hoverCarIndices(),
       hoveredCar( -1 ),
       clickedCar( -1 ),
+      pressedCar( -1 ),
+      pressedInteractor( -1 ),
       interactors(),
       triggeredMessage(),
       messageHandler(),
@@ -89,6 +91,10 @@ FirstPersonMode::FirstPersonMode()
       panelClipsVisibility(),
       hiddenAvatars(),
       spawnPosition( 0.0f, 0.0f, 0.0f, 1.0f ),
+      lastPosition( 0.0f, 0.0f, 0.0f, 1.0f ),
+      lastViewDirection( 0.0f, 0.0f, -1.0f ),
+      bHasLastPosition( false ),
+      pendingResume(),
       hullMin( 0.0f, 0.0f, 0.0f, 1.0f ),
       hullMax( 0.0f, 0.0f, 0.0f, 1.0f ),
       hullNumTriangles( 0 ),
@@ -412,10 +418,12 @@ void FirstPersonMode::findHeuristicSpawn(
 }
 
 void FirstPersonMode::enter( SceneInterior *pScene,
-                             EntityCinematic *pLoopCine ) {
+                             EntityCinematic *pLoopCine,
+                             const bool bResumeLastPosition ) {
     if ( bActive || pScene == nullptr || gpCamera == nullptr ) {
         return;
     }
+    clearPendingResume();
 
     interactors.bind( pScene );
     const bool bHasCollision = installCollision( pScene );
@@ -488,8 +496,12 @@ void FirstPersonMode::enter( SceneInterior *pScene,
                                                      extraCollisionBodies );
     }
 
-    if ( !applyArrivalSpawn( viewDirection ) &&
-         !applyPlacedSpawn( viewDirection ) ) {
+    if ( bResumeLastPosition && bHasLastPosition ) {
+        spawnPosition = lastPosition;
+        viewDirection = lastViewDirection;
+        pSpawnSource = "resumed";
+    } else if ( !applyArrivalSpawn( viewDirection ) &&
+                !applyPlacedSpawn( viewDirection ) ) {
         findHeuristicSpawn( bHasCollision, bHasCameraPosition, cameraPosition,
                             viewDirection, interiorPosition );
     }
@@ -565,9 +577,20 @@ void FirstPersonMode::leave() {
 
     hideMoviePanel();
 
+    if ( pCamera != nullptr ) {
+        lastPosition = ( pCharacter != nullptr )
+                           ? gpPhysics->getCharacterPosition( pCharacter )
+                           : spawnPosition;
+        lastViewDirection = pCamera->getTarget() - pCamera->getWorldPosition();
+        bHasLastPosition = true;
+    }
+    clearPendingResume();
+
     bActive = false;
     hoveredCar = -1;
     clickedCar = -1;
+    pressedCar = -1;
+    pressedInteractor = -1;
     interactors.unbind();
 
     gEdSys.setRelativeMouseMode( false );
@@ -786,8 +809,147 @@ void GatherParkedCarBodies( SceneCarPark &carPark,
     }
 }
 
+void FirstPersonMode::resumeOnClipLabels( FlashPlayer *pPlayer,
+                                          const char *pClipPath,
+                                          std::vector<const char *> labels,
+                                          std::function<bool()> canResume,
+                                          const char *pReturnLabel,
+                                          const bool bHideUntilLeft ) {
+    clearPendingResume();
+    pendingResume.pPlayer = pPlayer;
+    pendingResume.pClipPath = pClipPath;
+    pendingResume.Labels = std::move( labels );
+    pendingResume.CanResume = std::move( canResume );
+    pendingResume.pReturnLabel = pReturnLabel;
+    pendingResume.bHideUntilLeft = bHideUntilLeft;
+    if ( bHideUntilLeft ) {
+        hideReturnClips();
+    }
+}
+
+void FirstPersonMode::cancelResume() { clearPendingResume(); }
+
+void FirstPersonMode::clearPendingResume() {
+    restoreReturnClips();
+    pendingResume = PendingResume();
+}
+
+bool FirstPersonMode::isResumeClipReturning() const {
+    if ( pendingResume.pReturnLabel == nullptr ||
+         pendingResume.Labels.empty() ) {
+        return false;
+    }
+
+    FlashClip clip;
+    if ( !pendingResume.pPlayer->getClipPlayer( pendingResume.pClipPath,
+                                                &clip ) ) {
+        return false;
+    }
+
+    ScopedMutexLock lock = gpFlash->scopedLock();
+    FlashResource *pPreviousResource = gpActiveFlashResource;
+    gpActiveFlashResource = clip.pParent;
+
+    const int32_t frame =
+        clip.pSprite->getDisplayList()->getCurrentFrameIndex();
+    const int32_t returnFrame =
+        clip.pSprite->findLabel( pendingResume.pReturnLabel );
+    const int32_t idleFrame =
+        clip.pSprite->findLabel( pendingResume.Labels[0] );
+
+    gpActiveFlashResource = pPreviousResource;
+    return returnFrame > 0 && frame >= returnFrame && frame <= idleFrame;
+}
+
+void FirstPersonMode::hideReturnClips() {
+    FlashSprite *pRoot =
+        pendingResume.pPlayer->getBoundFlashResource()->getRoot();
+
+    ScopedMutexLock lock = gpFlash->scopedLock();
+    for ( FlashDisplayListEntry *pEntry =
+              pRoot->getDisplayList()->getFirstEntry();
+          pEntry != nullptr; pEntry = pEntry->pNext ) {
+        if ( pEntry->pSprite == nullptr || !pEntry->isSprite() ) {
+            continue;
+        }
+
+        FlashSprite *pSprite = static_cast<FlashSprite *>( pEntry->pSprite );
+        const bool bVisible =
+            ( pSprite->getDisplayList()->getFlagsRW() & 1u ) != 0;
+        if ( !bVisible ) {
+            continue;
+        }
+
+        returnHiddenClips.push_back( { pSprite, bVisible } );
+        pSprite->setProperty( eFlashProperty::FP_Visible, false );
+    }
+}
+
+void FirstPersonMode::restoreReturnClips() {
+    if ( returnHiddenClips.empty() ) {
+        return;
+    }
+
+    {
+        ScopedMutexLock lock = gpFlash->scopedLock();
+        for ( auto it = returnHiddenClips.rbegin();
+              it != returnHiddenClips.rend(); ++it ) {
+            it->first->setProperty( eFlashProperty::FP_Visible, it->second );
+        }
+    }
+    returnHiddenClips.clear();
+}
+
+bool FirstPersonMode::isResumeClipAtLabel() const {
+    for ( const char *pLabel : pendingResume.Labels ) {
+        if ( pendingResume.pPlayer->isClipAtLabel( pendingResume.pClipPath,
+                                                   pLabel ) ) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void FirstPersonMode::tickPendingResume( SceneInterior *pScene,
+                                         EntityCinematic *pLoopCine ) {
+    if ( bActive || pendingResume.pPlayer == nullptr ) {
+        return;
+    }
+
+    if ( gpActiveGameMode != nullptr && gpActiveGameMode->hasRequestedExit() ) {
+        clearPendingResume();
+        return;
+    }
+
+    const bool bAtLabel = isResumeClipAtLabel();
+    if ( !pendingResume.bLeftLabels ) {
+        pendingResume.bLeftLabels = !bAtLabel;
+        if ( pendingResume.bHideUntilLeft ) {
+            if ( pendingResume.bLeftLabels ) {
+                restoreReturnClips();
+            } else {
+                hideReturnClips();
+            }
+        }
+        return;
+    }
+
+    if ( !returnHiddenClips.empty() || isResumeClipReturning() ) {
+        hideReturnClips();
+    }
+
+    if ( bAtLabel && pScene != nullptr &&
+         pScene->getState() == SceneInterior::SIS_Live &&
+         ( !pendingResume.CanResume || pendingResume.CanResume() ) ) {
+        OTDU_LOG_INFO( "First person: resuming walk mode\n" );
+        enter( pScene, pLoopCine, true );
+    }
+}
+
 void FirstPersonMode::tick( SceneInterior *pScene,
                             EntityCinematic *pLoopCine ) {
+    tickPendingResume( pScene, pLoopCine );
+
     Device *pKeyboard = gEdDev.getDevice( eDeviceType::DT_Keyboard, 0 );
     const bool bTogglePressed =
         pKeyboard != nullptr &&
@@ -808,17 +970,25 @@ void FirstPersonMode::tick( SceneInterior *pScene,
         interactors.clearHovered();
     }
 
-    if ( bActive && !bInputCaptured &&
-         ( hoveredCar != -1 || bInteractorHovered ) ) {
-        Device *pMouse = gEdDev.getDevice( eDeviceType::DT_Mouse, 0 );
-        if ( pMouse != nullptr &&
-             IsChannelJustPressed( pMouse->getChannel( kSelectChannel ) ) ) {
-            if ( hoveredCar != -1 ) {
-                clickedCar = hoveredCar;
-            } else {
-                interactors.getHoveredMessage( triggeredMessage );
-            }
+    Device *pMouse = gEdDev.getDevice( eDeviceType::DT_Mouse, 0 );
+    const InputChannel *pSelect =
+        ( pMouse != nullptr ) ? pMouse->getChannel( kSelectChannel ) : nullptr;
+    if ( !bActive || bInputCaptured || pSelect == nullptr ) {
+        pressedCar = -1;
+        pressedInteractor = -1;
+    } else if ( IsChannelJustPressed( pSelect ) ) {
+        pressedCar = hoveredCar;
+        pressedInteractor =
+            ( hoveredCar == -1 ) ? interactors.getHovered() : -1;
+    } else if ( ( static_cast<uint8_t>( pSelect->Flags ) & 0x10u ) == 0u ) {
+        if ( pressedCar != -1 && pressedCar == hoveredCar ) {
+            clickedCar = hoveredCar;
+        } else if ( pressedInteractor != -1 &&
+                    pressedInteractor == interactors.getHovered() ) {
+            interactors.getHoveredMessage( triggeredMessage );
         }
+        pressedCar = -1;
+        pressedInteractor = -1;
     }
 
     if ( bActive ) {
@@ -862,12 +1032,14 @@ void FirstPersonMode::dispatchTriggeredMessage( MngFlash &mngFlash,
     if ( !messageHandler || !messageHandler( message ) ) {
         DispatchInteriorMessage( mngFlash, message, pPlayer );
     }
+    const PendingResume resume = pendingResume;
 
     // Game mode transitions keep the walk camera until the game mode is
     // paused; anything else (menus, panels) needs the regular cursor back
     if ( gpActiveGameMode == nullptr ||
          !gpActiveGameMode->hasRequestedExit() ) {
         leave();
+        pendingResume = resume;
     }
 }
 

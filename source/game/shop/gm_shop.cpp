@@ -46,6 +46,9 @@ static constexpr const char *kMenuMessageClip = "/buy/message";
 // Plays /:AfterValid once its "valid" animation is over
 static constexpr const char *kMenuSelectionClip = "/buy/param/sur";
 static constexpr float kValidateTimeout = 3.0f;
+static constexpr const char *kMenuClip = "/buy";
+static constexpr const char *kMenuIdleLabel = "rent_stop";
+static constexpr const char *kMenuReturnLabel = "open";
 static constexpr int32_t kSpecsFirstPersonInactive = -2;
 static constexpr uint32_t kMessageDB = 11;
 static constexpr uint64_t kShopMessageHashcode = 0x525494;
@@ -185,6 +188,7 @@ GMShop::GMShop()
       pSpecsRestoreCar( nullptr ),
       bSpecsShowHoveredCar( false ),
       pendingValidateTime( 0.0f ),
+      firstPersonInnerViewCar( -1 ),
       pShopLogic( nullptr ),
       pBuyCinematic( nullptr ),
       bank(),
@@ -341,11 +345,14 @@ void GMShop::tick( float deltaTime, float totalTime ) {
     if ( firstPerson.getClickedCar() != -1 ) {
         selectFirstPersonCar( firstPerson.getClickedCar() );
     }
+    updateFirstPersonInnerView();
     updateFirstPersonSpecs();
 
     if ( pendingValidateTime > 0.0f ) {
         pendingValidateTime -= deltaTime;
-        validateFirstPersonCar();
+        if ( !validateFirstPersonCar() && pendingValidateTime <= 0.0f ) {
+            firstPerson.cancelResume();
+        }
     }
 
     updateOwnedCarHighlight();
@@ -400,6 +407,8 @@ void GMShop::selectFirstPersonCar( const int32_t slot ) {
     }
 
     // The buy screen is part of the regular menu
+    const bool bMenuIdle =
+        pFlashPlayer->isClipAtLabel( kMenuClip, kMenuIdleLabel );
     firstPerson.leave();
     updateFirstPersonSpecs();
 
@@ -410,21 +419,62 @@ void GMShop::selectFirstPersonCar( const int32_t slot ) {
 
     // Then validate it once the menu accepts input again
     pendingValidateTime = kValidateTimeout;
+
+    if ( bMenuIdle ) {
+        firstPerson.resumeOnClipLabels( pFlashPlayer, kMenuClip,
+                                        { kMenuIdleLabel }, nullptr,
+                                        kMenuReturnLabel, true );
+    }
 }
 
-void GMShop::validateFirstPersonCar() {
+void GMShop::updateFirstPersonInnerView() {
+    SceneCarPark &carPark = sceneShop.getCarPark();
+    const int32_t currentCar = ( firstPersonInnerViewCar != -1 )
+                                   ? firstPersonInnerViewCar
+                                   : previousCarIndex;
+
+    if ( firstPerson.isActive() ) {
+        const int32_t hoveredCar = firstPerson.getHoveredCar();
+        if ( hoveredCar == -1 || hoveredCar == currentCar ) {
+            return;
+        }
+
+        carPark.releaseCar( currentCar );
+        carPark.openInnerView( hoveredCar );
+        firstPersonInnerViewCar = hoveredCar;
+        return;
+    }
+
+    if ( firstPersonInnerViewCar == -1 ) {
+        return;
+    }
+
+    if ( firstPersonInnerViewCar != previousCarIndex ) {
+        carPark.releaseCar( firstPersonInnerViewCar );
+        carPark.openInnerView( previousCarIndex );
+    } else if ( carPark.getEntry( previousCarIndex ).InnerViewState ==
+                SceneCarPark::CPIV_Ready ) {
+        FlashPlayer *pFlashPlayer = gpFlash->getFlashPlayer( "SHOPS" );
+        if ( pFlashPlayer != nullptr ) {
+            pFlashPlayer->setVariableValue( "/:lockInnerView", 0 );
+        }
+    }
+    firstPersonInnerViewCar = -1;
+}
+
+bool GMShop::validateFirstPersonCar() {
     // Same as the menu select button
     FlashPlayer *pFlashPlayer = gpFlash->getFlashPlayer( "SHOPS" );
     if ( pFlashPlayer == nullptr ||
          pFlashPlayer->getVariableAsInt( "/:lockChca" ) != 0 ) {
-        return;
+        return false;
     }
 
     const int32_t rewardType =
         pFlashPlayer->getVariableAsInt( "/:reward_type" );
     if ( rewardType == 0 ) {
         if ( pFlashPlayer->getVariableAsInt( "/:lockInnerView" ) != 0 ) {
-            return;
+            return false;
         }
 
         pendingValidateTime = 0.0f;
@@ -433,10 +483,11 @@ void GMShop::validateFirstPersonCar() {
         if ( pFlashPlayer->getClipPlayer( kMenuSelectionClip, &selection ) ) {
             selection.goToLabelAndPlay( "valid", true );
         }
-        return;
+        return true;
     }
 
     pendingValidateTime = 0.0f;
+    firstPerson.cancelResume();
 
     FlashClip param;
     FlashClip message;
@@ -446,6 +497,7 @@ void GMShop::validateFirstPersonCar() {
         param.goToLabelAndPlay( "wait", false );
         message.goToLabelAndPlay( rewardType == 1 ? "award" : "bought", true );
     }
+    return true;
 }
 
 void GMShop::updateFirstPersonSpecs() {
@@ -577,6 +629,10 @@ bool GMShop::onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
     case FlashMessage( "gofr" ): // go freeride
         // FUN_0042e5d0
         sceneShop.getCarPark().releaseCar( previousCarIndex );
+        if ( firstPersonInnerViewCar != -1 ) {
+            sceneShop.getCarPark().releaseCar( firstPersonInnerViewCar );
+            firstPersonInnerViewCar = -1;
+        }
         return false;
 
     case FlashMessage( "shin" ): // showcase in
@@ -775,6 +831,7 @@ void GMShop::onSceneReady() {
     }
 
     previousCarIndex = getShopCarSlot( 0 );
+    firstPersonInnerViewCar = -1;
 
     FlashPlayer *pFlashPlayer = gpFlash->getFlashPlayer( "SHOPS" );
     if ( pFlashPlayer != nullptr ) {

@@ -16,6 +16,8 @@ struct InteriorInteractor {
     static constexpr uint32_t kBlockingVolume = 0x6b636c62u; // blck
     // OpenTDU only (handled by the game mode, never sent to the movie)
     static constexpr uint32_t kOpenCarList = 0x6c63746fu; // otcl
+    static constexpr uint32_t kOpenInfos = 0x6e69746fu;   // otin
+    static constexpr uint32_t kOpenETrade = 0x7465746fu;  // otet
 
     FlashMessage Message;
     Eigen::Vector3f LocalPosition;
@@ -25,9 +27,7 @@ struct InteriorInteractor {
     std::string Label;
 
     inline bool isSpawnPoint() const { return Message == kSpawnPoint; }
-    inline bool isBlockingVolume() const {
-        return Message == kBlockingVolume;
-    }
+    inline bool isBlockingVolume() const { return Message == kBlockingVolume; }
     inline bool isHotspot() const {
         return !isSpawnPoint() && !isBlockingVolume();
     }

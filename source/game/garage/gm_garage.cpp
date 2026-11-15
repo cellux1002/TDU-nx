@@ -45,6 +45,7 @@ static constexpr const char *kMenuClip = "/ss_menu";
 
 // Frame the menu idles on while its car list button is placed
 static constexpr const char *kMenuIdleLabel = "select_stop";
+static constexpr const char *kMenuReturnLabel = "select";
 static constexpr int32_t kSpecsFirstPersonInactive = -2;
 
 // Extra margin to prevent vehicles from being culled in first person mode.
@@ -88,7 +89,8 @@ GMGarage::GMGarage()
       specsHoveredCar( kSpecsFirstPersonInactive ),
       pSpecsRestoreCar( nullptr ),
       bSpecsShowHoveredCar( false ),
-      firstPersonStreamedCar( -1 ) {
+      firstPersonStreamedCar( -1 ),
+      firstPersonInnerViewCar( -1 ) {
     // FUN_00790c50
     setTransitionFlags( 0x27 );
 
@@ -189,6 +191,7 @@ void GMGarage::reset() {
     }
 
     selectedCar = 0;
+    firstPersonInnerViewCar = -1;
     selectCar( 0 );
 
     Garage *pGarage = GetGarage();
@@ -257,6 +260,7 @@ void GMGarage::tick( float deltaTime, float totalTime ) {
     firstPerson.tick( &sceneGarage, pCinematicLoop );
     firstPerson.dispatchTriggeredMessage( mngFlash, pFlashPlayer );
     updateFirstPersonStreaming();
+    updateFirstPersonInnerView();
 
     if ( firstPerson.getClickedCar() != -1 ) {
         selectFirstPersonCar( firstPerson.getClickedCar() );
@@ -329,33 +333,74 @@ void GMGarage::updateFirstPersonStreaming() {
     carPark.streamAround( nearestCar );
 }
 
+void GMGarage::updateFirstPersonInnerView() {
+    SceneCarPark &carPark = sceneGarage.getCarPark();
+    const int32_t currentCar = ( firstPersonInnerViewCar != -1 )
+                                   ? firstPersonInnerViewCar
+                                   : selectedCar;
+
+    if ( firstPerson.isActive() ) {
+        const int32_t hoveredCar = firstPerson.getHoveredCar();
+        if ( hoveredCar == -1 || hoveredCar == currentCar ) {
+            return;
+        }
+
+        carPark.releaseCar( currentCar );
+        carPark.openInnerView( hoveredCar );
+        firstPersonInnerViewCar = hoveredCar;
+        return;
+    }
+
+    if ( firstPersonInnerViewCar == -1 ) {
+        return;
+    }
+
+    if ( firstPersonInnerViewCar != selectedCar ) {
+        carPark.releaseCar( firstPersonInnerViewCar );
+        if ( innerViewDelay <= 0 &&
+             sceneGarage.isCarOnCurrentPage( selectedCar ) ) {
+            carPark.openInnerView( selectedCar );
+        }
+    } else if ( carPark.getEntry( selectedCar ).InnerViewState ==
+                SceneCarPark::CPIV_Ready ) {
+        pFlashPlayer->setVariableValue( "/:lockInnerView", 0 );
+    }
+    firstPersonInnerViewCar = -1;
+}
+
 bool GMGarage::onFirstPersonMessage( const FlashMessage message ) {
     if ( message != InteriorInteractor::kOpenCarList ) {
         return false;
     }
 
-    openCarList();
+    if ( openCarList() ) {
+        firstPerson.resumeOnClipLabels( pFlashPlayer, kMenuClip,
+                                        { kMenuIdleLabel }, nullptr,
+                                        kMenuReturnLabel );
+    }
     return true;
 }
 
-void GMGarage::openCarList() {
+bool GMGarage::openCarList() {
     // Same as the menu car list button (HOME movie, DefineButton 1824)
     if ( pFlashPlayer == nullptr ||
          !pFlashPlayer->isClipAtLabel( kMenuClip, kMenuIdleLabel ) ) {
-        return;
+        return false;
     }
 
     if ( pFlashPlayer->getVariableAsInt( "/:changing_car" ) != 0 ||
          pFlashPlayer->getVariableAsInt( "/:state_demo" ) != 0 ) {
-        return;
+        return false;
+    }
+
+    FlashClip menu;
+    if ( !pFlashPlayer->getClipPlayer( kMenuClip, &menu ) ) {
+        return false;
     }
 
     gpFlash->getFlashSound()->playFrontEndSound( "ig_menu", 0, false );
-
-    FlashClip menu;
-    if ( pFlashPlayer->getClipPlayer( kMenuClip, &menu ) ) {
-        menu.goToLabelAndPlay( "list", true );
-    }
+    menu.goToLabelAndPlay( "list", true );
+    return true;
 }
 
 void GMGarage::selectFirstPersonCar( const int32_t carIndex ) {
@@ -365,6 +410,8 @@ void GMGarage::selectFirstPersonCar( const int32_t carIndex ) {
     }
 
     // The confirmation prompt is part of the regular menu
+    const bool bMenuIdle =
+        pFlashPlayer->isClipAtLabel( kMenuClip, kMenuIdleLabel );
     firstPerson.leave();
     updateFirstPersonSpecs();
 
@@ -387,9 +434,22 @@ void GMGarage::selectFirstPersonCar( const int32_t carIndex ) {
 
     pFlashPlayer->setVariableValue( "/:IsCarHere", 1 );
     pFlashPlayer->setVariableValueNonLinked( "/:AfterValid", "confirm_select" );
+
+    gpFlash->getFlashSound()->playFrontEndSound( "bigvalid", 0, false );
+    pFlashPlayer->setVariableValue( "/:release_button", 1 );
     FlashClip selection;
     if ( pFlashPlayer->getClipPlayer( kMenuSelectionClip, &selection ) ) {
-        selection.goToLabelAndPlay( "valid", true );
+        selection.goToLabelAndPlay( "up", false );
+    }
+    FlashClip menu;
+    if ( pFlashPlayer->getClipPlayer( kMenuClip, &menu ) ) {
+        menu.goToLabelAndPlay( "confirm_select", true );
+    }
+
+    if ( bMenuIdle ) {
+        firstPerson.resumeOnClipLabels( pFlashPlayer, kMenuClip,
+                                        { kMenuIdleLabel }, nullptr,
+                                        kMenuReturnLabel );
     }
 }
 

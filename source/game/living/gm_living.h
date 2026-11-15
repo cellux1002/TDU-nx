@@ -63,6 +63,8 @@ public:
 private:
     void resolveHouseSpot();
     void installHouseSpot();
+    bool onFirstPersonMessage( const FlashMessage message );
+    bool selectLivingMenu( const int32_t menuIndex, const char *pWhereFrom );
 #ifdef OTDU_DEVBUILD
     void switchHouse( int32_t spotIndex );
 #endif

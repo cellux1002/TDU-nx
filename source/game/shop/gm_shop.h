@@ -72,7 +72,8 @@ private:
     void startTestDrive();
     void updateFirstPersonSpecs();
     void selectFirstPersonCar( const int32_t slot );
-    void validateFirstPersonCar();
+    bool validateFirstPersonCar();
+    void updateFirstPersonInnerView();
     void updateOwnedCarHighlight();
 
 private:
@@ -99,6 +100,7 @@ private:
     CarDesc *pSpecsRestoreCar;
     bool bSpecsShowHoveredCar;
     float pendingValidateTime;
+    int32_t firstPersonInnerViewCar;
 
     ShopLogic *pShopLogic;
     EntityCinematic *pBuyCinematic;
