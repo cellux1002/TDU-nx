@@ -1240,11 +1240,21 @@ void *RenderDevice::lockBuffer( GPUBuffer *pBuffer,
         vmaMapMemory( allocator, pBuffer->Allocation[0], &pMappedMemory );
     OTDU_ASSERT( opResult == VK_SUCCESS && pMappedMemory != nullptr );
 
+    pBuffer->LockStart = offset;
+    pBuffer->LockEnd = offset + lockSize;
     return static_cast<uint8_t *>( pMappedMemory ) + offset;
 }
 
 void RenderDevice::unlockBuffer( GPUBuffer *pBuffer ) {
     if ( pBuffer->NumResources == 1 ) {
+        // No-op on host coherent memory
+        if ( pBuffer->LockEnd > pBuffer->LockStart ) {
+            vmaFlushAllocation( allocator, pBuffer->Allocation[0],
+                                pBuffer->LockStart,
+                                pBuffer->LockEnd - pBuffer->LockStart );
+        }
+        pBuffer->LockStart = 0;
+        pBuffer->LockEnd = 0;
         vmaUnmapMemory( allocator, pBuffer->Allocation[0] );
         return;
     }
