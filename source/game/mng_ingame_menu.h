@@ -90,7 +90,8 @@ private:
     void changeDrivingMode( bool bNext, bool bPlayAnim );
     void updatePlayersMenu( FlashPlayer *pPlayer );
     void updateLockIsolateTimeouts();
-    void showPlayerPromptAnswer( const int32_t playerIndex, const bool bAccepted );
+    void showPlayerPromptAnswer( const int32_t playerIndex,
+                                 const bool bAccepted );
     void updateChronoMenu();
     void setChronoTime( float time );
     void setChronoAccelerateMessage();

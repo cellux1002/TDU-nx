@@ -667,7 +667,8 @@ private:
     bool onRoundTripRequest( edStore &message, const int32_t senderIndex );
     bool onRoundTripAnswer( edStore &message, const int32_t senderIndex );
     bool onGameObjectDico( edStore &message, const int32_t senderIndex );
-    bool onCheckThisPlayerRequest( edStore &message, const int32_t senderIndex );
+    bool onCheckThisPlayerRequest( edStore &message,
+                                   const int32_t senderIndex );
     bool onCheckThisPlayerAnswer( edStore &message, const int32_t senderIndex );
     void sendCheckThisPlayer( const int32_t index );
     void snapUnreachablePlayer( const int32_t index,

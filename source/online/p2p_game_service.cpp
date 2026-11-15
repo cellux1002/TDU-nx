@@ -541,8 +541,8 @@ void P2PPlayer::setupForP2PLogin( const edNetSessionClientDesc &session ) {
     if ( pCarEntry != nullptr ) {
         car.setCarGroup( pCarEntry->CarGroup.pAsString );
         int32_t maxPackLevel = 0;
-        car.packLevel = uint8_t(
-            gpDatabase->getPackLevel( pCarEntry, car.packHashcode, &maxPackLevel ) );
+        car.packLevel = uint8_t( gpDatabase->getPackLevel(
+            pCarEntry, car.packHashcode, &maxPackLevel ) );
     } else {
         car.setCarGroup( "" );
         car.packLevel = -1;
@@ -2744,7 +2744,8 @@ bool CP2PGameService::changeSessionMode( const int32_t mode ) {
     case SM_FromIsolateList:
     case SM_FromIsolateListKeepCarstate:
         if ( getSessionPlayerCount() < 1 ) {
-            OTDU_LOG_WARN( "**WARNING** Inconsistency in ChangeSessionMode()\n" );
+            OTDU_LOG_WARN(
+                "**WARNING** Inconsistency in ChangeSessionMode()\n" );
             clearCurrentSession();
             bRefreshEnabled = false;
             return true;
@@ -2758,7 +2759,8 @@ bool CP2PGameService::changeSessionMode( const int32_t mode ) {
     case SM_FromCurrentList:
     case SM_FromCurrentListKeepCarstate:
         if ( getSessionPlayerCount() <= 0 ) {
-            OTDU_LOG_WARN( "**WARNING** Inconsistency in ChangeSessionMode()\n" );
+            OTDU_LOG_WARN(
+                "**WARNING** Inconsistency in ChangeSessionMode()\n" );
             clearCurrentSession();
             bRefreshEnabled = false;
             return false;
@@ -3193,8 +3195,8 @@ bool CP2PGameService::onCheckThisPlayerRequest( edStore &message,
     answer.writeInteger( int32_t( gameID ) );
     answer.writeByte( uint8_t( checkIndex ) );
     answer.writeInteger( int32_t( pChecked->getUserID() ) );
-    answer.writeInteger(
-        int32_t( uint32_t( GetTickCountMs() ) - pChecked->getLastReceiveTick() ) );
+    answer.writeInteger( int32_t( uint32_t( GetTickCountMs() ) -
+                                  pChecked->getLastReceiveTick() ) );
     WriteMatrix( answer, transform );
     sendUnreliableToPlayer( senderIndex, answer );
     return true;
@@ -3226,8 +3228,9 @@ void CP2PGameService::snapUnreachablePlayer( const int32_t index,
         return;
     }
     const uint32_t now = uint32_t( GetTickCountMs() );
-    if ( now <= pPlayer->getLastReceiveTick() +
-                    uint32_t( gNetConfig.getInt( "P2P_CHECK_THIS_PLAYER_DT" ) ) ) {
+    if ( now <=
+         pPlayer->getLastReceiveTick() +
+             uint32_t( gNetConfig.getInt( "P2P_CHECK_THIS_PLAYER_DT" ) ) ) {
         return;
     }
     CP2PCar &car = pPlayer->getCar();
