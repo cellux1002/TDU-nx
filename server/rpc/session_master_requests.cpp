@@ -1,6 +1,8 @@
 #include "shared.h"
 #include "session_master_requests.h"
 
+#include "online/net/ed_net_spot_table.h"
+
 #include "service/action_service.h"
 #include "service/proxy_service.h"
 #include "tdu_server.h"
@@ -21,6 +23,22 @@ SessionMasterService::SessionMasterService( Server &server,
       random( std::random_device()() ) {}
 
 void SessionMasterService::registerRequests() {
+    std::vector<uint64_t> spotHashcodes;
+    const std::string &spotTablePath = server.getConfig().SpotTablePath;
+    if ( edNetSpotTable::Read( spotTablePath.c_str(), spotHashcodes ) ) {
+        numTableSpots = int32_t( spotHashcodes.size() );
+        for ( int32_t i = 0; i < numTableSpots; i++ ) {
+            spotIndices[spotHashcodes[i]] = i;
+        }
+        OTDU_LOG_ALWAYS( "Spot table: %d world spot(s) from '%s'\n",
+                         numTableSpots, spotTablePath.c_str() );
+    } else {
+        OTDU_LOG_ALWAYS( "Spot table '%s' not found: the map shows no online "
+                         "games (run opentdu_assetExtractor, or pass "
+                         "-spot_table <path>)\n",
+                         spotTablePath.c_str() );
+    }
+
     actions.registerRPC(
         edNetRPC::RCreateOrJoinFreeRideEx(),
         "SessionMaster::r_createorjoin_freeride_ex",
@@ -42,6 +60,18 @@ void SessionMasterService::registerRequests() {
         edNetRPC::EUpdateSpotDensityByID(),
         "SessioMaster::e_update_spotdensity_by_id",
         [this]( RPCCall &call ) { return onUpdateSpotDensity( call ); } );
+    actions.registerRPC( edNetRPC::RCreate(), "SessionMaster::r_Create",
+                         [this]( RPCCall &call ) { return onCreate( call ); } );
+    actions.registerRPC( edNetRPC::RSearchEx(),
+                         "OpenTDU::SessionMaster::r_search_ex",
+                         [this]( RPCCall &call ) { return onSearch( call ); } );
+    actions.registerRPC(
+        edNetRPC::RJoinFree(), "SessionMaster::r_JoinFree",
+        [this]( RPCCall &call ) { return onJoinFree( call ); } );
+    actions.registerRPC( edNetRPC::RUpdate(), "SessionMaster::r_update",
+                         [this]( RPCCall &call ) { return onUpdate( call ); } );
+    actions.registerRPC( edNetRPC::RDelete(), "SessionMaster::r_Delete",
+                         [this]( RPCCall &call ) { return onDelete( call ); } );
 }
 
 void SessionMasterService::tick() {
@@ -59,6 +89,16 @@ void SessionMasterService::tick() {
               join != session.PendingJoins.end(); ) {
             join = ( now > join->second ) ? session.PendingJoins.erase( join )
                                           : std::next( join );
+        }
+        ++it;
+    }
+    for ( auto it = challenges.begin(); it != challenges.end(); ) {
+        if ( now - it->second.LastUpdateMs > kSessionTimeoutMs ) {
+            OTDU_LOG_INFO( "Challenge session %u removed (no update for %llu "
+                           "ms)\n",
+                           it->first, now - it->second.LastUpdateMs );
+            it = challenges.erase( it );
+            continue;
         }
         ++it;
     }
@@ -462,9 +502,219 @@ bool SessionMasterService::onUpdateSpotDensity( RPCCall &call ) {
 }
 
 bool SessionMasterService::onSessionDensity( RPCCall &call ) {
+    // OpenTDU: retail built the density from the e_update_spotdensity_by_id
+    // reports; the challenge table already holds every listed game. Buffer
+    // value = games on the spot scaled to MaxGames (the client reads it back
+    // as density * MaxGames / 255, so round up).
     SessionDensityReply reply;
+    if ( numTableSpots > 0 ) {
+        std::vector<int32_t> counts( size_t( numTableSpots ), 0 );
+        for ( const auto &entry : challenges ) {
+            auto it = spotIndices.find( entry.second.Desc.SpotHashcode );
+            if ( it != spotIndices.end() ) {
+                reply.MaxGames =
+                    std::max( reply.MaxGames, ++counts[it->second] );
+            }
+        }
+        if ( reply.MaxGames > 0 ) {
+            reply.NumSpots = std::min(
+                numTableSpots, int32_t( SessionDensityReply::kMaxBufferSize ) );
+            reply.Buffer.resize( size_t( reply.NumSpots ) );
+            for ( int32_t i = 0; i < reply.NumSpots; i++ ) {
+                reply.Buffer[i] = uint8_t(
+                    std::min( 255, ( counts[i] * 255 + reply.MaxGames - 1 ) /
+                                       reply.MaxGames ) );
+            }
+        }
+    }
     edStore message;
     reply.write( message );
     send( call.Session, call.Endpoint, message );
     return false;
+}
+
+static edNetSessionTDU PublicDesc( const edNetSessionTDU &desc ) {
+    edNetSessionTDU copy = desc;
+    memset( copy.Password, 0, sizeof( copy.Password ) );
+    return copy;
+}
+
+SessionMasterService::ChallengeSession *
+SessionMasterService::findOwnedChallenge( RPCCall &call,
+                                          const uint32_t gameID ) {
+    auto it = challenges.find( gameID );
+    if ( it == challenges.end() ) {
+        return nullptr;
+    }
+    const uint32_t requesterID = GetRequesterID( call.Session, 0ull, 0u );
+    ChallengeSession &challenge = it->second;
+    if ( challenge.OwnerAddress != call.Session.Address &&
+         ( requesterID == 0u || challenge.OwnerUserID != requesterID ) ) {
+        return nullptr;
+    }
+    return &challenge;
+}
+
+bool SessionMasterService::onCreate( RPCCall &call ) {
+    CreateRequest request;
+    if ( !request.parse( call.Request ) ) {
+        OTDU_LOG_WARN( "Malformed r_Create from session %u\n",
+                       call.Session.SessionID );
+        return true;
+    }
+
+    CreateReply reply;
+    const uint32_t gameID = request.Session.GameID;
+    const uint32_t requesterID = GetRequesterID( call.Session, 0ull, 0u );
+    auto it = challenges.find( gameID );
+    if ( gameID == 0u || ( it != challenges.end() &&
+                           it->second.OwnerAddress != call.Session.Address ) ) {
+        reply.ErrorCode = CE_Duplicate;
+        reply.GameID = gameID;
+        OTDU_LOG_INFO( "r_Create %u refused (duplicate id) for %s\n", gameID,
+                       call.Session.Address.toString().c_str() );
+    } else {
+        ChallengeSession &challenge = challenges[gameID];
+        challenge.Desc = request.Session;
+        challenge.Desc.HostAddress = call.Session.Address;
+        challenge.Desc.NumPlayers =
+            std::max<uint8_t>( challenge.Desc.NumPlayers, 1u );
+        challenge.OwnerUserID = requesterID;
+        challenge.OwnerAddress = call.Session.Address;
+        challenge.LastUpdateMs = server.getTimeMs();
+        challenge.Members.clear();
+        challenge.Members.emplace_back( requesterID, request.Session.HostName );
+        reply.ErrorCode = CE_OK;
+        reply.GameID = gameID;
+        reply.bHasSession = true;
+        reply.Session = challenge.Desc;
+        OTDU_LOG_INFO(
+            "Challenge session %u created by %s (user %u) on spot "
+            "%016llx, max %u, mode %u%s\n",
+            gameID, call.Session.Address.toString().c_str(), requesterID,
+            static_cast<unsigned long long>( challenge.Desc.SpotHashcode ),
+            challenge.Desc.MaxPlayers, challenge.Desc.RaceMode,
+            challenge.Desc.bPrivate ? " private" : "" );
+    }
+
+    edStore message;
+    reply.write( message );
+    send( call.Session, call.Endpoint, message );
+    return true;
+}
+
+bool SessionMasterService::onSearch( RPCCall &call ) {
+    SearchRequest request;
+    if ( !request.parse( call.Request ) ) {
+        OTDU_LOG_WARN( "Malformed r_search_ex from session %u\n",
+                       call.Session.SessionID );
+        return true;
+    }
+
+    const uint32_t maxResults = std::min( std::max( request.MaxResults, 1u ),
+                                          SearchReply::kMaxResults );
+    SearchReply reply;
+    for ( const auto &entry : challenges ) {
+        const ChallengeSession &challenge = entry.second;
+        if ( reply.Rows.size() >= maxResults ||
+             !request.Filter.matches( challenge.Desc ) ) {
+            continue;
+        }
+        SearchReply::Row &row = reply.Rows.emplace_back();
+        row.Session = PublicDesc( challenge.Desc );
+        for ( const auto &member : challenge.Members ) {
+            if ( row.Members.size() < SearchReply::kMaxMembers ) {
+                row.Members.push_back( member.second );
+            }
+        }
+    }
+    OTDU_LOG_DEBUG( "r_search_ex from %s: %zu row(s)\n",
+                    call.Session.Address.toString().c_str(),
+                    reply.Rows.size() );
+
+    edStore message;
+    reply.write( message );
+    send( call.Session, call.Endpoint, message );
+    return true;
+}
+
+bool SessionMasterService::onJoinFree( RPCCall &call ) {
+    JoinFreeRequest request;
+    if ( !request.parse( call.Request ) ) {
+        OTDU_LOG_WARN( "Malformed r_JoinFree from session %u\n",
+                       call.Session.SessionID );
+        return true;
+    }
+
+    JoinFreeReply reply;
+    reply.GameID = request.Session.GameID;
+    auto it = challenges.find( request.Session.GameID );
+    const uint32_t requesterID = GetRequesterID( call.Session, 0ull, 0u );
+    if ( it == challenges.end() ||
+         request.BlackList.contains( request.Session.GameID ) ) {
+        reply.ErrorCode = CE_NotFound;
+    } else if ( it->second.Desc.bPrivate &&
+                strcmp( it->second.Desc.Password, request.Session.Password ) !=
+                    0 ) {
+        reply.ErrorCode = CE_BadPassword;
+    } else if ( it->second.Desc.NumPlayers >= it->second.Desc.MaxPlayers ) {
+        reply.ErrorCode = CE_Full;
+    } else {
+        ChallengeSession &challenge = it->second;
+        bool bListed = false;
+        for ( const auto &member : challenge.Members ) {
+            bListed |= member.first == requesterID;
+        }
+        if ( !bListed ) {
+            challenge.Members.emplace_back( requesterID,
+                                            request.Client.Nickname );
+        }
+        reply.ErrorCode = CE_OK;
+        reply.bHasSession = true;
+        reply.Session = PublicDesc( challenge.Desc );
+        scheduleNatForward( call.Session.Address, challenge.Desc.GameID,
+                            challenge.OwnerUserID, challenge.OwnerAddress );
+        scheduleNatForward( challenge.OwnerAddress, challenge.Desc.GameID,
+                            requesterID, call.Session.Address );
+    }
+    OTDU_LOG_INFO(
+        "r_JoinFree %u from %s (user %u): error %u\n", request.Session.GameID,
+        call.Session.Address.toString().c_str(), requesterID, reply.ErrorCode );
+
+    edStore message;
+    reply.write( message );
+    send( call.Session, call.Endpoint, message );
+    return true;
+}
+
+bool SessionMasterService::onUpdate( RPCCall &call ) {
+    UpdateRequest request;
+    if ( !request.parse( call.Request ) ) {
+        return true;
+    }
+    ChallengeSession *pChallenge = findOwnedChallenge( call, request.GameID );
+    if ( pChallenge == nullptr ) {
+        OTDU_LOG_DEBUG( "r_update %u from %s ignored (not the owner)\n",
+                        request.GameID,
+                        call.Session.Address.toString().c_str() );
+        return true;
+    }
+    pChallenge->Desc.NumPlayers = uint8_t(
+        std::min<uint16_t>( request.NumPlayers, pChallenge->Desc.MaxPlayers ) );
+    pChallenge->Desc.GameState = uint8_t( request.GameState );
+    pChallenge->LastUpdateMs = server.getTimeMs();
+    return true;
+}
+
+bool SessionMasterService::onDelete( RPCCall &call ) {
+    DeleteRequest request;
+    if ( !request.parse( call.Request ) ) {
+        return true;
+    }
+    if ( findOwnedChallenge( call, request.GameID ) != nullptr ) {
+        challenges.erase( request.GameID );
+        OTDU_LOG_INFO( "Challenge session %u deleted by its owner\n",
+                       request.GameID );
+    }
+    return true;
 }

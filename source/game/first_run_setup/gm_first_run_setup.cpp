@@ -27,8 +27,15 @@ static bool AreFarImpostorsBuilt() {
     return AssetExtractor::AreFarImpostorsBuilt( pWorkingDir );
 }
 
+static bool IsSpotTableBuilt() {
+    char pWorkingDir[OTDU_MAX_PATH];
+    TestDrive::GetWorkingDir( pWorkingDir, OTDU_MAX_PATH );
+    return AssetExtractor::IsSpotTableBuilt( pWorkingDir );
+}
+
 bool GMFirstRunSetup::IsRequired() {
     return !AreGeneratedMoviesBuilt() || !AreFarImpostorsBuilt() ||
+           !IsSpotTableBuilt() ||
            gEdRender.pRenderDevice->getNumRecordedPSOs() != 0;
 }
 
@@ -70,6 +77,13 @@ void GMFirstRunSetup::tick( float deltaTime, float totalTime ) {
             TestDrive::GetWorkingDir( pWorkingDir, OTDU_MAX_PATH );
             if ( !AssetExtractor::BuildFarImpostors( pWorkingDir ) ) {
                 OTDU_LOG_WARN( "Failed to bake the far impostor pack\n" );
+            }
+        }
+        if ( !IsSpotTableBuilt() ) {
+            char pWorkingDir[OTDU_MAX_PATH];
+            TestDrive::GetWorkingDir( pWorkingDir, OTDU_MAX_PATH );
+            if ( !AssetExtractor::BuildSpotTable( pWorkingDir ) ) {
+                OTDU_LOG_WARN( "Failed to write the world spot table\n" );
             }
         }
         bGeneratedMoviesBuilt = true;

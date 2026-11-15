@@ -1,5 +1,7 @@
 #pragma once
 
+#include <unordered_map>
+
 #include <map>
 #include <random>
 
@@ -43,6 +45,14 @@ private:
         edNetGameSessionExtraInfos Members;
     };
 
+    struct ChallengeSession {
+        edNetSessionTDU Desc;
+        uint32_t OwnerUserID = 0u;
+        edNetAddress OwnerAddress;
+        uint64_t LastUpdateMs = 0ull;
+        std::vector<std::pair<uint32_t, std::string>> Members;
+    };
+
     struct ScheduledSend {
         edNetAddress ClientAddress;
         std::vector<uint8_t> Payload;
@@ -60,6 +70,10 @@ private:
     ActionService &actions;
     ProxyService &proxy;
     std::map<uint32_t, FreeRideSession> sessions;
+    std::map<uint32_t, ChallengeSession> challenges;
+    // Spot hashcode -> index in the client world spot array (density buffer)
+    std::unordered_map<uint64_t, int32_t> spotIndices;
+    int32_t numTableSpots = 0;
     std::map<uint32_t, LastAnswer> lastAnswers;
     std::vector<ScheduledSend> scheduledSends;
     std::mt19937 random;
@@ -75,6 +89,13 @@ private:
     bool onSessionDensity( RPCCall &call );
     bool onUpdateSpotDensity( RPCCall &call );
     bool onUpdatePlayerInfos( RPCCall &call );
+    bool onCreate( RPCCall &call );
+    bool onSearch( RPCCall &call );
+    bool onJoinFree( RPCCall &call );
+    bool onUpdate( RPCCall &call );
+    bool onDelete( RPCCall &call );
+    ChallengeSession *findOwnedChallenge( RPCCall &call,
+                                          const uint32_t gameID );
 
     FreeRideSession *findSession( const uint32_t gameID );
     FreeRideSession *matchSession(

@@ -1,4 +1,5 @@
 #include "shared.h"
+#include "physics/vehicle/physics_vehicle.h"
 #include "ed_net_gamespy_manager.h"
 
 #include "core/ed_store.h"
@@ -28,7 +29,17 @@ edNetGamespyManager::edNetGamespyManager()
       nick{},
       password{},
       email{},
-      cdKey{} {
+      cdKey{},
+      sessionDesc(),
+      sessionProgress( SPR_Idle ),
+      sessionCounter( 0u ),
+      hostedGameID( 0u ),
+      hostedNumPlayers( 0u ),
+      hostedGameState( 0u ),
+      lastHeartbeatMs( 0u ),
+      pendingJoinGameID( 0u ),
+      joinedSession(),
+      sessionResults() {
     // FUN_00867650
 }
 
@@ -43,6 +54,7 @@ void edNetGamespyManager::initialize() {
 
 void edNetGamespyManager::tick() {
     // FUN_00868450
+    tickSessionHeartbeat();
     if ( state != S_ConnectRequested ) {
         return;
     }
@@ -275,4 +287,172 @@ void edNetGamespyManager::denyFriendRequest() {
 void edNetGamespyManager::acceptFriendRequest() {
     // FUN_00866080
     OTDU_UNIMPLEMENTED;
+}
+
+static constexpr uint32_t kSessionRequestIntervalMs = 500u;
+static constexpr uint32_t kSessionRequestRetries = 10u;
+
+static bool SendSessionRequest( const edStore &message ) {
+    return gpCP2PGameService->callGameMaster(
+        message, kSessionRequestIntervalMs, kSessionRequestRetries );
+}
+
+bool edNetGamespyManager::createSessionMultiChallenge(
+    const edNetSessionTDU &desc ) {
+    // FUN_00866bb0 / FUN_008666f0
+    if ( !gpOnline->isLoggedIn() ) {
+        OTDU_LOG_DEBUG( "edNetGamespyManager::CreateSessionMultiChallenge() "
+                        "FAILED : Not connected\n" );
+        return false;
+    }
+    deleteSessionMultiChallenge();
+
+    sessionDesc = desc;
+    sessionDesc.GameID =
+        ( GetLocalUserID() & 0xffffffu ) | ( ++sessionCounter << 24 );
+    sessionDesc.bHardcore = gbSimuModeEnabled; // QR2 "Hardcore" key
+    edNetSessionMaster::CreateRequest request;
+    request.Session = sessionDesc;
+    edStore message;
+    request.write( message );
+    sessionProgress = SPR_Creating;
+    return SendSessionRequest( message );
+}
+
+bool edNetGamespyManager::enumerateSessionsMultiChallenge(
+    const edNetChallengeSearchFilter &filter, const uint32_t maxResults ) {
+    // FUN_00867e00
+    if ( !gpOnline->isLoggedIn() ) {
+        return false;
+    }
+    edNetSessionMaster::SearchRequest request;
+    request.Filter = filter;
+    request.MaxResults = maxResults;
+    edStore message;
+    request.write( message );
+    sessionResults.clear();
+    sessionProgress = SPR_Enumerating;
+    return SendSessionRequest( message );
+}
+
+bool edNetGamespyManager::joinSessionMultiChallenge( const uint32_t gameID,
+                                                     const char *pPassword ) {
+    // FUN_00866650
+    if ( !gpOnline->isLoggedIn() ) {
+        return false;
+    }
+    deleteSessionMultiChallenge();
+
+    edNetSessionMaster::JoinFreeRequest request;
+    strncpy( request.Client.Nickname, gpOnline->getUsername(),
+             edNetSessionClientDesc::kNicknameLength );
+    request.Session.GameID = gameID;
+    if ( pPassword != nullptr ) {
+        strncpy( request.Session.Password, pPassword,
+                 edNetSessionTDU::kPasswordLength );
+    }
+    edStore message;
+    request.write( message );
+    pendingJoinGameID = gameID;
+    sessionProgress = SPR_Joining;
+    return SendSessionRequest( message );
+}
+
+void edNetGamespyManager::deleteSessionMultiChallenge() {
+    // FUN_00632ea0
+    if ( hostedGameID == 0u ) {
+        return;
+    }
+    edNetSessionMaster::DeleteRequest request;
+    request.GameID = hostedGameID;
+    edStore message;
+    request.write( message );
+    SendSessionRequest( message );
+    hostedGameID = 0u;
+}
+
+void edNetGamespyManager::updateSessionInfo( const uint16_t numPlayers,
+                                             const uint32_t gameState ) {
+    // FUN_00866140
+    if ( hostedGameID == 0u ) {
+        return;
+    }
+    hostedNumPlayers = numPlayers;
+    hostedGameState = gameState;
+    edNetSessionMaster::UpdateRequest request;
+    request.GameID = hostedGameID;
+    request.NumPlayers = numPlayers;
+    request.GameState = gameState;
+    edStore message;
+    request.write( message );
+    SendSessionRequest( message );
+    lastHeartbeatMs = GetTickCountMs();
+}
+
+void edNetGamespyManager::tickSessionHeartbeat() {
+    if ( hostedGameID == 0u ||
+         GetTickCountMs() < lastHeartbeatMs + kSessionHeartbeatMs ) {
+        return;
+    }
+    const int32_t numPlayers = gpCP2PGameService->getSessionPlayerCount();
+    updateSessionInfo( uint16_t( numPlayers > 0 ? numPlayers : 1 ),
+                       hostedGameState );
+}
+
+bool edNetGamespyManager::onSessionMasterAction( edStore &message ) {
+    const uint16_t messageID = message.getStreamCRC();
+    if ( messageID == edNetRPC::ACreate() ) {
+        edNetSessionMaster::CreateReply reply;
+        if ( !reply.parse( message ) || sessionProgress != SPR_Creating ) {
+            return true;
+        }
+        if ( reply.ErrorCode == edNetSessionMaster::CE_OK &&
+             reply.GameID == sessionDesc.GameID ) {
+            if ( reply.bHasSession ) {
+                sessionDesc.HostAddress = reply.Session.HostAddress;
+            }
+            hostedGameID = reply.GameID;
+            hostedNumPlayers = sessionDesc.NumPlayers;
+            hostedGameState = sessionDesc.GameState;
+            lastHeartbeatMs = GetTickCountMs();
+            sessionProgress = SPR_Created;
+        } else {
+            sessionProgress = SPR_Failed;
+        }
+        OTDU_LOG_DEBUG( "a_Create: error %u, game %u\n", reply.ErrorCode,
+                        reply.GameID );
+        return true;
+    }
+    if ( messageID == edNetRPC::ASearch() ) {
+        edNetSessionMaster::SearchReply reply;
+        if ( sessionProgress != SPR_Enumerating ) {
+            return true;
+        }
+        if ( reply.parse( message ) ) {
+            sessionResults = reply.Rows;
+            sessionProgress = SPR_Enumerated;
+        } else {
+            sessionProgress = SPR_Failed;
+        }
+        OTDU_LOG_DEBUG( "a_Search: %zu row(s)\n", sessionResults.size() );
+        return true;
+    }
+    if ( messageID == edNetRPC::AJoinFree() ) {
+        edNetSessionMaster::JoinFreeReply reply;
+        if ( !reply.parse( message ) || sessionProgress != SPR_Joining ||
+             reply.GameID != pendingJoinGameID ) {
+            return true;
+        }
+        if ( reply.ErrorCode == edNetSessionMaster::CE_OK &&
+             reply.bHasSession ) {
+            joinedSession = reply.Session;
+            sessionProgress = SPR_Joined;
+        } else {
+            sessionProgress = SPR_Failed;
+        }
+        OTDU_LOG_DEBUG( "a_JoinFree: error %u, game %u\n", reply.ErrorCode,
+                        reply.GameID );
+        return true;
+    }
+    return false;
 }

@@ -4,6 +4,8 @@
 #include "core/notifier.h"
 
 #include "game/scenaric/parameters/game_parameter.h"
+#include "lobby_list_games.h"
+#include "lobby_list_parameters.h"
 #include "lobby_list_vehicles.h"
 
 class CarDesc;
@@ -63,9 +65,26 @@ public:
     inline bool isShowingPlayerInfo() const { return bShowPlayerInfo; }
     inline void resetVehicleList() { vehicleList.resetList(); }
 
+    inline void setGamesListOpen( const bool bOpen ) { bGamesListOpen = bOpen; }
+    inline void setHeadLineSelected( const bool bSelected ) {
+        bHeadLineSelected = bSelected;
+    }
+    inline LobbyListGames &getGamesList() { return gamesList; }
+    void storeSearchPrefs();
+    void loadSearchPrefs();
+    void resetSessionParams();
+    void loadSessionParams();
+    inline GameParameterList &getSessionParameters() {
+        return sessionParameters;
+    }
+    inline GameParameterList &getPrefParameters() { return prefParameters; }
+    inline GameParameterBool &getPrivateSetting() { return privateSetting; }
+    void onGamesListLoaded( const int32_t numGames );
+
     void onPlayerListChanged( const int32_t code );
     void onHostGameResult( const bool bSuccess );
     void onJoinSessionResult( const bool bSuccess, const bool bFromLobby );
+    void swapLocalCar( const CarDesc &car, const bool bOnline );
 
 public:
     MngLobby();
@@ -100,13 +119,20 @@ private:
 
 private:
     bool handleMessage( FlashMessage *pMessage, FlashPlayer *pPlayer );
-    void resetSessionParams();
     void showPlayers();
     void declareLocalCar( const CarDesc &car );
     void reinstallLocalCar( const CarDesc &car );
+    void onHostGame();
+    void refreshGamesList();
+    void joinSelectedGame();
     void onReady();
     void onHostLaunch();
     void onHostQuit();
+    void onPlayerQuit();
+    void retrievePassword();
+    void onRentalReturnCheck( const bool bJoining );
+    void fillSessionRestrictions( edNetSessionTDU &desc );
+    void refreshPlayerSlots();
     void clearPlayerRow( const int32_t row );
     void hidePlayerInfo();
     void changeVehicle();
@@ -129,11 +155,31 @@ private:
     bool bJoinDone;
     uint32_t joinTick;
 
-    GameParameterBool offroadSetting;       // +0x868 "Lofr"
+    // GameData session settings ("sett" list) and search preferences ("pref")
+    GameParameterChoice setting0x88;        // +0x88 (not listed)
+    GameParameterChoice vehicleTypeSetting; // +0x188 "VETY"
+    GameParameterVehicleRestriction vehicleRestrictionSetting; // +0x208 "VEH0"
+    GameParameterChoice levelMinSetting;    // +0x640 (not listed)
+    GameParameterChoice levelMaxSetting;    // +0x6c0 (not listed)
+    GameParameterBool privateSetting;       // +0x740 "Lpce"
+    GameParameterPassword passwordSetting;  // +0x7b0 "Lppp"
+    GameParameterBool offroadSetting;       // +0x868 "Lofr" (driving gauge)
     GameParameterBool setting0x8d8;         // +0x8d8 (not listed)
-    GameParameterBool collisionsSetting;    // +0x948 "Lcol"
+    GameParameterBool collisionsSetting;    // +0x948 "Lcol" (no collisions)
     GameParameterChoice drivingAidsSetting; // +0x9b8 "LDrA"
     GameParameterNumber playersSetting;     // +0xa38 "Lply"
+    GameParameterBool prefAllChallenges;    // +0xad0 "allc"
+    bool bPrefByTheme = false;              // +0xb40
+    GameParameterChoice prefCollisionsSetting; // +0xb48 "colf"
+    int32_t prefCollisions = 0;                // +0xbc8 (0 any, 1 on, 2 off)
+    GameParameterBool prefFilterVehicle;       // +0xbd0 "allv"
+    bool bPrefFilterVehicle = false;           // +0xc40
+    bool bPrefPrivate = false;                 // +0xc41
+    GameParameterList sessionParameters;       // +0xc58
+    GameParameterList prefParameters;          // +0xc64
+    LobbyListGames gamesList;                  // +0xc70
+    LobbyListParameters settingsList;          // 'sett' ("para" widget)
+    LobbyListParameters prefsList;             // 'pref'
     LobbyListVehicles vehicleList;
     LobbyListPlayer listPlayer;
     GameDataNotifier gameDataNotifier;

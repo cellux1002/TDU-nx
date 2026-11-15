@@ -73,6 +73,16 @@ namespace edNetRPC {
     uint16_t EGMechanics();
     uint16_t EUpdateSession();
     uint16_t RDeclareEvent();
+    uint16_t SessionTDU();
+    uint16_t RCreate();
+    uint16_t ACreate();
+    uint16_t RSearchEx();
+    uint16_t ASearch();
+    uint16_t RJoinFree();
+    uint16_t AJoinFree();
+    uint16_t RUpdate();
+    uint16_t RDelete();
+    uint16_t ChallengeSearchFilter();
     uint16_t EInterClubInfo();
     uint16_t ACheckThisPlayer();
 

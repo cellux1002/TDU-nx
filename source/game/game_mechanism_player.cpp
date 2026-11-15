@@ -597,8 +597,19 @@ bool PlayerGameMech::terminate() {
     if ( pDriverAvatar != nullptr ) {
         pDriverAvatar->removeInstanceReference();
     }
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (spectator reset, free ride
-                             // session scan)
+    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (spectator controller term
+                             // FUN_0085f540 when gGSOnline +0xa730)
+    if ( bOnlineSession ) {
+        gpCP2PGameService->FreeRideMgr.disable();
+        if ( gpCP2PGameService->countPlayersInState( 8 ) > 0 ) {
+            gpCP2PGameService->changeSessionMode(
+                CP2PGameService::SM_FromIsolateListKeepCarstate );
+        } else if ( gpCP2PGameService->getSessionMode() !=
+                    CP2PGameService::SM_FromLobbyList ) {
+            bOnlineSession = false;
+            gpCP2PGameService->changeSessionMode( CP2PGameService::SM_None );
+        }
+    }
     gpCP2PGameService->setSessionListener( nullptr );
     gpCamera->setMouseCam( true );
     return GameMechanism::terminate();

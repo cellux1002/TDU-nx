@@ -10,17 +10,11 @@ namespace TestDrive {
 
 #include "online/net/ed_net_proxy.h"
 #include "online_services.h"
+#include "online/lobby_session_client.h"
 
 class Driver;
 class edStore;
 class MngLobby;
-
-// gGSOnline+0x20: lobby session client (challenge session create / browse /
-// join through the session listing).
-struct LobbySessionClient {
-    bool bJoined = false;       // +0x08
-    MngLobby *pLobby = nullptr; // +0x638
-};
 
 // Database/Leaderboards.ini row
 struct LeaderboardChallenge {
@@ -101,6 +95,9 @@ public:
     inline void setNatType( const int32_t type ) { natType = type; }
     inline int32_t getNatType() const { return natType; }
     inline bool isRankedSession() const { return bRankedSession; }
+    inline void setRankedSession( const bool bRanked ) {
+        bRankedSession = bRanked;
+    }
     inline LobbySessionClient &getLobbySessionClient() {
         return lobbySessionClient;
     }

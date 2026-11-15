@@ -122,6 +122,23 @@ namespace edNetRPC {
     OTDU_NET_MESSAGE_ID( EGMechanics, "CP2GameAction::e_gmechanics()" )
     OTDU_NET_MESSAGE_ID( EUpdateSession, "CP2GameAction::e_update_session()V2" )
     OTDU_NET_MESSAGE_ID( EInterClubInfo, "gmclub::e_inter_club_info()" )
+    OTDU_NET_MESSAGE_ID( SessionTDU, "edNetSessionTDU::edNetSessionTDU()" )
+    OTDU_NET_MESSAGE_ID( RCreate, "SessionMaster::r_Create(object)" )
+    OTDU_NET_MESSAGE_ID( ACreate,
+                         "SessionMaster::a_Create(byte,uint,object=NULL)" )
+    OTDU_NET_MESSAGE_ID( RSearchEx,
+                         "OpenTDU::SessionMaster::r_search_ex(object filter,"
+                         "uint max)" )
+    OTDU_NET_MESSAGE_ID( ASearch, "SessionMaster::a_Search(uint,object)" )
+    OTDU_NET_MESSAGE_ID( RJoinFree,
+                         "SessionMaster::r_JoinFree(object client,object "
+                         "sessiondesc,object blacklist)" )
+    OTDU_NET_MESSAGE_ID( AJoinFree,
+                         "SessionMaster::a_JoinFree(byte,uint,object=NULL)" )
+    OTDU_NET_MESSAGE_ID( RUpdate, "SessionMaster::r_update(uint,ushort,uint)" )
+    OTDU_NET_MESSAGE_ID( RDelete, "SessionMaster::r_Delete(uint)" )
+    OTDU_NET_MESSAGE_ID( ChallengeSearchFilter,
+                         "OpenTDU::edNetChallengeSearchFilter()" )
     OTDU_NET_MESSAGE_ID(
         RDeclareEvent,
         "clobby::r_declare_event(ushort,int,int,int,int,int,int,ulonglong)" )

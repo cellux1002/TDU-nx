@@ -44,6 +44,10 @@ static CmdLineArg CmdLineArgNetConfig( "netconfig", []( const char *pArg ) {
     gServerConfig.NetConfigPath = pArg;
 } );
 
+static CmdLineArg CmdLineArgSpotTable( "spot_table", []( const char *pArg ) {
+    gServerConfig.SpotTablePath = pArg;
+} );
+
 static CmdLineArg CmdLineArgDebugRPCs( "debug_rpcs", []( const char *pArg ) {
     gServerConfig.bDebugRPCs = true;
 } );

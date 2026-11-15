@@ -2,6 +2,7 @@
 #include "lobby_network_service.h"
 
 #include "p2p_game_service.h"
+#include "gs_online.h"
 #include "ed_net_gamespy_manager.h"
 
 #include "game/gm_base.h"
@@ -47,8 +48,10 @@ void CLobbyNetworkService::refresh() {
     if ( bP2PInit ) {
         gpCP2PGameService->refresh();
     }
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_008805b0 on GSOnline +0x20
-                             // when its +0x24 is set)
+    LobbySessionClient &lobbyClient = gOnline.getLobbySessionClient();
+    if ( lobbyClient.isBusy() ) {
+        lobbyClient.poll();
+    }
 }
 
 void CLobbyNetworkService::terminate() {
@@ -66,8 +69,10 @@ bool CLobbyNetworkService::startGame() {
             pPlayer->setInLobby( false );
         }
     }
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (P3-M5: GameSpy StartGame, GP status 2
-                        // + Peer FUN_00631820)
+
+    gpEdNetGamespyManager->updateSessionInfo(
+        uint16_t( gpCP2PGameService->getSessionPlayerCount() ),
+        edNetSessionTDU::GS_InProgress );
     gpCP2PGameService->changeSessionMode(
         CP2PGameService::SM_FromCurrentListKeepCarstate );
     gpCP2PGameService->setLobbying( false );
@@ -116,8 +121,7 @@ void CLobbyNetworkService::declareEvent(
     // FUN_0087ff60
     gpCP2PGameService->declareEvent( eventID, params );
     if ( eventID == LE_HostQuit ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (P3-M5: DeleteSessionMulti
-                                 // Challenge FUN_00632ea0)
+        gpEdNetGamespyManager->deleteSessionMultiChallenge();
     }
 }
 

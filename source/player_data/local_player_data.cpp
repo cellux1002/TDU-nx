@@ -55,10 +55,10 @@ void LocalPlayerData::clear() {
     bOnlineOps[7] = true;
     bOnlineOps[8] = true;
 
-    field89274_0x15d05 = false;
-    field89275_0x15d06 = false;
-    field89276_0x15d07 = false;
-    field89277_0x15d08 = false;
+    bSearchByTheme = false;
+    SearchCollisions = 0u;
+    bSearchUnknown0x15d07 = false;
+    bSearchPrivate = false;
 
     if ( gpRender != nullptr ) {
         RenderWidth = gpRender->getWidth();

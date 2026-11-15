@@ -119,9 +119,8 @@ static void ShowLocalPlayerCar( const bool bShow ) {
 }
 
 #ifdef OTDU_DEVBUILD
-// -lobby_host <gameId> / -lobby_join <ip:port/gameId>: once the lobby shows its
-// track preview, stand in for the session listing create / join result (the
-// listing itself is P3-M5)
+// -lobby_host 1 / -lobby_join 1: once the lobby shows its track preview, post
+// "hoga" (host a game), or "refr" then "sega" on the first listed game
 static uint32_t gDebugLobbyHostGameID = 0u;
 static std::string gDebugLobbyJoin;
 static CmdLineArg CmdLineArgLobbyHost( "lobby_host", []( const char *pArg ) {
@@ -737,7 +736,7 @@ void GMLobby::snapStreamingToPlayerSpawn() {
 
 void GMLobby::quitLobby() {
     // FUN_0075fc20
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (delete the GameSpy challenge session)
+    gpEdNetGamespyManager->deleteSessionMultiChallenge();
     PauseLocalPlayerCarPhysics();
 
     const Driver *pDriver = GetDriver();
@@ -1142,8 +1141,9 @@ void GMLobby::placeLocalPlayerCar() {
 void GMLobby::returnToSession() {
     // FUN_00761380 (0x761e63..0x7622c5)
     bReturningToSession = true;
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (P3-M5: session listing EndGame,
-                             // GP status 3 + Peer end game)
+    gpEdNetGamespyManager->updateSessionInfo(
+        uint16_t( gpCP2PGameService->getSessionPlayerCount() ),
+        edNetSessionTDU::GS_Waiting );
     gpAI->setTrafficCategories( false, 0u );
 
     const bool bHost = gpCP2PGameService->getLocalPlayer()->isMaster();
@@ -1202,7 +1202,6 @@ GMLobby *GetActiveLobby() {
 void GMLobby::tickDebugSession() {
 #ifdef OTDU_DEVBUILD
     static constexpr uint32_t kDebugSessionDelayMs = 3000u;
-    static constexpr int32_t kRaceMaxPlayers = 8; // D11
 
     if ( gpCP2PGameService->getSessionPlayerCount() > 1 ) {
         static uint32_t sSessionFullMs = 0u;
@@ -1254,60 +1253,39 @@ void GMLobby::tickDebugSession() {
     }
 
     gpPlayerData->setOnline( true );
-    gpCP2PGameService->setMaxPlayers( kRaceMaxPlayers );
-    LobbySessionClient &lobbyClient = gOnline.getLobbySessionClient();
-    lobbyClient.pLobby = &mngLobby;
-
     if ( gDebugLobbyHostGameID != 0u ) {
-        OTDU_LOG_ALWAYS( "[P2P debug] hosting lobby session %u\n",
-                         gDebugLobbyHostGameID );
-        // FUN_008805b0 (session created)
-        // NOTE: stands in for "hoga" (FUN_00752390), which fills the session
-        // description from the lobby settings before creating the session
-        edNetSessionTDU &sessionDesc = gpEdNetGamespyManager->getSessionDesc();
-        sessionDesc.bOffroad = mngLobby.getOffroadSetting().getValue() != 0;
-        sessionDesc.bSetting0x2c5 = mngLobby.getSetting0x8d8().getValue() != 0;
-        sessionDesc.Collisions =
-            int32_t( mngLobby.getCollisionsSetting().getValue() );
-        sessionDesc.DrivingAids =
-            int32_t( mngLobby.getDrivingAidsSetting().getValue() );
-        gpCP2PGameService->setGameID( gDebugLobbyHostGameID );
         gDebugLobbyHostGameID = 0u;
-        gpCP2PGameService->changeSessionMode( CP2PGameService::SM_CreateP2P );
-        gpCP2PGameService->setLobbying( true );
-        gpCP2PGameService->getLocalPlayer()->setInLobby( true );
-        mngLobby.onHostGameResult( true );
+        OTDU_LOG_ALWAYS( "[P2P debug] posting hoga\n" );
+        FlashMessage message( "hoga" );
+        mngLobby.onMessage( &message, pFlashPlayer );
         return;
     }
 
-    const size_t separator = gDebugLobbyJoin.find( '/' );
-    const size_t colon = gDebugLobbyJoin.find( ':' );
-    if ( separator == std::string::npos || colon == std::string::npos ||
-         colon > separator ) {
-        OTDU_LOG_ERROR( "[P2P debug] -lobby_join expects ip:port/gameId\n" );
-        gDebugLobbyJoin.clear();
+    static bool sbListRequested = false;
+    if ( !sbListRequested ) {
+        sbListRequested = true;
+        OTDU_LOG_ALWAYS( "[P2P debug] posting refr\n" );
+        FlashMessage message( "refr" );
+        mngLobby.onMessage( &message, pFlashPlayer );
         return;
     }
-    const std::string host = gDebugLobbyJoin.substr( 0, colon );
-    const uint16_t port = uint16_t( atoi(
-        gDebugLobbyJoin.substr( colon + 1, separator - colon - 1 ).c_str() ) );
-    const uint32_t joinGameID = uint32_t( strtoul(
-        gDebugLobbyJoin.substr( separator + 1 ).c_str(), nullptr, 10 ) );
+    if ( gOnline.getLobbySessionClient().isBusy() ) {
+        return;
+    }
+    if ( mngLobby.getGamesList().getListLength() < 1 ) {
+        static uint32_t sNextRefreshMs = 0u;
+        if ( GetTickCountMs() >= sNextRefreshMs ) {
+            sNextRefreshMs = GetTickCountMs() + kDebugSessionDelayMs;
+            FlashMessage message( "refr" );
+            mngLobby.onMessage( &message, pFlashPlayer );
+        }
+        return;
+    }
     gDebugLobbyJoin.clear();
-
-    edNetAddress address;
-    if ( !edNetAddress::Resolve( host.c_str(), port, address ) ) {
-        OTDU_LOG_ERROR( "[P2P debug] cannot resolve %s\n", host.c_str() );
-        return;
-    }
-    OTDU_LOG_ALWAYS( "[P2P debug] joining lobby session %u at %s\n", joinGameID,
-                     address.toString().c_str() );
-    // FUN_008805b0 (session joined)
-    lobbyClient.bJoined = true;
-    gpCP2PGameService->setGameID( joinGameID );
-    gpCP2PGameService->setHostAddress( address );
-    gpCP2PGameService->changeSessionMode( CP2PGameService::SM_JoinP2P );
-    mngLobby.onJoinSessionResult( true, true );
+    OTDU_LOG_ALWAYS( "[P2P debug] posting sega (row 0 of %d)\n",
+                     mngLobby.getGamesList().getListLength() );
+    FlashMessage message( "sega" );
+    mngLobby.onMessage( &message, pFlashPlayer );
 #endif
 }
 
@@ -1517,8 +1495,7 @@ void GMLobby::leaveLobbySession() {
     // FUN_0075c970
     gpCP2PGameService->setLobbying( false );
     gpCP2PGameService->changeSessionMode( CP2PGameService::SM_None );
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (P3-M5: DeleteSessionMultiChallenge
-                             // FUN_00632ea0, gamespy manager +0xd10 = -1)
+    gpEdNetGamespyManager->deleteSessionMultiChallenge();
     stateChange( LS_TrackPreview );
 
     AiPool *pAIPool = gpAI->getAIPool();

@@ -764,6 +764,11 @@ bool CP2PGameService::onIncomingAction( edNetActionClient::Request &request ) {
         return true;
     }
 
+    if ( gpEdNetGamespyManager != nullptr &&
+         gpEdNetGamespyManager->onSessionMasterAction( message ) ) {
+        return true;
+    }
+
     const uint16_t messageID = message.getStreamCRC();
     if ( messageID == edNetRPC::ATrackUsers() ) {
         return onTrackUsers( message );
@@ -858,6 +863,13 @@ bool CP2PGameService::onIncomingAction( edNetActionClient::Request &request ) {
         "CActionListP2PGame::OnIncomingAction(%s, 0x%04X) unhandled\n",
         request.Sender.toString().c_str(), messageID );
     return false;
+}
+
+bool CP2PGameService::callGameMaster( const edStore &message,
+                                      const uint32_t intervalMs,
+                                      const uint32_t retries ) {
+    return actionClient.callAction( gpOnline->getServices().GameMaster, message,
+                                    {}, GetTickCountMs(), intervalMs, retries );
 }
 
 bool CP2PGameService::hasGameMaster() {
@@ -2544,7 +2556,7 @@ void CP2PGameService::tickDebugSession() {
                              "players\n",
                              gDebugP2PRaceName, sessionPlayerCount );
             if ( FreeRideMgr.isActive() ) {
-                FreeRideMgr.suspendKeepingSession();
+                FreeRideMgr.disable();
             }
             setSessionChallengeName( gDebugP2PRaceName );
             gDebugP2PRaceName[0] = '\0';
@@ -3045,10 +3057,8 @@ bool CP2PGameService::changeSessionMode( const int32_t mode ) {
             sendLeavingPlayer();
         }
         clearCurrentSession();
-        if ( gpEdNetGamespyManager != nullptr &&
-             gpEdNetGamespyManager->isConnectedToGamespy() ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_00632ea0
-                                     // DeleteSessionMultiChallenge)
+        if ( gpEdNetGamespyManager != nullptr ) {
+            gpEdNetGamespyManager->deleteSessionMultiChallenge();
         }
         OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_006358e0 voice stop, no
                                  // voice chat yet)
@@ -3125,10 +3135,8 @@ bool CP2PGameService::changeSessionMode( const int32_t mode ) {
     }
     case SM_GameMasterQuery:
         clearCurrentSession();
-        if ( gpEdNetGamespyManager != nullptr &&
-             gpEdNetGamespyManager->isConnectedToGamespy() ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_00866240
-                                     // DeleteSessionMultiChallenge)
+        if ( gpEdNetGamespyManager != nullptr ) {
+            gpEdNetGamespyManager->deleteSessionMultiChallenge();
         }
         bRefreshEnabled = true;
         return true;

@@ -416,6 +416,11 @@ void GameModeWorld::uninstallLocalPlayerCar() {
 }
 
 void GameModeWorld::unloadLocalPlayerCar() {
+    UnloadLocalPlayerCar();
+    pPlayerPhysicsVehicle = nullptr;
+}
+
+void UnloadLocalPlayerCar() {
     // FUN_006d0040
     CarState *pLocalCar = gpScenaric->getLocalPlayer().getCarState();
     if ( pLocalCar == nullptr ) {
@@ -429,11 +434,17 @@ void GameModeWorld::unloadLocalPlayerCar() {
 
     ReleaseLocalPlayerDriver( pLocalCar );
     gpCarState->unloadVehicle( pLocalCar, false, false );
-    pPlayerPhysicsVehicle = nullptr;
     gpScenaric->getLocalPlayer().setCarState( nullptr );
 }
 
 void GameModeWorld::respawnLocalPlayerCar( const Matrix4x4f_t &transform ) {
+    RespawnLocalPlayerCar( transform );
+    CarState *pLocalCar = gpScenaric->getLocalPlayer().getCarState();
+    pPlayerPhysicsVehicle =
+        ( pLocalCar != nullptr ) ? pLocalCar->getPhysicsVehicle() : nullptr;
+}
+
+void RespawnLocalPlayerCar( const Matrix4x4f_t &transform ) {
     // FUN_006d0140
     CarDesc *pCurrentCar = gpPlayerData->getCurrentCar();
     if ( pCurrentCar == nullptr ) {
@@ -459,8 +470,6 @@ void GameModeWorld::respawnLocalPlayerCar( const Matrix4x4f_t &transform ) {
         }
     }
     gpScenaric->getLocalPlayer().setCarState( pLocalCar );
-    pPlayerPhysicsVehicle =
-        ( pLocalCar != nullptr ) ? pLocalCar->getPhysicsVehicle() : nullptr;
 
     if ( gpMngHud != nullptr ) {
         gpMngHud->FUN_006e6a00( pLocalCar );

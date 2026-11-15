@@ -411,3 +411,280 @@ namespace edNetSessionMaster {
         return in.getStatus() == 0;
     }
 } // namespace edNetSessionMaster
+
+void edNetSessionTDU::write( edStore &out ) const {
+    out.updateCRC( edNetRPC::SessionTDU() );
+    out.writeInteger( int32_t( GameID ) );
+    out.writeInteger( int32_t( HostAddress.IP ) );
+    out.writeUShort( HostAddress.Port );
+    out.writeInteger( int32_t( PrivateAddress.IP ) );
+    out.writeUShort( PrivateAddress.Port );
+    out.writeString( Protocol );
+    out.writeString( Version );
+    out.writeString( HostName );
+    out.writeByte( NumPlayers );
+    out.writeByte( MaxPlayers );
+    out.writeByte( RaceMode );
+    out.writeByte( bPrivate ? 1u : 0u );
+    out.writeByte( bRanked ? 1u : 0u );
+    out.writeByte( bHardcore ? 1u : 0u );
+    out.writeByte( GameState );
+    out.writeString( Password );
+    out.writeInteger( int32_t( ClubID ) );
+    out.writeULongLong( SpotHashcode );
+    out.writeInteger( Theme );
+    out.writeInteger( TypeMin );
+    out.writeInteger( TypeMax );
+    out.writeInteger( CategoryMin );
+    out.writeInteger( CategoryMax );
+    out.writeULongLong( BrandMin );
+    out.writeULongLong( BrandMax );
+    out.writeInteger( ModelMin );
+    out.writeInteger( ModelMax );
+    out.writeInteger( LevelMin );
+    out.writeInteger( LevelMax );
+    out.writeInteger( DrivingRules );
+    out.writeInteger( Collisions );
+    out.writeInteger( EntryFee );
+    out.writeInteger( ClubReservation );
+    out.writeInteger( DrivingAids );
+    out.writeByte( bOffroad ? 1u : 0u );
+    out.writeByte( bSetting0x2c5 ? 1u : 0u );
+}
+
+bool edNetSessionTDU::parse( edStore &in ) {
+    if ( in.getStreamCRC() != edNetRPC::SessionTDU() ) {
+        return false;
+    }
+    GameID = in.readUInteger();
+    HostAddress.IP = in.readUInteger();
+    HostAddress.Port = in.readUShort();
+    PrivateAddress.IP = in.readUInteger();
+    PrivateAddress.Port = in.readUShort();
+    in.readStringNoAlloc( Protocol, kStringLength );
+    in.readStringNoAlloc( Version, kStringLength );
+    in.readStringNoAlloc( HostName, kStringLength );
+    NumPlayers = in.readByte();
+    MaxPlayers = in.readByte();
+    RaceMode = in.readByte();
+    bPrivate = in.readByte() != 0u;
+    bRanked = in.readByte() != 0u;
+    bHardcore = in.readByte() != 0u;
+    GameState = in.readByte();
+    in.readStringNoAlloc( Password, kPasswordLength );
+    ClubID = in.readUInteger();
+    SpotHashcode = in.readULongLong();
+    Theme = in.readInteger();
+    TypeMin = in.readInteger();
+    TypeMax = in.readInteger();
+    CategoryMin = in.readInteger();
+    CategoryMax = in.readInteger();
+    BrandMin = in.readULongLong();
+    BrandMax = in.readULongLong();
+    ModelMin = in.readInteger();
+    ModelMax = in.readInteger();
+    LevelMin = in.readInteger();
+    LevelMax = in.readInteger();
+    DrivingRules = in.readInteger();
+    Collisions = in.readInteger();
+    EntryFee = in.readInteger();
+    ClubReservation = in.readInteger();
+    DrivingAids = in.readInteger();
+    bOffroad = in.readByte() != 0u;
+    bSetting0x2c5 = in.readByte() != 0u;
+    return in.getStatus() == 0;
+}
+
+bool edNetChallengeSearchFilter::matches(
+    const edNetSessionTDU &session ) const {
+    // FUN_00633780
+    if ( session.NumPlayers >= session.MaxPlayers ||
+         session.RaceMode != RaceMode || session.bPrivate != bPrivate ||
+         session.bRanked != bRanked || session.bHardcore != bHardcore ) {
+        return false;
+    }
+    if ( bPrivate && strcmp( session.Password, Password ) != 0 ) {
+        return false;
+    }
+    if ( ( RaceMode == edNetSessionTDU::RM_InterClub ||
+           RaceMode == edNetSessionTDU::RM_IntraClub ) &&
+         session.ClubID != ClubID ) {
+        return false;
+    }
+    if ( bByTheme ? ( session.Theme != Theme )
+                  : ( session.SpotHashcode != SpotHashcode ) ) {
+        return false;
+    }
+    if ( !bAnyCollisions && session.Collisions != Collisions ) {
+        return false;
+    }
+    return strcmp( session.Protocol, Protocol ) == 0 &&
+           strcmp( session.Version, Version ) == 0;
+}
+
+void edNetChallengeSearchFilter::write( edStore &out ) const {
+    out.updateCRC( edNetRPC::ChallengeSearchFilter() );
+    out.writeByte( RaceMode );
+    out.writeByte( bPrivate ? 1u : 0u );
+    out.writeString( Password );
+    out.writeByte( bRanked ? 1u : 0u );
+    out.writeByte( bHardcore ? 1u : 0u );
+    out.writeByte( bByTheme ? 1u : 0u );
+    out.writeInteger( Theme );
+    out.writeULongLong( SpotHashcode );
+    out.writeByte( bAnyCollisions ? 1u : 0u );
+    out.writeInteger( Collisions );
+    out.writeInteger( int32_t( ClubID ) );
+    out.writeString( Protocol );
+    out.writeString( Version );
+}
+
+bool edNetChallengeSearchFilter::parse( edStore &in ) {
+    if ( in.getStreamCRC() != edNetRPC::ChallengeSearchFilter() ) {
+        return false;
+    }
+    RaceMode = in.readByte();
+    bPrivate = in.readByte() != 0u;
+    in.readStringNoAlloc( Password, edNetSessionTDU::kPasswordLength );
+    bRanked = in.readByte() != 0u;
+    bHardcore = in.readByte() != 0u;
+    bByTheme = in.readByte() != 0u;
+    Theme = in.readInteger();
+    SpotHashcode = in.readULongLong();
+    bAnyCollisions = in.readByte() != 0u;
+    Collisions = in.readInteger();
+    ClubID = in.readUInteger();
+    in.readStringNoAlloc( Protocol, edNetSessionTDU::kStringLength );
+    in.readStringNoAlloc( Version, edNetSessionTDU::kStringLength );
+    return in.getStatus() == 0;
+}
+
+namespace edNetSessionMaster {
+    void CreateRequest::write( edStore &out ) const {
+        out.updateCRC( edNetRPC::RCreate() );
+        WriteObject( out, Session );
+    }
+
+    bool CreateRequest::parse( edStore &in ) {
+        return PopObject( in, Session );
+    }
+
+    void CreateReply::write( edStore &out ) const {
+        out.updateCRC( edNetRPC::ACreate() );
+        out.writeByte( ErrorCode );
+        out.writeInteger( int32_t( GameID ) );
+        if ( bHasSession ) {
+            WriteObject( out, Session );
+        }
+    }
+
+    bool CreateReply::parse( edStore &in ) {
+        ErrorCode = in.readByte();
+        GameID = in.readUInteger();
+        bHasSession = in.isWithinBounds() && PopObject( in, Session );
+        return in.getStatus() == 0;
+    }
+
+    void SearchRequest::write( edStore &out ) const {
+        out.updateCRC( edNetRPC::RSearchEx() );
+        WriteObject( out, Filter );
+        out.writeInteger( int32_t( MaxResults ) );
+    }
+
+    bool SearchRequest::parse( edStore &in ) {
+        if ( !PopObject( in, Filter ) ) {
+            return false;
+        }
+        MaxResults = in.readUInteger();
+        return in.getStatus() == 0;
+    }
+
+    void SearchReply::write( edStore &out ) const {
+        out.updateCRC( edNetRPC::ASearch() );
+        out.writeInteger( int32_t( Rows.size() ) );
+        for ( const Row &row : Rows ) {
+            WriteObject( out, row.Session );
+            out.writeByte( uint8_t( row.Members.size() ) );
+            for ( const std::string &member : row.Members ) {
+                out.writeString( member.c_str() );
+            }
+        }
+    }
+
+    bool SearchReply::parse( edStore &in ) {
+        Rows.clear();
+        const uint32_t numRows = in.readUInteger();
+        if ( numRows > kMaxResults ) {
+            return false;
+        }
+        for ( uint32_t i = 0; i < numRows; i++ ) {
+            Row &row = Rows.emplace_back();
+            if ( !PopObject( in, row.Session ) ) {
+                return false;
+            }
+            const uint32_t numMembers = in.readByte();
+            if ( numMembers > kMaxMembers ) {
+                return false;
+            }
+            for ( uint32_t j = 0; j < numMembers; j++ ) {
+                char name[edNetSessionClientDesc::kNicknameLength + 1] = {};
+                in.readStringNoAlloc( name,
+                                      edNetSessionClientDesc::kNicknameLength );
+                row.Members.emplace_back( name );
+            }
+        }
+        return in.getStatus() == 0;
+    }
+
+    void JoinFreeRequest::write( edStore &out ) const {
+        out.updateCRC( edNetRPC::RJoinFree() );
+        WriteObject( out, Client );
+        WriteObject( out, Session );
+        WriteObject( out, BlackList );
+    }
+
+    bool JoinFreeRequest::parse( edStore &in ) {
+        return PopObject( in, Client ) && PopObject( in, Session ) &&
+               PopObject( in, BlackList );
+    }
+
+    void JoinFreeReply::write( edStore &out ) const {
+        out.updateCRC( edNetRPC::AJoinFree() );
+        out.writeByte( ErrorCode );
+        out.writeInteger( int32_t( GameID ) );
+        if ( bHasSession ) {
+            WriteObject( out, Session );
+        }
+    }
+
+    bool JoinFreeReply::parse( edStore &in ) {
+        ErrorCode = in.readByte();
+        GameID = in.readUInteger();
+        bHasSession = in.isWithinBounds() && PopObject( in, Session );
+        return in.getStatus() == 0;
+    }
+
+    void UpdateRequest::write( edStore &out ) const {
+        out.updateCRC( edNetRPC::RUpdate() );
+        out.writeInteger( int32_t( GameID ) );
+        out.writeUShort( NumPlayers );
+        out.writeInteger( int32_t( GameState ) );
+    }
+
+    bool UpdateRequest::parse( edStore &in ) {
+        GameID = in.readUInteger();
+        NumPlayers = in.readUShort();
+        GameState = in.readUInteger();
+        return in.getStatus() == 0;
+    }
+
+    void DeleteRequest::write( edStore &out ) const {
+        out.updateCRC( edNetRPC::RDelete() );
+        out.writeInteger( int32_t( GameID ) );
+    }
+
+    bool DeleteRequest::parse( edStore &in ) {
+        GameID = in.readUInteger();
+        return in.getStatus() == 0;
+    }
+} // namespace edNetSessionMaster

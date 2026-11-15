@@ -41,4 +41,10 @@ namespace AssetExtractor {
     bool BuildFarImpostors( const char *pOutputPath );
     // True when the pack exists and matches the current format version
     bool AreFarImpostorsBuilt( const char *pOutputPath );
+
+    // World spot hashcodes in .SPT order (online/net/ed_net_spot_table.h), read
+    // by the server to build the session density of the map.
+    bool BuildSpotTable( const char *pOutputPath );
+    // True when the spot table exists and matches the current format version
+    bool IsSpotTableBuilt( const char *pOutputPath );
 } // namespace AssetExtractor

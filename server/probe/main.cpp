@@ -42,6 +42,7 @@ static float gSimulatedDuplication = 0.0f;
 static bool gbP2PLoopback = false;
 static bool gbFreeRidePair = false;
 static bool gbGPSTracker = false;
+static bool gbChallenge = false;
 static std::vector<std::string> gCRCSignatures;
 
 static CmdLineArg CmdLineArgServer( "server", []( const char *pArg ) {
@@ -99,6 +100,9 @@ static CmdLineArg CmdLineArgFreeRidePair( "freeride_pair",
                                           []( const char *pArg ) {
                                               gbFreeRidePair = true;
                                           } );
+static CmdLineArg CmdLineArgChallenge( "challenge", []( const char *pArg ) {
+    gbChallenge = true;
+} );
 static CmdLineArg CmdLineArgGPSTracker( "gps_tracker", []( const char *pArg ) {
     gbGPSTracker = true;
 } );
@@ -1292,6 +1296,308 @@ namespace GPSTrackerProbe {
     }
 } // namespace GPSTrackerProbe
 
+namespace ChallengeProbe {
+    using namespace edNetSessionMaster;
+    using FreeRidePair::Check;
+    using FreeRidePair::Login;
+
+    static constexpr uint32_t kResendMs = 300;
+    static constexpr uint64_t kSpotX = 0x3030303045464d52ull; // "RMFE0000"
+    static constexpr uint64_t kSpotY = 0x3130303045464d52ull; // "RMFE0001"
+
+    struct Inbound {
+        bool bHasCreate = false;
+        CreateReply Create;
+        bool bHasSearch = false;
+        SearchReply Search;
+        bool bHasJoin = false;
+        JoinFreeReply Join;
+        uint32_t NumNatForwards = 0u;
+        RequestNatForwardEvent NatForward;
+    };
+
+    static void Drain( Probe &probe, Inbound &inbound ) {
+        for ( std::vector<uint8_t> &data : probe.Inbox ) {
+            edStore message;
+            message.bindExternalBuffer( data.data(), uint32_t( data.size() ) );
+            const uint16_t id = message.getStreamCRC();
+            if ( id == edNetRPC::ACreate() ) {
+                inbound.bHasCreate = inbound.Create.parse( message );
+            } else if ( id == edNetRPC::ASearch() ) {
+                inbound.bHasSearch = inbound.Search.parse( message );
+            } else if ( id == edNetRPC::AJoinFree() ) {
+                inbound.bHasJoin = inbound.Join.parse( message );
+            } else if ( id == edNetRPC::ERequestNatForward() ) {
+                if ( inbound.NatForward.parse( message ) ) {
+                    inbound.NumNatForwards++;
+                }
+            } else {
+                OTDU_LOG_ALWAYS( "Unexpected action %04X\n", id );
+            }
+        }
+        probe.Inbox.clear();
+    }
+
+    static void Send( Probe &probe, const edStore &message ) {
+        probe.Actions.callActionUnreliable( probe.Proxy.getCoreAddress(),
+                                            message );
+    }
+
+    static edNetSessionTDU
+    MakeSession( Probe &probe, const uint32_t gameID, const bool bPrivate ) {
+        edNetSessionTDU session;
+        session.GameID = gameID;
+        strncpy( session.Protocol, "TestDriveV2.30",
+                 edNetSessionTDU::kStringLength );
+        strncpy( session.Version, "PC Beta - 2.41A",
+                 edNetSessionTDU::kStringLength );
+        strncpy( session.HostName, probe.Nick.c_str(),
+                 edNetSessionTDU::kStringLength );
+        session.NumPlayers = 1;
+        session.MaxPlayers = 8;
+        session.bRanked = true;
+        session.bPrivate = bPrivate;
+        if ( bPrivate ) {
+            strncpy( session.Password, "letmein",
+                     edNetSessionTDU::kPasswordLength );
+        }
+        session.SpotHashcode = kSpotX;
+        session.Collisions = 1;
+        return session;
+    }
+
+    static edNetChallengeSearchFilter MakeFilter( const uint64_t spot ) {
+        edNetChallengeSearchFilter filter;
+        filter.bRanked = true;
+        filter.SpotHashcode = spot;
+        strncpy( filter.Protocol, "TestDriveV2.30",
+                 edNetSessionTDU::kStringLength );
+        strncpy( filter.Version, "PC Beta - 2.41A",
+                 edNetSessionTDU::kStringLength );
+        return filter;
+    }
+
+    template <typename Done_t, typename Resend_t>
+    static bool Run( const char *pStepName,
+                     Probe &a,
+                     Inbound &inA,
+                     Probe &b,
+                     Inbound &inB,
+                     Done_t bDone,
+                     Resend_t resend ) {
+        const uint64_t start = GetTimeMs();
+        uint64_t lastSendMs = 0ull;
+        bool bFirst = true;
+        while ( true ) {
+            a.pumpOnce();
+            b.pumpOnce();
+            Drain( a, inA );
+            Drain( b, inB );
+            if ( bDone() ) {
+                break;
+            }
+            const uint64_t now = GetTimeMs();
+            if ( now > start + gStepTimeoutMs ) {
+                OTDU_LOG_ALWAYS( "[FAIL] %s\n", pStepName );
+                return false;
+            }
+            if ( bFirst || now > lastSendMs + kResendMs ) {
+                resend();
+                lastSendMs = now;
+                bFirst = false;
+            }
+            std::this_thread::sleep_for( std::chrono::milliseconds( 1 ) );
+        }
+        OTDU_LOG_ALWAYS( "[OK] %s (%llu ms)\n", pStepName,
+                         GetTimeMs() - start );
+        return true;
+    }
+
+    static bool Search( const char *pStepName,
+                        Probe &a,
+                        Inbound &inA,
+                        Probe &b,
+                        Inbound &inB,
+                        const edNetChallengeSearchFilter &filter ) {
+        inB.bHasSearch = false;
+        return Run(
+            pStepName, a, inA, b, inB, [&]() { return inB.bHasSearch; },
+            [&]() {
+                SearchRequest request;
+                request.Filter = filter;
+                request.MaxResults = 16;
+                edStore message;
+                request.write( message );
+                Send( b, message );
+            } );
+    }
+
+    static bool Run( const edNetAddress &serverAddress ) {
+        Probe a;
+        Probe b;
+        a.Nick = "ChalProbeA";
+        b.Nick = "ChalProbeB";
+        if ( !Login( a, serverAddress ) || !Login( b, serverAddress ) ) {
+            return false;
+        }
+        const edNetAddress addressA = a.Proxy.getPublicAddress();
+        const uint32_t gameID = 0x1000000u | ( a.ProfileID & 0xffffffu );
+
+        Inbound inA;
+        Inbound inB;
+        if ( !Run(
+                 "A r_Create", a, inA, b, inB, [&]() { return inA.bHasCreate; },
+                 [&]() {
+                     CreateRequest request;
+                     request.Session = MakeSession( a, gameID, false );
+                     edStore message;
+                     request.write( message );
+                     Send( a, message );
+                 } ) ||
+             !Check( inA.Create.ErrorCode == CE_OK &&
+                         inA.Create.GameID == gameID &&
+                         inA.Create.bHasSession &&
+                         inA.Create.Session.HostAddress == addressA,
+                     "A created the session (host = observed address)" ) ) {
+            return false;
+        }
+
+        if ( !Search( "B r_search_ex spot X", a, inA, b, inB,
+                      MakeFilter( kSpotX ) ) ||
+             !Check( inB.Search.Rows.size() == 1u &&
+                         inB.Search.Rows[0].Session.GameID == gameID &&
+                         inB.Search.Rows[0].Members.size() == 1u &&
+                         inB.Search.Rows[0].Members[0] == a.Nick,
+                     "spot X lists A's session with A as member" ) ) {
+            return false;
+        }
+        if ( !Search( "B r_search_ex spot Y", a, inA, b, inB,
+                      MakeFilter( kSpotY ) ) ||
+             !Check( inB.Search.Rows.empty(), "spot Y lists nothing" ) ) {
+            return false;
+        }
+
+        if ( !Run(
+                 "B r_JoinFree", a, inA, b, inB,
+                 [&]() {
+                     return inB.bHasJoin && inA.NumNatForwards > 0u &&
+                            inB.NumNatForwards > 0u;
+                 },
+                 [&]() {
+                     if ( inB.bHasJoin ) {
+                         return;
+                     }
+                     JoinFreeRequest request;
+                     strncpy( request.Client.Nickname, b.Nick.c_str(),
+                              edNetSessionClientDesc::kNicknameLength );
+                     request.Session.GameID = gameID;
+                     edStore message;
+                     request.write( message );
+                     Send( b, message );
+                 } ) ||
+             !Check( inB.Join.ErrorCode == CE_OK && inB.Join.bHasSession &&
+                         inB.Join.Session.HostAddress == addressA &&
+                         inB.NatForward.Address == addressA,
+                     "B joined, host address and NAT forwards received" ) ) {
+            return false;
+        }
+
+        UpdateRequest update;
+        update.GameID = gameID;
+        update.NumPlayers = 2;
+        edStore updateMessage;
+        update.write( updateMessage );
+        Send( a, updateMessage );
+        const uint64_t waitStart = GetTimeMs();
+        while ( GetTimeMs() < waitStart + 500 ) {
+            a.pumpOnce();
+            b.pumpOnce();
+        }
+        if ( !Search( "B r_search_ex after r_update", a, inA, b, inB,
+                      MakeFilter( kSpotX ) ) ||
+             !Check( inB.Search.Rows.size() == 1u &&
+                         inB.Search.Rows[0].Session.NumPlayers == 2u &&
+                         inB.Search.Rows[0].Members.size() == 2u,
+                     "the row shows 2 players" ) ) {
+            return false;
+        }
+
+        // Private session: listed only with the right password.
+        const uint32_t privateID = gameID + 1u;
+        inA.bHasCreate = false;
+        if ( !Run(
+                 "A r_Create (private)", a, inA, b, inB,
+                 [&]() { return inA.bHasCreate; },
+                 [&]() {
+                     CreateRequest request;
+                     request.Session = MakeSession( a, privateID, true );
+                     edStore message;
+                     request.write( message );
+                     Send( a, message );
+                 } ) ) {
+            return false;
+        }
+        edNetChallengeSearchFilter privateFilter = MakeFilter( kSpotX );
+        privateFilter.bPrivate = true;
+        strncpy( privateFilter.Password, "wrong",
+                 edNetSessionTDU::kPasswordLength );
+        if ( !Search( "B r_search_ex private, wrong password", a, inA, b, inB,
+                      privateFilter ) ||
+             !Check( inB.Search.Rows.empty(),
+                     "wrong password lists nothing" ) ) {
+            return false;
+        }
+        strncpy( privateFilter.Password, "letmein",
+                 edNetSessionTDU::kPasswordLength );
+        if ( !Search( "B r_search_ex private, right password", a, inA, b, inB,
+                      privateFilter ) ||
+             !Check( inB.Search.Rows.size() == 1u &&
+                         inB.Search.Rows[0].Session.GameID == privateID &&
+                         inB.Search.Rows[0].Session.Password[0] == '\0',
+                     "right password lists it (password not echoed)" ) ) {
+            return false;
+        }
+        inB.bHasJoin = false;
+        if ( !Run(
+                 "B r_JoinFree private, wrong password", a, inA, b, inB,
+                 [&]() { return inB.bHasJoin; },
+                 [&]() {
+                     JoinFreeRequest request;
+                     request.Session.GameID = privateID;
+                     strncpy( request.Session.Password, "wrong",
+                              edNetSessionTDU::kPasswordLength );
+                     edStore message;
+                     request.write( message );
+                     Send( b, message );
+                 } ) ||
+             !Check( inB.Join.ErrorCode == CE_BadPassword,
+                     "joining with a wrong password is refused" ) ) {
+            return false;
+        }
+
+        for ( const uint32_t id : { gameID, privateID } ) {
+            DeleteRequest request;
+            request.GameID = id;
+            edStore message;
+            request.write( message );
+            Send( a, message );
+        }
+        const uint64_t deleteStart = GetTimeMs();
+        while ( GetTimeMs() < deleteStart + 500 ) {
+            a.pumpOnce();
+            b.pumpOnce();
+        }
+        if ( !Search( "B r_search_ex after r_Delete", a, inA, b, inB,
+                      MakeFilter( kSpotX ) ) ||
+             !Check( inB.Search.Rows.empty(), "deleted sessions are gone" ) ) {
+            return false;
+        }
+        return Search( "B r_search_ex private after r_Delete", a, inA, b, inB,
+                       privateFilter ) &&
+               Check( inB.Search.Rows.empty(), "private session gone too" );
+    }
+} // namespace ChallengeProbe
+
 int main( int argc, char *argv[] ) {
     GetArgParserRegister().parseCmdLineArgs( (const char **)argv, argc );
     if ( !gCRCSignatures.empty() ) {
@@ -1316,6 +1622,11 @@ int main( int argc, char *argv[] ) {
 
     if ( gbGPSTracker ) {
         const bool bSuccess = GPSTrackerProbe::Run( serverAddress );
+        OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
+        return bSuccess ? 0 : 1;
+    }
+    if ( gbChallenge ) {
+        const bool bSuccess = ChallengeProbe::Run( serverAddress );
         OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
         return bSuccess ? 0 : 1;
     }

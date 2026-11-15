@@ -9,6 +9,7 @@ struct ServerConfig {
     bool bVerbose = false;
     std::string DatabasePath = "opentdu_server.db";
     std::string NetConfigPath;
+    std::string SpotTablePath = "opentdu_data/levels/Hawai/spot_table.bin";
     // Unknown nicks are registered on their first login (otherwise the client
     // goes through the retail "create account" flow).
     bool bAutoRegister = true;

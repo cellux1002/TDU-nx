@@ -221,6 +221,11 @@ const char *GameParameter::decrement( int32_t /*param_2*/ ) {
     return getDisplayText();
 }
 
+const GameParameterTypeDesc *
+GameParameter::getTypeDescAt( const int32_t index ) {
+    return &kTypeDescs[index];
+}
+
 const GameParameterTypeDesc *GameParameter::getTypeDesc() {
     // FUN_0042c7b0
     return &kTypeDescs[typeIndex];

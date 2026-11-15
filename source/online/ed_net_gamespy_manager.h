@@ -1,15 +1,7 @@
 #pragma once
 
 #include "online/net/ed_net_action.h"
-
-// edNetGamespyManager +0xa10: the hosted / joined challenge session description
-// (the lobby settings the GameSpy keys carry)
-struct edNetSessionTDU {
-    int32_t Collisions = 0;  // +0x2b8 "Lcol"
-    int32_t DrivingAids = 0; // +0x2c0 "LDrA"
-    bool bOffroad = false;   // +0x2c4 "Lofr"
-    bool bSetting0x2c5 = false;
-};
+#include "online/net/ed_net_session_master.h"
 
 class edNetGamespyManager {
 public:
@@ -73,6 +65,19 @@ public:
 
     static constexpr uint32_t kConnectTimeoutMs = 30000;
 
+    // Peer +0x3bc: progress of the challenge session request
+    enum eSessionProgress : int32_t {
+        SPR_Idle = 0,
+        SPR_Creating = 1,
+        SPR_Created = 2,
+        SPR_Joining = 3,
+        SPR_Joined = 4,
+        SPR_Failed = 5,
+        SPR_Enumerating = 6,
+        SPR_Enumerated = 7,
+    };
+    static constexpr uint32_t kSessionHeartbeatMs = 20000u;
+
 public:
     inline bool isConnectedToGamespy() const { return state == S_Connected; }
     inline eState getState() const { return state; }
@@ -80,6 +85,16 @@ public:
     inline eGPState getGPState() const { return gpState; }
     inline uint32_t getProfileID() const { return profileID; }
     inline edNetSessionTDU &getSessionDesc() { return sessionDesc; }
+    inline int32_t getSessionProgress() const { return sessionProgress; }
+    inline void resetSessionProgress() { sessionProgress = SPR_Idle; }
+    inline const std::vector<edNetSessionMaster::SearchReply::Row> &
+    getSessionResults() const {
+        return sessionResults;
+    }
+    inline const edNetSessionTDU &getJoinedSession() const {
+        return joinedSession;
+    }
+    inline uint32_t getHostedGameID() const { return hostedGameID; }
 
 public:
     edNetGamespyManager();
@@ -102,6 +117,17 @@ public:
     void denyFriendRequest();
     void acceptFriendRequest();
 
+    bool createSessionMultiChallenge( const edNetSessionTDU &desc );
+    bool
+    enumerateSessionsMultiChallenge( const edNetChallengeSearchFilter &filter,
+                                     const uint32_t maxResults );
+    bool joinSessionMultiChallenge( const uint32_t gameID,
+                                    const char *pPassword );
+    void deleteSessionMultiChallenge();
+    void updateSessionInfo( const uint16_t numPlayers,
+                            const uint32_t gameState );
+    bool onSessionMasterAction( edStore &message );
+
 private:
     eState state;
     eError lastError;
@@ -121,9 +147,19 @@ private:
     char cdKey[66];    // config +0x13a
 
     edNetSessionTDU sessionDesc; // +0xa10
+    int32_t sessionProgress;     // Peer +0x3bc
+    uint32_t sessionCounter;
+    uint32_t hostedGameID; // +0xd10
+    uint16_t hostedNumPlayers;
+    uint32_t hostedGameState;
+    uint32_t lastHeartbeatMs;
+    uint32_t pendingJoinGameID;
+    edNetSessionTDU joinedSession;
+    std::vector<edNetSessionMaster::SearchReply::Row> sessionResults;
 
 private:
     bool startConnect();
+    void tickSessionHeartbeat();
     void onIdentityReply( const edNetActionClient::Reply &reply );
 };
 

@@ -523,6 +523,9 @@ public:
     void startProxy( const edNetAddress &orbAddress );
     bool sendPlayerState();
     bool hasGameMaster();
+    bool callGameMaster( const edStore &message,
+                         const uint32_t intervalMs,
+                         const uint32_t retries );
 
     // clobby::r_declare_event payload (FUN_0087fbe0)
     struct LobbyEventParams {
@@ -553,6 +556,7 @@ public:
     void sendHonk();
     void queueUnreliableSend( const int32_t index, const edStore &message );
     inline void setGameID( const uint32_t value ) { gameID = value; }
+    inline char *getSessionPassword() { return sessionPassword; } // vt +0x38
     inline void setHostAddress( const edNetAddress &value ) {
         hostAddress = value;
     }
@@ -607,6 +611,7 @@ private:
     bool bRaceLaunched;                                             // +0x3f458
     int32_t gameState;                                              // +0x8cc
     std::array<P2PPlayer, kMaxPlayers> players;                     // +0x1a80
+    char sessionPassword[edNetSessionTDU::kPasswordLength + 1] = {}; // +0x2e7e1
     int32_t localPlayerIndex;                                       // +0x26b80
     int32_t spectatedPlayerIndex;                                   // +0x26b84
     int32_t incomingPlayerCount;                                    // +0x26b88

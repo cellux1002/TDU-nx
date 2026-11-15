@@ -113,6 +113,8 @@ protected:
     static constexpr int32_t kMaxNumDependents = 6;
 
 protected:
+    static const GameParameterTypeDesc *getTypeDescAt( const int32_t index );
+
     inline void refreshDependents() {
         for ( int32_t i = 0; i < numDependents; i++ ) {
             if ( pDependents[i] != nullptr ) {

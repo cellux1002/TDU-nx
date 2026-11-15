@@ -64,6 +64,11 @@ public:
     inline MngFade &getFade() { return mngFade; }
     inline SpotMap *getSpot() const { return pSpot; }
     inline MngTracRoadMap &getTracRoadMap() { return mngTracRoadMap; }
+    inline float getRouteDistanceKm() const { return routeDistanceKm; }
+    inline void setInfoSpot( SpotMap *pInfoSpot ) {
+        // FUN_0075bfb0
+        pPendingLureSpot = ( pInfoSpot != nullptr ) ? pInfoSpot : pSpot;
+    }
     inline void restorePlayersViewTarget() {
         playersViewCamera.restoreTarget();
     }

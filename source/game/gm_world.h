@@ -188,6 +188,9 @@ extern float gFXPModCoeff1;
 
 extern GameModeWorld *gpActiveGM;
 
+void UnloadLocalPlayerCar();
+void RespawnLocalPlayerCar( const Matrix4x4f_t &transform );
+
 extern int32_t gRequestedPlayerCarID;
 extern int32_t gRequestedPlayerCarColorID;
 extern int32_t gRequestedPlayerCarRimID;

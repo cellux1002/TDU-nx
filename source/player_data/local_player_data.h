@@ -54,10 +54,10 @@ struct LocalPlayerData {
     char Password[32] = {};
     SavedInputBindings InputBindings = {};
     bool bOnlineOps[9] = {};
-    bool field89274_0x15d05 = false;
-    bool field89275_0x15d06 = false;
-    bool field89276_0x15d07 = false;
-    bool field89277_0x15d08 = false;
+    bool bSearchByTheme = false;        // +0x15d05
+    uint8_t SearchCollisions = 0u;      // +0x15d06 (0 any, 1 on, 2 off)
+    bool bSearchUnknown0x15d07 = false; // +0x15d07
+    bool bSearchPrivate = false;        // +0x15d08
     uint32_t RenderWidth = 0u;
     uint32_t RenderHeight = 0u;
     uint32_t RefreshRate = 0u;

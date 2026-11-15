@@ -1,5 +1,6 @@
 #pragma once
 
+#include <string>
 #include <vector>
 
 #include "ed_net_socket.h"
@@ -69,6 +70,82 @@ struct edNetSessionFreeRide {
     bool setKeys( const edNetGamespyKeys &keys );
     bool getKeys( edNetGamespyKeys &outKeys ) const;
     bool overlaps( const float otherBBox[4] ) const;
+
+    void write( edStore &out ) const;
+    bool parse( edStore &in );
+};
+
+struct edNetSessionTDU {
+    static constexpr uint32_t kStringLength = 0x20;
+    static constexpr uint32_t kPasswordLength = 16;
+
+    enum eGameState : uint8_t {
+        GS_InProgress = 0, // "IN PROGRESS"
+        GS_Waiting = 1,    // "Waiting" (set on create, FUN_00752390)
+    };
+
+    enum eRaceMode : uint8_t {
+        RM_Challenge = 0,
+        RM_FreeRide = 1,
+        RM_InterClub = 2,
+        RM_IntraClub = 3,
+    };
+
+    uint32_t GameID = 0u;                    // +0x78 (client generated)
+    edNetAddress HostAddress;                // +0x10 / +0x14
+    edNetAddress PrivateAddress;             // CExtendedInfoGamespy private
+    char Protocol[kStringLength + 1] = {};   // +0x1c
+    char Version[kStringLength + 1] = {};    // +0x3c
+    char HostName[kStringLength + 1] = {};   // QR2 hostname
+    uint8_t NumPlayers = 0u;                 // +0x5c
+    uint8_t MaxPlayers = 0u;                 // +0x60
+    uint8_t RaceMode = RM_Challenge;         // QR2 RaceMode
+    bool bPrivate = false;                   // QR2 Private
+    bool bRanked = false;                    // QR2 Ranked
+    bool bHardcore = false;                  // QR2 Hardcore
+    uint8_t GameState = 0u;                  // +0x64 (1 waiting, 0 in progress)
+    int32_t ClubReservation = 0;             // +0x70 (1 = club members only)
+    char Password[kPasswordLength + 1] = {}; // QR2 Id (never listed)
+    uint32_t ClubID = 0u;                    // QR2 Club
+    uint64_t SpotHashcode = 0ull;            // QR2 SpotH/L (+0x270)
+    int32_t Theme = 0;                       // QR2 Theme
+    int32_t TypeMin = 0;                     // QR2 TypeMin..LvlMax
+    int32_t TypeMax = 0;
+    int32_t CategoryMin = 0;
+    int32_t CategoryMax = 0;
+    uint64_t BrandMin = 0ull;
+    uint64_t BrandMax = 0ull;
+    int32_t ModelMin = 0;
+    int32_t ModelMax = 0;
+    int32_t LevelMin = 0;
+    int32_t LevelMax = 0;
+    int32_t DrivingRules = 0;   // QR2 DrvRules
+    int32_t Collisions = 0;     // +0x2b8 "Lcol" (QR2 Coll)
+    int32_t EntryFee = 0;       // +0x2bc (games list "fee" column)
+    int32_t DrivingAids = 0;    // +0x2c0 "LDrA"
+    bool bOffroad = false;      // +0x2c4 "Lofr"
+    bool bSetting0x2c5 = false; // +0x2c5
+
+    void write( edStore &out ) const;
+    bool parse( edStore &in );
+};
+
+struct edNetChallengeSearchFilter {
+    uint8_t RaceMode = edNetSessionTDU::RM_Challenge;
+    bool bPrivate = false;
+    char Password[edNetSessionTDU::kPasswordLength + 1] = {};
+    bool bRanked = false;
+    bool bHardcore = false;
+    bool bByTheme = false; // enumerate desc byte 4
+    int32_t Theme = 0;
+    uint64_t SpotHashcode = 0ull;
+    bool bAnyCollisions = true; // enumerate desc byte 5
+    int32_t Collisions = 0;
+    uint32_t ClubID = 0u;
+    char Protocol[edNetSessionTDU::kStringLength + 1] = {};
+    char Version[edNetSessionTDU::kStringLength + 1] = {};
+
+    bool matches( const edNetSessionTDU &session ) const;
 
     void write( edStore &out ) const;
     bool parse( edStore &in );
@@ -150,6 +227,98 @@ namespace edNetSessionMaster {
     // r_update_freeride
     struct UpdateFreeRideRequest {
         edNetSessionFreeRide Session;
+
+        void write( edStore &out ) const;
+        bool parse( edStore &in );
+    };
+
+    enum eChallengeError : uint8_t {
+        CE_Failed = 0,
+        CE_OK = 1,
+        CE_Full = 2,
+        CE_NotFound = 3,
+        CE_BadPassword = 4,
+        CE_Duplicate = 5,
+    };
+
+    // r_Create(object)
+    struct CreateRequest {
+        edNetSessionTDU Session;
+
+        void write( edStore &out ) const;
+        bool parse( edStore &in );
+    };
+
+    // a_Create(byte,uint,object=NULL)
+    struct CreateReply {
+        uint8_t ErrorCode = CE_Failed;
+        uint32_t GameID = 0u;
+        bool bHasSession = false;
+        edNetSessionTDU Session;
+
+        void write( edStore &out ) const;
+        bool parse( edStore &in );
+    };
+
+    // OpenTDU::SessionMaster::r_search_ex(object filter,uint max)
+    struct SearchRequest {
+        edNetChallengeSearchFilter Filter;
+        uint32_t MaxResults = 0u;
+
+        void write( edStore &out ) const;
+        bool parse( edStore &in );
+    };
+
+    // a_Search(uint,object)
+    struct SearchReply {
+        static constexpr uint32_t kMaxResults = 64;
+        static constexpr uint32_t kMaxMembers = 16;
+
+        struct Row {
+            edNetSessionTDU Session;
+            std::vector<std::string> Members;
+        };
+
+        std::vector<Row> Rows;
+
+        void write( edStore &out ) const;
+        bool parse( edStore &in );
+    };
+
+    // r_JoinFree(object client,object sessiondesc,object blacklist)
+    struct JoinFreeRequest {
+        edNetSessionClientDesc Client;
+        edNetSessionTDU Session; // GameID + Password
+        edNetSessionMasterBlackList BlackList;
+
+        void write( edStore &out ) const;
+        bool parse( edStore &in );
+    };
+
+    // a_JoinFree(byte,uint,object=NULL)
+    struct JoinFreeReply {
+        uint8_t ErrorCode = CE_Failed;
+        uint32_t GameID = 0u;
+        bool bHasSession = false;
+        edNetSessionTDU Session; // host public / private addresses
+
+        void write( edStore &out ) const;
+        bool parse( edStore &in );
+    };
+
+    // r_update(uint,ushort,uint)
+    struct UpdateRequest {
+        uint32_t GameID = 0u;
+        uint16_t NumPlayers = 0u;
+        uint32_t GameState = 0u;
+
+        void write( edStore &out ) const;
+        bool parse( edStore &in );
+    };
+
+    // r_Delete(uint)
+    struct DeleteRequest {
+        uint32_t GameID = 0u;
 
         void write( edStore &out ) const;
         bool parse( edStore &in );

@@ -4,6 +4,7 @@
 #include "gm_lobby.h"
 
 #include "tdu_instance.h"
+#include "core/binary_helpers.h"
 #include "core/time.h"
 #include "flash/gs_flash.h"
 #include "flash/implementation/flash_player.h"
@@ -13,12 +14,14 @@
 #include "player_data/saved_garage.h"
 #include "player_data/player_data_interface.h"
 #include "player_data/gs_playerdata.h"
+#include "player_data/achievements_data.h"
 #include "game/vehicle/vehicle_base.h"
 #include "game/vehicle/gs_car_state.h"
 #include "game/vehicle/car_state.h"
 #include "game/scenaric/local_player.h"
 #include "game/scenaric/entity/entity_driver.h"
 #include "game/game_mechanism.h"
+#include "game/gm_world.h"
 #include "online/gs_online.h"
 #include "online/p2p_game_service.h"
 #include "ai/gs_ai.h"
@@ -30,6 +33,17 @@
 #include "online/ed_net_gamespy_manager.h"
 #include "physics/vehicle/physics_vehicle.h"
 #include "flash/implementation/flash_sprite.h"
+
+static constexpr uint64_t kEmptyArrayHashcode = 0x3834a02ull;
+static constexpr int32_t kSessionCategory = 0x63;
+static constexpr int32_t kMinPlayers = 2;
+static constexpr int32_t kMaxRacePlayers = 8; // D11
+static constexpr int32_t kRulesCategory = 0x65;
+// DAT_00f942e8
+static const uint64_t kPrefCollisionsOptions[3] = { 0x36b9b33, 0x3318082,
+                                                    0x3739292 };
+// MoviePlayer::Flags bit set on the layer 1 movies while the list loads
+static constexpr uint32_t kMovieInputListing = 0x80u;
 
 static constexpr FlashMessage kMsgIgnorePlayer = FlashMessage( "igpl" );
 static constexpr FlashMessage kMsgConnectGameList = FlashMessage( "cogl" );
@@ -142,11 +156,57 @@ MngLobby::MngLobby()
       bJoinPending( false ),
       bJoinDone( false ),
       joinTick( 0u ),
+      gamesList(),
       vehicleList(),
       gameDataNotifier( this ) {
     // FUN_00753550
-    OTDU_UNIMPLEMENTED; // TODO: GameData session parameters ('sett' / 'pref'
-                        // lists items), games / player / vehicle lists
+    const int32_t clubKind = gpScenaric->getClubChallengeKind();
+    if ( clubKind != 2 ) {
+        sessionParameters.add( &vehicleTypeSetting, MakeParameterID( "VETY" ),
+                               0x101, kSessionCategory, 0x5e2c95, 0, 0,
+                               0xffff );
+        sessionParameters.add( &vehicleRestrictionSetting,
+                               MakeParameterID( "VEH0" ), 0x100,
+                               kSessionCategory, 0x56b285, 0, 0, 0xffff );
+    }
+    if ( clubKind == 0 ) {
+        sessionParameters.add( &playersSetting, MakeParameterID( "Lply" ),
+                               0x100, kSessionCategory, 0x537e35, 0, 0,
+                               0xffff );
+    }
+    sessionParameters.add( &offroadSetting, MakeParameterID( "Lofr" ), 0x100,
+                           kRulesCategory, 0x538c3b, 0, 0, 0xffff );
+    sessionParameters.add( &collisionsSetting, MakeParameterID( "Lcol" ), 0x100,
+                           kRulesCategory, 0x5ea1c5, 0, 0, 0xffff );
+    sessionParameters.add( &drivingAidsSetting, MakeParameterID( "LDrA" ),
+                           0x100, kRulesCategory, 0x36031a2, 0, 0, 0xffff );
+    if ( clubKind == 0 ) {
+        sessionParameters.add( &privateSetting, MakeParameterID( "Lpce" ),
+                               0x100, kSessionCategory, 0x541a75, 0, 0,
+                               0xffff );
+        sessionParameters.add( &passwordSetting, MakeParameterID( "Lppp" ),
+                               0x100, kSessionCategory, 0x34fbaca, 0, 0,
+                               0xffff );
+    }
+
+    prefParameters.add( &prefAllChallenges, MakeParameterID( "allc" ), 0x100,
+                        kSessionCategory, 0x34affda, 0, 0, 0xffff );
+    prefParameters.add( &prefFilterVehicle, MakeParameterID( "allv" ), 0x100,
+                        kSessionCategory, 0x35a421a, 0, 0, 0xffff );
+    prefParameters.add( &prefCollisionsSetting, MakeParameterID( "colf" ),
+                        0x100, kSessionCategory, 0x5ea1c5, 0, 0, 0xffff );
+    prefParameters.add( &privateSetting, MakeParameterID( "Lpce" ), 0x100,
+                        kSessionCategory, 0x541a75, 0, 0, 0xffff );
+    prefParameters.add( &passwordSetting, MakeParameterID( "Lppp" ), 0x100,
+                        kSessionCategory, 0x34fbaca, 0, 0, 0xffff );
+
+    if ( clubKind != 2 ) {
+        vehicleRestrictionSetting.linkParent( &vehicleTypeSetting );
+    }
+
+    settingsList.setup( this, LobbyListParameters::kSettingsTag );
+    prefsList.setup( this, LobbyListParameters::kPreferencesTag );
+    gamesList.setOwner( this );
 }
 
 MngLobby::~MngLobby() {
@@ -183,8 +243,7 @@ void MngLobby::reset() {
 
     resetSessionParams();
     if ( pOwner != nullptr && pOwner->isReturningToSession() ) {
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (FUN_00751740, load the params
-                            // from the GameSpy session)
+        loadSessionParams();
     }
 
     pFlashPlayer = gpFlash->getFlashPlayer( "CHALLENG" );
@@ -193,8 +252,15 @@ void MngLobby::reset() {
     }
 
     gpCP2PGameService->getGameDataNotifiable().subscribe( &gameDataNotifier );
-    OTDU_UNIMPLEMENTED; // TODO: "gali" / "para" / "pref" lists
+    gamesList.setPlayer( pFlashPlayer, "/array_games" );
+    settingsList.setPlayer( pFlashPlayer, "/array_para" );
+    settingsList.setWidgetPlayer( pFlashPlayer );
+    prefsList.setPlayer( pFlashPlayer, "/prefs/array_para" );
+    prefsList.setWidgetPlayer( pFlashPlayer );
     vehicleList.setPlayer( pFlashPlayer, "/vehicles/array_list" );
+    addWidget( "gali", &gamesList );
+    addWidget( "para", &settingsList );
+    addWidget( "pref", &prefsList );
     addWidget( "case", &vehicleList );
     vehicleList.setOwner( this );
     pFlashPlayer->setVariableValue( "/:IsChangeVehicle", 0 );
@@ -203,12 +269,14 @@ void MngLobby::reset() {
 
 void MngLobby::pause() {
     // FUN_00751ce0
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (gGSOnline +0xbf34 = 0, games list
-                        // listener +0x634)
+    gbGameParameterOwnedCarsOnly = false;
+    gOnline.getLobbySessionClient().pList = nullptr;
     gOnline.getLobbySessionClient().pLobby = nullptr;
     gpCP2PGameService->getGameDataNotifiable().unsubscribe( &gameDataNotifier );
     removeWidget( &vehicleList );
-    OTDU_UNIMPLEMENTED; // TODO: "para" / "pref" / "gali" lists
+    removeWidget( &settingsList );
+    removeWidget( &prefsList );
+    removeWidget( &gamesList );
 }
 
 void MngLobby::tick( float deltaTime, float totalTime ) {
@@ -220,8 +288,17 @@ void MngLobby::tick( float deltaTime, float totalTime ) {
         joinTick = 0u;
     }
 
-    if ( bGamesListOpen ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: games list head line info panel
+    if ( bGamesListOpen && pFlashPlayer != nullptr ) {
+        if ( bHeadLineSelected &&
+             pFlashPlayer->getVariableAsInt( "/array_games:head_line" ) == 0 ) {
+            bHeadLineSelected = false;
+            gamesList.updateInfoPanel( false );
+        }
+        if ( !bHeadLineSelected &&
+             pFlashPlayer->getVariableAsInt( "/array_games:head_line" ) == 1 ) {
+            gamesList.updateInfoPanel( false );
+            bHeadLineSelected = true;
+        }
     }
 
     if ( bPendingConnect ) {
@@ -387,19 +464,52 @@ bool MngLobby::handleMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
 
     if ( *pMessage == kMsgRentalReturnCreate ||
          *pMessage == kMsgRentalReturnJoin ) {
-        OTDU_UNIMPLEMENTED; // TODO: session filter (rental car return check)
+        onRentalReturnCheck( *pMessage == kMsgRentalReturnJoin );
         return true;
     }
 
     if ( *pMessage == kMsgSavePrefs ) {
-        OTDU_UNIMPLEMENTED; // TODO: GameData session parameters
+        bPrefByTheme = prefAllChallenges.getValue() != 0;
+        prefCollisions = int32_t( prefCollisionsSetting.getValue() );
+        bPrefFilterVehicle = prefFilterVehicle.getValue() != 0;
+        bPrefPrivate = privateSetting.getValue() != 0;
+        if ( bPrefPrivate ) {
+            retrievePassword();
+        }
         return true;
     }
 
-    if ( *pMessage == kMsgConnectGameList || *pMessage == kMsgQuickMatch ||
-         *pMessage == kMsgPrivateChat || *pMessage == kMsgNoChat ) {
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE
+    if ( *pMessage == kMsgConnectGameList ) {
+        if ( pFlashPlayer != nullptr ) {
+            gOnline.setRankedSession(
+                pFlashPlayer->getVariableAsInt( "/:IsRankedMatch" ) == 1 );
+            pFlashPlayer->setVariableValue(
+                "/:empty_array",
+                gpDatabase->getStringByHashcode( 0, kEmptyArrayHashcode ) );
+        }
+        refreshGamesList();
         return false;
+    }
+    if ( *pMessage == kMsgQuickMatch ) {
+        if ( pFlashPlayer != nullptr ) {
+            pFlashPlayer->setVariableValueNonLinked( "/:IsHostGame", "0" );
+            gOnline.setRankedSession(
+                pFlashPlayer->getVariableAsInt( "/:IsRankedMatch" ) == 1 );
+        }
+        gamesList.startQuickMatch();
+        return false;
+    }
+    if ( *pMessage == kMsgPrivateChat || *pMessage == kMsgNoChat ) {
+        OTDU_UNIMPLEMENTED; // TODO: ONLINE (gGSOnline +0xa730 chat flags)
+        return false;
+    }
+    if ( *pMessage == kMsgQuickGame ) {
+        refreshPlayerSlots();
+        return true;
+    }
+    if ( *pMessage == kMsgPlayerQuit || *pMessage == kMsgPlayerQuitClub ) {
+        onPlayerQuit();
+        return true;
     }
 
     if ( *pMessage == kMsgReady ) {
@@ -419,12 +529,29 @@ bool MngLobby::handleMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
         return true;
     }
 
+    if ( *pMessage == kMsgHostGame ) {
+        if ( pFlashPlayer != nullptr ) {
+            pFlashPlayer->setVariableValueNonLinked( "/:IsHostGame", "1" );
+            retrievePassword();
+        }
+        onHostGame();
+        return true;
+    }
+    if ( *pMessage == kMsgRefresh ) {
+        refreshGamesList();
+        return true;
+    }
+    if ( *pMessage == kMsgSelectGame ) {
+        if ( pFlashPlayer != nullptr ) {
+            pFlashPlayer->setVariableValueNonLinked( "/:IsHostGame", "0" );
+        }
+        joinSelectedGame();
+        return true;
+    }
+
     if ( *pMessage == kMsgIgnorePlayer || *pMessage == kMsgCancelParams ||
          *pMessage == kMsgPlayerInfoIn || *pMessage == kMsgChangePlayer ||
-         *pMessage == kMsgChangeSettings || *pMessage == kMsgFriendRequest ||
-         *pMessage == kMsgHostGame || *pMessage == kMsgPlayerQuit ||
-         *pMessage == kMsgPlayerQuitClub || *pMessage == kMsgQuickGame ||
-         *pMessage == kMsgRefresh || *pMessage == kMsgSelectGame ) {
+         *pMessage == kMsgChangeSettings || *pMessage == kMsgFriendRequest ) {
         if ( *pMessage == kMsgPlayerInfoIn ) {
             bShowPlayerInfo = true;
         }
@@ -438,8 +565,123 @@ bool MngLobby::handleMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
 
 void MngLobby::resetSessionParams() {
     // FUN_00751ef0
-    OTDU_UNIMPLEMENTED; // TODO: GameData session parameters (vehicle type,
-                        // level range, players, collisions...)
+    static constexpr uint64_t kAllVehiclesOption = 0x537c0f;
+    static constexpr uint64_t kCarsOnlyOption = 0x5502af;
+    static constexpr uint64_t kBikesOnlyOption = 0x56894f;
+    static uint64_t sVehicleTypeOptions[3] = {}; // DAT_00f94920
+
+    vehicleRestrictionSetting.setupOptions( 0, 4, 0,
+                                            kGameParameterRestrictionOptions );
+    const int32_t level = std::min(
+        gpPlayerData->getLoadedSave()->getAchievements()->getPlayerLevel() + 1,
+        5 );
+    levelMinSetting.setupOptions( 1, level, 1, kGameParameterLevelOptions );
+    levelMaxSetting.setupOptions( level, 5, 5, kGameParameterLevelOptions );
+
+    bool bHasBike = false;
+    bool bHasCar = false;
+    Garage *pGarage = gpPlayerData->getLoadedSave()->getGarage();
+    for ( int32_t i = 0; i < Garage::kNumSavedCarSlots; i++ ) {
+        GarageSlot &car = pGarage->pCars[i];
+        if ( !car.isValid() || car.state == CarDesc::eState::CDS_PutOnEbay ) {
+            continue;
+        }
+        DBEntryCarPhysicsData *pEntry =
+            gpDatabase->getCarDBEntry( int32_t( car.getCarConfigID() ) );
+        if ( pEntry == nullptr ) {
+            continue;
+        }
+        if ( gpDatabase->isBike( pEntry ) ) {
+            bHasBike = true;
+        } else {
+            bHasCar = true;
+        }
+    }
+    sVehicleTypeOptions[0] = kAllVehiclesOption;
+    int32_t numOptions = 0;
+    if ( bHasCar ) {
+        sVehicleTypeOptions[++numOptions] = kCarsOnlyOption;
+    }
+    if ( bHasBike ) {
+        sVehicleTypeOptions[++numOptions] = kBikesOnlyOption;
+    }
+    vehicleTypeSetting.setupOptions( 0, numOptions, 0, sVehicleTypeOptions );
+    playersSetting.setRange( kMinPlayers, kMaxRacePlayers, kMaxRacePlayers );
+    setting0x88.setValue( 0, false );
+    offroadSetting.setValue( 0, false );
+    setting0x8d8.setValue( 0, false );
+    collisionsSetting.setValue( 0, false );
+    privateSetting.setValue( 0, false );
+    passwordSetting.getStringBuffer()[0] = '\0';
+    drivingAidsSetting.setupOptions( 0, 3, 0, kGameParameterDrivingAidOptions );
+}
+
+void MngLobby::loadSessionParams() {
+    // FUN_00751740
+    const edNetSessionTDU &desc = gpEdNetGamespyManager->getSessionDesc();
+    vehicleTypeSetting.setValue( desc.TypeMin, false );
+    if ( desc.ModelMin == desc.ModelMax ) {
+        vehicleRestrictionSetting.setValue( 2, false );
+        vehicleRestrictionSetting.getModel().setValue( desc.ModelMin, false );
+        DBEntryCarPhysicsData *pEntry =
+            gpDatabase->getCarDBEntry( desc.ModelMin );
+        if ( pEntry != nullptr ) {
+            const uint64_t brandHashcode =
+                ReverseEndianness64( pEntry->Brand->Hashcode );
+            vehicleRestrictionSetting.getModelBrand().deserialize(
+                &brandHashcode );
+            vehicleRestrictionSetting.refresh();
+            vehicleRestrictionSetting.getModelBrand().refresh();
+        }
+    } else if ( desc.BrandMin == desc.BrandMax ) {
+        vehicleRestrictionSetting.setValue( 1, false );
+        const uint64_t brandHashcode = ReverseEndianness64( desc.BrandMin );
+        vehicleRestrictionSetting.getBrand().deserialize( &brandHashcode );
+        vehicleRestrictionSetting.refresh();
+        vehicleRestrictionSetting.getBrand().refresh();
+    } else if ( desc.CategoryMin == desc.CategoryMax ) {
+        vehicleRestrictionSetting.setValue( 3, false );
+        vehicleRestrictionSetting.getCategory().setValue( desc.CategoryMin,
+                                                          false );
+        vehicleRestrictionSetting.refresh();
+        vehicleRestrictionSetting.getCategory().refresh();
+    } else if ( desc.CategoryMin == 0 && desc.CategoryMax == 0x7fffffff ) {
+        vehicleRestrictionSetting.setValue( 0, false );
+    } else {
+        vehicleRestrictionSetting.setValue( 4, false );
+        vehicleRestrictionSetting.getCategoryFrom().setValue( desc.CategoryMax,
+                                                              false );
+        vehicleRestrictionSetting.getCategoryTo().setValue( desc.CategoryMin,
+                                                            false );
+        vehicleRestrictionSetting.refresh();
+        vehicleRestrictionSetting.getCategoryFrom().refresh();
+        vehicleRestrictionSetting.getCategoryTo().refresh();
+    }
+
+    playersSetting.setRange( kMinPlayers, kMaxRacePlayers, desc.MaxPlayers );
+    offroadSetting.setValue( desc.bOffroad ? 1 : 0, false );
+    setting0x8d8.setValue( desc.bSetting0x2c5 ? 1 : 0, false );
+    collisionsSetting.setValue( desc.Collisions, false );
+    privateSetting.setValue( desc.bPrivate ? 1 : 0, false );
+    strncpy( passwordSetting.getStringBuffer(),
+             gpCP2PGameService->getSessionPassword(),
+             edNetSessionTDU::kPasswordLength );
+    drivingAidsSetting.setupOptions( 0, 3, desc.DrivingAids,
+                                     kGameParameterDrivingAidOptions );
+}
+
+void MngLobby::loadSearchPrefs() {
+    // FUN_00752960 ('pref')
+    prefAllChallenges.setValue( bPrefByTheme ? 1 : 0, false );
+    prefCollisionsSetting.setupOptions( 0, 2, prefCollisions,
+                                        kPrefCollisionsOptions );
+    prefFilterVehicle.setValue( bPrefFilterVehicle ? 1 : 0, false );
+    privateSetting.setValue( bPrefPrivate ? 1 : 0, false );
+    if ( bPrefPrivate ) {
+        strncpy( passwordSetting.getStringBuffer(),
+                 gpCP2PGameService->getSessionPassword(),
+                 edNetSessionTDU::kPasswordLength );
+    }
 }
 
 void MngLobby::showPlayers() {
@@ -633,9 +875,6 @@ void MngLobby::onJoinSessionResult( const bool bSuccess,
     // FUN_00753fb0
     static constexpr uint64_t kJoinFailedHashcode = 0x34381e2ull;
     static constexpr uint64_t kLobbyJoinFailedHashcode = 0x3b70432ull;
-    static constexpr int32_t kMinPlayers = 2;
-    static constexpr int32_t kMaxRacePlayers = 8;
-
     pFlashPlayer->setVariableValueNonLinked( "/:ConnectOK", "1" );
     if ( !bSuccess ) {
         FlashClip avertClip;
@@ -719,6 +958,195 @@ void MngLobby::reinstallLocalCar( const CarDesc &car ) {
         transform, car.packHashcode );
     gpFile->flushPendingAsync();
     localCar.refresh( gpCP2PGameService->getLocalPlayerIndex() );
+}
+
+static int32_t FindCategoryIndex( const uint64_t hashcode,
+                                  const uint64_t *pCategories,
+                                  const int32_t numCategories ) {
+    for ( int32_t i = 0; i < numCategories; i++ ) {
+        if ( pCategories[i] == hashcode ) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void MngLobby::fillSessionRestrictions( edNetSessionTDU &desc ) {
+    // FUN_0075c4b0
+    desc.ModelMin = 0;
+    desc.ModelMax = 0x7fffffff;
+    desc.BrandMin = 0ull;
+    desc.BrandMax = 0x7fffffffffffffffull;
+    desc.CategoryMin = 0;
+    desc.CategoryMax = 0x7fffffff;
+    const int32_t vehicleType = int32_t( vehicleTypeSetting.getValue() );
+    if ( vehicleType == 0 ) {
+        desc.TypeMin = 0;
+        desc.TypeMax = 0x7fffffff;
+    } else {
+        desc.TypeMin = desc.TypeMax = vehicleType;
+    }
+
+    GameParameterVehicleRestriction &restriction = vehicleRestrictionSetting;
+    switch ( restriction.getValue() ) {
+    case 1:
+        desc.BrandMin = desc.BrandMax =
+            restriction.getBrand().getBrandHashcode();
+        break;
+    case 2:
+        desc.ModelMin = desc.ModelMax =
+            int32_t( restriction.getModel().getValue() );
+        break;
+    case 3: {
+        const uint64_t category = restriction.getCategory().getSelectedOption();
+        int32_t index =
+            FindCategoryIndex( category, kGameParameterCarCategoryOptions, 7 );
+        if ( index != -1 ) {
+            desc.CategoryMin = desc.CategoryMax = index;
+        }
+        index =
+            FindCategoryIndex( category, kGameParameterBikeCategoryOptions, 2 );
+        if ( index != -1 ) {
+            desc.CategoryMin = desc.CategoryMax = index;
+        }
+    } break;
+    case 4: {
+        const uint64_t from = restriction.getCategoryFrom().getSelectedOption();
+        const uint64_t to = restriction.getCategoryTo().getSelectedOption();
+        int32_t index =
+            FindCategoryIndex( from, kGameParameterCarCategoryOptions, 7 );
+        if ( index != -1 ) {
+            desc.CategoryMax = index;
+        }
+        index = FindCategoryIndex( from, kGameParameterBikeCategoryOptions, 2 );
+        if ( index != -1 ) {
+            desc.CategoryMax = index;
+        }
+        index = FindCategoryIndex( to, kGameParameterCarCategoryOptions, 7 );
+        if ( index != -1 ) {
+            desc.CategoryMin = index;
+        }
+        index = FindCategoryIndex( to, kGameParameterBikeCategoryOptions, 2 );
+        if ( index != -1 ) {
+            desc.CategoryMin = index;
+        }
+    } break;
+    default:
+        break;
+    }
+}
+
+void MngLobby::onHostGame() {
+    // FUN_00752390
+    static constexpr uint16_t kHostPort = 8889;
+    static constexpr uint8_t kDefaultMaxPlayers = 8; // D11
+
+    pOwner->setReturningToSession( false );
+    pFlashPlayer->setVariableValue( "/:IsChangeCha", 0 );
+
+    edNetSessionTDU desc;
+    desc.HostAddress.Port = kHostPort;
+    strncpy( desc.HostName, gpOnline->getUsername(),
+             edNetSessionTDU::kStringLength );
+    desc.Theme = gpScenaric->getSelectedEventParameters().getGameType();
+    desc.LevelMin = int32_t( levelMinSetting.getValue() ) - 1;
+    const int32_t levelMax = int32_t( levelMaxSetting.getValue() );
+    desc.LevelMax = ( levelMax == 0 || levelMax == 4 ) ? 5 : levelMax;
+    fillSessionRestrictions( desc );
+    const int32_t drivingAids = int32_t( drivingAidsSetting.getValue() );
+    desc.DrivingAids = ( drivingAids < 0 ) ? 0xff : drivingAids;
+    desc.bOffroad = offroadSetting.getValue() != 0;
+    desc.bSetting0x2c5 = setting0x8d8.getValue() != 0;
+    desc.EntryFee = 0;
+    desc.Collisions = int32_t( collisionsSetting.getValue() );
+    desc.DrivingRules = int32_t( ( ( uint32_t( desc.bOffroad ) |
+                                     ( uint32_t( desc.bSetting0x2c5 ) << 8 ) )
+                                   << 16 ) |
+                                 uint32_t( desc.DrivingAids ) );
+    desc.bPrivate = privateSetting.getValue() != 0;
+    const int32_t maxPlayers = int32_t( playersSetting.getValue() );
+    desc.MaxPlayers =
+        uint8_t( ( maxPlayers >= kMinPlayers && maxPlayers <= kMaxRacePlayers )
+                     ? maxPlayers
+                     : kDefaultMaxPlayers );
+    desc.NumPlayers = 1;
+    desc.GameState = edNetSessionTDU::GS_Waiting;
+    gpEdNetGamespyManager->getSessionDesc() = desc;
+
+    LobbySessionClient &lobbyClient = gOnline.getLobbySessionClient();
+    lobbyClient.pLobby = this;
+    pFlashPlayer->setVariableValueNonLinked( "/:ConnectOK", "0" );
+    pFlashPlayer->setVariableValueNonLinked( "/:LobbyAvailable", "1" );
+    lobbyClient.create( desc );
+}
+
+void MngLobby::refreshGamesList() {
+    // FUN_00757260
+    if ( pFlashPlayer == nullptr ) {
+        return;
+    }
+    pFlashPlayer->setVariableValueNonLinked( "/:ConnectOK", "0" );
+    LobbySessionClient &lobbyClient = gOnline.getLobbySessionClient();
+    lobbyClient.pLobby = this;
+    storeSearchPrefs();
+    const int32_t numMovies = gpFlash->getNumMovies( 1 );
+    for ( int32_t i = 0; i < numMovies; i++ ) {
+        MoviePlayer *pMovie = gpFlash->getMoviePlayer( 1, i );
+        if ( pMovie != nullptr ) {
+            pMovie->Flags |= kMovieInputListing;
+        }
+    }
+    lobbyClient.enumerate( gpCP2PGameService->getSessionChallengeName(), this,
+                           LobbySessionClient::kMaxListedGames );
+}
+
+void MngLobby::onGamesListLoaded( const int32_t numGames ) {
+    OTDU_LOG_DEBUG( "MngLobby games list: %d game(s)\n", numGames );
+    gamesList.onGamesListLoaded( numGames );
+}
+
+void MngLobby::joinSelectedGame() {
+    // FUN_00754b60
+    if ( bJoinPending || bJoinDone ) {
+        return;
+    }
+    bJoinDone = false;
+    bJoinPending = true;
+
+    LobbySessionClient &lobbyClient = gOnline.getLobbySessionClient();
+    const int32_t row = gamesList.getSelectedRow();
+    if ( row >= 0 && row < LobbySessionClient::kMaxListedGames &&
+         row < int32_t( lobbyClient.getRows().size() ) &&
+         IsCarAllowedInSession( GetLobbyCurrentCar(),
+                                lobbyClient.getRows()[row].Session ) ) {
+        lobbyClient.join( lobbyClient.getRows()[row], row );
+        pFlashPlayer->setVariableValue( "/:HostHasQuit", 0 );
+        pFlashPlayer->setVariableValueNonLinked( "/:LobbyAvailable", "1" );
+        pFlashPlayer->setVariableValueNonLinked( "/:CreateOK", "0" );
+        pFlashPlayer->setVariableValueNonLinked( "/:ConnectOK", "0" );
+        return;
+    }
+    if ( pOwner != nullptr && row >= 0 &&
+         row < LobbySessionClient::kMaxListedGames &&
+         row < int32_t( lobbyClient.getRows().size() ) ) {
+        const LobbySessionClient::Row &selected = lobbyClient.getRows()[row];
+        const int32_t carIndex = FindGarageCarForSession( selected.Session );
+        if ( carIndex != -1 ) {
+            Garage *pGarage = gpPlayerData->getLoadedSave()->getGarage();
+            swapLocalCar( *pGarage->getCarAtIndex( carIndex, 0ull, false ),
+                          false );
+            lobbyClient.join( selected, row );
+            pFlashPlayer->setVariableValue( "/:HostHasQuit", 0 );
+            pFlashPlayer->setVariableValueNonLinked( "/:LobbyAvailable", "1" );
+            pFlashPlayer->setVariableValueNonLinked( "/:CreateOK", "0" );
+            pFlashPlayer->setVariableValueNonLinked( "/:ConnectOK", "0" );
+            return;
+        }
+    }
+    pFlashPlayer->setVariableValueNonLinked( "/:LobbyAvailable", "0" );
+    pFlashPlayer->setVariableValueNonLinked( "/:CreateOK", "0" );
+    pFlashPlayer->setVariableValueNonLinked( "/:ConnectOK", "0" );
+    onJoinSessionResult( false, false );
 }
 
 void MngLobby::onReady() {
@@ -820,17 +1248,127 @@ void MngLobby::onHostLaunch() {
     gLobbyNetworkService.startGame();
 }
 
+void MngLobby::swapLocalCar( const CarDesc &car, const bool bOnline ) {
+    // FUN_007610b0
+    Garage *pGarage = gpPlayerData->getLoadedSave()->getGarage();
+    if ( pGarage->pCars[Garage::kNumSavedCarSlots].state ==
+         CarDesc::eState::CDS_Rental ) {
+        pGarage->endRental();
+    }
+    gpPlayerData->selectCurrentCar( &car );
+    if ( pFlashPlayer != nullptr ) {
+        const CarConfig *pConfig = gpPlayerData->getCurrentCar()->getConfig();
+        if ( pConfig != nullptr ) {
+            pFlashPlayer->setVariableValue( "/:player_car",
+                                            pConfig->FullName.c_str() );
+        }
+    }
+
+    if ( bOnline ) {
+        if ( gpCP2PGameService->getLocalPlayer() != nullptr ) {
+            reinstallLocalCar( car );
+        }
+        return;
+    }
+
+    Matrix4x4f_t transform = Matrix4x4f_t::Identity();
+    CarState *pLocalCar = gpScenaric->getLocalPlayer().getCarState();
+    if ( pLocalCar != nullptr && pLocalCar->getPhysicsVehicle() != nullptr &&
+         pLocalCar->getPhysicsVehicle()->isSimulated() ) {
+        transform = pLocalCar->getPhysicsVehicle()->getChassisWorldMatrix();
+    }
+    UnloadLocalPlayerCar();
+    RespawnLocalPlayerCar( transform );
+}
+
+void MngLobby::storeSearchPrefs() {
+    // FUN_00757260 / FUN_00757360 (inlined)
+    LocalPlayerData &prefs = gpPlayerData->getLocalPlayerData();
+    prefs.bSearchByTheme = bPrefByTheme;
+    prefs.SearchCollisions = uint8_t( prefCollisions );
+    prefs.bSearchUnknown0x15d07 = !bPrefFilterVehicle;
+    prefs.bSearchPrivate = bPrefPrivate;
+}
+
+void MngLobby::retrievePassword() {
+    char password[256] = {};
+    if ( pFlashPlayer != nullptr &&
+         pFlashPlayer->getVariableAsString( "/:password", password ) ) {
+        strncpy( gpCP2PGameService->getSessionPassword(), password,
+                 edNetSessionTDU::kPasswordLength );
+    }
+}
+
+void MngLobby::onRentalReturnCheck( const bool bJoining ) {
+    // FUN_00754d70 ('ircr' / 'ircj')
+    bool bMustReturnCar = false;
+    if ( gpPlayerData->isRentingCar() ) {
+        if ( bJoining ) {
+            LobbySessionClient &lobbyClient = gOnline.getLobbySessionClient();
+            const int32_t row = gamesList.getSelectedRow();
+            // FUN_00757230
+            bMustReturnCar =
+                row < 0 || row >= LobbySessionClient::kMaxListedGames ||
+                row >= int32_t( lobbyClient.getRows().size() ) ||
+                !IsCarAllowedInSession( GetLobbyCurrentCar(),
+                                        lobbyClient.getRows()[row].Session );
+        } else {
+            edNetSessionTDU desc;
+            fillSessionRestrictions( desc );
+            bMustReturnCar =
+                !IsCarAllowedInSession( GetLobbyCurrentCar(), desc );
+        }
+    }
+    if ( pFlashPlayer != nullptr ) {
+        pFlashPlayer->setVariableValue( "/:is_rent_car_return",
+                                        bMustReturnCar ? 1 : 0 );
+    }
+}
+
+void MngLobby::onPlayerQuit() {
+    // FUN_00751d70
+    if ( gpActiveGameMode->hasRequestedExit() ) {
+        return;
+    }
+    if ( !pOwner->isSpectatorMode() ) {
+        if ( gpCP2PGameService->getLocalPlayerIndex() >= 0 ) {
+            P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
+            if ( pLocal != nullptr ) {
+                pLocal->setReady( false );
+            }
+        }
+        gOnline.getLobbySessionClient().leave();
+        pOwner->showLocalPlayerCar( false );
+    } else {
+        gpCP2PGameService->changeSessionMode( CP2PGameService::SM_None );
+        pOwner->setSpectatorMode( false );
+        pOwner->setLobbyState( GMLobby::LS_PlayersView );
+    }
+
+    pOwner->showTrackPreview();
+    disconnectAtMs = gpCP2PGameService->getNetTimeMs() + kDisconnectPopupMs;
+}
+
+void MngLobby::refreshPlayerSlots() {
+    // FUN_00751e40
+    listPlayer.clear();
+    int32_t row = 0;
+    for ( int32_t i = 0; i < gpCP2PGameService->getMaxPlayers(); i++ ) {
+        P2PPlayer *pPlayer = gpCP2PGameService->getPlayer( i );
+        if ( pPlayer != nullptr && pPlayer->isActive() ) {
+            listPlayer.Slots[row++] = i;
+        }
+    }
+    listPlayer.sortByLobbyScore();
+}
+
 void MngLobby::onHostQuit() {
     // FUN_00752f50
     if ( pOwner != nullptr ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (owner vtable +0x30
-                                 // FUN_0075c210: fade out, callback
-                                 // FUN_0075c170)
+        pOwner->showTrackPreview();
     }
     gLobbyNetworkService.declareEvent( CLobbyNetworkService::LE_HostQuit, {} );
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (P3-M5: LNS +0x3d98 = 0,
-                             // SessionMaster r_Delete FUN_00628fd0, LNS
-                             // +0x81a8 = 0)
+    gpEdNetGamespyManager->deleteSessionMultiChallenge();
     gpCP2PGameService->setLobbying( false );
     gpCP2PGameService->changeSessionMode( CP2PGameService::SM_None );
     if ( pOwner != nullptr ) {

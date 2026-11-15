@@ -4,6 +4,7 @@
 
 #include "core/logger.h"
 #include "filesystem/bank.h"
+#include "online/net/ed_net_spot_table.h"
 #include "world/far_impostor_pack.h"
 
 #include <algorithm>
@@ -53,9 +54,10 @@ namespace {
         return static_cast<uint64_t>( file.gcount() ) == size;
     }
 
-    // Reads only the bank tables and the impostor .PMI entry.
-    bool ReadImpostorPMI( const std::filesystem::path &bankPath,
-                          std::vector<uint8_t> &outPMI ) {
+    bool ReadBankEntry( const std::filesystem::path &bankPath,
+                        const int16_t entryGroup,
+                        const int16_t entrySubType,
+                        std::vector<uint8_t> &outData ) {
         std::ifstream file( bankPath, std::ios::binary );
         if ( !file ) {
             return false;
@@ -102,7 +104,7 @@ namespace {
                 group = type.TypeUnknown;
                 subType = type.Type;
             }
-            if ( group != kImpostorGroup || subType != kImpostorPMISubType ) {
+            if ( group != entryGroup || subType != entrySubType ) {
                 continue;
             }
 
@@ -113,9 +115,15 @@ namespace {
             }
             return ReadFileRange( file, static_cast<uint64_t>( section.Offset ),
                                   static_cast<uint64_t>( section.Size ),
-                                  outPMI );
+                                  outData );
         }
         return false;
+    }
+
+    bool ReadImpostorPMI( const std::filesystem::path &bankPath,
+                          std::vector<uint8_t> &outPMI ) {
+        return ReadBankEntry( bankPath, kImpostorGroup, kImpostorPMISubType,
+                              outPMI );
     }
 
     struct SectorCoords {
@@ -356,5 +364,80 @@ namespace AssetExtractor {
         file.read( reinterpret_cast<char *>( &header ), sizeof( header ) );
         return file && header.Magic == FarImpostorPack::kMagic &&
                header.Version == FarImpostorPack::kVersion;
+    }
+
+    bool BuildSpotTable( const char *pOutputPath ) {
+        // TODO: MOVE TO A SEPARATE FILE
+        static constexpr uint32_t kSpotFileMagic = 0x5450532e;  // ".SPT"
+        static constexpr uint32_t kSpotArrayMagic = 0x41545053; // "SPTA"
+        static constexpr uint32_t kSpotHeaderSize = 0x20;
+        static constexpr uint32_t kSpotSubHeaderSize = 0x10;
+        static constexpr uint32_t kSpotSize = 0x40;
+        static constexpr int16_t kSpotGroup = 8;
+        static constexpr int16_t kSpotSubType = 0x13;
+
+        std::filesystem::path bankPath = std::filesystem::path( pOutputPath ) /
+                                         kLevelBankFolder / kLevelName /
+                                         "HawaiSpt.bnk";
+#ifdef OTDU_UNIX
+        const std::filesystem::path insensitivePath =
+            ResolvePathInsensitive( bankPath );
+        if ( !insensitivePath.empty() ) {
+            bankPath = insensitivePath;
+        }
+#endif
+        std::vector<uint8_t> spots;
+        if ( !ReadBankEntry( bankPath, kSpotGroup, kSpotSubType, spots ) ||
+             spots.size() < kSpotHeaderSize ) {
+            OTDU_LOG_ALWAYS( "Spot table: no world spots in '%s'\n",
+                             bankPath.string().c_str() );
+            return false;
+        }
+        const uint32_t *pHeader =
+            reinterpret_cast<const uint32_t *>( spots.data() );
+        if ( pHeader[0] != kSpotFileMagic || pHeader[1] != 1 ||
+             ( pHeader[2] != 6 && pHeader[2] != 7 ) ||
+             pHeader[4] != kSpotArrayMagic ||
+             pHeader[5] < kSpotSubHeaderSize ) {
+            OTDU_LOG_ALWAYS( "Spot table: unexpected .SPT header\n" );
+            return false;
+        }
+        const uint32_t numSpots =
+            ( pHeader[5] - kSpotSubHeaderSize ) / kSpotSize;
+        if ( kSpotHeaderSize + size_t( numSpots ) * kSpotSize > spots.size() ) {
+            OTDU_LOG_ALWAYS( "Spot table: truncated .SPT array\n" );
+            return false;
+        }
+
+        std::vector<uint64_t> hashcodes( numSpots );
+        for ( uint32_t i = 0; i < numSpots; i++ ) {
+            std::memcpy( &hashcodes[i],
+                         spots.data() + kSpotHeaderSize + i * kSpotSize,
+                         sizeof( uint64_t ) );
+        }
+
+        const std::filesystem::path outPath =
+            std::filesystem::path( pOutputPath ) /
+            FarImpostorPack::kLevelsFolder / kLevelName /
+            edNetSpotTable::kFileName;
+        std::error_code errorCode;
+        std::filesystem::create_directories( outPath.parent_path(), errorCode );
+        if ( !edNetSpotTable::Write( outPath.string().c_str(), hashcodes ) ) {
+            OTDU_LOG_ALWAYS( "Spot table: failed to write '%s'\n",
+                             outPath.string().c_str() );
+            return false;
+        }
+        OTDU_LOG_ALWAYS( "Spot table: %u world spot(s) written to '%s'\n",
+                         numSpots, outPath.string().c_str() );
+        return true;
+    }
+
+    bool IsSpotTableBuilt( const char *pOutputPath ) {
+        const std::filesystem::path path =
+            std::filesystem::path( pOutputPath ) /
+            FarImpostorPack::kLevelsFolder / kLevelName /
+            edNetSpotTable::kFileName;
+        std::vector<uint64_t> hashcodes;
+        return edNetSpotTable::Read( path.string().c_str(), hashcodes );
     }
 } // namespace AssetExtractor

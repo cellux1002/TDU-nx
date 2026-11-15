@@ -121,5 +121,9 @@ int main( int argc, char *argv[] ) {
         AssetExtractor::BuildGeneratedMovies( gpOutputPath );
     const bool bFarImpostorsBuilt =
         AssetExtractor::BuildFarImpostors( gpOutputPath );
-    return ( result.bSuccess && bMoviesBuilt && bFarImpostorsBuilt ) ? 0 : 1;
+    const bool bSpotTableBuilt = AssetExtractor::BuildSpotTable( gpOutputPath );
+    return ( result.bSuccess && bMoviesBuilt && bFarImpostorsBuilt &&
+             bSpotTableBuilt )
+               ? 0
+               : 1;
 }

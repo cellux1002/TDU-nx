@@ -1,6 +1,8 @@
 #include "shared.h"
 #include "game_session_online.h"
 
+#include "ed_net_gamespy_manager.h"
+
 #include "core/ed_store.h"
 #include "game/game_mechanism.h"
 #include "game/vehicle/car_state.h"
@@ -350,8 +352,7 @@ bool GameSessionOnline::onGameModeAction( const int32_t senderIndex,
 void GameSessionOnline::onSessionLost( const uint32_t /*gameID*/,
                                        const int32_t /*reason*/ ) {
     // FUN_00806e40
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (P3-M5: GameSpy
-                        // DeleteSessionMultiChallenge 0x632ea0)
+    gpEdNetGamespyManager->deleteSessionMultiChallenge();
     if ( pMech != nullptr ) {
         pMech->onSessionLost();
     }
