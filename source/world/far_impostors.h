@@ -140,8 +140,8 @@ private:
         uint32_t FirstThread;
     };
     GPUComputePipeline *pCullPipeline;
-    GPUBuffer *pSpriteBuffer;
-    GPUBuffer *pArgumentBuffer;
+    GPUBuffer *pSpriteBuffers[PendingFrameCount];
+    GPUBuffer *pArgumentBuffers[PendingFrameCount];
     GPUBuffer *pJobBuffers[PendingFrameCount];
     GPUBuffer *pTypeParamBuffers[PendingFrameCount];
     GPUVertexLayout *pExpandedVertexLayout;
@@ -151,7 +151,9 @@ private:
     std::vector<uint32_t> segmentCounts;
     std::vector<DrawIndexedIndirectCommand> segmentArguments;
     std::vector<uint32_t> segmentFirstSprites;
-    // Segment first sprites of the last recorded culling dispatch
+    // Frame slot and segment first sprites of the last recorded culling
+    // dispatch
+    uint32_t recordedSlot;
     std::vector<uint32_t> recordedFirstSprites;
     std::vector<Eigen::Vector4f> typeParams;
     uint32_t numJobInstances;

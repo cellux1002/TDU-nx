@@ -134,8 +134,8 @@ FarImpostorField::FarImpostorField()
       gpuRight( Eigen::Vector4f::Zero() ),
       gpuUp( Eigen::Vector4f::Zero() ),
       pCullPipeline( nullptr ),
-      pSpriteBuffer( nullptr ),
-      pArgumentBuffer( nullptr ),
+      pSpriteBuffers{ nullptr, nullptr, nullptr },
+      pArgumentBuffers{ nullptr, nullptr, nullptr },
       pJobBuffers{ nullptr, nullptr, nullptr },
       pTypeParamBuffers{ nullptr, nullptr, nullptr },
       pExpandedVertexLayout( nullptr ),
@@ -144,6 +144,9 @@ FarImpostorField::FarImpostorField()
       segmentJobCursors(),
       segmentCounts(),
       segmentArguments(),
+      segmentFirstSprites(),
+      recordedSlot( 0u ),
+      recordedFirstSprites(),
       typeParams(),
       numJobInstances( 0 ),
       pHeightBuffer( nullptr ),
@@ -590,24 +593,28 @@ bool FarImpostorField::createComputeResources() {
 
     const uint32_t numSegments = static_cast<uint32_t>( types.size() ) * 2;
 
-    GPUBufferDesc spriteDesc;
-    spriteDesc.BufferType = GPUBufferDesc::Type::BT_VertexBuffer;
-    spriteDesc.Size = kMaxGPUSprites * kGPUSpriteSize;
-    spriteDesc.Stride = kGPUSpriteSize;
-    spriteDesc.bStorage = true;
-    spriteDesc.bDeviceLocal = true;
-    pSpriteBuffer = pDevice->createBuffer( &spriteDesc );
+    for ( uint32_t i = 0; i < PendingFrameCount; i++ ) {
+        // TODO: REMOVEME: Per frame sprites/arguments to investigate
+        // https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited/issues/557
+        GPUBufferDesc spriteDesc;
+        spriteDesc.BufferType = GPUBufferDesc::Type::BT_VertexBuffer;
+        spriteDesc.Size = kMaxGPUSprites * kGPUSpriteSize;
+        spriteDesc.Stride = kGPUSpriteSize;
+        spriteDesc.bStorage = true;
+        spriteDesc.bDeviceLocal = true;
+        pSpriteBuffers[i] = pDevice->createBuffer( &spriteDesc );
 
-    GPUBufferDesc argumentDesc;
-    argumentDesc.BufferType = GPUBufferDesc::Type::BT_VertexBuffer;
-    argumentDesc.Size = numSegments * sizeof( DrawIndexedIndirectCommand );
-    argumentDesc.Stride = sizeof( DrawIndexedIndirectCommand );
-    argumentDesc.bStorage = true;
-    argumentDesc.bIndirect = true;
-    argumentDesc.bDeviceLocal = true;
-    pArgumentBuffer = pDevice->createBuffer( &argumentDesc );
-    if ( pSpriteBuffer == nullptr || pArgumentBuffer == nullptr ) {
-        return false;
+        GPUBufferDesc argumentDesc;
+        argumentDesc.BufferType = GPUBufferDesc::Type::BT_VertexBuffer;
+        argumentDesc.Size = numSegments * sizeof( DrawIndexedIndirectCommand );
+        argumentDesc.Stride = sizeof( DrawIndexedIndirectCommand );
+        argumentDesc.bStorage = true;
+        argumentDesc.bIndirect = true;
+        argumentDesc.bDeviceLocal = true;
+        pArgumentBuffers[i] = pDevice->createBuffer( &argumentDesc );
+        if ( pSpriteBuffers[i] == nullptr || pArgumentBuffers[i] == nullptr ) {
+            return false;
+        }
     }
 
     for ( uint32_t i = 0; i < PendingFrameCount; i++ ) {
@@ -662,6 +669,7 @@ bool FarImpostorField::createComputeResources() {
     segmentCounts.assign( numSegments, 0u );
     segmentArguments.assign( numSegments, DrawIndexedIndirectCommand() );
     segmentFirstSprites.assign( numSegments, 0u );
+    recordedSlot = 0u;
     recordedFirstSprites.assign( numSegments, 0u );
     typeParams.assign( numSegments, Eigen::Vector4f::Zero() );
     gpuJobs.reserve( kMaxGPUJobs );
@@ -680,10 +688,12 @@ void FarImpostorField::releaseComputeResources() {
         }
         pDevice->destroyComputePipeline( pCullPipeline );
         GPUBuffer *pBuffers[] = {
-            pSpriteBuffer,        pArgumentBuffer,      pJobBuffers[0],
-            pJobBuffers[1],       pJobBuffers[2],       pTypeParamBuffers[0],
-            pTypeParamBuffers[1], pTypeParamBuffers[2], pHeightBuffer,
-            pTerrainBuffers[0],   pTerrainBuffers[1],   pTerrainBuffers[2] };
+            pSpriteBuffers[0],    pSpriteBuffers[1],    pSpriteBuffers[2],
+            pArgumentBuffers[0],  pArgumentBuffers[1],  pArgumentBuffers[2],
+            pJobBuffers[0],       pJobBuffers[1],       pJobBuffers[2],
+            pTypeParamBuffers[0], pTypeParamBuffers[1], pTypeParamBuffers[2],
+            pHeightBuffer,        pTerrainBuffers[0],   pTerrainBuffers[1],
+            pTerrainBuffers[2] };
         for ( GPUBuffer *pBuffer : pBuffers ) {
             if ( pBuffer != nullptr ) {
                 pDevice->destroyBuffer( pBuffer );
@@ -695,9 +705,9 @@ void FarImpostorField::releaseComputeResources() {
     }
     beginSceneCallback = 0;
     pCullPipeline = nullptr;
-    pSpriteBuffer = nullptr;
-    pArgumentBuffer = nullptr;
     for ( uint32_t i = 0; i < PendingFrameCount; i++ ) {
+        pSpriteBuffers[i] = nullptr;
+        pArgumentBuffers[i] = nullptr;
         pJobBuffers[i] = nullptr;
         pTypeParamBuffers[i] = nullptr;
         pTerrainBuffers[i] = nullptr;
@@ -802,7 +812,7 @@ void FarImpostorField::recordCompute() {
             VK_ACCESS_SHADER_WRITE_BIT );
     uploadTerrainHeights();
     pDevice->updateBuffer(
-        pArgumentBuffer, 0, segmentArguments.data(),
+        pArgumentBuffers[slot], 0, segmentArguments.data(),
         static_cast<uint32_t>( segmentArguments.size() *
                                sizeof( DrawIndexedIndirectCommand ) ) );
     pDevice->insertMemoryBarrier(
@@ -812,8 +822,8 @@ void FarImpostorField::recordCompute() {
         VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT );
 
     GPUBuffer *pBuffers[7] = {
-        pInstanceBuffer, pJobBuffers[slot], pTypeParamBuffers[slot],
-        pSpriteBuffer,   pArgumentBuffer,   pTerrainBuffers[slot],
+        pInstanceBuffer,      pJobBuffers[slot],      pTypeParamBuffers[slot],
+        pSpriteBuffers[slot], pArgumentBuffers[slot], pTerrainBuffers[slot],
         pHeightBuffer };
     CullParameters parameters;
     parameters.Origin = gpuOrigin;
@@ -825,6 +835,7 @@ void FarImpostorField::recordCompute() {
     pDevice->dispatchCompute(
         pCullPipeline, pBuffers, &parameters,
         ( numJobInstances + kCullGroupSize - 1u ) / kCullGroupSize, 1, 1 );
+    recordedSlot = slot;
     recordedFirstSprites = segmentFirstSprites;
 
     GPUTexture *pMainTarget = nullptr;
@@ -1175,11 +1186,11 @@ void FarImpostorField::GPUDraw::draw( Primitive * ) {
     // Instance-rate fetch starts at the segment first sprite (firstInstance
     // stays 0 in the indirect arguments)
     gStateCache.bindVertexBuffer(
-        field.pSpriteBuffer, 1,
+        field.pSpriteBuffers[field.recordedSlot], 1,
         field.recordedFirstSprites[segment] * kGPUSpriteSize, kGPUSpriteSize );
     gStateCache.bindIndexBuffer( field.pQuadIndexBuffer );
     gEdRender.pRenderDevice->drawIndexedIndirectBuffer(
-        PT_Triangle, field.pArgumentBuffer,
+        PT_Triangle, field.pArgumentBuffers[field.recordedSlot],
         segment * sizeof( DrawIndexedIndirectCommand ), 1u );
 }
 
