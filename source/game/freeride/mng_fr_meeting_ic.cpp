@@ -22,6 +22,14 @@
 #include "player_data/gs_playerdata.h"
 #include "player_data/player_data_interface.h"
 #include "system/gs_pc_options.h"
+#include "game/gm_base.h"
+#include "core/ed_store.h"
+#include "online/net/ed_net_rpc.h"
+#include "online/p2p_game_service.h"
+#include "online/gs_online.h"
+#include "core/time.h"
+#include "core/arg_parser.h"
+#include "online/net/ed_net_config.h"
 
 MngFRMeetingIC *gpMngFRMeetingIC = nullptr;
 
@@ -31,9 +39,35 @@ static constexpr float kICZoneNoCandidate = 1000000.0f; // DAT_00f03e70
 static constexpr float kChallengeBoxTimeout = 20.0f;    // DAT_00f03ee0
 static constexpr float kBlacklistTimeout = 30.0f;       // DAT_00f416e0
 static constexpr float kBotAnswerDelay = 3.0f;          // DAT_00f416b4
+static constexpr int32_t kMaxICEOpponents = 7;
 
 static constexpr const char *kHudInstantPath = "/HUD/instant";
 static constexpr const char *kHudInstantRelativePath = "HUD/instant";
+
+static uint32_t GetTickCountMs() {
+    return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
+}
+
+#ifdef OTDU_DEVBUILD
+static float gDebugICChallengeDelay = -1.0f;
+static float gDebugICChallengeTimer = 0.0f;
+static bool gbDebugICAccept = false;
+
+static bool ConsumeDebugICChallenge( const float deltaTime ) {
+    if ( gDebugICChallengeDelay < 0.0f ||
+         gpCP2PGameService->getSessionPlayerCount() < 2 ) {
+        return false;
+    }
+    gDebugICChallengeTimer += deltaTime;
+    if ( gDebugICChallengeTimer < gDebugICChallengeDelay ) {
+        return false;
+    }
+    // Flash again every 2 s until a challenge goes out
+    gDebugICChallengeTimer = gDebugICChallengeDelay - 2.0f;
+    OTDU_LOG_ALWAYS( "INSTANTCHALLENGE : debug headlight flash\n" );
+    return true;
+}
+#endif
 
 static const char *StateToString( const eInstantChallengeState state ) {
     switch ( state ) {
@@ -49,15 +83,19 @@ static const char *StateToString( const eInstantChallengeState state ) {
 }
 
 static const char *GetLocalPlayerLogName() {
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE - needs CP2PGameService
-    return "[UNCONNECTED]";
+    const int32_t localIndex = gpCP2PGameService->getLocalPlayerIndex();
+    if ( localIndex == -1 ) {
+        return "[UNCONNECTED]";
+    }
+    P2PPlayer *pLocal = gpCP2PGameService->getPlayer( localIndex );
+    return ( pLocal != nullptr ) ? pLocal->getName() : "not connected";
 }
 
 static bool IsOverWLAN() {
     // FUN_00897750
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE/SCENARIC
-    return gpPlayerData != nullptr && gpPlayerData->isOnline() &&
-           gpConfig != nullptr && gpConfig->bAutoConnectFreeride &&
+    return gpPlayerData->isOnline() && gpConfig->bAutoConnectFreeride &&
+           !gpScenaric->isDemoModeActive() &&
+           gpOnline->getServices().GameMaster.IP != 0u &&
            gpPlayerData->getOnlineOp( 0 );
 }
 
@@ -166,6 +204,15 @@ void MngFRMeetingIC::tick( float deltaTime, float ) {
             return;
         }
 
+#ifdef OTDU_DEVBUILD
+        if ( gbDebugICAccept && bOverWLAN && !LocalPlayer.bAcceptedICE &&
+             !LocalPlayer.bRefusedICE ) {
+            OTDU_LOG_ALWAYS( "INSTANTCHALLENGE : debug accept\n" );
+            FlashMessage accept( "inic" );
+            onMessage( &accept );
+        }
+#endif
+
         TimeoutBox -= deltaTime;
         if ( TimeoutBox <= 0.0f && !bFlashCalled ) {
             TimeoutBox = 0.0f;
@@ -211,7 +258,11 @@ void MngFRMeetingIC::tick( float deltaTime, float ) {
         return;
     }
 
-    if ( !pLocalCar->getBody()->bFlashingLights ) {
+    bool bFlashingLights = pLocalCar->getBody()->bFlashingLights;
+#ifdef OTDU_DEVBUILD
+    bFlashingLights |= ConsumeDebugICChallenge( deltaTime );
+#endif
+    if ( !bFlashingLights ) {
         return;
     }
 
@@ -223,7 +274,33 @@ void MngFRMeetingIC::tick( float deltaTime, float ) {
 
     bOverWLAN = IsOverWLAN();
     if ( bOverWLAN ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+        P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
+        if ( pLocal == nullptr || pLocal->getCarState() == nullptr ) {
+            return;
+        }
+        const int32_t localIndex = gpCP2PGameService->getLocalPlayerIndex();
+        for ( int32_t i = 0; i < gpCP2PGameService->getMaxPlayers(); i++ ) {
+            if ( i == localIndex ) {
+                continue;
+            }
+            P2PPlayer *pPlayer = gpCP2PGameService->getPlayer( i );
+            if ( pPlayer == nullptr || pPlayer->getCarState() == nullptr ||
+                 pPlayer == pBlacklisted ||
+                 !pPlayer->getCar().isPhysicsEnabled() ||
+                 pPlayer->isPaused() ) {
+                continue;
+            }
+            const Eigen::Vector4f opponentPosition = pPlayer->getCarState()
+                                                         ->getBody()
+                                                         ->WorldMatrix.row( 3 )
+                                                         .transpose();
+            const float distance =
+                GetSquaredDistanceInICZone( localWorld, opponentPosition );
+            if ( distance < bestDistance ) {
+                bestDistance = distance;
+                pBestOpponent = pPlayer;
+            }
+        }
     } else {
         AiVehicleList &bots = gpAI->getAIPool()->getList(
             AiPool::AVL_FirstCategory +
@@ -265,7 +342,10 @@ void MngFRMeetingIC::tick( float deltaTime, float ) {
         setBotChallenger( bestBotID );
     } else {
         fillChallengersFromLobby( pBestOpponent );
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+        gpScenaric->sendToICEChallengers( edNetRPC::IChallengeYou(), Stake );
+#ifdef OTDU_DEVBUILD
+        gDebugICChallengeDelay = -1.0f;
+#endif
     }
 
     OTDU_LOG_DEBUG( "INSTANTCHALLENGE : %s: new State: %s\n",
@@ -291,7 +371,7 @@ bool MngFRMeetingIC::onMessage( FlashMessage *pMessage ) {
         if ( bOverWLAN ) {
             OTDU_LOG_DEBUG( "INSTANTCHALLENGE : %s: Flash Received: inic\n",
                             GetLocalPlayerLogName() );
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+            gpScenaric->sendToICEChallengers( edNetRPC::IChallengeYou(), -1 );
         }
 
         LocalPlayer.bAcceptedICE = true;
@@ -302,21 +382,39 @@ bool MngFRMeetingIC::onMessage( FlashMessage *pMessage ) {
 
     case FlashMessage( "goic" ): { // everyone agreed, start the challenge
         gpScenaric->removeRefusedICEChallengers();
+        const int32_t routeOwner = gpScenaric->pickICRouteOwner();
+
+        if ( bOverWLAN ) {
+            const uint32_t keepAliveDeadline =
+                GetTickCountMs() +
+                uint32_t( gNetConfig.getInt( "P2P_TIMEOUT" ) );
+            if ( P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer() ) {
+                pLocal->setState( P2PPlayer::S_KeptBySplit );
+                pLocal->setLastReceiveTick( keepAliveDeadline );
+            }
+            for ( int32_t i = 0; i < kNumICEChallengers; i++ ) {
+                P2PPlayer *pPlayer = gpCP2PGameService->getPlayer(
+                    int32_t( pICEPlayers[i].ID ) );
+                if ( pPlayer != nullptr ) {
+                    pPlayer->setLastReceiveTick( keepAliveDeadline );
+                    pPlayer->setState( P2PPlayer::S_KeptBySplit );
+                }
+            }
+        }
 
         ICRoute &route = gpScenaric->getICDatas();
-        route.field_0x10 = 0;
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_008032b0 route owner
-                                 // pick, P2P keep alive + tolerance)
-        route.OwnerPlayerIndex = 0;
-
         CarState *pLocalCar = gpScenaric->getLocalPlayer().getCarState();
         if ( pLocalCar != nullptr ) {
             route.StartPosition =
                 pLocalCar->getBody()->WorldMatrix.row( 3 ).transpose();
         }
+        route.NumRounds = 0;
+        route.OwnerPlayerIndex = routeOwner;
         route.Stake = Stake;
 
         gpScenaric->setInstantChallenge( true );
+        gpCP2PGameService->setKeepAliveTolerance(
+            gNetConfig.getInt( "P2P_INITIALTIMEOUT" ) );
         TransitionFromFreerideToMap( GM_InstantChallenge );
         return true;
     }
@@ -331,7 +429,8 @@ bool MngFRMeetingIC::onMessage( FlashMessage *pMessage ) {
                         GetLocalPlayerLogName() );
 
         if ( State == ICState_ChallengeBoxShown && bOverWLAN ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+            gpScenaric->sendToICEChallengers( edNetRPC::ChallengeRefused(),
+                                              -1 );
         }
 
         TimeoutBlacklist = kBlacklistTimeout;
@@ -369,12 +468,105 @@ void MngFRMeetingIC::setState( const eInstantChallengeState newState ) {
     State = newState;
 }
 
-void MngFRMeetingIC::onScenaricMessage( const uint32_t senderPlayerIndex,
-                                        const uint32_t crc ) {
+bool MngFRMeetingIC::onScenaricMessage( const int32_t senderIndex,
+                                        const uint16_t crc,
+                                        edStore &message ) {
     // FUN_007922f0
-    (void)senderPlayerIndex;
-    (void)crc;
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+    P2PPlayer *pSender = gpCP2PGameService->getPlayer( senderIndex );
+    OTDU_LOG_DEBUG(
+        "INSTANTCHALLENGE : %s received 0x%04X FROM %s (cur MS: %d)\n",
+        GetLocalPlayerLogName(), crc,
+        pSender != nullptr ? pSender->getName() : "", int32_t( State ) );
+
+    if ( crc == edNetRPC::IChallengeYou() ) {
+        const int32_t stake = message.readInteger();
+        if ( State == ICState_None ) {
+            Stake = stake;
+            const uint32_t localIndex =
+                uint32_t( gpCP2PGameService->getLocalPlayerIndex() );
+            int32_t senderSlot = -1;
+            for ( int32_t i = 0; i < kNumICEChallengers; i++ ) {
+                ICEChallenger &challenger = pICEPlayers[i];
+                challenger.ID = message.readUInteger();
+                challenger.bAcceptedICE = message.readByte() != 0;
+                challenger.bRefusedICE = message.readByte() != 0;
+                if ( challenger.ID == localIndex ) {
+                    challenger.ID = uint32_t( senderIndex );
+                    challenger.bAcceptedICE = true;
+                    challenger.bRefusedICE = false;
+                    senderSlot = i;
+                }
+            }
+            if ( senderSlot != -1 ) {
+                std::swap( pICEPlayers[0], pICEPlayers[senderSlot] );
+            }
+
+            const bool bCanAfford =
+                gpPlayerData->getLoadedSave()->getDriver()->getMoney() >=
+                uint32_t( Stake );
+            if ( gpPlayerData->getOnlineOp( 1 ) && bCanAfford ) {
+                OTDU_LOG_DEBUG( "INSTANTCHALLENGE : %s: new State: %s\n",
+                                GetLocalPlayerLogName(),
+                                StateToString( ICState_ChallengeBoxShown ) );
+                TimeoutBox = 0.0f;
+                bFlashCalled = false;
+                showChallengeBox();
+                State = ICState_ChallengeBoxShown;
+                return false;
+            }
+
+            if ( bOverWLAN ) {
+                gpScenaric->sendToICEChallengers( edNetRPC::ChallengeRefused(),
+                                                  -1 );
+            }
+            TimeoutBlacklist = kBlacklistTimeout;
+            setState( ICState_None );
+            return false;
+        }
+
+        if ( State == ICState_ChallengeBoxShown ) {
+            ICEChallenger *pChallenger =
+                gpScenaric->findICEChallenger( uint32_t( senderIndex ) );
+            if ( pChallenger != nullptr ) {
+                if ( gpActiveGameMode->isMessageBoxVisible() ) {
+                    pChallenger->bRefusedICE = true;
+                    pChallenger->bAcceptedICE = false;
+                    gpScenaric->sendToICEChallenger(
+                        senderIndex, edNetRPC::ChallengeRefused(), -1 );
+                    refreshChallengerFrames();
+                    return false;
+                }
+
+                // Crossing challenges: the lower player index sets the stake
+                if ( stake != -1 &&
+                     senderIndex < gpCP2PGameService->getLocalPlayerIndex() ) {
+                    Stake = stake;
+                }
+                pChallenger->bAcceptedICE = true;
+                pChallenger->bRefusedICE = false;
+                refreshChallengerFrames();
+                return false;
+            }
+
+            if ( bOverWLAN ) {
+                gpScenaric->sendToICEChallenger(
+                    senderIndex, edNetRPC::ChallengeRefused(), -1 );
+            }
+        }
+        return false;
+    }
+
+    if ( crc == edNetRPC::ChallengeRefused() &&
+         State == ICState_ChallengeBoxShown ) {
+        ICEChallenger *pChallenger =
+            gpScenaric->findICEChallenger( uint32_t( senderIndex ) );
+        if ( pChallenger != nullptr ) {
+            pChallenger->bRefusedICE = true;
+            pChallenger->bAcceptedICE = false;
+            refreshChallengerFrames();
+        }
+    }
+    return false;
 }
 
 void MngFRMeetingIC::refreshChallengerFrames() {
@@ -431,8 +623,8 @@ void MngFRMeetingIC::refreshChallengerFrames() {
 }
 
 void GetICEPlayerNickname( const ICEChallenger &player,
-                                  char *pOutName,
-                                  const size_t nameLength ) {
+                           char *pOutName,
+                           const size_t nameLength ) {
     // FUN_008039f0
     pOutName[0] = '\0';
     if ( player.bBot ) {
@@ -444,12 +636,15 @@ void GetICEPlayerNickname( const ICEChallenger &player,
         return;
     }
     if ( player.ID == kLocalICEPlayer ) {
-        strncpy( pOutName, gpScenaric->getLocalPlayer().getDriver()->Nickname,
-                 nameLength );
+        strncpy( pOutName, gpOnline->getUsername(), nameLength );
         pOutName[nameLength - 1] = '\0';
         return;
     }
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (P2P player nickname)
+    P2PPlayer *pPlayer = gpCP2PGameService->getPlayer( int32_t( player.ID ) );
+    if ( pPlayer != nullptr ) {
+        strncpy( pOutName, pPlayer->getName(), nameLength );
+        pOutName[nameLength - 1] = '\0';
+    }
 }
 
 bool IsICEPlayerValid( const ICEChallenger &player ) {
@@ -460,10 +655,16 @@ bool IsICEPlayerValid( const ICEChallenger &player ) {
     if ( player.ID == kLocalICEPlayer ) {
         return true;
     }
-    if ( player.ID < 0x10 ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (P2P player slot check)
+    return player.ID < uint32_t( CP2PGameService::kMaxPlayers );
+}
+
+CarState *GetICEPlayerCarState( const ICEChallenger &player ) {
+    // FUN_00803940 (non-bot branch)
+    if ( player.ID == kLocalICEPlayer ) {
+        return gpScenaric->getLocalPlayer().getCarState();
     }
-    return false;
+    P2PPlayer *pPlayer = gpCP2PGameService->getPlayer( int32_t( player.ID ) );
+    return ( pPlayer != nullptr ) ? pPlayer->getCarState() : nullptr;
 }
 
 void FillICEPlayerInfo( const ICEChallenger &player,
@@ -479,8 +680,12 @@ void FillICEPlayerInfo( const ICEChallenger &player,
     int32_t rank = 0;
     if ( player.bBot ) {
         rank = GetBotTier( int32_t( player.ID ) );
-    } else {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (P2P player rank)
+    } else if ( int32_t( player.ID ) ==
+                gpCP2PGameService->getLocalPlayerIndex() ) {
+        rank = int32_t( gpCP2PGameService->getLocalICERank() );
+    } else if ( P2PPlayer *pPlayer =
+                    gpCP2PGameService->getPlayer( int32_t( player.ID ) ) ) {
+        rank = int32_t( pPlayer->getICERank() );
     }
 
     const char *pCarName = "";
@@ -509,8 +714,12 @@ void FillICEPlayerInfo( const ICEChallenger &player,
             pGroupName = pEntry->CarGroup.pAsString;
             upgradeLevel = gpDatabase->getPackLevel( pEntry, packHashcode );
         }
-    } else {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (P2P player car)
+    } else if ( P2PPlayer *pPlayer =
+                    gpCP2PGameService->getPlayer( int32_t( player.ID ) ) ) {
+        const CP2PCar &car = pPlayer->getCar();
+        pCarName = car.getCarName();
+        pGroupName = car.getCarGroup();
+        upgradeLevel = car.getPackLevel() != -1 ? car.getPackLevel() : 0;
     }
 
     snprintf( variable, sizeof( variable ), "/:Player%dCar", lobbyIndex );
@@ -563,8 +772,35 @@ void MngFRMeetingIC::showChallengeBox() {
 
 void MngFRMeetingIC::fillChallengersFromLobby( P2PPlayer *pOpponent ) {
     // FUN_00791850
-    (void)pOpponent;
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+    const int32_t targetIndex = pOpponent->getSlotIndex();
+    ICEChallenger *pChallenger = pICEPlayers;
+    pChallenger->ID = uint32_t( targetIndex );
+    pChallenger->bBot = false;
+    pChallenger->bRefusedICE = false;
+    pChallenger->bAcceptedICE = false;
+    int32_t numOpponents = 1;
+
+    const int32_t localIndex = gpCP2PGameService->getLocalPlayerIndex();
+    P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
+    for ( int32_t i = 0; i < gpCP2PGameService->getMaxPlayers(); i++ ) {
+        if ( i == targetIndex || i == localIndex ) {
+            continue;
+        }
+        if ( !pOpponent->isLockedWith( i ) &&
+             ( pLocal == nullptr || !pLocal->isLockedWith( i ) ) ) {
+            continue;
+        }
+        // OTDU_ADDITION: retail sessions never held more than 8 players
+        // (the free ride descriptor advertised 8), the race grid is 8 wide.
+        if ( numOpponents >= kMaxICEOpponents ) {
+            break;
+        }
+        pChallenger = &pICEPlayers[numOpponents++];
+        pChallenger->ID = uint32_t( i );
+        pChallenger->bBot = false;
+        pChallenger->bRefusedICE = false;
+        pChallenger->bAcceptedICE = false;
+    }
 }
 
 void MngFRMeetingIC::setBotChallenger( const int32_t botID ) {

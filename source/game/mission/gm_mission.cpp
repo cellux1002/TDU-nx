@@ -1,4 +1,5 @@
 #include "shared.h"
+#include "game/mission/game_mech_instant_challenge.h"
 #include "gm_mission.h"
 
 #include "ai/ai_game_session.h"
@@ -76,6 +77,9 @@ static constexpr int32_t kRaceMessageBackToLobby = 10;
 static constexpr int32_t kBackToLobbyDelayMs = 10000;
 static constexpr FlashMessage kMsgRequestRestart = FlashMessage( "rqre" );
 static constexpr FlashMessage kMsgResults = FlashMessage( "resu" );
+static constexpr FlashMessage kMsgICRematch = FlashMessage( "revg" );
+static constexpr FlashMessage kMsgICRefuseRematch = FlashMessage( "caic" );
+static constexpr FlashMessage kMsgICBotRematch = FlashMessage( "btic" );
 static constexpr FlashMessage kMsgEndRace = FlashMessage( "endr" );
 static constexpr FlashMessage kMsgUnknownRfhd = FlashMessage( "rfhd" );
 static constexpr FlashMessage kMsgUnknownRewa = FlashMessage( "rewa" );
@@ -278,12 +282,12 @@ void GMMission::initialize() {
     mngActor.preparePlayerSpawnStreaming( kMissionSpawnMode );
 
     const int32_t sessionMode = gpCP2PGameService->getSessionMode();
-    if ( gpScenaric->isInstantChallenge() ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (IC vs human: DAT_01214750 &&
-                                 // !DAT_01214860 creates the online session)
-    }
+    const bool bInstantChallengeVsHuman =
+        gpScenaric->isInstantChallenge() &&
+        !gpScenaric->getICEChallengers()[0].bBot;
     if ( sessionMode == CP2PGameService::SM_FromCurrentList ||
          sessionMode == CP2PGameService::SM_FromCurrentListKeepCarstate ||
+         bInstantChallengeVsHuman ||
          ( gameMechID == kMultiSpotType && !gpScenaric->isTrainingLevel() ) ) {
         pGameSession = new GameSessionOnline();
         bOnlineSession = true;
@@ -594,6 +598,15 @@ void GMMission::destroy() {
     gpScenaric->setFromGameInvite( false );
 }
 
+GameMechInstantChallenge *GMMission::getInstantChallenge() const {
+    // GM +0x1031f0 -> mech +0x750
+    if ( pGameMech == nullptr ) {
+        return nullptr;
+    }
+    return static_cast<GameMechInstantChallenge *>(
+        pGameMech->getComponent( GameMechanism::CS_InstantChallenge ) );
+}
+
 bool GMMission::onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
     // FUN_0073f350
     if ( ( pGameMech == nullptr ||
@@ -720,8 +733,30 @@ bool GMMission::onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
         }
         return false;
     }
-    if ( *pMessage == kMsgResults ) {
-        gpFlash->getMouse()->field12_0x30 = false;
+    if ( *pMessage == kMsgICBotRematch || *pMessage == kMsgICRefuseRematch ) {
+        GameMechInstantChallenge *pInstantChallenge = getInstantChallenge();
+        if ( pInstantChallenge == nullptr ) {
+            return false;
+        }
+        if ( *pMessage == kMsgICBotRematch ) {
+            OTDU_LOG_DEBUG( "BTIC\n" );
+            pInstantChallenge->goBackToInstantChallenge();
+        } else {
+            OTDU_LOG_DEBUG( "CAIC\n" );
+            pInstantChallenge->refuseRematch();
+        }
+        return false;
+    }
+    if ( *pMessage == kMsgResults || *pMessage == kMsgICRematch ) {
+        if ( *pMessage == kMsgICRematch ) {
+            OTDU_LOG_DEBUG( "REVG\n" );
+            if ( GameMechInstantChallenge *pInstantChallenge =
+                     getInstantChallenge() ) {
+                pInstantChallenge->voteRematch();
+            }
+        } else {
+            gpFlash->getMouse()->field12_0x30 = false;
+        }
         FlashPlayer *pHudPlayer =
             ( gpMngHud != nullptr ) ? gpMngHud->getHudPlayer() : nullptr;
         if ( pHudPlayer == nullptr ) {
@@ -771,8 +806,7 @@ bool GMMission::onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
         return false;
     }
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE ("frre", "sppr", "spne",
-                             // instant challenge "btic"/"caic"/"revg") and
+    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE ("frre", "sppr", "spne") and
                              // race data ("lead", "your")
     return GameModeWorld::onMessage( pMessage, pPlayer );
 }

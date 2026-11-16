@@ -10,6 +10,7 @@
 #include "render/mng_cam_gps.h"
 
 #include "mng_gme.h"
+#include "online/p2p_game_service.h"
 
 class CameraGPS;
 class EntityCheckPoint;
@@ -21,7 +22,29 @@ class FlashPlayer;
 bool GetScreenCoords( Eigen::Vector4f &outRelative,
                       const Eigen::Vector4f &position );
 
+class GMInstantChallenge;
+
+class GMInstantChallengeSessionListener : public IP2PSessionListener {
+public:
+    explicit GMInstantChallengeSessionListener( GMInstantChallenge *pOwner )
+        : pOwner( pOwner ) {}
+
+    void onPlayerJoined( const int32_t ) override {}
+    void onPlayerRemoving( const int32_t playerIndex ) override;
+    void onPlayerRemoved( const int32_t ) override {}
+    bool onGameModeAction( const int32_t senderIndex,
+                           edStore &message,
+                           edStore &reply ) override;
+    void onSessionLost( const uint32_t gameID, const int32_t reason ) override;
+    void onPlayerState( const int32_t ) override {}
+    void onBecameGameMaster() override {}
+
+private:
+    GMInstantChallenge *pOwner;
+};
+
 class GMInstantChallenge : public GameModeWorld {
+    friend class GMInstantChallengeSessionListener;
     friend class GameMechanism;
     friend class CameraGME;
 
@@ -160,9 +183,19 @@ public:
     void drawInterface();
 
 private:
-    void leaveICESession();
+    void leaveICESession( const uint16_t crc );
     void launchInstantChallenge();
-    void FUN_00788c80( const float deltaTime );
+    void tickInstantChallengeSync( const float deltaTime );
+    void sendNetworkPosition( const uint8_t type,
+                              const Eigen::Vector4f &position );
+    void sendNetworkCursor();
+    void onNetworkPosition( const uint8_t type,
+                            const Eigen::Vector4f &position );
+    void onLetsGo();
+    void removeICEChallenger( const uint32_t playerIndex );
+#ifdef OTDU_DEVBUILD
+    void tickDebugRoute( const float deltaTime );
+#endif
     void initInstantChallengeRoute();
     bool deleteSelectedChallenge();
     bool onSave();
@@ -239,7 +272,9 @@ private:
     ICRoute *pICRoute;                          // +0x115214
     bool bICRouteReady;                         // +0x115218
     bool bOpponentIsBot;                        // +0x115219
-    int32_t field_0x11521c;                     // +0x11521c
+    float cursorSyncTimer;                      // +0x11521c
     float icSyncTimer;                          // +0x115220
     int32_t field_0x115224;                     // +0x115224
+
+    GMInstantChallengeSessionListener sessionListener; // +0x103230
 };

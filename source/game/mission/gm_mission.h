@@ -18,6 +18,7 @@ class AudioClient;
 class edAudioStreamEntry;
 
 class GMMission;
+class GameMechInstantChallenge;
 class GameParameterChoice;
 class GameParameterVehicleRestriction;
 class ScenaricBank;
@@ -129,6 +130,7 @@ public:
 
     bool onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) override;
     bool restart() override;
+    GameMechInstantChallenge *getInstantChallenge() const;
 
     void onPauseMenuRequested( bool bOpened ) override;
     void onMenuPauseExit( bool bRestoreState ) override;

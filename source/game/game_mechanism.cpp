@@ -1030,11 +1030,13 @@ void GameMechanism::placeParticipantsOnGrid( const bool bPausePhysics ) {
 
         Matrix4x4f_t gridFrame;
         GMMission *pMission = static_cast<GMMission *>( pOwner );
-        if ( pGameSession->isOnline() ) {
-            if ( gpScenaric->isInstantChallenge() ) {
-                OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (IC reversed grid when
-                                         // P2P +0x30bd8 > 1)
-            }
+        const int32_t icPlayerCount =
+            gpCP2PGameService->getICLaunchPlayerCount();
+        if ( pGameSession->isOnline() && gpScenaric->isInstantChallenge() &&
+             icPlayerCount > 1 ) {
+            gridFrame = pMission->computeGridMatrix(
+                icPlayerCount - gridIndex - 1, icPlayerCount );
+        } else if ( pGameSession->isOnline() ) {
             gridFrame = pMission->computeGridMatrix( onlineGridIndex, 8 );
         } else {
             gridFrame = pMission->computeGridMatrix(
@@ -1620,12 +1622,8 @@ void GameMechanism::settleInstantChallengeStake( const int32_t cup ) {
     const int32_t stake = gpScenaric->getICDatas().Stake;
     if ( cup == 1 ) {
         const bool bBot = gpScenaric->getICEChallengers()[0].bBot;
-        if ( !bBot ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_00406f50 P2P session
-                                     // active)
-        }
-        if ( bBot ) {
-            int32_t numParticipants = 0;
+        int32_t numParticipants = 0;
+        if ( gpCP2PGameService->isInSession() || bBot ) {
             const GameMechRaceHUD *pRaceHUD =
                 static_cast<const GameMechRaceHUD *>( pComponents[CS_RaceHUD] );
             for ( GameParticipant *pParticipant = pRaceHUD->getRankingHead();
@@ -1634,6 +1632,13 @@ void GameMechanism::settleInstantChallengeStake( const int32_t cup ) {
                       pParticipant->getSessionParams().pRankNextPlayer ) {
                 numParticipants++;
             }
+        }
+        const GameMechInstantChallenge *pInstantChallenge =
+            static_cast<const GameMechInstantChallenge *>(
+                pComponents[CS_InstantChallenge] );
+        const bool bAloneVsHuman =
+            numParticipants == 1 && !bBot && pInstantChallenge->getField0x84();
+        if ( ( gpCP2PGameService->isInSession() || bBot ) && !bAloneVsHuman ) {
 
             SavedExtraChallenges *pExtras = pSave->getExtraChallenges();
             Driver *pDriver = pSave->getDriver();
@@ -2289,9 +2294,14 @@ bool GameMechanism::processWaitingHUD( const eStateProcess process ) {
     case SP_Update:
         updateStartLineCamera();
         if ( setupHUD() ) {
-            if ( gpScenaric->isInstantChallenge() ) {
-                OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (DAT_01214860,
-                                         // "/:m_QuitHost?")
+            if ( gpScenaric->isInstantChallenge() &&
+                 !gpScenaric->getICEChallengers()[0].bBot ) {
+                const char *pQuitHost =
+                    gpDatabase->getStringByHashcode( 0, 0x364c582 );
+                FlashPlayer *pPlayer = GetHudPlayer();
+                if ( pQuitHost != nullptr && pPlayer != nullptr ) {
+                    pPlayer->setVariableValue( "/:m_QuitHost?", pQuitHost );
+                }
             }
             stateChange( MS_InstallingResources );
         }

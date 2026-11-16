@@ -6,6 +6,8 @@
 class FlashPlayer;
 class P2PPlayer;
 struct FlashMessage;
+class edStore;
+class CarState;
 
 enum eInstantChallengeState : int32_t {
     ICState_None = 0,
@@ -23,6 +25,7 @@ void GetICEPlayerNickname( const ICEChallenger &player,
                            char *pOutName,
                            const size_t nameLength );
 bool IsICEPlayerValid( const ICEChallenger &player );
+CarState *GetICEPlayerCarState( const ICEChallenger &player );
 void FillICEPlayerInfo( const ICEChallenger &player,
                         const uint32_t lobbyIndex,
                         FlashPlayer *pPlayer );
@@ -71,8 +74,9 @@ public:
 
     bool onMessage( FlashMessage *pMessage );
     void setState( const eInstantChallengeState newState );
-    void onScenaricMessage( const uint32_t senderPlayerIndex,
-                            const uint32_t crc );
+    bool onScenaricMessage( const int32_t senderIndex,
+                            const uint16_t crc,
+                            edStore &message );
 
 private:
     void refreshChallengerFrames();

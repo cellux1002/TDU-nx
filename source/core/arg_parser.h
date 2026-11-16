@@ -17,7 +17,7 @@ public:
                            const int32_t cmdLineArgCount );
 
 private:
-    static constexpr uint32_t kMaxNumParsers = 64;
+    static constexpr uint32_t kMaxNumParsers = 96;
 
     struct ArgParserEntry {
         ParserCallback_t pParser;

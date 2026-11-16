@@ -8,6 +8,7 @@
 #include "game/vehicle/car_state.h"
 #include "online/net/ed_net_rpc.h"
 
+static constexpr int32_t kRaceMessageVote = 1;
 static constexpr int32_t kRaceMessageSplit = 2;
 static constexpr int32_t kRaceMessageFinishedNoReason = 9;
 static constexpr int32_t kRaceMessageBackToLobby = 10;
@@ -42,6 +43,7 @@ static bool WriteRaceMessage( edStore &store, const AiRaceMessage &message ) {
         store.writeInteger( split.Lap );
         return true;
     }
+    case kRaceMessageVote:
     case kRaceMessageBackToLobby:
         store.writeInteger( message.ID );
         return true;
@@ -52,7 +54,7 @@ static bool WriteRaceMessage( edStore &store, const AiRaceMessage &message ) {
             message.Type == kRaceMessageFinished );
         return true;
     default:
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (race message types 0-1, 3-8, 10
+        OTDU_UNIMPLEMENTED; // TODO: ONLINE (race message types 0, 3-8
                             // need their port structs first)
         return false;
     }
@@ -327,11 +329,12 @@ bool GameSessionOnline::onGameModeAction( const int32_t senderIndex,
         pMech->onRaceMessage( senderIndex, split );
         return true;
     }
+    case kRaceMessageVote:
     case kRaceMessageBackToLobby: {
-        AiRaceMessage backToLobby;
-        backToLobby.Type = type;
-        backToLobby.ID = int32_t( message.readUInteger() );
-        pMech->onRaceMessage( senderIndex, backToLobby );
+        AiRaceMessage idMessage;
+        idMessage.Type = type;
+        idMessage.ID = int32_t( message.readUInteger() );
+        pMech->onRaceMessage( senderIndex, idMessage );
         return true;
     }
     case kRaceMessageFinishedNoReason:
@@ -343,7 +346,7 @@ bool GameSessionOnline::onGameModeAction( const int32_t senderIndex,
         return true;
     }
     default:
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (race message types 0-1, 3-8, 10
+        OTDU_UNIMPLEMENTED; // TODO: ONLINE (race message types 0, 3-8
                             // need their port structs first)
         return true;
     }

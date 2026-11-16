@@ -46,6 +46,8 @@
 #include "render/render_scene.h"
 #include "render/serialized_skinned_model.h"
 #include "tdu_instance.h"
+#include "online/net/ed_net_rpc.h"
+#include "online/p2p_game_service.h"
 
 GSScenaric *gpScenaric = nullptr;
 GSScenaric gScenaric = {}; // DAT_011f30c0
@@ -1568,4 +1570,67 @@ ClipInstance *GSScenaric::resolveClip( ScenaricBank *pBank, void *pRefAnm ) {
         pResult = findClip( key );
     }
     return pResult;
+}
+
+static constexpr uint32_t kICEActionIntervalMs = 250u;
+static constexpr uint32_t kICEActionRetries = 20u;
+
+ICEChallenger *GSScenaric::findICEChallenger( const uint32_t playerIndex ) {
+    // FUN_00802dd0
+    for ( ICEChallenger &challenger : iceChallengers ) {
+        if ( challenger.ID == playerIndex ) {
+            return &challenger;
+        }
+    }
+    return nullptr;
+}
+
+int32_t GSScenaric::pickICRouteOwner() {
+    // FUN_008032b0
+    int32_t pIndices[kNumICEChallengers + 1];
+    pIndices[0] = gpCP2PGameService->getLocalPlayerIndex();
+    int32_t numIndices = 1;
+    for ( const ICEChallenger &challenger : iceChallengers ) {
+        if ( challenger.ID != ICEChallenger::kNoChallenger ) {
+            pIndices[numIndices++] = int32_t( challenger.ID );
+        }
+    }
+    std::sort( pIndices, pIndices + numIndices );
+    return pIndices[icDatas.NumRounds % numIndices];
+}
+
+static const char *GetLocalP2PNickname() {
+    const int32_t localIndex = gpCP2PGameService->getLocalPlayerIndex();
+    P2PPlayer *pLocal = gpCP2PGameService->getPlayer( localIndex );
+    return ( pLocal != nullptr ) ? pLocal->getName() : "not connected";
+}
+
+void GSScenaric::sendToICEChallenger( const int32_t playerIndex,
+                                      const uint16_t crc,
+                                      const int32_t stake ) {
+    // FUN_00804c10
+    uint8_t buffer[0x10 + kNumICEChallengers * 6];
+    edStore message;
+    message.bindExternalBuffer( buffer, sizeof( buffer ) );
+    message.updateCRC( crc );
+    message.writeInteger( stake );
+    for ( const ICEChallenger &challenger : iceChallengers ) {
+        message.writeInteger( int32_t( challenger.ID ) );
+        message.writeByte( challenger.bAcceptedICE ? 1 : 0 );
+        message.writeByte( challenger.bRefusedICE ? 1 : 0 );
+    }
+    gpCP2PGameService->sendActionToPlayer(
+        playerIndex, message, kICEActionIntervalMs, kICEActionRetries );
+}
+
+void GSScenaric::sendToICEChallengers( const uint16_t crc,
+                                       const int32_t stake ) {
+    // FUN_00804cc0
+    OTDU_LOG_DEBUG( "INSTANTCHALLENGE : %s send 0x%04X TO Challengers List\n",
+                    GetLocalP2PNickname(), crc );
+    for ( const ICEChallenger &challenger : iceChallengers ) {
+        if ( challenger.ID != ICEChallenger::kNoChallenger ) {
+            sendToICEChallenger( int32_t( challenger.ID ), crc, stake );
+        }
+    }
 }

@@ -4,6 +4,18 @@
 #include "online/net/ed_net_ranking.h"
 #include "online/p2p_game_service.h"
 #include "online/gs_online.h"
+#include "core/arg_parser.h"
+
+#ifdef OTDU_DEVBUILD
+// -p2p_ic_rematch 0|1: on the instant challenge results, refuse (caic) or vote
+// for (revg) a rematch once, 3 s in (test harness)
+static int32_t gDebugICRematch = -1;
+static float gDebugICRematchTimer = 0.0f;
+static CmdLineArg CmdLineArgP2PICRematch( "p2p_ic_rematch",
+                                          []( const char *pArg ) {
+                                              gDebugICRematch = atoi( pArg );
+                                          } );
+#endif
 
 #include "ai/ai_game_session.h"
 #include "ai/ai_race.h"
@@ -14,6 +26,12 @@
 #include "game/gm_world.h"
 #include "game/mission/game_mech_race_hud.h"
 #include "game/mng_hud.h"
+#include "game/mng_flash_gm.h"
+#include "game/gm_base.h"
+#include "tdu_instance.h"
+#include "game/scenaric/entity/entity_check_point.h"
+#include "online/net/ed_net_config.h"
+#include "game/game_cheats.h"
 #include "physics/gs_physics.h"
 #include "player_data/achievements_data.h"
 #include "player_data/gs_playerdata.h"
@@ -88,6 +106,9 @@ bool GameMechInstantChallenge::onMechStateProcess(
     case SP_Update:
         updateRanking( deltaTime );
         fillPlayerRows();
+#ifdef OTDU_DEVBUILD
+        tickDebugRematch( deltaTime );
+#endif
         if ( gpFlash->getMouse()->field12_0x30 ) {
             gpFlash->getMouse()->field12_0x30 = false;
         }
@@ -120,11 +141,16 @@ void GameMechInstantChallenge::rankPlayers() {
             if ( pParticipant == pHead ) {
                 bLocalWon = false;
             }
-            // NOTE: retail matches the participant id against each
-            // challenger (FUN_00803940); offline only bots race.
+            CarState *pCar = pParticipant->getCarState();
             for ( int32_t i = 0; i < kMaxNumPlayers; i++ ) {
-                if ( !bChallengerUsed[i] &&
-                     IsICEPlayerValid( pChallengers[i] ) ) {
+                if ( bChallengerUsed[i] ||
+                     !IsICEPlayerValid( pChallengers[i] ) ) {
+                    continue;
+                }
+                // Bots resolve through the active mechanism in retail
+                // (FUN_00803940): take the first unused one.
+                if ( pChallengers[i].bBot ||
+                     GetICEPlayerCarState( pChallengers[i] ) == pCar ) {
                     bChallengerUsed[i] = true;
                     pSlot = &pChallengers[i];
                     break;
@@ -364,3 +390,155 @@ void GameMechInstantChallenge::updateRanking( const float deltaTime ) {
     pSave->getExtraChallenges()->addCounter(
         CounterIndex( bLocalWon ? 0xf1a8 : 0xf1ac ), 1 );
 }
+
+static constexpr int32_t kRaceMessageVote = 1;
+static constexpr int32_t kVoteRematchYes = 4;
+static constexpr int32_t kVoteRematchNo = 5;
+static constexpr int32_t kCheckpointFinish = 2;
+
+static void SetICEChallengerVote( const uint32_t playerIndex,
+                                  const bool bAccepted ) {
+    // FUN_00728f90 / FUN_00728fc0
+    ICEChallenger *pChallenger = gpScenaric->findICEChallenger( playerIndex );
+    if ( pChallenger == nullptr ) {
+        return;
+    }
+    if ( bAccepted ) {
+        pChallenger->bAcceptedICE = true;
+    } else {
+        pChallenger->bRefusedICE = true;
+    }
+}
+
+bool GameMechInstantChallenge::onSessionRaceMessage(
+    const int32_t playerSlot, const RaceSessionMessage *pMessage ) {
+    // FUN_007296f0
+    if ( pMessage->Type != kRaceMessageVote ) {
+        return false;
+    }
+    if ( pMessage->ID == kVoteRematchYes ) {
+        SetICEChallengerVote( uint32_t( playerSlot ), true );
+    } else if ( pMessage->ID == kVoteRematchNo ) {
+        SetICEChallengerVote( uint32_t( playerSlot ), false );
+    }
+    checkRematchVotes();
+    return true;
+}
+
+void GameMechInstantChallenge::voteRematch() {
+    // FUN_007296a0
+    if ( !gpScenaric->isInstantChallenge() ) {
+        return;
+    }
+    bLocalAccepted = true;
+    AiRaceMessage vote;
+    vote.Type = kRaceMessageVote;
+    vote.ID = kVoteRematchYes;
+    pMech->getGameSession()->sendRaceMessage( vote );
+    checkRematchVotes();
+}
+
+void GameMechInstantChallenge::refuseRematch() {
+    // FUN_007292b0
+    if ( !gpScenaric->isInstantChallenge() ) {
+        return;
+    }
+    AiRaceMessage vote;
+    vote.Type = kRaceMessageVote;
+    vote.ID = kVoteRematchNo;
+    pMech->getGameSession()->sendRaceMessage( vote );
+}
+
+void GameMechInstantChallenge::checkRematchVotes() {
+    // FUN_007295d0
+    bool bEveryoneAnswered = true;
+    int32_t numAccepted = 0;
+    for ( int32_t i = 0; i < kNumICEChallengers; i++ ) {
+        const ICEChallenger &challenger = pChallengers[i];
+        if ( challenger.ID == ICEChallenger::kNoChallenger ||
+             challenger.bRefusedICE ) {
+            continue;
+        }
+        if ( challenger.bAcceptedICE ) {
+            numAccepted++;
+        } else {
+            bEveryoneAnswered = false;
+        }
+    }
+    if ( !bEveryoneAnswered || !bLocalAccepted ) {
+        return;
+    }
+    if ( numAccepted + 1 > 1 ) {
+        goBackToInstantChallenge();
+        return;
+    }
+    gpCP2PGameService->changeSessionMode( CP2PGameService::SM_None );
+    gpActiveGameMode->requestExit();
+    gpTestDriveInstance->setNextGameMode( GM_FreeRide );
+}
+
+void GameMechInstantChallenge::goBackToInstantChallenge() {
+    // FUN_007292f0
+    GameParticipant *pLocal = pMech->getGameSession()->getLocalParticipant();
+    OTDU_LOG_DEBUG( "%s is going back to IC\n",
+                    pLocal != nullptr ? pLocal->getName() : "" );
+    for ( int32_t i = 0; i < kNumICEChallengers; i++ ) {
+        if ( pChallengers[i].bRefusedICE ) {
+            pChallengers[i].ID = ICEChallenger::kNoChallenger;
+        }
+    }
+
+    ICRoute &route = gpScenaric->getICDatas();
+    route.NumRounds++;
+    route.OwnerPlayerIndex = gpScenaric->pickICRouteOwner();
+
+    MngActor &mngActor = pMech->getOwner()->getActorManager();
+    for ( int32_t i = 0; i < mngActor.getActorCount(); i++ ) {
+        Entity *pActor = mngActor.getActor( i );
+        if ( pActor == nullptr || pActor->getType() != eEntityType::ET_CHPT ) {
+            continue;
+        }
+        const EntityCheckPoint *pCheckpoint =
+            static_cast<const EntityCheckPoint *>( pActor );
+        if ( pCheckpoint->getLEDData()->Type == kCheckpointFinish ) {
+            route.StartPosition =
+                pCheckpoint->getModelMatrix().row( 3 ).transpose();
+        }
+    }
+    if ( gbICESolo ) {
+        route.OwnerPlayerIndex = gpCP2PGameService->getLocalPlayerIndex();
+    }
+
+    gpScenaric->setInstantChallenge( true );
+    gpCP2PGameService->setKeepAliveTolerance(
+        gNetConfig.getInt( "P2P_INITIALTIMEOUT" ) );
+    gpActiveGameMode->requestExit();
+    gpTestDriveInstance->setNextGameMode( GM_InstantChallenge );
+}
+
+#ifdef OTDU_DEVBUILD
+void GameMechInstantChallenge::tickDebugRematch( const float deltaTime ) {
+    if ( gDebugICRematch < 0 || !gpScenaric->isInstantChallenge() ) {
+        return;
+    }
+    gDebugICRematchTimer += deltaTime;
+    if ( gDebugICRematchTimer < 3.0f ) {
+        return;
+    }
+    gDebugICRematchTimer = 0.0f;
+    OTDU_LOG_ALWAYS( "INSTANTCHALLENGE : debug rematch %s\n",
+                     gDebugICRematch != 0 ? "revg" : "caic + gofr" );
+    // As the results buttons do (hud_cha.vmf: revg, or caic then gofr)
+    MngFlashGM &mngFlash = pMech->getOwner()->getFlashManager();
+    if ( gDebugICRematch != 0 ) {
+        FlashMessage vote( "revg" );
+        mngFlash.onMessage( &vote, GetHudPlayer() );
+    } else {
+        FlashMessage refuse( "caic" );
+        mngFlash.onMessage( &refuse, GetHudPlayer() );
+        FlashMessage leave( "gofr" );
+        mngFlash.onMessage( &leave, GetHudPlayer() );
+    }
+    gDebugICRematch = -1;
+}
+#endif

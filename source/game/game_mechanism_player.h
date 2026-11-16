@@ -89,6 +89,13 @@ public:
     void onPlayerJoined( const int32_t playerIndex ) override;
     void onPlayerRemoving( const int32_t playerIndex ) override;
     void onPlayerRemoved( const int32_t playerIndex ) override;
+    bool onGameModeAction( const int32_t senderIndex,
+                           edStore &message,
+                           edStore &reply ) override;
+    void onActionAnswer( const int32_t senderIndex,
+                         const uint16_t requestCRC,
+                         const bool bAcked,
+                         edStore *pReply ) override;
     void onSessionCreateOrJoin( const int32_t kind ) override;
     void onSessionLost( const uint32_t gameID, const int32_t reason ) override;
     void onPlayerState( const int32_t playerIndex ) override;

@@ -62,20 +62,6 @@ static constexpr int32_t kNumIntroAvatarPresets = 8;
 int32_t gIntroStartState = 1;      // DAT_00f94750
 int32_t gIntroCmdAvatarIndex = -1; // DAT_00f94754
 
-static CmdLineArg CmdLineArgIntroState( "introstate", []( const char *pArg ) {
-    const int32_t state = atoi( pArg );
-    if ( state > 0 && state < kNumIntroStates ) {
-        gIntroStartState = state;
-    }
-} );
-
-static CmdLineArg CmdLineArgIntroAvatar( "introavatar", []( const char *pArg ) {
-    const int32_t index = atoi( pArg );
-    if ( index >= 0 && index < kNumIntroAvatarPresets ) {
-        gIntroCmdAvatarIndex = index;
-    }
-} );
-
 static constexpr uint32_t kIntroStateBankMask[kNumIntroStates] = {
     0x1, 0x2, 0x2, 0x2, 0x4, 0x4, 0x4, 0x8 }; // DAT_00f03e84
 

@@ -1,5 +1,10 @@
 #include "shared.h"
 #include "gm_instant_challenge.h"
+#include "online/net/ed_net_rpc.h"
+#include "online/net/ed_net_config.h"
+#include "online/ed_net_gamespy_manager.h"
+#include "online/p2p_game_service.h"
+#include "core/arg_parser.h"
 
 #include "ai/ai_config.h"
 #include "ai/ai_road_map.h"
@@ -84,7 +89,26 @@ static constexpr float kQuitFocusMoveDistance = 10.0f;      // FLOAT_00f4166c
 static Matrix4x4f_t gGMEReturnFrame = Matrix4x4f_t::Zero(); // DAT_01697af0
 static constexpr float kICSyncDelay = 7.0f;                 // DAT_00f41844
 static constexpr float kICStartDeadEndDistance = 80.0f;
-static int32_t gICRouteDirty = 0; // DAT_010e7cf0
+static float gICPresenceTimer = 0.0f;                // DAT_010e7cf0
+static constexpr float kICPresenceCheckDelay = 5.0f; // DAT_00f41750
+static constexpr float kICCursorSyncDelay = 0.04f;   // DAT_00f41980
+
+#ifdef OTDU_DEVBUILD
+// -p2p_ic_route <s>: as the online route owner, place a finish ~2 km down the
+// road that many seconds into the editor, then press OK (test harness)
+static float gDebugICRouteDelay = -1.0f;
+static float gDebugICRouteTimer = 0.0f;
+
+static CmdLineArg CmdLineArgP2PICRoute( "p2p_ic_route", []( const char *pArg ) {
+    gDebugICRouteDelay = float( atof( pArg ) );
+} );
+#endif
+
+// EICOnlinePositionType
+static constexpr uint8_t kICPositionStart = 0;
+static constexpr uint8_t kICPositionCheckpoint = 1;
+static constexpr uint8_t kICPositionCursor = 2;
+static constexpr uint8_t kICPositionMapFocus = 3;
 static constexpr int32_t kCursorClipScale = 75;
 static constexpr int32_t kMaxNumMapIcons = 50;
 static constexpr int32_t kMaxNumMultiStarts = 4;
@@ -301,11 +325,11 @@ GMInstantChallenge::GMInstantChallenge()
       pICRoute( nullptr ),
       bICRouteReady( false ),
       bOpponentIsBot( false ),
-      field_0x11521c( 0 ),
+      cursorSyncTimer( 0.0f ),
       icSyncTimer( 0.0f ),
-      field_0x115224( 1 ) {
+      field_0x115224( 1 ),
+      sessionListener( this ) {
     // FUN_0078ec00
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE
     parameterList.setOwner( this );
     challengeList.setOwner( this );
 
@@ -394,8 +418,7 @@ void GMInstantChallenge::reset() {
         if ( pICRoute != nullptr ) {
             startPosition = pICRoute->StartPosition;
         }
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (CP2PGameService vtbl +0x10,
-                            // GM +0x103230 observer)
+        gpCP2PGameService->setSessionListener( &sessionListener );
     }
 
     if ( startPosition.x() == 0.0f && startPosition.y() == 0.0f &&
@@ -454,7 +477,10 @@ void GMInstantChallenge::tick( float deltaTime, float totalTime ) {
 
     if ( gpScenaric->isInstantChallenge() && totalTime > 0.0f &&
          !gpScenaric->getICEChallengers()[0].bBot ) {
-        FUN_00788c80( deltaTime );
+        tickInstantChallengeSync( deltaTime );
+#ifdef OTDU_DEVBUILD
+        tickDebugRoute( deltaTime );
+#endif
     }
 
     clearEditorKeys();
@@ -522,7 +548,9 @@ void GMInstantChallenge::pause() {
     mngFlash.removeWidget( &parameterList );
 
     if ( gpScenaric->isInstantChallenge() ) {
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (CP2PGameService vtbl +0x10)
+        if ( gpCP2PGameService->getSessionListener() == &sessionListener ) {
+            gpCP2PGameService->setSessionListener( nullptr );
+        }
         gpScenaric->setInstantChallenge( false );
         gpPCOptions->setMainMenuAllowed( true );
     }
@@ -900,13 +928,13 @@ bool GMInstantChallenge::onMessage( FlashMessage *pMessage,
     }
     if ( message == kMsgICOk ) {
         if ( gpScenaric->isInstantChallenge() ) {
-            leaveICESession();
+            leaveICESession( edNetRPC::LetsGoIC() );
         }
         return true;
     }
     if ( message == kMsgGoFreeRide ) {
         if ( gpScenaric->isInstantChallenge() ) {
-            leaveICESession();
+            leaveICESession( edNetRPC::CancelIC() );
         }
         quitEditor( GM_FreeRide, gGMEReturnFrame );
         return true;
@@ -1118,12 +1146,9 @@ GameParameter *GMInstantChallenge::findParameter( const int32_t index ) {
 
 bool GMInstantChallenge::isLocalPlayerRouteOwner() const {
     // FUN_0078bcd0
-    if ( pICRoute != nullptr && !bOpponentIsBot ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (CP2PGameService vtbl +0x3c
-                                 // local player index vs OwnerPlayerIndex)
-        return true;
-    }
-    return true;
+    return pICRoute == nullptr || bOpponentIsBot ||
+           pICRoute->OwnerPlayerIndex ==
+               gpCP2PGameService->getLocalPlayerIndex();
 }
 
 void GMInstantChallenge::clearEditorKeys() {
@@ -2273,7 +2298,9 @@ void GMInstantChallenge::onInstantChallengeSetPoint() {
          ( hoverFlags & kHoverNearCheckpoint ) == 0 ) {
         pPlaced = placeCheckpoint( pCheckpointTemplate, nullptr );
         if ( isLocalPlayerRouteOwner() && !bOpponentIsBot ) {
-            OTDU_UNIMPLEMENTED; // TODO: ONLINE (FUN_00788750 send the point)
+            sendNetworkPosition(
+                kICPositionCheckpoint,
+                pPlaced->getModelMatrix().row( 3 ).transpose() );
         }
     }
 
@@ -2334,7 +2361,7 @@ void GMInstantChallenge::onEraseChallenge() {
 void GMInstantChallenge::onCancelToStart() {
     // FUN_0078dba0
     if ( isLocalPlayerRouteOwner() && !bOpponentIsBot && pICRoute != nullptr ) {
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (FUN_00788750 send a reset point)
+        sendNetworkPosition( kICPositionCheckpoint, Eigen::Vector4f::Zero() );
     }
     if ( !pGPSCamera->zoomIn() ) {
         bZoomPending = true;
@@ -2668,14 +2695,14 @@ void GMInstantChallenge::placeStartArrow( const EntityCheckPoint *pStart ) {
 
 void GMInstantChallenge::initInstantChallengeRoute() {
     // FUN_00789240
-    gICRouteDirty = 0;
+    gICPresenceTimer = 0.0f;
     pICRoute = &gpScenaric->getICDatas();
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_008032b0 local player index)
-    pICRoute->OwnerPlayerIndex = 0;
+    pICRoute->OwnerPlayerIndex = gpScenaric->pickICRouteOwner();
     icSyncTimer = kICSyncDelay;
     if ( !bOpponentIsBot ) {
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (keep alive tolerance, CP2P
-                            // observer registration)
+        gpCP2PGameService->setKeepAliveTolerance(
+            gNetConfig.getInt( "P2P_TIMEOUT" ) );
+        gpCP2PGameService->setSessionListener( &sessionListener );
     }
     if ( !isLocalPlayerRouteOwner() ) {
         return;
@@ -2686,7 +2713,7 @@ void GMInstantChallenge::initInstantChallengeRoute() {
     SnapAwayFromDeadEnd( cursorLocation, kICStartDeadEndDistance );
     pICRoute->StartPosition = cursorLocation.Frame.row( 3 ).transpose();
     if ( !bOpponentIsBot ) {
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (FUN_00788750 send the start)
+        sendNetworkPosition( kICPositionStart, pICRoute->StartPosition );
     }
     placeCheckpoint(
         FindCheckpointTemplate( &checkpointBank, kCheckpointStart, false ),
@@ -2860,21 +2887,34 @@ void GMInstantChallenge::updateSave() {
     setFireFrame( pEditorPlayer );
 }
 
-void GMInstantChallenge::leaveICESession() {
+void GMInstantChallenge::leaveICESession( const uint16_t crc ) {
     // FUN_00788590
     for ( int32_t i = 0; i < kNumICEChallengers; i++ ) {
-        if ( gpScenaric->getICEChallengers()[i].ID !=
-             ICEChallenger::kNoChallenger ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (CP2PGameService vtbl
-                                     // +0x18 per challenger)
+        const uint32_t id = gpScenaric->getICEChallengers()[i].ID;
+        if ( id != ICEChallenger::kNoChallenger ) {
+            gpCP2PGameService->sendSimpleActionToPlayer( int32_t( id ), crc );
         }
     }
 }
+
 void GMInstantChallenge::launchInstantChallenge() {
     // FUN_00788840
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (LAUNCHICRACE log per P2P
-                             // player, session player count, keep alive
-                             // tolerance)
+    for ( int32_t i = 0; i < gpCP2PGameService->getMaxPlayers(); i++ ) {
+        P2PPlayer *pPlayer = gpCP2PGameService->getPlayer( i );
+        if ( pPlayer != nullptr && pPlayer->isActive() ) {
+            OTDU_LOG_DEBUG( "at %.3f INSTANTCHALLENGE:LAUNCHICRACE: (%d,%d)\n",
+                            CP2PGameService::GetTimeMs() / 1000.0, i,
+                            pPlayer->getSlotIndex() );
+        }
+    }
+#ifdef OTDU_DEVBUILD
+    OTDU_LOG_ALWAYS( "INSTANTCHALLENGE : launching the race (%d players)\n",
+                     gpCP2PGameService->getSessionPlayerCount() );
+#endif
+    gpCP2PGameService->setICLaunchPlayerCount(
+        gpCP2PGameService->getSessionPlayerCount() );
+    gpCP2PGameService->setKeepAliveTolerance(
+        gNetConfig.getInt( "P2P_INITIALTIMEOUT" ) );
 
     IPlayerData *pSave = gpPlayerData->getLoadedSave();
     Driver *pDriver = pSave->getDriver();
@@ -2888,11 +2928,285 @@ void GMInstantChallenge::launchInstantChallenge() {
     gpTestDriveInstance->setNextGameMode( GM_Mission );
     requestExit();
 }
-void GMInstantChallenge::FUN_00788c80( const float ) {
+
+void GMInstantChallenge::tickInstantChallengeSync( const float deltaTime ) {
     // FUN_00788c80
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (instant challenge P2P route sync,
-                             // human opponents only)
+    const bool bRouteOwner = isLocalPlayerRouteOwner();
+    if ( gpMapView != nullptr ) {
+        gpMapView->bEnabled = bRouteOwner;
+    }
+
+    if ( icSyncTimer < 0.0f ) {
+        return;
+    }
+
+    if ( pEditorPlayer != nullptr ) {
+        gICPresenceTimer += deltaTime;
+        if ( kICPresenceCheckDelay < gICPresenceTimer ) {
+            for ( int32_t i = 0; i < kNumICEChallengers; i++ ) {
+                const uint32_t id = gpScenaric->getICEChallengers()[i].ID;
+                if ( id == ICEChallenger::kNoChallenger ) {
+                    continue;
+                }
+                P2PPlayer *pPlayer =
+                    gpCP2PGameService->getPlayer( int32_t( id ) );
+                if ( pPlayer == nullptr || !pPlayer->isActive() ) {
+                    removeICEChallenger( id );
+                }
+            }
+        }
+    }
+
+    if ( bRouteOwner && !bOpponentIsBot ) {
+        if ( kICCursorSyncDelay <= cursorSyncTimer ) {
+            cursorSyncTimer = 0.0f;
+            sendNetworkCursor();
+            return;
+        }
+        cursorSyncTimer += deltaTime;
+    }
 }
+
+void GMInstantChallenge::sendNetworkPosition(
+    const uint8_t type, const Eigen::Vector4f &position ) {
+    // FUN_00788750
+    for ( int32_t i = 0; i < kNumICEChallengers; i++ ) {
+        const uint32_t id = gpScenaric->getICEChallengers()[i].ID;
+        if ( id == ICEChallenger::kNoChallenger ) {
+            continue;
+        }
+        uint8_t buffer[0x20];
+        edStore message;
+        message.bindExternalBuffer( buffer, sizeof( buffer ) );
+        message.updateCRC( edNetRPC::StartPosition() );
+        message.writeByte( type );
+        message.writeFloat( position.x() );
+        message.writeFloat( position.y() );
+        message.writeFloat( position.z() );
+        gpCP2PGameService->sendActionToPlayer( int32_t( id ), message );
+    }
+}
+
+void GMInstantChallenge::sendNetworkCursor() {
+    // FUN_007885e0
+    const Eigen::Vector4f &cursor = mngCursor.getScreenPosition();
+    const Eigen::Vector4f &focus = pGPSCamera->getFocus();
+    uint8_t buffer[0x40];
+    edStore message;
+    message.bindExternalBuffer( buffer, sizeof( buffer ) );
+    message.updateCRC( edNetRPC::StartPositionNR2() );
+    message.writeFloat( cursor.x() );
+    message.writeFloat( cursor.y() );
+    message.writeFloat( cursor.z() );
+    message.writeFloat( focus.x() );
+    message.writeFloat( focus.y() );
+    message.writeFloat( focus.z() );
+    message.writeFloat( pGPSCamera->getPitchOffset() );
+    message.writeFloat( pGPSCamera->getYawOffset() );
+    message.writeFloat( 1.0f );
+    message.writeByte( uint8_t( pGPSCamera->getZoom() ) );
+    for ( int32_t i = 0; i < kNumICEChallengers; i++ ) {
+        const uint32_t id = gpScenaric->getICEChallengers()[i].ID;
+        if ( id != ICEChallenger::kNoChallenger ) {
+            gpCP2PGameService->sendUnreliableToPlayer( int32_t( id ), message );
+        }
+    }
+}
+
+void GMInstantChallenge::onNetworkPosition( const uint8_t type,
+                                            const Eigen::Vector4f &position ) {
+    // FUN_00788ee0
+    switch ( type ) {
+    case kICPositionStart:
+        ProjectOnRoad( position, &pCursorProfile, nullptr, true,
+                       &cursorLocation );
+        placeCheckpoint(
+            FindCheckpointTemplate( &checkpointBank, kCheckpointStart, false ),
+            nullptr );
+        break;
+    case kICPositionCheckpoint:
+        if ( position.x() == 0.0f && position.y() == 0.0f &&
+             position.z() == 0.0f ) {
+            onCancelToStart();
+            bFinishPlaced = false;
+            bCursorVisible = true;
+            break;
+        }
+        ProjectOnRoad( position, &pCursorProfile, nullptr, true,
+                       &cursorLocation );
+        placeCheckpoint(
+            FindCheckpointTemplate( &checkpointBank, kCheckpointFinish, false ),
+            &cursorLocation.Frame );
+        bFinishPlaced = true;
+        onFrameRoute();
+        bCursorVisible = false;
+        break;
+    case kICPositionCursor:
+        mngCursor.setScreenPosition( position );
+        break;
+    case kICPositionMapFocus:
+        mngMapViewer.setFocus( position );
+        break;
+    default:
+        break;
+    }
+}
+
+#ifdef OTDU_DEVBUILD
+void GMInstantChallenge::tickDebugRoute( const float deltaTime ) {
+    if ( gDebugICRouteDelay < 0.0f || !isLocalPlayerRouteOwner() ||
+         pICRoute == nullptr ) {
+        return;
+    }
+    gDebugICRouteTimer += deltaTime;
+    if ( gDebugICRouteTimer < gDebugICRouteDelay ) {
+        return;
+    }
+    gDebugICRouteDelay = -1.0f;
+
+    Eigen::Vector4f forward = Eigen::Vector4f::UnitZ();
+    if ( CarState *pCar = gpScenaric->getLocalPlayer().getCarState() ) {
+        forward = pCar->getBody()->WorldMatrix.row( 2 ).transpose();
+    }
+    forward.w() = 0.0f;
+    const Eigen::Vector4f target = pICRoute->StartPosition + forward * 2000.0f;
+    if ( !ProjectOnRoad( target, &pCursorProfile, nullptr, true,
+                         &cursorLocation ) ) {
+        OTDU_LOG_ALWAYS( "INSTANTCHALLENGE : debug route: no road\n" );
+        return;
+    }
+    EntityCheckPoint *pFinish = placeCheckpoint(
+        FindCheckpointTemplate( &checkpointBank, kCheckpointFinish, false ),
+        &cursorLocation.Frame );
+    if ( pFinish == nullptr ) {
+        OTDU_LOG_ALWAYS( "INSTANTCHALLENGE : debug route: place failed\n" );
+        return;
+    }
+    bFinishPlaced = true;
+    const Eigen::Vector4f finish =
+        pFinish->getModelMatrix().row( 3 ).transpose();
+    sendNetworkPosition( kICPositionCheckpoint, finish );
+    OTDU_LOG_ALWAYS(
+        "INSTANTCHALLENGE : debug route: finish at %.1f %.1f %.1f, "
+        "posting icok\n",
+        finish.x(), finish.y(), finish.z() );
+    // As the editor OK button does (ice.vmf DefineButton 184)
+    if ( pEditorPlayer != nullptr ) {
+        pEditorPlayer->setVariableValueNonLinked( "/:WhereTo", "challenge" );
+        pEditorPlayer->showFrame( "close_ice", "/", true );
+    }
+    FlashMessage message( "icok" );
+    onMessage( &message, pEditorPlayer );
+}
+#endif
+
+void GMInstantChallenge::onLetsGo() {
+    // FUN_00788800
+#ifdef OTDU_DEVBUILD
+    OTDU_LOG_ALWAYS( "INSTANTCHALLENGE : LetsGoIC received\n" );
+#endif
+    if ( pEditorPlayer != nullptr ) {
+        pEditorPlayer->setVariableValueNonLinked( "/:WhereTo", "challenge" );
+        pEditorPlayer->showFrame( "close_ice", "/", true );
+    }
+}
+
+void GMInstantChallenge::removeICEChallenger( const uint32_t playerIndex ) {
+    // FUN_00788b60
+    int32_t numPlayers = 1;
+    ICEChallenger *pChallengers = gpScenaric->getICEChallengers();
+    for ( int32_t i = 0; i < kNumICEChallengers; i++ ) {
+        if ( pChallengers[i].ID == playerIndex ) {
+            pChallengers[i].ID = ICEChallenger::kNoChallenger;
+        } else if ( pChallengers[i].ID != ICEChallenger::kNoChallenger ) {
+            numPlayers++;
+        }
+    }
+    if ( gpScenaric->isInstantChallenge() &&
+         uint32_t( pICRoute->OwnerPlayerIndex ) == playerIndex ) {
+        pICRoute->OwnerPlayerIndex = gpScenaric->pickICRouteOwner();
+    }
+    if ( pEditorPlayer == nullptr ) {
+        return;
+    }
+    pEditorPlayer->setVariableValue( "/:IsHost",
+                                     int32_t( isLocalPlayerRouteOwner() ) );
+    if ( numPlayers < 2 ) {
+        pEditorPlayer->showFrame( "continue", "/", true );
+        pEditorPlayer->showFrame( "refresh", "/players", true );
+    } else {
+        pEditorPlayer->showFrame( "instant", "/", true );
+    }
+    setupInstantChallengeFlash();
+}
+
+void GMInstantChallengeSessionListener::onPlayerRemoving(
+    const int32_t playerIndex ) {
+    // FUN_00788c60
+    pOwner->removeICEChallenger( uint32_t( playerIndex ) );
+}
+
+bool GMInstantChallengeSessionListener::onGameModeAction(
+    const int32_t senderIndex, edStore &message, edStore &reply ) {
+    // FUN_00789000
+    if ( !gpScenaric->isInstantChallenge() ) {
+        return false;
+    }
+    const uint16_t crc = message.getStreamCRC();
+    if ( crc == edNetRPC::StartPosition() ) {
+        const uint8_t type = message.readByte();
+        Eigen::Vector4f position( 0.0f, 0.0f, 0.0f, 1.0f );
+        position.x() = message.readFloat();
+        position.y() = message.readFloat();
+        position.z() = message.readFloat();
+        pOwner->onNetworkPosition( type, position );
+        reply.updateCRC( edNetRPC::StartPosition() );
+        return true;
+    }
+    if ( crc == edNetRPC::StartPositionNR2() ) {
+        Eigen::Vector4f cursor( 0.0f, 0.0f, 0.0f, 1.0f );
+        cursor.x() = message.readFloat();
+        cursor.y() = message.readFloat();
+        cursor.z() = message.readFloat();
+        pOwner->mngCursor.setScreenPosition( cursor );
+        Eigen::Vector4f focus( 0.0f, 0.0f, 0.0f, 1.0f );
+        focus.x() = message.readFloat();
+        focus.y() = message.readFloat();
+        focus.z() = message.readFloat();
+        pOwner->mngMapViewer.setFocus( focus );
+        const float pitch = message.readFloat();
+        const float yaw = message.readFloat();
+        message.readFloat();
+
+        CameraGPS *pCamera = pOwner->pGPSCamera;
+        int32_t zoom = pCamera->getZoom();
+        if ( message.getReadCursor() < message.getWrittenSize() ) {
+            zoom = message.readByte();
+        }
+        pCamera->setPitchOffset( pitch );
+        pCamera->setYawOffset( yaw );
+        if ( pCamera->getZoom() != zoom ) {
+            pCamera->startZoom( pCamera->getZoom(), zoom );
+        }
+        return true;
+    }
+    if ( crc == edNetRPC::CancelIC() ) {
+        pOwner->removeICEChallenger( uint32_t( senderIndex ) );
+        return true;
+    }
+    if ( crc == edNetRPC::LetsGoIC() ) {
+        pOwner->onLetsGo();
+        return true;
+    }
+    return false;
+}
+
+void GMInstantChallengeSessionListener::onSessionLost( const uint32_t,
+                                                       const int32_t ) {
+    // FUN_00788550
+    gpEdNetGamespyManager->deleteSessionMultiChallenge();
+}
+
 bool GMInstantChallenge::deleteSelectedChallenge() {
     // FUN_0078c0d0
     const int32_t index = challengeList.getSelectedIndex();
@@ -2968,9 +3282,7 @@ void GMInstantChallenge::setupInstantChallengeFlash() {
     ICEChallenger player = {};
     player.bBot = false;
     if ( !bOpponentIsBot ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (CP2PGameService vtbl +0x3c
-                                 // local player index)
-        player.ID = ICEChallenger::kNoChallenger;
+        player.ID = uint32_t( gpCP2PGameService->getLocalPlayerIndex() );
     } else {
         player.ID = kLocalICEPlayer;
     }
@@ -2987,8 +3299,8 @@ void GMInstantChallenge::setupInstantChallengeFlash() {
             bShown = player.ID != ICEChallenger::kNoChallenger;
         } else if ( player.ID == kLocalICEPlayer ) {
             bShown = true;
-        } else if ( player.ID < 0x10 ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (P2P player slot check)
+        } else {
+            bShown = player.ID < uint32_t( CP2PGameService::kMaxPlayers );
         }
         if ( !bShown ) {
             continue;
@@ -3013,11 +3325,7 @@ void GMInstantChallenge::setupInstantChallengeFlash() {
     pEditorPlayer->setVariableValue( "/:nb_players", numPlayers );
     bICRouteReady = true;
 
-    bool bHost = pICRoute == nullptr || bOpponentIsBot;
-    if ( !bHost ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (CP2PGameService vtbl +0x3c
-                                 // local player index == route owner)
-    }
+    const bool bHost = isLocalPlayerRouteOwner();
     pEditorPlayer->setVariableValueNonLinked( "/:IsHost", bHost ? "1" : "0" );
     pEditorPlayer->setVariableValueNonLinked( "/:IsConnectOK", "1" );
     bCursorVisible = true;

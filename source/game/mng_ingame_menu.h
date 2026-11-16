@@ -60,6 +60,10 @@ public:
     void updateMenuTimeout();
     void close();
 
+    inline void clearAskingToLockWith( const int32_t playerIndex ) {
+        pbAskingToLockWith[playerIndex] = false;
+    }
+
 private:
     FlashPlayer *pFlashVariable;
     bool bEnabled;

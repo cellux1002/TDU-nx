@@ -250,6 +250,18 @@ namespace edNetRPC {
     OTDU_NET_MESSAGE_ID( RIsolateOrder,
                          "CP2GameAction::r_isolate_order(uint gameid)" )
 
+    OTDU_NET_MESSAGE_ID( IChallengeYou,
+                         "MngFRMeetingIC::IChallengeYou(listofchallengers)" )
+    OTDU_NET_MESSAGE_ID( ChallengeRefused,
+                         "MngFRMeetingIC::ChallengeRefused(newcase)" )
+    OTDU_NET_MESSAGE_ID(
+        StartPosition,
+        "GM_GME::StartPosition( EICOnlinePositionType, float, float, float )" )
+    OTDU_NET_MESSAGE_ID( StartPositionNR2,
+                         "GM_GME::StartPositionNR2( vector, vector )" )
+    OTDU_NET_MESSAGE_ID( CancelIC, "GM_GME::CancelIC()" )
+    OTDU_NET_MESSAGE_ID( LetsGoIC, "GM_GME::LetsGoIC()" )
+
     OTDU_NET_MESSAGE_ID(
         RCreateOrJoinFreeRideEx,
         "SessionMaster::r_createorjoin_freeride_ex(object "

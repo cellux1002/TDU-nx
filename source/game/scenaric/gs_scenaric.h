@@ -64,7 +64,7 @@ static constexpr int32_t kNumICEChallengers = 16;
 // Instant challenge route data shared with the opponent (S_IC_DATAS).
 struct ICRoute {
     Eigen::Vector4f StartPosition = Eigen::Vector4f::Zero();
-    int32_t field_0x10 = 0;
+    int32_t NumRounds = 0;
     int32_t OwnerPlayerIndex = 0;
     int32_t Stake = 0;
 };
@@ -168,6 +168,12 @@ public:
             }
         }
     }
+    ICEChallenger *findICEChallenger( const uint32_t playerIndex );
+    int32_t pickICRouteOwner();
+    void sendToICEChallenger( const int32_t playerIndex,
+                              const uint16_t crc,
+                              const int32_t stake );
+    void sendToICEChallengers( const uint16_t crc, const int32_t stake );
     inline AvatarManager &getAvatarManager() { return avatarManager; }
     inline SCIKOffsetDB &getIKOffsetDB() { return ikOffsetDB; }
     inline ScenaricBank &getPedestrianBank() { return pedestrianBank; }

@@ -35,6 +35,7 @@
 #include "game/mng_ingame_menu.h"
 #include "online/gs_online.h"
 #include "online/p2p_game_service.h"
+#include "online/net/ed_net_rpc.h"
 #include "tdu_instance.h"
 
 // DAT_00f97070
@@ -304,6 +305,62 @@ void PlayerGameMech::onSessionCreateOrJoin( const int32_t kind ) {
     }
     default:
         return;
+    }
+}
+
+static bool IsICEMeetingMessage( const uint16_t crc ) {
+    return crc == edNetRPC::ChallengeRefused() ||
+           crc == edNetRPC::IChallengeYou();
+}
+
+static const char *GetP2PPlayerName( const int32_t index ) {
+    P2PPlayer *pPlayer = gpCP2PGameService->getPlayer( index );
+    return ( pPlayer != nullptr ) ? pPlayer->getName() : "";
+}
+
+bool PlayerGameMech::onGameModeAction( const int32_t senderIndex,
+                                       edStore &message,
+                                       edStore & /*reply*/ ) {
+    // FUN_00737bf0
+    if ( gpMngFRMeetingIC == nullptr ) {
+        return false;
+    }
+    const uint16_t crc = message.getStreamCRC();
+    if ( !IsICEMeetingMessage( crc ) ) {
+        return false;
+    }
+    const bool bResult =
+        gpMngFRMeetingIC->onScenaricMessage( senderIndex, crc, message );
+    OTDU_LOG_DEBUG(
+        "INSTANTCHALLENGE : %s answer: 0x%04X (%d)\n",
+        GetP2PPlayerName( gpCP2PGameService->getLocalPlayerIndex() ), crc,
+        int32_t( bResult ) );
+    return true;
+}
+
+void PlayerGameMech::onActionAnswer( const int32_t senderIndex,
+                                     const uint16_t requestCRC,
+                                     const bool bAcked,
+                                     edStore *pReply ) {
+    // FUN_00737af0
+    if ( senderIndex != -1 ) {
+        OTDU_LOG_DEBUG(
+            "INSTANTCHALLENGE : %s RECEIVED ANSWER 0x%04X from %s\n",
+            GetP2PPlayerName( gpCP2PGameService->getLocalPlayerIndex() ),
+            requestCRC, GetP2PPlayerName( senderIndex ) );
+    }
+    if ( bAcked && senderIndex != -1 ) {
+        // Nobody writes an IC reply (FUN_00737bf0 leaves it empty), so this
+        // branch never finds a message in retail either.
+        if ( pReply != nullptr && gpMngFRMeetingIC != nullptr &&
+             IsICEMeetingMessage( pReply->getStreamCRC() ) ) {
+            gpMngFRMeetingIC->onScenaricMessage(
+                senderIndex, pReply->getStreamCRC(), *pReply );
+        }
+        return;
+    }
+    if ( IsICEMeetingMessage( requestCRC ) && gpMngFRMeetingIC != nullptr ) {
+        gpMngFRMeetingIC->setState( ICState_None );
     }
 }
 

@@ -49,6 +49,7 @@
 #include "world/weather/time_of_day.h"
 #include "game/vehicle/gs_car_state.h"
 #include "tdu_instance.h"
+#include "game/mng_ingame_menu.h"
 #include "gs_cd_key.h"
 #include "flash/modal_message_box.h"
 #include "game/login/gm_login.h"
@@ -2158,9 +2159,41 @@ bool CP2PGameService::sendToPeer( const edNetAddress &destination,
     if ( !bReliable ) {
         return pTransport->sendUnreliable( destination, message );
     }
-    return pTransport->sendReliable( destination, message, GetTickCountMs(),
-                                     intervalMs, retries,
-                                     std::move( callback ) );
+    const uint16_t requestCRC = message.getStreamCRC();
+    return pTransport->sendReliable(
+        destination, message, GetTickCountMs(), intervalMs, retries,
+        [this, destination, requestCRC, callback = std::move( callback )](
+            const edNetActionClient::Reply &reply ) {
+            if ( callback ) {
+                callback( reply );
+            }
+            onActionComplete( destination, requestCRC, reply );
+        } );
+}
+
+void CP2PGameService::onActionComplete(
+    const edNetAddress &destination,
+    const uint16_t requestCRC,
+    const edNetActionClient::Reply &reply ) {
+    // FUN_00859490
+    const bool bAcked = reply.Result == edNetActionClient::CR_Success;
+    const int32_t senderIndex = findIndexByAddress( destination );
+    if ( gpTestDriveInstance->getActiveGameMode() == GM_FreeRide &&
+         requestCRC == edNetRPC::RAskLockStateWith() && !bAcked &&
+         gpMngInGameMenu != nullptr && senderIndex != -1 ) {
+        gpMngInGameMenu->clearAskingToLockWith( senderIndex );
+    }
+
+    if ( pSessionListener != nullptr ) {
+        pSessionListener->onActionAnswer( senderIndex, requestCRC, bAcked,
+                                          reply.pReply );
+    }
+
+    OTDU_LOG_DEBUG( "CActionListP2PGame::OnActionComplete()=>[0x%04X] "
+                    "Answer=>[0x%04X]\n",
+                    requestCRC,
+                    reply.pReply != nullptr ? reply.pReply->getStreamCRC()
+                                            : 0u );
 }
 
 bool CP2PGameService::sendToGameMaster( const edStore &message ) {
@@ -2552,6 +2585,20 @@ bool CP2PGameService::sendActionToPlayer( const int32_t index,
                        retries );
 }
 
+bool CP2PGameService::sendSimpleActionToPlayer( const int32_t index,
+                                                const uint16_t crc ) {
+    // FUN_00855c70
+    P2PPlayer *pPlayer = getPlayer( index );
+    if ( pPlayer == nullptr || !pPlayer->isActive() ) {
+        return false;
+    }
+    uint8_t buffer[0x10];
+    edStore message;
+    message.bindExternalBuffer( buffer, sizeof( buffer ) );
+    message.updateCRC( crc );
+    return sendActionToPlayer( pPlayer->getSlotIndex(), message );
+}
+
 int32_t CP2PGameService::sendActionToOthers( const edStore &message,
                                              const int32_t exceptIndex,
                                              const uint32_t intervalMs,
@@ -2875,6 +2922,7 @@ CP2PGameService::CP2PGameService()
       bP2PLoginInProgress( false ),
       bProbeInProgress( false ),
       localICERank( 0ull ),
+      icLaunchPlayerCount( 0 ),
       maxPlayers( 0 ),
       carReceiver(),
       carSender(),

@@ -58,6 +58,10 @@ public:
                                    edStore &reply ) {
         return false;
     } // +0x10
+    virtual void onActionAnswer( const int32_t senderIndex,
+                                 const uint16_t requestCRC,
+                                 const bool bAcked,
+                                 edStore *pReply ) {}           // +0x14
     virtual void onSessionCreateOrJoin( const int32_t kind ) {} // +0x1c
     virtual void onSessionLost( const uint32_t gameID,
                                 const int32_t reason ) = 0;      // +0x20
@@ -218,6 +222,7 @@ public:
     }
     inline void setLobbyScore( const uint32_t value ) { lobbyScore = value; }
     inline void setICERank( const uint64_t value ) { iceRank = value; }
+    inline uint64_t getICERank() const { return iceRank; }
     inline void setGamespyProfileID( const uint32_t value ) {
         gamespyProfileID = value;
     }
@@ -415,6 +420,12 @@ public:
     inline void setLocalICERank( const uint64_t value ) {
         localICERank = value;
     }
+    inline int32_t getICLaunchPlayerCount() const {
+        return icLaunchPlayerCount;
+    }
+    inline void setICLaunchPlayerCount( const int32_t value ) {
+        icLaunchPlayerCount = value;
+    }
 
     inline int32_t getNumTrackUsers() const { return numTrackUsers; }
     inline const edNetGPSTracker::TrackUser &
@@ -502,6 +513,12 @@ public:
     int32_t countPlayersInState( const int32_t state );
     bool sendMessageToPlayer( const int32_t index, const edStore &message );
     bool sendMessageToOthers( const edStore &message );
+    bool sendActionToPlayer( const int32_t index,
+                             const edStore &message,
+                             const uint32_t intervalMs,
+                             const uint32_t retries );
+    bool sendSimpleActionToPlayer( const int32_t index, const uint16_t crc );
+    bool sendUnreliableToPlayer( const int32_t index, const edStore &message );
     inline bool sendActionToPlayer( const int32_t index,
                                     const edStore &message ) {
         return sendActionToPlayer( index, message,
@@ -641,6 +658,7 @@ private:
     bool bP2PLoginInProgress;                                        // +0x2efec
     bool bProbeInProgress;                                           // +0x2efed
     uint64_t localICERank;                                           // +0x30bd0
+    int32_t icLaunchPlayerCount;                                     // +0x30bd8
     int32_t maxPlayers;                                              // +0x30ca0
     P2PCarReceiver carReceiver;                                      // +0x28324
     P2PCarSender carSender;                                          // +0x28334
@@ -791,6 +809,9 @@ private:
     int32_t findIndexByUserID( const uint32_t userID );
     int32_t findFreeSlot();
     bool isLocalGameMaster();
+    void onActionComplete( const edNetAddress &destination,
+                           const uint16_t requestCRC,
+                           const edNetActionClient::Reply &reply );
     bool sendToPeer(
         const edNetAddress &destination,
         const edStore &message,
@@ -800,11 +821,6 @@ private:
         edNetActionClient::Callback_t callback = {} );
     int32_t sendUnreliableToCarPeers( const edStore &message );
     void flushQueuedSends();
-    bool sendUnreliableToPlayer( const int32_t index, const edStore &message );
-    bool sendActionToPlayer( const int32_t index,
-                             const edStore &message,
-                             const uint32_t intervalMs,
-                             const uint32_t retries );
     int32_t sendActionToOthers( const edStore &message,
                                 const int32_t exceptIndex,
                                 const uint32_t intervalMs,

@@ -14,9 +14,17 @@ public:
                              const eStateProcess process ) override;
 
     void rankPlayers();
+    bool onSessionRaceMessage( const int32_t playerSlot,
+                               const RaceSessionMessage *pMessage ) override;
+    void voteRematch();
+    void refuseRematch();
+    void goBackToInstantChallenge();
 
 private:
     static constexpr int32_t kMaxNumPlayers = 16;
+
+public:
+    inline bool getField0x84() const { return field_0x84; }
 
 private:
     void showResults();
@@ -27,6 +35,10 @@ private:
                          uint32_t *pOutRank,
                          uint32_t *pOutPoints );
     void updateRanking( const float deltaTime );
+    void checkRematchVotes();
+#ifdef OTDU_DEVBUILD
+    void tickDebugRematch( const float deltaTime );
+#endif
 
 private:
     ICEChallenger localPlayer;                    // +0x24

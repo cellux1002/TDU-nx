@@ -117,6 +117,14 @@ namespace edNetRPC {
     uint16_t AAskIsolate();
     uint16_t RIsolateOrder();
 
+    // Instant challenges (peer to peer)
+    uint16_t IChallengeYou();
+    uint16_t ChallengeRefused();
+    uint16_t StartPosition();
+    uint16_t StartPositionNR2();
+    uint16_t CancelIC();
+    uint16_t LetsGoIC();
+
     // SessionMaster (GAMEMASTER handler)
     uint16_t RCreateOrJoinFreeRideEx();
     uint16_t ACreateOrJoinFreeRide();
