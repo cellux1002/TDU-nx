@@ -4,7 +4,7 @@ class edStore;
 
 // UserMap / GPSTracker
 namespace edNetGPSTracker {
-    static constexpr uint32_t kMaxTrackUsers = 16;
+    static constexpr uint32_t kMaxTrackUsers = 32;
     static constexpr uint32_t kTrackUserNameLength = 16;
     static constexpr int32_t kDensityMapCellsX = 41;
     static constexpr int32_t kDensityMapCellsY = 33;

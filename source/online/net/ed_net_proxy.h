@@ -21,7 +21,10 @@ class edNetProxy {
 public:
     enum eResult : int32_t { R_Connecting = 0, R_Connected = 1, R_Failed = 2 };
 
+    enum eRelayMode : int32_t { RM_Off = 0, RM_Always = 1, RM_Fallback = 2 };
+
     static constexpr uint32_t kMaxRoutes = 64;
+    static constexpr uint64_t kRelayRelearnDelayMs = 5000ull;
 
 public:
     edNetProxy();
@@ -45,7 +48,12 @@ public:
     bool send( const edNetAddress &destination, const edStore &message );
 
     void registerRoute( const edNetAddress &destination );
+    void unregisterRoute( const edNetAddress &destination );
     bool isRouted( const edNetAddress &destination ) const;
+    bool isRelayed( const edNetAddress &destination ) const;
+
+    inline void setRelayMode( const eRelayMode mode ) { relayMode = mode; }
+    inline eRelayMode getRelayMode() const { return relayMode; }
 
     inline eResult getResult() const { return result; }
     inline const edNetAddress &getCoreAddress() const { return coreAddress; }
@@ -77,6 +85,12 @@ private:
     BlowFishCrypto cipher;
     edNetAddress routes[kMaxRoutes];
     uint32_t numRoutes;
+    eRelayMode relayMode;
+    struct LeftRoute {
+        edNetAddress Address;
+        uint64_t UntilMs = 0ull;
+    };
+    LeftRoute leftRoutes[kMaxRoutes];
 
 private:
     void fail( const int32_t errorCode, const char *pMessage );

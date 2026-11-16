@@ -1,6 +1,7 @@
 #pragma once
 
 #include "game/gs_base.h"
+#include "online/p2p_limits.h"
 #include "bank_vehicle.h"
 
 #include "vehicle_traffic.h"
@@ -91,9 +92,24 @@ private:
     std::array<VehicleBike, kMaxNumVehicles> bikes;
     std::array<VehicleTraffic, kMaxNumVehicles> trafficVehicles;
 
-    std::array<PoolEntry, 39> resourcePool;
-    std::array<PoolEntry, 0x10> resource2DMPool;
-    std::array<PoolEntry, 0x10> resource3DDPool;
+    static constexpr int32_t kNumRetailPoolEntries = 39;
+    static constexpr int32_t kNumRetailSmallPoolEntries = 0x10;
+    static constexpr int32_t kMaxExtraPoolEntries = 4 * kP2PMaxPlayers;
+    static constexpr int32_t kMaxExtraSmallPoolEntries = kP2PMaxPlayers;
+
+    std::array<PoolEntry, kNumRetailPoolEntries + kMaxExtraPoolEntries>
+        resourcePool;
+    std::array<PoolEntry,
+               kNumRetailSmallPoolEntries + kMaxExtraSmallPoolEntries>
+        resource2DMPool;
+    std::array<PoolEntry,
+               kNumRetailSmallPoolEntries + kMaxExtraSmallPoolEntries>
+        resource3DDPool;
+    int32_t numPoolEntries;
+    int32_t numSmallPoolEntries;
+    void *pExtraBankPool;
+    void *pExtra2DMPool;
+    void *pExtra3DDPool;
 
     void *pMemoryPool;
     void *p2DMMemoryPool;
@@ -105,7 +121,7 @@ private:
     // NOTE: Each entry represents an array of
     // materials (not a ptr to a single material
     // instance!)
-    std::array<Material *, 32> pDeformableMaterials;
+    std::array<Material *, kMaxNumVehicles> pDeformableMaterials; // retail 32
 
     Material *pHelmetGlassMaterial;
     Material *pHelmetMaskMaterial;
@@ -121,7 +137,7 @@ private:
     uint32_t sizeMaterialDeformation;
     uint32_t sizeArrayMaterialDeformation;
 
-    std::array<bool, 32> bDeformableMaterialUsed;
+    std::array<bool, kMaxNumVehicles> bDeformableMaterialUsed;
 
     int32_t poolUsageIndex;
 

@@ -50,8 +50,9 @@
 MngSpots *gpMngSpots = nullptr; // DAT_010e7d28
 
 static constexpr int32_t kGPSCameraMode = 3;
-static constexpr int32_t kNumOnlineRecords = 16;
-static constexpr int32_t kNumExtraVisibleRecords = 16;
+static constexpr int32_t kNumOnlineRecords =
+    int32_t( edNetGPSTracker::kMaxTrackUsers );
+static constexpr int32_t kNumExtraVisibleRecords = kNumOnlineRecords;
 static constexpr int32_t kSpotHeightQueryVertices = 0x80;
 static constexpr float kSpotHeightQueryHalfSize = 200.0f; // DAT_00f4170c
 static constexpr float kSpotHeightQueryMinY = -1000.0f;   // DAT_00f419c4
@@ -3085,7 +3086,8 @@ void MngSpots::pushIconQuad( const Eigen::Vector4f screenCorners[4],
                              const float v0,
                              const float v1,
                              const float offsetY ) {
-    iconDrawList.setDiffuse( 0, ColorRGBA( color ) );
+    const ColorRGBA rgba( color );
+    iconDrawList.setDiffuse( 0, ColorRGBA( rgba.B, rgba.G, rgba.R, rgba.A ) );
     iconDrawList.setTexCoords( 0, Eigen::Vector2f( u0, v1 ) );
     iconDrawList.pushVertex( screenCorners[0].x(),
                              screenCorners[0].y() + offsetY,
@@ -3783,8 +3785,10 @@ void MngSpots::updateSelection() {
                 const edNetGPSTracker::TrackUser &user =
                     gpCP2PGameService->getTrackUser( i );
                 MapSpotRecord *pRecord = &onlineRecords[numOnlineRecords++];
-                pRecord->Position =
-                    Eigen::Vector4f( user.X, user.Y, user.Z, 1.0f );
+                const float y = ( user.Y != 0.0f )
+                                    ? user.Y
+                                    : computeSpotHeight( user.X, user.Z );
+                pRecord->Position = Eigen::Vector4f( user.X, y, user.Z, 1.0f );
                 BuildPlayerIconInfo( user, pRecord->Info );
                 pRecord->ID = i;
                 visibleRecords[numVisibleRecords++] = pRecord;

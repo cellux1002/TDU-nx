@@ -12,7 +12,8 @@ class CarState;
 #include "vehicle_resource.h"
 #include "mng_car_alpha.h"
 
-static constexpr uint32_t kMaxNumVehicles = 32;
+static constexpr uint32_t kMaxNumVehicles = 48;
+static constexpr uint32_t kFirstExtraPlayerCarSlot = 32;
 static constexpr uint32_t kMaxNumWheels = 4;
 
 struct DBEntryRim;

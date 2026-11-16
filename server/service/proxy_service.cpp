@@ -14,7 +14,8 @@ ProxyService::ProxyService( Server &server )
       pActionService( std::make_unique<ActionService>( server, *this ) ),
       sessions(),
       random( std::random_device()() ),
-      nextSessionID( 0u ) {
+      nextSessionID( 0u ),
+      lastRelayStatsMs( 0ull ) {
     nextSessionID = ( random() & 0x7fffffffu ) | 1u;
 }
 
@@ -22,6 +23,27 @@ ProxyService::~ProxyService() {}
 
 uint64_t ProxyService::GetSessionKey( const edNetAddress &address ) {
     return ( uint64_t( address.IP ) << 16 ) | address.Port;
+}
+
+void ProxyService::closeOtherSessionsOf( const ClientSession &current ) {
+    if ( current.AccountID == 0u ) {
+        return;
+    }
+    for ( auto it = sessions.begin(); it != sessions.end(); ) {
+        ClientSession &other = *it->second;
+        if ( &other == &current || other.AccountID != current.AccountID ) {
+            ++it;
+            continue;
+        }
+        OTDU_LOG_INFO( "Session %08X (%s) replaced by %08X (%s) for account "
+                       "%u\n",
+                       other.SessionID, other.Address.toString().c_str(),
+                       current.SessionID, current.Address.toString().c_str(),
+                       current.AccountID );
+        pActionService->onSessionClosed( other );
+        server.onClientSessionClosed( other );
+        it = sessions.erase( it );
+    }
 }
 
 ClientSession *ProxyService::findSession( const edNetAddress &address ) {
@@ -60,13 +82,72 @@ void ProxyService::tick() {
                            it->second->SessionID,
                            it->second->Address.toString().c_str() );
             pActionService->onSessionClosed( *it->second );
+            server.onClientSessionClosed( *it->second );
             it = sessions.erase( it );
         } else {
             ++it;
         }
     }
 
+    if ( server.getConfig().RelayMode != 0 &&
+         now - lastRelayStatsMs >= kRelayStatsIntervalMs ) {
+        lastRelayStatsMs = now;
+        logRelayStats();
+    }
+
     pActionService->tick();
+}
+
+void ProxyService::logRelayStats() {
+    for ( auto &entry : sessions ) {
+        ClientSession &session = *entry.second;
+        if ( session.RelayedFrames == session.LoggedRelayedFrames ) {
+            continue;
+        }
+        OTDU_LOG_INFO( "Relay %s ('%s'): %llu frames, %llu bytes forwarded, "
+                       "%llu dropped\n",
+                       session.Address.toString().c_str(),
+                       session.PlayerName.c_str(), session.RelayedFrames,
+                       session.RelayedBytes, session.RelayDropped );
+        session.LoggedRelayedFrames = session.RelayedFrames;
+    }
+}
+
+bool ProxyService::forwardToPeer( ClientSession &source,
+                                  const edNetAddress &destination,
+                                  const uint8_t *pPayload,
+                                  const uint32_t length ) {
+    // OpenTDU addition: retail's proxy never forwarded between clients.
+    ClientSession *pTarget = findSession( destination );
+    if ( pTarget == nullptr || !pTarget->bConnected || pTarget == &source ) {
+        source.RelayDropped++;
+        if ( server.getConfig().bVerbose ) {
+            OTDU_LOG_DEBUG( "Relay %s -> %s dropped (no such client)\n",
+                            source.Address.toString().c_str(),
+                            destination.toString().c_str() );
+        }
+        return false;
+    }
+
+    const uint64_t now = server.getTimeMs();
+    const double rate = double( server.getConfig().RelayRateLimit );
+    source.RelayTokens =
+        Min( rate, source.RelayTokens +
+                       double( now - source.RelayRefillMs ) * rate / 1000.0 );
+    source.RelayRefillMs = now;
+    if ( source.RelayTokens < double( length ) ) {
+        source.RelayDropped++;
+        return false;
+    }
+    source.RelayTokens -= double( length );
+
+    if ( !sendToClient( *pTarget, source.Address, pPayload, length ) ) {
+        source.RelayDropped++;
+        return false;
+    }
+    source.RelayedFrames++;
+    source.RelayedBytes += length;
+    return true;
 }
 
 void ProxyService::onHello( const edNetAddress &sender,
@@ -81,6 +162,7 @@ void ProxyService::onHello( const edNetAddress &sender,
     ClientSession *pSession = findSession( sender );
     if ( pSession != nullptr && pSession->bConnected ) {
         pActionService->onSessionClosed( *pSession );
+        server.onClientSessionClosed( *pSession );
         sessions.erase( GetSessionKey( sender ) );
         pSession = nullptr;
     }
@@ -214,6 +296,14 @@ void ProxyService::onRelay( const edNetAddress &sender,
 
     uint8_t payload[edNetSocket::kMaxDatagramSize];
     pSession->Cipher.decrypt( pData + kRelayHeaderSize, payload, cipherSize );
+
+    if ( server.getConfig().RelayMode != 0 && pSession->AccountID != 0u &&
+         header.Endpoint != server.getPublicAddress() &&
+         findSession( header.Endpoint ) != nullptr ) {
+        forwardToPeer( *pSession, header.Endpoint, payload,
+                       header.PayloadLength );
+        return;
+    }
 
     edStore message;
     message.bindExternalBuffer( payload, header.PayloadLength );

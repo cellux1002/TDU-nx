@@ -17,10 +17,15 @@ struct RPCCall;
 class SessionMasterService {
 public:
     static constexpr uint8_t kFreeRideMaxPlayers = 16;
+    // OpenTDU: relayed sessions (-relay 1/2) take 32 players.
+    static constexpr uint8_t kRelayedFreeRideMaxPlayers = 32;
     static constexpr uint64_t kSessionTimeoutMs = 60000ull;
     static constexpr uint64_t kOwnerWindowMs = 3000ull;
     static constexpr uint64_t kOwnerConfirmRepeatMs = 7000ull;
     static constexpr uint64_t kPendingJoinMs = 5000ull;
+    // A host refreshes its session every 3 s (r_update_freeride, even when
+    // alone): older records are not offered to joiners.
+    static constexpr uint64_t kMatchableUpdateMs = 10000ull;
     static constexpr uint64_t kAnswerReuseMs = 5000ull;
     static constexpr uint32_t kNatForwardCopies = 4u;
     static constexpr uint64_t kNatForwardIntervalMs = 250ull;
@@ -32,12 +37,18 @@ public:
 
     void registerRequests();
     void tick();
+    // A client connection closed (timeout, re-handshake or same account
+    // logged in again).
+    void onClientClosed( const ClientSession &client );
 
 private:
     struct FreeRideSession {
         edNetSessionFreeRide Desc;
         uint32_t OwnerUserID = 0u;
         edNetAddress OwnerAddress;
+        // Proxy session of the owner: a record only belongs to a live
+        // connection (an invalid OwnerAddress = owner gone, claimable).
+        uint32_t OwnerSessionID = 0u;
         edNetAddress PreviousOwnerAddress;
         uint64_t LastUpdateMs = 0ull;
         uint64_t OwnerConfirmUntilMs = 0ull;
@@ -83,6 +94,7 @@ private:
                                     const uint64_t descID,
                                     const uint32_t extraUserID );
 
+    uint8_t getFreeRideMaxPlayers() const;
     bool onCreateOrJoinFreeRide( RPCCall &call );
     bool onUpdateFreeRide( RPCCall &call );
     bool onGetSessionInfos( RPCCall &call );

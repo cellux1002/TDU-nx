@@ -69,7 +69,7 @@ bool Server::tick() {
 
     bool bReceivedAny = false;
     uint8_t buffer[edNetSocket::kMaxDatagramSize];
-    for ( int32_t i = 0; i < 256; i++ ) {
+    for ( int32_t i = 0; i < 2048; i++ ) {
         edNetAddress sender;
         const int32_t size =
             socket.receiveFrom( sender, buffer, sizeof( buffer ) );
@@ -85,6 +85,12 @@ bool Server::tick() {
     pSessionMaster->tick();
     pGPSTracker->tick();
     return bReceivedAny;
+}
+
+void Server::onClientSessionClosed( const ClientSession &session ) {
+    if ( pSessionMaster != nullptr ) {
+        pSessionMaster->onClientClosed( session );
+    }
 }
 
 void Server::terminate() {

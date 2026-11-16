@@ -7,6 +7,7 @@
 #include "ai/ai_path.h"
 
 class DrawList;
+class FlashPlayer;
 struct ObjectWorldLocation;
 
 // HUD GPS: route to the current objective (minimap line, distance, turn
@@ -33,6 +34,8 @@ public:
     inline void setDistanceCalloutsEnabled( const bool bEnabled ) {
         bDistanceCalloutsEnabled = bEnabled;
     }
+    static void SetSessionPlayerCount( FlashPlayer *pHudPlayer,
+                                       const int32_t numPlayers );
     inline void setCachedSessionPlayerCount( const int32_t count ) {
         cachedSessionPlayerCount = count;
     }

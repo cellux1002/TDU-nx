@@ -123,6 +123,46 @@ void SessionMasterService::tick() {
     }
 }
 
+uint8_t SessionMasterService::getFreeRideMaxPlayers() const {
+    return ( server.getConfig().RelayMode != 0 ) ? kRelayedFreeRideMaxPlayers
+                                                 : kFreeRideMaxPlayers;
+}
+
+void SessionMasterService::onClientClosed( const ClientSession &client ) {
+    // OpenTDU: retail never had to handle a host process restarting on the
+    // same account; a stale record kept matching joiners to a dead host.
+    for ( auto &entry : sessions ) {
+        FreeRideSession &session = entry.second;
+        if ( client.AccountID != 0u ) {
+            session.PendingJoins.erase( client.AccountID );
+        }
+        if ( session.OwnerSessionID != client.SessionID ||
+             !session.OwnerAddress.isValid() ) {
+            continue;
+        }
+        OTDU_LOG_INFO( "Freeride session %u: owner %u (%s) left, waiting for "
+                       "a new GameMaster\n",
+                       entry.first, session.OwnerUserID,
+                       session.OwnerAddress.toString().c_str() );
+        session.PreviousOwnerAddress = session.OwnerAddress;
+        session.OwnerAddress = edNetAddress();
+        session.OwnerUserID = 0u;
+        session.OwnerSessionID = 0u;
+    }
+    for ( auto it = challenges.begin(); it != challenges.end(); ) {
+        const ChallengeSession &challenge = it->second;
+        if ( client.AccountID != 0u &&
+             challenge.OwnerUserID == client.AccountID &&
+             challenge.OwnerAddress == client.Address ) {
+            OTDU_LOG_INFO( "Challenge session %u removed (host left)\n",
+                           it->first );
+            it = challenges.erase( it );
+        } else {
+            ++it;
+        }
+    }
+}
+
 uint32_t SessionMasterService::GetRequesterID( const ClientSession &session,
                                                const uint64_t descID,
                                                const uint32_t extraUserID ) {
@@ -173,6 +213,8 @@ SessionMasterService::matchSession( const CreateOrJoinFreeRideRequest &request,
         if ( entry.first == wanted.GameID ||
              session.OwnerUserID == requesterID ||
              session.OwnerAddress == requesterAddress ||
+             !session.OwnerAddress.isValid() ||
+             server.getTimeMs() - session.LastUpdateMs > kMatchableUpdateMs ||
              request.BlackList.contains( entry.first ) ||
              numPlayers >= session.Desc.MaxPlayers ||
              strcmp( session.Desc.Protocol, wanted.Protocol ) != 0 ||
@@ -239,6 +281,10 @@ void SessionMasterService::scheduleNatForward(
     const uint32_t gameID,
     const uint32_t peerUserID,
     const edNetAddress &peerAddress ) {
+    // Relayed peers never talk directly: no punch needed.
+    if ( server.getConfig().RelayMode == 1 ) {
+        return;
+    }
     RequestNatForwardEvent event;
     event.GameID = gameID;
     event.UserID = peerUserID;
@@ -299,16 +345,19 @@ bool SessionMasterService::onCreateOrJoinFreeRide( RPCCall &call ) {
     if ( pSession == nullptr ) {
         for ( auto &entry : sessions ) {
             FreeRideSession &owned = entry.second;
-            if ( owned.OwnerUserID == requesterID ) {
+            if ( owned.OwnerUserID == requesterID &&
+                 owned.OwnerSessionID == call.Session.SessionID ) {
                 const uint32_t gameID = owned.Desc.GameID;
                 owned.Desc = request.Session;
                 owned.Desc.GameID = gameID;
                 owned.Desc.HostAddress = call.Session.Address;
-                owned.Desc.MaxPlayers = kFreeRideMaxPlayers;
+                owned.Desc.MaxPlayers = getFreeRideMaxPlayers();
                 owned.Desc.NumPlayers =
                     Max( owned.Desc.NumPlayers, uint8_t( 1 ) );
                 owned.OwnerAddress = call.Session.Address;
                 owned.LastUpdateMs = now;
+                owned.Members.Members.clear();
+                owned.PendingJoins.clear();
                 pSession = &owned;
                 errorCode = COJ_Created;
                 OTDU_LOG_INFO(
@@ -324,11 +373,12 @@ bool SessionMasterService::onCreateOrJoinFreeRide( RPCCall &call ) {
         pSession->Desc = request.Session;
         pSession->Desc.GameID = gameID;
         pSession->Desc.HostAddress = call.Session.Address;
-        pSession->Desc.MaxPlayers = kFreeRideMaxPlayers;
+        pSession->Desc.MaxPlayers = getFreeRideMaxPlayers();
         pSession->Desc.NumPlayers =
             Max( pSession->Desc.NumPlayers, uint8_t( 1 ) );
         pSession->OwnerUserID = requesterID;
         pSession->OwnerAddress = call.Session.Address;
+        pSession->OwnerSessionID = call.Session.SessionID;
         pSession->LastUpdateMs = now;
         errorCode = COJ_Created;
 
@@ -380,7 +430,8 @@ bool SessionMasterService::onUpdateFreeRide( RPCCall &call ) {
 
     const uint64_t now = server.getTimeMs();
     if ( sender != pSession->OwnerAddress ) {
-        if ( now - pSession->LastUpdateMs < kOwnerWindowMs ) {
+        if ( pSession->OwnerAddress.isValid() &&
+             now - pSession->LastUpdateMs < kOwnerWindowMs ) {
             sendNotify( call, update.GameID, NC_GameMasterIs,
                         pSession->OwnerAddress );
             return false;
@@ -389,9 +440,12 @@ bool SessionMasterService::onUpdateFreeRide( RPCCall &call ) {
         OTDU_LOG_INFO( "Freeride session %u: GameMaster %s -> %s\n",
                        update.GameID, pSession->OwnerAddress.toString().c_str(),
                        sender.toString().c_str() );
-        pSession->PreviousOwnerAddress = pSession->OwnerAddress;
+        if ( pSession->OwnerAddress.isValid() ) {
+            pSession->PreviousOwnerAddress = pSession->OwnerAddress;
+        }
         pSession->OwnerAddress = sender;
         pSession->OwnerUserID = GetRequesterID( call.Session, update.ID, 0u );
+        pSession->OwnerSessionID = call.Session.SessionID;
         pSession->OwnerConfirmUntilMs = now + kOwnerConfirmRepeatMs;
         sendNotify( call, update.GameID, NC_GameMasterAccepted,
                     pSession->PreviousOwnerAddress );

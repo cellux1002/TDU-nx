@@ -81,7 +81,7 @@ public:
     const char *getName() const override { return "CAR_STATE"; }
     inline CarState *getCarStates() { return carStates.data(); }
     inline bool isCarStateUsed( const int32_t carInstanceID ) const {
-        return ( ( bUsedSlot >> carInstanceID ) & 1u ) != 0u;
+        return ( ( bUsedSlot >> carInstanceID ) & 1ull ) != 0ull;
     }
 
 public:
@@ -148,7 +148,7 @@ private:
     std::array<PoliceStateJob *, kMaxNumVehicles> policeStateJobs;
     std::queue<CarState *> carToDeinstanciate;
     ResourcePool<VehicleBaseResources> vehicleResources;
-    uint32_t bUsedSlot;
+    uint64_t bUsedSlot;
     uint32_t numCarStates;
 };
 

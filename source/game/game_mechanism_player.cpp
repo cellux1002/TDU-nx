@@ -237,7 +237,7 @@ void PlayerGameMech::onPlayerJoined( const int32_t playerIndex ) {
         FlashPlayer *pHudPlayer = gpMngHud->getHudPlayer();
         if ( pHudPlayer != nullptr ) {
             gpMngGPS->setCachedSessionPlayerCount( numPlayers );
-            pHudPlayer->setVariableValue( "/:nb_FRplayers", numPlayers );
+            MngGPS::SetSessionPlayerCount( pHudPlayer, numPlayers );
             FlashClip clip;
             if ( pHudPlayer->getClipPlayer(
                      "/HUD/minimap/gps_track/nb_players/in_out", &clip ) ) {
@@ -469,7 +469,7 @@ void ActivateFreeRideOnline() {
         return;
     }
     gpMngGPS->setCachedSessionPlayerCount( 1 );
-    pHudPlayer->setVariableValue( "/:nb_FRplayers", 1 );
+    MngGPS::SetSessionPlayerCount( pHudPlayer, 1 );
     FlashClip clip;
     if ( pHudPlayer->getClipPlayer( "/HUD/minimap/gps_track/nb_players/in_out",
                                     &clip ) ) {

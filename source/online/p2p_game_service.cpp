@@ -8,6 +8,8 @@
 #include "core/ed_store.h"
 
 #include <atomic>
+#include <cmath>
+#include <limits>
 #include "core/locale.h"
 #include "core/time.h"
 #include "ed_net_gamespy_manager.h"
@@ -68,6 +70,12 @@ static uint64_t GetTickCountMs() {
     return uint64_t( MonotonicToMs( GetTimeMonotonic() ) );
 }
 
+int32_t gMaxVisiblePlayers = 0;
+static CmdLineArg
+    CmdLineArgMaxVisiblePlayers( "max_visible_players", []( const char *pArg ) {
+        gMaxVisiblePlayers = std::clamp( atoi( pArg ), 0, kP2PMaxPlayers );
+    } );
+
 #ifdef OTDU_DEVBUILD
 // P2P debug switches/args (bypass master server)
 
@@ -77,6 +85,13 @@ static uint64_t GetTickCountMs() {
 static uint32_t gDebugP2PHostGameID = 0u;
 static std::string gDebugP2PJoin;
 static uint32_t gDebugP2PUserID = 0u;
+
+static std::string gP2PBlockedNick;
+static CmdLineArg CmdLineArgP2PBlockNick( "p2p_block_nick",
+                                          []( const char *pArg ) {
+                                              gP2PBlockedNick = pArg;
+                                          } );
+static uint32_t gP2PBlockedDatagrams = 0u;
 
 static CmdLineArg CmdLineArgP2PHost( "p2p_host", []( const char *pArg ) {
     gDebugP2PHostGameID = uint32_t( strtoul( pArg, nullptr, 10 ) );
@@ -208,7 +223,8 @@ P2PPlayer::P2PPlayer()
       bReachable( false ),
       bIgnored( false ),
       lastCheckTick( 0u ),
-      lobbyScore( 0u ) {
+      lobbyScore( 0u ),
+      relayFallbackTick( 0u ) {
     // FUN_008559b0
     desc.bindExternalBuffer( pDescBuffer, kDescBufferSize );
     car.bindOwner( this );
@@ -477,13 +493,14 @@ void P2PPlayer::serialize() {
     desc.writeFloat( transform( 3, 1 ) );
     desc.writeFloat( transform( 3, 2 ) );
 
-    uint8_t lockMask = 0u;
-    for ( int32_t i = 0; i < 8; i++ ) {
+    static_assert( kNumPeers <= 32 );
+    uint32_t lockMask = 0u;
+    for ( int32_t i = 0; i < kNumPeers; i++ ) {
         if ( bLocked[i] ) {
-            lockMask |= uint8_t( 1 << i );
+            lockMask |= 1u << i;
         }
     }
-    desc.writeByte( lockMask );
+    desc.writeInteger( int32_t( lockMask ) );
     desc.writeByte( uint8_t( level ) );
     desc.writeInteger( country );
 
@@ -651,9 +668,9 @@ bool P2PPlayer::unserialize( Matrix4x4f_t *pOutMatrix ) {
         }
     }
 
-    const uint8_t lockMask = desc.readByte();
-    for ( int32_t i = 0; i < 8; i++ ) {
-        if ( ( lockMask & ( 1 << i ) ) != 0 ) {
+    const uint32_t lockMask = desc.readUInteger();
+    for ( int32_t i = 0; i < kNumPeers; i++ ) {
+        if ( ( lockMask & ( 1u << i ) ) != 0 ) {
             bLocked[i] = true;
         }
     }
@@ -698,6 +715,9 @@ void P2PPlayer::activate( const edNetAddress &peerAddress,
     bActive = true;
     bReachable = false;
     lastCheckTick = uint32_t( GetTickCountMs() );
+    relayFallbackTick =
+        uint32_t( GetTickCountMs() ) +
+        uint32_t( gNetConfig.getInt( "P2P_RELAY_FALLBACK_DT" ) );
     setMaster( bMaster );
     setState( S_Joining );
     bLocal = false;
@@ -738,8 +758,11 @@ static edNetAddress GetRouteToPeer( const ExtendedInfoGamespy &info ) {
     if ( gpEdNetGamespyManager == nullptr ) {
         return info.getPublicAddress();
     }
-    const uint32_t localPublicIP =
-        gpCP2PGameService->getProxy().getPublicAddress().IP;
+    const edNetProxy &proxy = gpCP2PGameService->getProxy();
+    if ( proxy.getRelayMode() == edNetProxy::RM_Always ) {
+        return info.getPublicAddress();
+    }
+    const uint32_t localPublicIP = proxy.getPublicAddress().IP;
     return ( localPublicIP == info.PublicIP ) ? info.getPrivateAddress()
                                               : info.getPublicAddress();
 }
@@ -1802,7 +1825,8 @@ void CP2PGameService::onSessionInfos( const edNetAddress &host,
         pPlayer->setNatNegotiated( false );
         if ( pPlayer->isMaster() ) {
             pPlayer->setAddress( host );
-        } else if ( extendedInfo.PrivateIP == 0u ) {
+        } else if ( extendedInfo.PrivateIP == 0u ||
+                    getProxy().getRelayMode() == edNetProxy::RM_Always ) {
             pPlayer->setAddress( extendedInfo.getPublicAddress() );
         } else if ( getProxy().getPublicAddress().IP ==
                     extendedInfo.PublicIP ) {
@@ -2093,8 +2117,12 @@ void CP2PGameService::resetSlot( const int32_t index ) {
     }
     FreeRideMgr.onPlayerRemoved( index );
     P2PPlayer *pPlayer = getPlayer( index );
+    pPlayer->getCar().clearBudgetDeferred();
     if ( pPlayer->isActive() ) {
         sessionPlayerCount--;
+        if ( !pPlayer->isLocal() ) {
+            proxy.unregisterRoute( pPlayer->getAddress() );
+        }
     }
     pPlayer->reset();
     splitQoSBandwidth();
@@ -2455,7 +2483,7 @@ void CP2PGameService::sendUpdateFreeRide() {
     session.ID = uint64_t( GetLocalUserID() );
     session.GameID = gameID;
     session.NumPlayers = uint8_t( getSessionPlayerCount() );
-    session.MaxPlayers = uint8_t( kFreeRideMaxPlayers );
+    session.MaxPlayers = uint8_t( getFreeRideMaxPlayers() );
     session.Level = 0u;
     const FRGroup *pGroup = FreeRideMgr.getGroup( pLocal->getGroupIndex() );
     if ( pGroup != nullptr ) {
@@ -2463,7 +2491,7 @@ void CP2PGameService::sendUpdateFreeRide() {
     }
 
     edNetGameSessionExtraInfos extra;
-    for ( int32_t i = 0; i < kFreeRideMaxPlayers; i++ ) {
+    for ( int32_t i = 0; i < getFreeRideMaxPlayers(); i++ ) {
         P2PPlayer *pPlayer = getPlayer( i );
         if ( !pPlayer->isActive() ) {
             continue;
@@ -2688,6 +2716,142 @@ void CP2PGameService::sendKeepAlive() {
     message.writeInteger( int32_t( gameID ) );
     message.writeByte( uint8_t( localPlayerIndex ) );
     sendUnreliableToOthers( message );
+
+    if ( proxy.getRelayMode() == edNetProxy::RM_Fallback ) {
+        sendDirectProbes( message );
+    }
+}
+
+int32_t CP2PGameService::getMaxRemoteCars() const {
+    if ( gMaxVisiblePlayers > 0 ) {
+        return std::max( gMaxVisiblePlayers - 1, 1 );
+    }
+    return std::clamp( gNetConfig.getInt( "P2P_MAX_REMOTE_CARS" ), 1,
+                       int32_t( kP2PRetailMaxPlayers ) - 1 );
+}
+
+static bool IsRemoteCarInUse( CP2PCar &car ) {
+    return car.getCarState() != nullptr ||
+           car.getState() == CP2PCar::S_Loading ||
+           car.getState() == CP2PCar::S_WaitingForUnload;
+}
+
+bool CP2PGameService::hasRemoteCarBudget() {
+    int32_t numInUse = 0;
+    int32_t numLoading = 0;
+    for ( int32_t i = 0; i < kMaxPlayers; i++ ) {
+        P2PPlayer *pPlayer = getPlayer( i );
+        if ( i == localPlayerIndex || !pPlayer->isActive() ||
+             pPlayer->isLocal() ) {
+            continue;
+        }
+        CP2PCar &car = pPlayer->getCar();
+        if ( IsRemoteCarInUse( car ) ) {
+            numInUse++;
+            numLoading += ( car.getCarState() == nullptr ) ? 1 : 0;
+        }
+    }
+    int32_t numFreeSlots = 0;
+    for ( int32_t i = 0; i < int32_t( AiPool::kFirstCarStateSlot ); i++ ) {
+        numFreeSlots += gpCarState->isCarStateUsed( i ) ? 0 : 1;
+    }
+    if ( gMaxVisiblePlayers > 0 ) {
+        for ( int32_t i = int32_t( kFirstExtraPlayerCarSlot );
+              i < int32_t( kMaxNumVehicles ); i++ ) {
+            numFreeSlots += gpCarState->isCarStateUsed( i ) ? 0 : 1;
+        }
+    }
+    return numInUse < getMaxRemoteCars() && numLoading < numFreeSlots;
+}
+
+void CP2PGameService::refreshRemoteCarBudget() {
+    const uint32_t now = uint32_t( GetTickCountMs() );
+    if ( now < nextRemoteCarBudgetTick ) {
+        return;
+    }
+    nextRemoteCarBudgetTick = now + kRemoteCarBudgetIntervalMs;
+
+    P2PPlayer *pLocal = getLocalPlayer();
+    if ( pLocal == nullptr || !pLocal->isActive() ||
+         !isRemoteCarInstallAllowed() ) {
+        return;
+    }
+    const Eigen::Vector4f origin = pLocal->getLastKnownPosition();
+
+    int32_t nearestDeferred = -1;
+    float nearestDeferredSq = std::numeric_limits<float>::max();
+    int32_t farthestInstalled = -1;
+    float farthestInstalledSq = -1.0f;
+    for ( int32_t i = 0; i < kMaxPlayers; i++ ) {
+        P2PPlayer *pPlayer = getPlayer( i );
+        if ( i == localPlayerIndex || !pPlayer->isActive() ) {
+            continue;
+        }
+        CP2PCar &car = pPlayer->getCar();
+        if ( car.isBudgetDeferred() ) {
+            car.trackUninstalledPose( pPlayer->getReplication() );
+            const float distanceSq =
+                ( pPlayer->getLastKnownPosition() - origin ).squaredNorm();
+            if ( distanceSq < nearestDeferredSq ) {
+                nearestDeferredSq = distanceSq;
+                nearestDeferred = i;
+            }
+            continue;
+        }
+        if ( !IsRemoteCarInUse( car ) ) {
+            continue;
+        }
+        if ( car.getState() == CP2PCar::S_Loaded &&
+             car.getCarState() != nullptr ) {
+            const float distanceSq =
+                ( car.getPoseSnapshot().row( 3 ).transpose() - origin )
+                    .squaredNorm();
+            if ( distanceSq > farthestInstalledSq ) {
+                farthestInstalledSq = distanceSq;
+                farthestInstalled = i;
+            }
+        }
+    }
+
+    if ( nearestDeferred == -1 ) {
+        return;
+    }
+    if ( hasRemoteCarBudget() ) {
+        OTDU_LOG_INFO( "P2P remote car budget: installing player %d (%s, %.0f "
+                       "m)\n",
+                       nearestDeferred, getPlayer( nearestDeferred )->getName(),
+                       std::sqrt( nearestDeferredSq ) );
+        getPlayer( nearestDeferred )->getCar().installDeferred();
+        return;
+    }
+    if ( farthestInstalled != -1 &&
+         farthestInstalledSq >
+             nearestDeferredSq * kRemoteCarSwapHysteresisSq ) {
+        OTDU_LOG_INFO( "P2P remote car budget: unloading player %d (%s, %.0f "
+                       "m) for player %d (%.0f m)\n",
+                       farthestInstalled,
+                       getPlayer( farthestInstalled )->getName(),
+                       std::sqrt( farthestInstalledSq ), nearestDeferred,
+                       std::sqrt( nearestDeferredSq ) );
+        getPlayer( farthestInstalled )->getCar().evictToBudget();
+    }
+}
+
+int32_t CP2PGameService::getFreeRideMaxPlayers() const {
+    return ( proxy.getRelayMode() != edNetProxy::RM_Off )
+               ? kRelayedFreeRideMaxPlayers
+               : kFreeRideMaxPlayers;
+}
+
+void CP2PGameService::sendDirectProbes( const edStore &keepAlive ) {
+    for ( int32_t i = 0; i < kMaxPlayers; i++ ) {
+        P2PPlayer *pPlayer = getPlayer( i );
+        if ( pPlayer->isActive() && !pPlayer->isLocal() &&
+             proxy.isRouted( pPlayer->getAddress() ) ) {
+            socket.sendTo( pPlayer->getAddress(), keepAlive.getBuffer(),
+                           keepAlive.getWrittenSize() );
+        }
+    }
 }
 
 void CP2PGameService::sendNewConfig() {
@@ -2842,7 +3006,7 @@ void CP2PGameService::tickDebugSession() {
     }
 
     gpPlayerData->setOnline( true );
-    maxPlayers = kFreeRideMaxPlayers;
+    maxPlayers = getFreeRideMaxPlayers();
     if ( gDebugP2PHostGameID != 0u ) {
         OTDU_LOG_ALWAYS( "[P2P debug] hosting session %u\n",
                          gDebugP2PHostGameID );
@@ -2886,6 +3050,7 @@ CP2PGameService::CP2PGameService()
       bNameTagGateCinematic( true ),
       bNameTagGateMission( true ),
       BotNameLabels{},
+      PlayerNameLabels{},
       socket(),
       proxy(),
       pProxyHostInterface( nullptr ),
@@ -3055,6 +3220,32 @@ void CP2PGameService::pollSocket() {
             continue;
         }
 
+#ifdef OTDU_DEVBUILD
+        if ( !gP2PBlockedNick.empty() ) {
+            const int32_t index = findIndexByAddress( sender );
+            if ( index != -1 &&
+                 gP2PBlockedNick == getPlayer( index )->getName() ) {
+                if ( ( gP2PBlockedDatagrams++ % 500u ) == 0u ) {
+                    OTDU_LOG_INFO( "[P2P debug] blocked %u direct datagrams "
+                                   "from %s\n",
+                                   gP2PBlockedDatagrams,
+                                   gP2PBlockedNick.c_str() );
+                }
+                continue;
+            }
+        }
+#endif
+        if ( proxy.getRelayMode() == edNetProxy::RM_Fallback &&
+             proxy.isRouted( sender ) ) {
+            const int32_t index = findIndexByAddress( sender );
+            if ( index != -1 ) {
+                OTDU_LOG_INFO( "P2P player %d (%s / %s) reachable directly, "
+                               "leaving the relay\n",
+                               index, getPlayer( index )->getName(),
+                               sender.toString().c_str() );
+                proxy.unregisterRoute( sender );
+            }
+        }
         edStore message;
         message.bindExternalBuffer( datagram, uint32_t( size ) );
         onServiceMessage( sender, message );
@@ -3212,6 +3403,8 @@ void CP2PGameService::refresh() {
         }
     }
 
+    refreshRemoteCarBudget();
+
     if ( gpConfig->bKeepAlive ) {
         for ( int32_t i = 0; i < getMaxPlayers(); i++ ) {
             P2PPlayer *pPlayer = getPlayer( i );
@@ -3231,6 +3424,17 @@ void CP2PGameService::refresh() {
                 if ( pSessionListener != nullptr ) {
                     pSessionListener->onPlayerRemoved( i );
                 }
+            }
+            if ( proxy.getRelayMode() == edNetProxy::RM_Fallback &&
+                 !pPlayer->isReachable() &&
+                 uint32_t( GetTickCountMs() ) >
+                     pPlayer->getRelayFallbackTick() &&
+                 !proxy.isRouted( pPlayer->getAddress() ) ) {
+                OTDU_LOG_INFO( "P2P player %d (%s / %s) unreachable, relaying "
+                               "through the server\n",
+                               i, pPlayer->getName(),
+                               pPlayer->getAddress().toString().c_str() );
+                proxy.registerRoute( pPlayer->getAddress() );
             }
             if ( FreeRideMgr.isActive() && !pPlayer->isReachable() &&
                  uint32_t( GetTickCountMs() ) >
@@ -4167,7 +4371,12 @@ bool CP2PGameService::onNotify( edStore &message ) {
         bGameMasterConfirmed = false;
         for ( int32_t i = 0; i < kMaxPlayers; i++ ) {
             P2PPlayer *pPlayer = getPlayer( i );
-            if ( pPlayer->getAddress().IP == event.Address.IP ) {
+            // Relayed peers can share an IP: match the port as well.
+            const bool bMatch =
+                getProxy().getRelayMode() == edNetProxy::RM_Off
+                    ? pPlayer->getAddress().IP == event.Address.IP
+                    : pPlayer->getAddress() == event.Address;
+            if ( bMatch ) {
                 pPlayer->setMaster( true );
                 gameMasterIndex = i;
                 OTDU_LOG_DEBUG( "CRC_E_NOTIFY_GAMEMASTERSESSION GameMaster "

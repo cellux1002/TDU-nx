@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ai/ai_game_session.h"
+#include <algorithm>
 #include <atomic>
 
 #include "core/color.h"
@@ -14,6 +15,7 @@
 #include "online/net/ed_net_socket.h"
 #include "p2p_car.h"
 #include "p2p_freeride_mgr.h"
+#include "p2p_limits.h"
 #include "p2p_net_stats.h"
 #include "p2p_transport.h"
 
@@ -121,7 +123,7 @@ public:
 
     static constexpr int32_t kNicknameLength = 16;
     static constexpr uint32_t kDescBufferSize = 0x100;
-    static constexpr int32_t kNumPeers = 16;
+    static constexpr int32_t kNumPeers = kP2PMaxPlayers;
     static constexpr int32_t kMaxStrength = 50;
 
 public:
@@ -247,6 +249,7 @@ public:
     inline int32_t getLevel() const { return level; }
     inline int32_t getCountry() const { return country; }
     inline bool isReachable() const { return bReachable; }
+    inline uint32_t getRelayFallbackTick() const { return relayFallbackTick; }
     inline uint32_t getLastCheckTick() const { return lastCheckTick; }
     inline void setLastCheckTick( const uint32_t tick ) {
         lastCheckTick = tick;
@@ -313,6 +316,8 @@ private:
     bool bIgnored;                           // +0x24c4
     uint32_t lastCheckTick;                  // +0x24b0
     uint32_t lobbyScore;                     // +0x24b4
+    // OpenTDU addition: relay fallback deadline (P2P_RELAY_FALLBACK_DT).
+    uint32_t relayFallbackTick;
 
 private:
     inline bool hasFlag( const eFlags flag ) const {
@@ -332,9 +337,10 @@ void BuildLocalGamespyKeys( edNetGamespyKeys &outKeys );
 class CP2PGameService {
 public:
     static constexpr uint16_t kDefaultPort = 8889;
-    static constexpr int32_t kMaxPlayers = 16;
+    static constexpr int32_t kMaxPlayers = kP2PMaxPlayers;
     static constexpr int32_t kDefaultMaxPlayers = 8;
-    static constexpr int32_t kFreeRideMaxPlayers = 16;
+    static constexpr int32_t kFreeRideMaxPlayers = kP2PRetailMaxPlayers;
+    static constexpr int32_t kRelayedFreeRideMaxPlayers = kP2PMaxPlayers;
     static constexpr int32_t kNumBotNameLabels = 16;
     static constexpr int32_t kChallengeNameLength = 32;
     static constexpr int32_t kCheckKickPopupUserData = 0x7e;
@@ -369,6 +375,9 @@ public:
 
 public:
     inline edNetSocket &getSocket() { return socket; }
+    int32_t getFreeRideMaxPlayers() const;
+    int32_t getMaxRemoteCars() const;
+    bool hasRemoteCarBudget();
     inline edNetProxy &getProxy() { return proxy; }
     inline edNetActionClient &getActionClient() { return actionClient; }
     inline edNetNetBufferClient &getNetBufferClient() {
@@ -586,7 +595,9 @@ public:
     inline void setHostAddress( const edNetAddress &value ) {
         hostAddress = value;
     }
-    inline void setMaxPlayers( const int32_t value ) { maxPlayers = value; }
+    inline void setMaxPlayers( const int32_t value ) {
+        maxPlayers = std::clamp( value, 0, kMaxPlayers );
+    }
 
     bool sendToGameMaster( const edStore &message );
     bool sendToGPSTracker( const edStore &message );
@@ -618,7 +629,14 @@ public:
     bool bNameTagGateCinematic;                                // +0x2e5dd
     bool bNameTagGateMission;                                  // +0x2e5de
     std::array<BotNameLabel, kNumBotNameLabels> BotNameLabels; // +0x2e5e0
+    std::array<BotNameLabel, kMaxPlayers> PlayerNameLabels;
 
+private:
+    static constexpr uint32_t kRemoteCarBudgetIntervalMs = 500u;
+    static constexpr float kRemoteCarSwapHysteresisSq = 1.5f * 1.5f;
+    uint32_t nextRemoteCarBudgetTick = 0u;
+
+public:
 private:
     edNetSocket socket;                      // +0x7c
     edNetProxy proxy;                        // +0x718
@@ -706,7 +724,9 @@ private:
     static constexpr uint32_t kKeepAliveIntervalMs = 3000;
     static constexpr uint32_t kQoSUpdateIntervalMs = 100;
     static constexpr uint32_t kSessionInfosLifetimeMs = 5000;
-    static constexpr uint32_t kSessionInfosCapacity = 0x1000;
+    static constexpr uint32_t kSessionInfosCapacity = 0x4000;
+    static_assert( kSessionInfosCapacity >=
+                   kMaxPlayers * ( P2PPlayer::kDescBufferSize + 8 ) );
     static constexpr uint32_t kLoginIntervalMs = 250;
     static constexpr uint32_t kLoginRetries = 20;
     static constexpr uint32_t kSessionEventIntervalMs = 1000;
@@ -827,6 +847,8 @@ private:
                                 const uint32_t retries );
     int32_t sendActionToLockedPlayers( const edStore &message );
     bool sendIncomingPlayer( const int32_t index );
+    void sendDirectProbes( const edStore &keepAlive );
+    void refreshRemoteCarBudget();
     void sendKeepAlive();
     void sendNewConfig();
     void splitQoSBandwidth();

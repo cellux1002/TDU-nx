@@ -579,8 +579,9 @@ bool MngShadow::createMaterials() {
     local_8.Tangent = '\0';
     local_8.Binormal = '\0';
     local_8.bIndex16 = '\x01';
-    pDrawList->initialize( 3, 0x546, 0x672, true, &local_8, "MngShadowReceive",
-                           true );
+    pDrawList->initialize( 3, 0x546 * GetReceiverBudgetScale(),
+                           0x672 * GetReceiverBudgetScale(), true, &local_8,
+                           "MngShadowReceive", true );
 
     // Receiver (default)
     uint32_t uVar1 = Render2DM::CalcSize( 4, 0xa0 );
@@ -1074,9 +1075,7 @@ void MngShadow::updateShadowCameraFrustum( bool bCockpit ) {
         float hx = ( casterBBMax.x() - casterBBMin.x() ) * 0.5f;
         float hy = ( casterBBMax.y() - casterBBMin.y() ) * 0.5f;
         float hz = ( casterBBMax.z() - casterBBMin.z() ) * 0.5f;
-        casterBBRadius = hx > hy ? hx : hy;
-        if ( casterBBRadius < hz )
-            casterBBRadius = hz;
+        casterBBRadius = sqrtf( hx * hx + hy * hy + hz * hz );
 
         lastCasterBBMin = casterBBMin;
         lastCasterBBMax = casterBBMax;
@@ -1124,6 +1123,17 @@ void MngShadow::updateShadowCameraFrustum( bool bCockpit ) {
     Eigen::Vector3f bbCenter3 =
         bCockpit ? cockpitCasterBBCenter : casterBBCenter;
     Eigen::Vector3f sunDir3 = localSunDir.head<3>();
+    const Eigen::Vector4f &bbMinWorld =
+        bCockpit ? casterCockpitBBMin : casterBBMin;
+    const Eigen::Vector4f &bbMaxWorld =
+        bCockpit ? casterCockpitBBMax : casterBBMax;
+    const float bbExtent =
+        ( bbMaxWorld.head<3>() - bbMinWorld.head<3>() ).norm() * 0.5f;
+    const float shadowNear =
+        bCockpit ? cameraNearCockpit : std::max( cameraNear, bbExtent + 2.0f );
+    const float shadowFar =
+        bCockpit ? cameraFarCockpit
+                 : std::max( cameraFar, 2.0f * shadowNear + bbExtent + 2.0f );
     Eigen::Vector3f position = bbCenter3 - sunDir3;
     Eigen::Vector3f viewDir = sunDir3.normalized();
     Eigen::Vector3f upVec( 0.0f, 1.0f, 0.0f );
@@ -1144,7 +1154,7 @@ void MngShadow::updateShadowCameraFrustum( bool bCockpit ) {
         bbMax = casterCockpitBBMax;
         projScale = projectionScaleCockpit;
     } else {
-        pScene->getFrustumWrite().setPlanes( cameraNear, cameraFar );
+        pScene->getFrustumWrite().setPlanes( shadowNear, shadowFar );
         bbMin = casterBBMin;
         bbMax = casterBBMax;
         projScale = projectionScale;
@@ -1626,16 +1636,18 @@ void MngShadow::collectVisibleHeightmapVertices() {
 
     // Gather terrain quads from every visible sector heightmap (capped overall
     // at the original's 600-vertex / 100-cell budget).
-    GroundQuad quads[kMaxGroundCells];
+    static GroundQuad quads[kMaxGroundCells];
+    const int32_t maxGroundCells =
+        kRetailMaxGroundCells * GetReceiverBudgetScale();
     int32_t numCells = 0;
-    for ( uint32_t s = 0; s < numSector && numCells < kMaxGroundCells; s++ ) {
+    for ( uint32_t s = 0; s < numSector && numCells < maxGroundCells; s++ ) {
         Sector *pSector = pSectors[s];
         if ( pSector == nullptr || pSector->state != 1 ) {
             continue;
         }
         numCells += gatherGroundQuads( pSector->geometry.pHeightmapInstance,
                                        bbMin, bbMax, quads + numCells,
-                                       kMaxGroundCells - numCells );
+                                       maxGroundCells - numCells );
     }
 
     lastNumGroundCells = numCells;
@@ -1649,10 +1661,11 @@ void MngShadow::collectVisibleHeightmapVertices() {
                 ? gpWorldStreaming->getPosition()
                 : Eigen::Vector4f::Zero();
 
-        Eigen::Vector4f roadVerts[kMaxRoadVerts];
+        static Eigen::Vector4f roadVerts[kMaxRoadVerts];
         const int32_t numRoadVerts = gpPhysics->gatherRoadShadowTriangles(
             casterBBMin + streamOrigin, casterBBMax + streamOrigin, roadVerts,
-            kMaxRoadVerts, &lastNumRoadBodies );
+            kRetailMaxRoadVerts * GetReceiverBudgetScale(),
+            &lastNumRoadBodies );
         lastNumRoadVerts = numRoadVerts;
         if ( numRoadVerts > 2 ) {
             buildRoadReceiverTriangles( roadVerts, numRoadVerts,
@@ -1663,7 +1676,7 @@ void MngShadow::collectVisibleHeightmapVertices() {
 
 void MngShadow::collectVisibleReceivers() {
     // FUN_006f6c20
-    if ( numReceiver >= kNumMaxReceiver ) {
+    if ( numReceiver >= uint32_t( GetMaxReceivers() ) ) {
         return;
     }
 
@@ -1675,7 +1688,7 @@ void MngShadow::collectVisibleReceivers() {
         SectorGeometry &geometry = pSector->geometry;
 
         addShadowReceiver( geometry.pObjectNodes[1], true );
-        if ( numReceiver >= kNumMaxReceiver ) {
+        if ( numReceiver >= uint32_t( GetMaxReceivers() ) ) {
             return;
         }
 
@@ -1706,7 +1719,7 @@ void MngShadow::collectVisibleReceivers() {
                     if ( pNode == nullptr ) {
                         break;
                     }
-                } else if ( numReceiver < kNumMaxReceiver &&
+                } else if ( numReceiver < uint32_t( GetMaxReceivers() ) &&
                             pInstance->getNumLODs() != 0 ) {
                     Material *pMaterial = ( pInstance->getBones() == nullptr )
                                               ? pMaterialReceiver
@@ -1720,7 +1733,7 @@ void MngShadow::collectVisibleReceivers() {
                     }
                 }
             }
-            if ( numReceiver >= kNumMaxReceiver ) {
+            if ( numReceiver >= uint32_t( GetMaxReceivers() ) ) {
                 return;
             }
         }
@@ -1729,7 +1742,7 @@ void MngShadow::collectVisibleReceivers() {
               geometry.impostorGrids[1].instances ) {
             Instance *pInstance = massInstance.pInstance;
             if ( pInstance != nullptr ) {
-                if ( numReceiver >= kNumMaxReceiver ) {
+                if ( numReceiver >= uint32_t( GetMaxReceivers() ) ) {
                     return;
                 }
                 if ( pInstance->getNumLODs() != 0 ) {
@@ -1745,7 +1758,7 @@ void MngShadow::collectVisibleReceivers() {
                     }
                 }
             }
-            if ( numReceiver >= kNumMaxReceiver ) {
+            if ( numReceiver >= uint32_t( GetMaxReceivers() ) ) {
                 return;
             }
         }
@@ -1783,7 +1796,8 @@ void MngShadow::addShadowReceiver( HiearchyNode *pNode, bool bExclude ) {
     // FUN_0042ccd0
     for ( ; pNode != nullptr; pNode = pNode->pNext ) {
         Instance *pInstance = pNode->pInstance;
-        if ( pInstance != nullptr && numReceiver < kNumMaxReceiver &&
+        if ( pInstance != nullptr &&
+             numReceiver < uint32_t( GetMaxReceivers() ) &&
              pInstance->getNumLODs() != 0 &&
              ( !bExclude || !IsUsingExcludedMaterial( pInstance ) ) ) {
             Material *pMaterial = ( pInstance->getBones() == nullptr )
@@ -1799,10 +1813,25 @@ void MngShadow::addShadowReceiver( HiearchyNode *pNode, bool bExclude ) {
     }
 }
 
+int32_t MngShadow::GetReceiverBudgetScale() {
+    return std::min( 1 + GetExtraVisiblePlayers() / 8,
+                     kMaxReceiverBudgetScale );
+}
+
+int32_t MngShadow::GetMaxReceivers() {
+    return std::min( kNumRetailMaxReceiver + 2 * GetExtraVisiblePlayers(),
+                     kNumMaxReceiver );
+}
+
+int32_t MngShadow::GetMaxCasters() {
+    return std::min( kNumRetailMaxCaster + GetExtraVisiblePlayers(),
+                     kNumMaxCaster );
+}
+
 void MngShadow::addShadowCaster( Instance *param_2, float intensity ) {
     // FUN_006f6ad0
     if ( !bRenderCasters || !bLoadedBankResources ||
-         numCaster >= kNumMaxCaster || param_2 == nullptr ||
+         numCaster >= uint32_t( GetMaxCasters() ) || param_2 == nullptr ||
          param_2->getNumLODs() == 0 ) {
         return;
     }
@@ -1837,7 +1866,7 @@ void MngShadow::addShadowCaster( CarState *param_2 ) {
     VehicleBase *pDVar1 = nullptr;
     if ( ( ( ( ( ( bRenderCasters ) && ( bLoadedBankResources ) ) &&
                ( param_2->getVehicleInstance()->setShadowsDisabled( false ),
-                 numCaster < kNumMaxCaster ) ) &&
+                 numCaster < uint32_t( GetMaxCasters() ) ) ) &&
              ( ( ( param_2->getSimulationType() !=
                        CarState::eSimulationType::CSST_Local ||
                    ( param_2->getOwner() !=

@@ -25,6 +25,7 @@ public:
     void resetDefaults();
 
     int32_t getInt( const char *pName ) const;
+    bool setValue( const char *pName, const double value );
     float getFloat( const char *pName ) const;
 
 private:

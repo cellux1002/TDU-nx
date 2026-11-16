@@ -61,7 +61,7 @@ constexpr int32_t kNumDrivingHelpLevels =
     int32_t( sizeof( kDrivingHelpLevelHashcodes ) /
              sizeof( kDrivingHelpLevelHashcodes[0] ) );
 
-constexpr float kMenuNavigationTimeout = 5.0f; // DAT_00f41750
+constexpr float kMenuNavigationTimeout = 5.0f;     // DAT_00f41750
 constexpr float kLockIsolatePromptTimeout = 10.0f; // FLOAT_00f4166c
 constexpr float kLockIsolateAnswerDelay = 3.0f;    // DAT_00f416b4
 constexpr uint64_t kAskLockMessageHashcode = 0x3c38752;
@@ -114,7 +114,7 @@ MngInGameMenu::MngInGameMenu() : Manager() {
     TimeoutAskingIsolate = 0.0f;
     TimeoutAskingToIsolate = 0.0f;
     WindowsDirection = 0;
-    for ( int32_t i = 0; i < 16; ++i ) {
+    for ( int32_t i = 0; i < kP2PMaxPlayers; ++i ) {
         pbAskingToLockWith[i] = false;
         pTimeoutAskingToLockWith[i] = 0.0f;
         pbAcceptedToIsolateWith[i] = false;

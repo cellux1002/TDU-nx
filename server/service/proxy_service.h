@@ -23,6 +23,14 @@ struct ClientSession {
     std::string Version;
     // Set by OpenTDU::Identity::r_login (0 = not logged in).
     uint32_t AccountID = 0u;
+
+    // Relay forwarding budget and counters.
+    double RelayTokens = 0.0;
+    uint64_t RelayRefillMs = 0ull;
+    uint64_t RelayedFrames = 0ull;
+    uint64_t RelayedBytes = 0ull;
+    uint64_t RelayDropped = 0ull;
+    uint64_t LoggedRelayedFrames = 0ull;
 };
 
 class ProxyService {
@@ -46,9 +54,13 @@ public:
     inline ActionService &getActionService() { return *pActionService; }
 
     ClientSession *findSession( const edNetAddress &address );
+    // Drops every other connection logged in on this account (the client
+    // restarted or reconnected from elsewhere).
+    void closeOtherSessionsOf( const ClientSession &current );
 
 private:
     static constexpr uint64_t kSessionTimeoutMs = 30ull * 60ull * 1000ull;
+    static constexpr uint64_t kRelayStatsIntervalMs = 10000ull;
 
 private:
     Server &server;
@@ -56,6 +68,7 @@ private:
     std::map<uint64_t, std::unique_ptr<ClientSession>> sessions;
     std::mt19937 random;
     uint32_t nextSessionID;
+    uint64_t lastRelayStatsMs;
 
 private:
     static uint64_t GetSessionKey( const edNetAddress &address );
@@ -69,4 +82,9 @@ private:
     void onRelay( const edNetAddress &sender,
                   const uint8_t *pData,
                   const uint32_t size );
+    bool forwardToPeer( ClientSession &source,
+                        const edNetAddress &destination,
+                        const uint8_t *pPayload,
+                        const uint32_t length );
+    void logRelayStats();
 };

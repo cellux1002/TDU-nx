@@ -190,6 +190,11 @@ namespace TestDrive {
     }
 } // namespace TestDrive
 
+bool GSPlayerData::isValid() {
+    // FUN_004031a0
+    return pLoadedSave2 != nullptr && pLoadedSave2->isReady();
+}
+
 GSPlayerData::GSPlayerData()
     : GameSystem(),
       Notifiable(),

@@ -133,6 +133,7 @@ static void TickDebugConnect() {
         }
         gpPlayerData->setOnline( true );
         gpPlayerData->notify( 0u );
+        gpOnline->getServices().requestNetConfig( "netconfig.xml" );
         OTDU_LOG_ALWAYS( "[P2P debug] logged in (user id %u)\n",
                          gpOnline->getUserID() );
         gDebugConnectState = DCS_Done;

@@ -71,6 +71,14 @@ static CmdLineArg
         gServerConfig.CheckReferencePath = pArg;
     } );
 
+static CmdLineArg CmdLineArgRelay( "relay", []( const char *pArg ) {
+    gServerConfig.RelayMode = atoi( pArg );
+} );
+
+static CmdLineArg CmdLineArgRelayRate( "relay_rate", []( const char *pArg ) {
+    gServerConfig.RelayRateLimit = uint32_t( atoi( pArg ) );
+} );
+
 static std::atomic<bool> gbRunning( true );
 
 static void OnSignal( int ) { gbRunning = false; }

@@ -270,7 +270,7 @@ void CP2PFreeRideMgr::refresh() {
         return;
     case FRS_InitialQueryCreatingXBL:
         gpCP2PGameService->setMaxPlayers(
-            CP2PGameService::kFreeRideMaxPlayers );
+            gpCP2PGameService->getFreeRideMaxPlayers() );
         gpCP2PGameService->changeSessionMode( CP2PGameService::SM_CreateP2P );
         setFreeRideState( FRS_Scanning );
         if ( pListener != nullptr ) {
@@ -528,7 +528,8 @@ int32_t CP2PFreeRideMgr::setupElectResultCreateFromThisSession() {
                                 pMember->isActive() ? "true" : "false" );
             }
 
-            uint8_t buffer[0x100];
+            uint8_t buffer[12 + edNetSessionFreeRide::kKeysSize +
+                           4 * CP2PGameService::kMaxPlayers + 0x10];
             edStore message;
             message.bindExternalBuffer( buffer, sizeof( buffer ) );
             message.updateCRC(
@@ -758,7 +759,7 @@ void CP2PFreeRideMgr::fillSessionDesc( edNetSessionFreeRide &outDesc,
     outDesc.Level = uint8_t( pSave->getAchievements()->getPlayerLevel() );
     outDesc.ID = uint64_t( GetLocalUserID() );
     outDesc.NumPlayers = numPlayers;
-    outDesc.MaxPlayers = uint8_t( CP2PGameService::kFreeRideMaxPlayers );
+    outDesc.MaxPlayers = uint8_t( gpCP2PGameService->getFreeRideMaxPlayers() );
     strncpy( outDesc.Protocol, kFreeRideProtocolName,
              edNetSessionFreeRide::kStringLength );
     strncpy( outDesc.Version, gpOnline->getFreeRideVersion(),
@@ -968,10 +969,11 @@ bool CP2PFreeRideMgr::setHostFromKeys( const edNetSessionFreeRide &session ) {
     if ( !session.getKeys( keys ) ) {
         return false;
     }
-    const uint32_t localPublicIP =
-        gpCP2PGameService->getProxy().getPublicAddress().IP;
+    const edNetProxy &proxy = gpCP2PGameService->getProxy();
+    const uint32_t localPublicIP = proxy.getPublicAddress().IP;
     if ( keys.PrivateAddress.IP == 0u ||
-         keys.PublicAddress.IP != localPublicIP ) {
+         keys.PublicAddress.IP != localPublicIP ||
+         proxy.getRelayMode() == edNetProxy::RM_Always ) {
         OTDU_LOG_DEBUG( "=>Overriding  P2Ppublic IP ...\n" );
         gpCP2PGameService->setHostAddress( keys.PublicAddress );
     } else {
@@ -1381,7 +1383,8 @@ bool CP2PFreeRideMgr::sendIsolateOrder( const bool *pbAccepted ) {
              !gpCP2PGameService->getPlayer( i )->isActive() ) {
             continue;
         }
-        uint8_t buffer[0x60];
+
+        uint8_t buffer[12 + 4 * CP2PGameService::kMaxPlayers + 0x10];
         edStore message;
         message.bindExternalBuffer( buffer, sizeof( buffer ) );
         message.updateCRC( edNetRPC::RIsolateOrder() );

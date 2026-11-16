@@ -2,6 +2,8 @@
 
 #include <array>
 
+#include "p2p_limits.h"
+
 struct P2PQoSBucket {
     static constexpr int32_t kNumSlots = 10;
     static constexpr uint32_t kDefaultSlotLengthMs = 100;
@@ -27,7 +29,7 @@ struct P2PQoSBucket {
 
 class P2PNetStats {
 public:
-    static constexpr int32_t kNumPeers = 16;
+    static constexpr int32_t kNumPeers = kP2PMaxPlayers;
     static constexpr int32_t kNumClockSamples = 16;
     static constexpr int32_t kNumArrivalSamples = 3;
 

@@ -30,6 +30,7 @@ struct PlayerSaveDescriptor;
 class GSPlayerData : public GameSystem, public Notifiable {
 public:
     const char *getName() const override { return "Service : PlayerData"; }
+    bool isValid() override;
     inline bool getOnlineOp( int32_t param_1 ) const {
         return localPlayerData.bOnlineOps[param_1];
     }

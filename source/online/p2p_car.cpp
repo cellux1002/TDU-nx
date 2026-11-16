@@ -2,6 +2,7 @@
 #include "p2p_car.h"
 
 #include "ai/ai_oriented_box.h"
+#include "ai/ai_pool.h"
 #include "core/maths_helper.h"
 #include "database/gs_database.h"
 #include "game/avatar/avatar_configuration.h"
@@ -605,7 +606,8 @@ CP2PCar::CP2PCar()
       packLevel( 0 ),
       poseSnapshot( Matrix4x4f_t::Identity() ),
       bPhysicsEnabled( false ),
-      distantCarVisibility{} {
+      distantCarVisibility{},
+      bBudgetDeferred( false ) {
     // FUN_00864970
     avatarDesc.bindExternalBuffer( pAvatarDescBuffer, kAvatarDescBufferSize );
 }
@@ -716,7 +718,12 @@ bool CP2PCar::asyncInstallCar( const int32_t carID,
         return false;
     }
 
-    if ( state != S_WaitingForUnload ) {
+    const bool bDeferred =
+        !pOwner->isLocal() &&
+        playerIndex != gpCP2PGameService->getLocalPlayerIndex() &&
+        state != S_WaitingForUnload && pCar == nullptr &&
+        !gpCP2PGameService->hasRemoteCarBudget();
+    if ( state != S_WaitingForUnload && !bDeferred ) {
         pResource = gpCarState->loadVehicleResources(
             carID, tireID, rim, hashcode, 1, 0,
             eVehicleResourceType::VRT_Traffic );
@@ -744,6 +751,12 @@ bool CP2PCar::asyncInstallCar( const int32_t carID,
     if ( state != S_WaitingForUnload ) {
         state = ( pResource != nullptr ) ? S_Loading : S_Unused;
     }
+    bBudgetDeferred = bDeferred;
+    if ( bDeferred ) {
+        OTDU_LOG_DEBUG( "CP2PCar::AsyncInstallcar() => player %d deferred "
+                        "(remote car budget full)\n",
+                        playerIndex );
+    }
 
     const int32_t localIndex = gpCP2PGameService->getLocalPlayerIndex();
     if ( localIndex != -1 && playerIndex != localIndex ) {
@@ -751,6 +764,73 @@ bool CP2PCar::asyncInstallCar( const int32_t carID,
         ghost.setGhost( true );
     }
     return true;
+}
+
+bool CP2PCar::installDeferred() {
+    if ( !bBudgetDeferred || dbCarID == -1 ) {
+        return false;
+    }
+    bBudgetDeferred = false;
+    return asyncInstallCar( dbCarID, dbTireID, paintIndex, rimID, interiorID,
+                            deluxePaintType, deluxeColors[0], deluxeColors[2],
+                            deluxeColors[1], deluxeColors[3], transformMatrix,
+                            packHashcode );
+}
+
+bool CP2PCar::evictToBudget() {
+    if ( state != S_Loaded || pCar == nullptr ) {
+        return false;
+    }
+    transformMatrix = poseSnapshot;
+    pOwner->setLastKnownPosition( GetRow( poseSnapshot, 3 ) );
+    unloadCar();
+    bBudgetDeferred = true;
+    return true;
+}
+
+void CP2PCar::trackUninstalledPose( P2PReplicationState &replication ) {
+    std::lock_guard<std::mutex> lock( replication.Mutex );
+    Matrix4x4f_t pose;
+    edStore message;
+    if ( replication.RetimeMailbox.ArrivalMs != 0u ) {
+        replication.RetimeMailbox.bind( message );
+        replication.RetimeMailbox.ArrivalMs = 0u;
+        replication.MinimalMailbox.ArrivalMs = 0u;
+        if ( message.compareStreamCRC( edNetRPC::RRetimePhysicVariable() ) !=
+             0 ) {
+            return;
+        }
+        message.readByte();
+        message.readUInteger();
+        message.readByte();
+        P2PCarStateBlock block;
+        block.read( message );
+        pose = block.Pose;
+    } else if ( replication.MinimalMailbox.ArrivalMs != 0u ) {
+        replication.MinimalMailbox.bind( message );
+        replication.MinimalMailbox.ArrivalMs = 0u;
+        if ( message.compareStreamCRC( edNetRPC::RMinimalUpdate() ) != 0 ) {
+            return;
+        }
+        message.readByte();
+        message.readByte();
+        const Eigen::Vector4f position = ReadVector3( message, 1.0f );
+        const float rotationX = message.readFloat();
+        const float rotationY = message.readFloat();
+        const float rotationZ = message.readFloat();
+        const float rotationW = message.readFloat();
+        pose = BuildRotationMatrix(
+            Eigen::Quaternionf( rotationW, rotationX, rotationY, rotationZ ) );
+        pose.row( 3 ) = position.transpose();
+    } else {
+        return;
+    }
+    if ( message.getStatus() != 0 ) {
+        return;
+    }
+    transformMatrix = pose;
+    poseSnapshot = pose;
+    pOwner->setLastKnownPosition( GetRow( pose, 3 ) );
 }
 
 void CP2PCar::refreshCarName( const bool bLocal ) {
@@ -795,10 +875,19 @@ void CP2PCar::installLoadedCar( const int32_t playerIndex ) {
     const eVehicleInstallType installType = bLocal ? VIT_Player : VIT_Network;
 
     int32_t slot = -1;
-    for ( int32_t i = 0; i < int32_t( kMaxNumVehicles ); i++ ) {
+    for ( int32_t i = 0; i < int32_t( AiPool::kFirstCarStateSlot ); i++ ) {
         if ( !gpCarState->isCarStateUsed( i ) ) {
             slot = i;
             break;
+        }
+    }
+    if ( slot == -1 && gMaxVisiblePlayers > 0 ) {
+        for ( int32_t i = int32_t( kFirstExtraPlayerCarSlot );
+              i < int32_t( kMaxNumVehicles ); i++ ) {
+            if ( !gpCarState->isCarStateUsed( i ) ) {
+                slot = i;
+                break;
+            }
         }
     }
 

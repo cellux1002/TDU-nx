@@ -59,7 +59,7 @@ private:
 class edNetNetBufferBank {
 public:
     static constexpr uint32_t kMaxBuffers = 64;
-    static constexpr uint32_t kMaxBufferSize = 0x1000;
+    static constexpr uint32_t kMaxBufferSize = 0x4000;
 
 public:
     explicit edNetNetBufferBank( edNetProxy &transport );

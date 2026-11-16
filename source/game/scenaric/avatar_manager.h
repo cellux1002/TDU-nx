@@ -1,6 +1,7 @@
 #pragma once
 
 #include "game/scenaric/scenaric_bank.h"
+#include "online/p2p_limits.h"
 
 class EntityAvatar;
 struct AvatarConfiguration;
@@ -42,7 +43,8 @@ public:
     }
 
 private:
-    static constexpr int32_t kMaxAvatars = 9;
+    static constexpr int32_t kRetailMaxAvatars = 9;
+    static constexpr int32_t kMaxAvatars = kRetailMaxAvatars + kP2PMaxPlayers;
 
 private:
     struct PlayerAvatar {
@@ -57,6 +59,7 @@ private:
     std::array<uint32_t, kMaxAvatars> animFrameIndex;
     std::array<uint32_t, kMaxAvatars> animFrameStart;
 
+    int32_t numAvatarSlots;
     uint32_t currentFrameIndex;
     bool bIsFullUpdate;
     bool bUnknownBoolean;

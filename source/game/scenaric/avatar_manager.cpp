@@ -20,6 +20,7 @@ struct AvatarRank {
 
 AvatarManager::AvatarManager()
     : avatarBank(),
+      numAvatarSlots( kRetailMaxAvatars ),
       currentFrameIndex( 0 ),
       bIsFullUpdate( false ),
       bUnknownBoolean( false ) {
@@ -42,6 +43,18 @@ AvatarManager::AvatarManager()
     animFrameStart[6] = 3;
     animFrameStart[7] = 4;
     animFrameStart[8] = 0;
+
+    numAvatarSlots =
+        std::min( kRetailMaxAvatars + GetExtraVisiblePlayers(), kMaxAvatars );
+    if ( numAvatarSlots > kRetailMaxAvatars ) {
+        const int32_t lastRank = numAvatarSlots - 1;
+        for ( int32_t rank = kRetailMaxAvatars - 1; rank < lastRank; rank++ ) {
+            animFrameIndex[rank] = 6;
+            animFrameStart[rank] = uint32_t( rank % 6 );
+        }
+        animFrameIndex[lastRank] = 1;
+        animFrameStart[lastRank] = 0;
+    }
 }
 
 AvatarManager::~AvatarManager() {}
@@ -61,7 +74,7 @@ void AvatarManager::tick( const float deltaTime, const float totalTime ) {
             gpCamera != nullptr ? gpCamera->getDefaultCamera() : nullptr;
 
         std::array<AvatarRank, kMaxAvatars> ranks;
-        for ( int32_t i = 0; i < kMaxAvatars; i++ ) {
+        for ( int32_t i = 0; i < numAvatarSlots; i++ ) {
             const PlayerAvatar &slot = playerAvatars[i];
             ranks[i].SlotIndex = i;
 
@@ -85,12 +98,12 @@ void AvatarManager::tick( const float deltaTime, const float totalTime ) {
             ranks[i].SortKey = delta.squaredNorm();
         }
 
-        std::sort( ranks.begin(), ranks.end(),
+        std::sort( ranks.begin(), ranks.begin() + numAvatarSlots,
                    []( const AvatarRank &lhs, const AvatarRank &rhs ) {
                        return lhs.SortKey < rhs.SortKey;
                    } );
 
-        for ( int32_t rank = 0; rank < kMaxAvatars; rank++ ) {
+        for ( int32_t rank = 0; rank < numAvatarSlots; rank++ ) {
             EntityAvatar *pAvatar =
                 playerAvatars[ranks[rank].SlotIndex].pAvatar;
             if ( pAvatar == nullptr ) {
@@ -160,7 +173,8 @@ EntityAvatar *AvatarManager::allocateAvatar( const uint64_t hashcode,
     }
 
     // Otherwise build a fresh avatar into the first free slot.
-    for ( PlayerAvatar &slot : playerAvatars ) {
+    for ( int32_t i = 0; i < numAvatarSlots; i++ ) {
+        PlayerAvatar &slot = playerAvatars[i];
         if ( slot.pAvatar == nullptr ) {
             slot.pAvatar = createAvatarInstance( type );
             slot.Hashcode = hashcode;

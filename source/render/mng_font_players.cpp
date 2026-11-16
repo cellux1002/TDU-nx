@@ -83,9 +83,11 @@ MngFontPlayers::MngFontPlayers()
     if ( gpMngFontPlayers == nullptr ) {
         gpMngFontPlayers = this;
         bInitialized = false;
-        numPrimitives = 0x11;
-        numVertices = 0x680;
-        numIndices = 0x1a1;
+        static constexpr int32_t kScale =
+            CP2PGameService::kMaxPlayers / kP2PRetailMaxPlayers;
+        numPrimitives = CP2PGameService::kMaxPlayers + 1;
+        numVertices = 0x680 * kScale;
+        numIndices = 0x1a1 * kScale;
     }
 }
 
@@ -647,8 +649,8 @@ void MngFontPlayers::drawPlayerNames() {
         pLocalCar->getWorldMatrix().row( 3 ).transpose();
     referencePosition.w() = 1.0f;
 
-    std::array<BotNameLabel, CP2PGameService::kNumBotNameLabels> &labels =
-        gpCP2PGameService->BotNameLabels;
+    std::array<BotNameLabel, CP2PGameService::kMaxPlayers> &labels =
+        gpCP2PGameService->PlayerNameLabels;
     for ( BotNameLabel &label : labels ) {
         label.Index = -1;
     }
@@ -692,8 +694,8 @@ void MngFontPlayers::drawPlayerNames() {
         }
     }
 
-    for ( int32_t i = 0; i < CP2PGameService::kNumBotNameLabels - 1; i++ ) {
-        for ( int32_t j = i + 1; j < CP2PGameService::kNumBotNameLabels; j++ ) {
+    for ( int32_t i = 0; i < CP2PGameService::kMaxPlayers - 1; i++ ) {
+        for ( int32_t j = i + 1; j < CP2PGameService::kMaxPlayers; j++ ) {
             const int32_t index = labels[i].Index;
             if ( index != -1 && labels[j].Index != -1 &&
                  labels[i].Distance > labels[j].Distance ) {

@@ -37,6 +37,12 @@ static inline FlashPlayer *GetGeneralMoviePlayer() {
     return pMoviePlayer->MovieBank.getFlashPlayer();
 }
 
+static constexpr int32_t kNumChatPlayerColors = 16;
+
+static int32_t GetPlayerChatColor( const int32_t playerIndex ) {
+    return playerIndex % kNumChatPlayerColors;
+}
+
 // Builds the three paths the movie exposes for a given chat line
 // (e.g. "pop_chat/log/line1", "pop_chat/log/line1/color" and
 // "pop_chat/log/line1/color/:txt")
@@ -151,7 +157,8 @@ bool MngChat::onMessage( FlashMessage *pMessage ) {
             if ( localIndex != -1 ) {
                 const Driver *pDriver =
                     gpPlayerData->getLoadedSave()->getDriver();
-                addLine( pInput, pDriver->Nickname, localIndex );
+                addLine( pInput, pDriver->Nickname,
+                         GetPlayerChatColor( localIndex ) );
 
                 uint8_t buffer[0x200];
                 edStore message;
@@ -387,5 +394,5 @@ void MngChat::onRemoteMessage( const int32_t playerIndex, const char *pText ) {
          pPlayer->isIgnored() ) {
         return;
     }
-    addLine( pText, pPlayer->getName(), playerIndex );
+    addLine( pText, pPlayer->getName(), GetPlayerChatColor( playerIndex ) );
 }

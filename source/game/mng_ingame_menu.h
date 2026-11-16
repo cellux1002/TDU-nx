@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "game/mng_base.h"
+#include "online/p2p_limits.h"
 
 class FlashPlayer;
 class TestDriveGameInstance;
@@ -72,11 +73,11 @@ private:
     float MenuCloseTimeLeft;
     int32_t CurrentPlayer;
     eInGameMenuState LockStateMenu;
-    bool pbAskingToLockWith[16];
-    float pTimeoutAskingToLockWith[16];
+    bool pbAskingToLockWith[kP2PMaxPlayers];
+    float pTimeoutAskingToLockWith[kP2PMaxPlayers];
     int32_t CurrentAskingLockPlayer;
     float TimeoutAskingLockPlayer;
-    bool pbAcceptedToIsolateWith[16];
+    bool pbAcceptedToIsolateWith[kP2PMaxPlayers];
     float TimeoutAskingToIsolate;
     int32_t CurrentAskingToIsolate;
     float TimeoutAskingIsolate;

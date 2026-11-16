@@ -22,9 +22,15 @@ struct ServerConfig {
     // r_check_phys against the reference table (rejected on a mismatch).
     bool bForcePhysCheck = false;
     std::string CheckReferencePath = "opentdu_data/check_reference.bin";
+    // P2P relay (netconfig P2P_RELAY_MODE): 0 = off (retail direct P2P),
+    // 1 = all peer traffic through the server, 2 = only unreachable pairs.
+    int32_t RelayMode = 0;
+    // Forwarded bytes per second per client (excess frames are dropped).
+    uint32_t RelayRateLimit = 128u * 1024u;
 };
 
 class ProxyService;
+struct ClientSession;
 class Database;
 class SessionMasterService;
 class GPSTrackerService;
@@ -47,6 +53,10 @@ public:
 
     // Milliseconds since the server started.
     uint64_t getTimeMs() const;
+
+    inline ProxyService &getProxyService() { return *pProxyService; }
+    // Called by ProxyService before a client session is dropped.
+    void onClientSessionClosed( const ClientSession &session );
 
 private:
     ServerConfig config;

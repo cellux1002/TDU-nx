@@ -1,6 +1,7 @@
 #pragma once
 
 #include "game/mng_base.h"
+#include "online/p2p_limits.h"
 
 #include "render/2db.h"
 #include "render/2dm.h"
@@ -55,9 +56,13 @@ public:
 
     // Debug counters (last completed frame; the live ones are reset in draw()).
     inline int32_t getLastNumGroundCells() const { return lastNumGroundCells; }
-    inline int32_t getMaxGroundCells() const { return kMaxGroundCells; }
+    inline int32_t getMaxGroundCells() const {
+        return kRetailMaxGroundCells * GetReceiverBudgetScale();
+    }
     inline int32_t getLastNumRoadVerts() const { return lastNumRoadVerts; }
-    inline int32_t getMaxRoadVerts() const { return kMaxRoadVerts; }
+    inline int32_t getMaxRoadVerts() const {
+        return kRetailMaxRoadVerts * GetReceiverBudgetScale();
+    }
     inline int32_t getLastNumRoadCulled() const { return lastNumRoadCulled; }
     inline int32_t getLastNumRoadBodies() const { return lastNumRoadBodies; }
     inline uint32_t getLastNumCaster() const { return lastNumCaster; }
@@ -143,14 +148,26 @@ private:
         Eigen::Vector3f v[4];
     };
 
-    static constexpr int32_t kNumCasterMaterials = 0x19;
-    static constexpr int32_t kNumMaxCaster = 0x19;
-    static constexpr int32_t kNumMaxReceiver = 30;
+    static constexpr int32_t kNumRetailMaxCaster = 0x19;
+    static constexpr int32_t kNumCasterMaterials =
+        kNumRetailMaxCaster + kP2PMaxPlayers;
+    static constexpr int32_t kNumMaxCaster = kNumCasterMaterials;
+    static int32_t GetMaxCasters();
+    static constexpr int32_t kNumRetailMaxReceiver = 30;
+    static constexpr int32_t kNumMaxReceiver =
+        kNumRetailMaxReceiver + 2 * kP2PMaxPlayers;
+    static int32_t GetMaxReceivers();
     static constexpr int32_t kNumMaxCockpitCaster = 8;
     static constexpr int32_t kNumMaxCockpitReceiver = 0x14;
     static constexpr int32_t kNumMaxVisibleSector = 7;
-    static constexpr int32_t kMaxRoadVerts = 0x2ee; // 750
-    static constexpr int32_t kMaxGroundCells = 100; // 600 gathered verts / 6
+    static constexpr int32_t kRetailMaxRoadVerts = 0x2ee;
+    static constexpr int32_t kRetailMaxGroundCells = 100;
+    static constexpr int32_t kMaxReceiverBudgetScale = 5;
+    static constexpr int32_t kMaxRoadVerts =
+        kRetailMaxRoadVerts * kMaxReceiverBudgetScale;
+    static constexpr int32_t kMaxGroundCells =
+        kRetailMaxGroundCells * kMaxReceiverBudgetScale;
+    static int32_t GetReceiverBudgetScale();
 
 private:
     DrawList *pDrawList;

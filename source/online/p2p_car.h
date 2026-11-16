@@ -310,6 +310,11 @@ public:
     inline const char *getCarGroup() const { return pCarGroup; }
     inline int32_t getPackLevel() const { return packLevel; }
     inline int32_t getDBCarID() const { return dbCarID; }
+    inline bool isBudgetDeferred() const { return bBudgetDeferred; }
+    inline void clearBudgetDeferred() { bBudgetDeferred = false; }
+    bool installDeferred();
+    bool evictToBudget();
+    void trackUninstalledPose( P2PReplicationState &replication );
     inline int32_t getPaintIndex() const { return paintIndex; }
     inline int32_t getRimID() const { return rimID; }
     inline int32_t getInteriorID() const { return interiorID; }
@@ -355,6 +360,7 @@ private:
     bool bPhysicsEnabled;                // +0x240
     std::array<DistantCarVisibility, kNumDistantCars>
         distantCarVisibility; // +0x244
+    bool bBudgetDeferred;
 
 private:
     void installLoadedCar( const int32_t playerIndex );

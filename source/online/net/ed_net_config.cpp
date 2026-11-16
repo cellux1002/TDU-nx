@@ -66,6 +66,10 @@ static constexpr struct {
     {"CLUB_MAXTRETRY",               3      },
     {"CLUB_TIMEOUT",                 1      },
     {"EBAY_ACTIVE",                  1      },
+    // OpenTDU additions (relay server)
+    {"P2P_RELAY_MODE",               0      },
+    {"P2P_RELAY_FALLBACK_DT",        4000   },
+    {"P2P_MAX_REMOTE_CARS",          15     },
 };
 
 edNetConfig::edNetConfig() : variables() {
@@ -133,6 +137,16 @@ const edNetConfig::Variable *edNetConfig::find( const char *pName ) const {
 int32_t edNetConfig::getInt( const char *pName ) const {
     const Variable *pVariable = find( pName );
     return ( pVariable != nullptr ) ? int32_t( pVariable->Value ) : 0;
+}
+
+bool edNetConfig::setValue( const char *pName, const double value ) {
+    for ( Variable &variable : variables ) {
+        if ( strcmp( variable.pName, pName ) == 0 ) {
+            variable.Value = value;
+            return true;
+        }
+    }
+    return false;
 }
 
 float edNetConfig::getFloat( const char *pName ) const {

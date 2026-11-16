@@ -7,6 +7,8 @@
 #include "ai/gs_ai.h"
 #include "flash/gs_flash.h"
 #include "flash/implementation/flash_player.h"
+#include "flash/implementation/flash_resource.h"
+#include "flash/implementation/flash_tags.h"
 #include "flash/implementation/flash_sprite.h"
 #include "game/gm_base.h"
 #include "game/mng_hud.h"
@@ -242,6 +244,45 @@ bool MngGPS::computeRouteDirectionOnRoad( const uint32_t roadID,
     return bFound;
 }
 
+void MngGPS::SetSessionPlayerCount( FlashPlayer *pHudPlayer,
+                                    const int32_t numPlayers ) {
+    static constexpr uint32_t kDefineEditTextTagId = 0x25;
+    static constexpr float kTwoDigitsScale = 0.55f;
+    static bool sbCaptured = false;
+    static uint16_t sFontHeight = 0u;
+    static uint16_t sTopOffset = 0u;
+
+    pHudPlayer->setVariableValue( "/:nb_FRplayers", numPlayers );
+    FlashResource *pResource = pHudPlayer->getBoundFlashResource();
+    if ( pResource == nullptr ) {
+        return;
+    }
+    FlashDictionary &dictionary = pResource->getDictionary();
+    for ( int32_t i = 0; i < dictionary.getSize(); i++ ) {
+        FlashTag *pTag = dictionary.getTagAtIndex( i );
+        if ( pTag == nullptr || pTag->TagId != kDefineEditTextTagId ) {
+            continue;
+        }
+        FlashTagDefineEditTextData *pField =
+            reinterpret_cast<FlashTagDefineEditTextData *>( pTag );
+        if ( strcmp( pField->pVariableName, "/:nb_FRplayers" ) != 0 ) {
+            continue;
+        }
+        if ( !sbCaptured ) {
+            sbCaptured = true;
+            sFontHeight = pField->UnknownShort;
+            sTopOffset = pField->field16_0x28;
+        }
+        const float scale = ( numPlayers >= 10 ) ? kTwoDigitsScale : 1.0f;
+        const uint16_t fontHeight = uint16_t( float( sFontHeight ) * scale );
+        pField->UnknownShort = fontHeight;
+        pField->field25_0x2c = fontHeight;
+        pField->field16_0x28 =
+            uint16_t( sTopOffset + ( sFontHeight - fontHeight ) / 2 );
+        return;
+    }
+}
+
 void MngGPS::tick( float deltaTime, float ) {
     // FUN_006c38d0
     updateAccumulator += deltaTime;
@@ -264,7 +305,7 @@ void MngGPS::tick( float deltaTime, float ) {
             FlashPlayer *pHudPlayer = gpMngHud->getHudPlayer();
             if ( pHudPlayer != nullptr ) {
                 cachedSessionPlayerCount = numPlayers;
-                pHudPlayer->setVariableValue( "/:nb_FRplayers", numPlayers );
+                SetSessionPlayerCount( pHudPlayer, numPlayers );
                 FlashClip clip;
                 if ( pHudPlayer->getClipPlayer(
                          "/HUD/minimap/gps_track/nb_players/in_out", &clip ) ) {
@@ -849,7 +890,7 @@ void MngGPS::onPlayerLeft( const int32_t numPlayers,
         return;
     }
     cachedSessionPlayerCount = numPlayers;
-    pHudPlayer->setVariableValue( "/:nb_FRplayers", numPlayers );
+    SetSessionPlayerCount( pHudPlayer, numPlayers );
     FlashClip clip;
     if ( pHudPlayer->getClipPlayer( "/HUD/minimap/gps_track/nb_players/in_out",
                                     &clip ) ) {
@@ -868,7 +909,7 @@ void MngGPS::onPlayerJoined( const int32_t numPlayers,
         return;
     }
     cachedSessionPlayerCount = numPlayers;
-    pHudPlayer->setVariableValue( "/:nb_FRplayers", numPlayers );
+    SetSessionPlayerCount( pHudPlayer, numPlayers );
     FlashClip clip;
     if ( pHudPlayer->getClipPlayer( "/HUD/minimap/gps_track/nb_players/in_out",
                                     &clip ) ) {

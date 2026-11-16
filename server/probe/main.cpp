@@ -21,7 +21,10 @@
 #include "online/net/ed_net_session_master.h"
 #include "online/net/ed_net_gps_tracker.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <memory>
 
 bool gBreakOnAssertFailure = false;
 bool gDisableAssert = false;
@@ -43,6 +46,28 @@ static bool gbP2PLoopback = false;
 static bool gbFreeRidePair = false;
 static bool gbGPSTracker = false;
 static bool gbChallenge = false;
+static int32_t gRelayPairMode = -1;
+// The server runs with -relay 1: it sends no e_request_nat_forward.
+static bool gbServerRelaysAll = false;
+// -bots <n>: headless P2P peers joining a real client's freeride session.
+static int32_t gNumBots = 0;
+static float gBotsCenter[3] = { 3432.8f, 373.66f, 18929.5f };
+static int32_t gBotsCarID = 1012;
+static float gBotsRateHz = 20.0f;
+static uint32_t gBotsDurationS = 120u;
+static int32_t gBotsRelayMode = 1;
+// Multiplies the circle radii (12 + 4 * (i % 8) m).
+static float gBotsSpread = 1.0f;
+// -bots_park: standing still on a grid (8 per row, 5 m apart, rows 10 m apart,
+// facing +Z) starting at -bots_pos instead of driving circles.
+static bool gbBotsParked = false;
+static int32_t gBotsColumns = 8;
+// -bots_vary_cars: one base-game car per bot (DB ID_Car) instead of -bots_car.
+static bool gbBotsVaryCars = false;
+static constexpr int32_t kBotCarIDs[] = {
+    101, 102, 103, 105, 106, 107, 108, 109, 110, 111, 112,
+    113, 114, 115, 116, 117, 118, 200, 201, 202, 203, 205,
+    206, 207, 208, 209, 210, 211, 212, 213, 214, 215 };
 static std::vector<std::string> gCRCSignatures;
 
 static CmdLineArg CmdLineArgServer( "server", []( const char *pArg ) {
@@ -106,6 +131,49 @@ static CmdLineArg CmdLineArgChallenge( "challenge", []( const char *pArg ) {
 static CmdLineArg CmdLineArgGPSTracker( "gps_tracker", []( const char *pArg ) {
     gbGPSTracker = true;
 } );
+static CmdLineArg CmdLineArgServerRelay( "server_relay_all",
+                                         []( const char *pArg ) {
+                                             gbServerRelaysAll = true;
+                                         } );
+static CmdLineArg CmdLineArgBots( "bots", []( const char *pArg ) {
+    gNumBots = atoi( pArg );
+} );
+static CmdLineArg CmdLineArgBotsPos( "bots_pos", []( const char *pArg ) {
+    sscanf( pArg, "%f,%f,%f", &gBotsCenter[0], &gBotsCenter[1],
+            &gBotsCenter[2] );
+} );
+static CmdLineArg CmdLineArgBotsCar( "bots_car", []( const char *pArg ) {
+    gBotsCarID = atoi( pArg );
+} );
+static CmdLineArg CmdLineArgBotsRate( "bots_rate", []( const char *pArg ) {
+    gBotsRateHz = float( atof( pArg ) );
+} );
+static CmdLineArg CmdLineArgBotsDuration( "bots_duration",
+                                          []( const char *pArg ) {
+                                              gBotsDurationS =
+                                                  uint32_t( atoi( pArg ) );
+                                          } );
+static CmdLineArg CmdLineArgBotsColumns( "bots_columns",
+                                         []( const char *pArg ) {
+                                             gBotsColumns =
+                                                 std::max( atoi( pArg ), 1 );
+                                         } );
+static CmdLineArg CmdLineArgBotsPark( "bots_park", []( const char *pArg ) {
+    gbBotsParked = true;
+} );
+static CmdLineArg CmdLineArgBotsVaryCars( "bots_vary_cars",
+                                          []( const char *pArg ) {
+                                              gbBotsVaryCars = true;
+                                          } );
+static CmdLineArg CmdLineArgBotsSpread( "bots_spread", []( const char *pArg ) {
+    gBotsSpread = float( atof( pArg ) );
+} );
+static CmdLineArg CmdLineArgBotsRelay( "bots_relay", []( const char *pArg ) {
+    gBotsRelayMode = atoi( pArg );
+} );
+static CmdLineArg CmdLineArgRelayPair( "relay_pair", []( const char *pArg ) {
+    gRelayPairMode = atoi( pArg );
+} );
 static CmdLineArg CmdLineArgDuplication( "sim_dup", []( const char *pArg ) {
     gSimulatedDuplication = float( atof( pArg ) );
 } );
@@ -155,6 +223,8 @@ public:
     uint32_t ProfileID = 0u;
     std::string Nick;
     std::vector<std::vector<uint8_t>> Inbox;
+    std::vector<edNetAddress> InboxSenders;
+    uint32_t NumRawDatagrams = 0u;
 
     Probe()
         : Actions( Proxy ),
@@ -166,6 +236,7 @@ public:
                 const uint8_t *pData = request.Message.getBuffer();
                 Inbox.emplace_back( pData,
                                     pData + request.Message.getWrittenSize() );
+                InboxSenders.push_back( request.Sender );
                 return true;
             } );
     }
@@ -180,8 +251,11 @@ public:
             edNetAddress source;
             uint32_t payloadLength = 0u;
             if ( !Proxy.onDatagram( sender, datagram, uint32_t( size ), source,
-                                    payload, payloadLength ) ||
-                 payloadLength == 0u ) {
+                                    payload, payloadLength ) ) {
+                NumRawDatagrams++;
+                continue;
+            }
+            if ( payloadLength == 0u ) {
                 continue;
             }
 
@@ -1029,29 +1103,37 @@ namespace FreeRidePair {
                          joined.Session.GameID == gameID &&
                          joined.Session.HostAddress == addressA && bKeys &&
                          hostKeys.PublicAddress == addressA &&
-                         joined.Session.MaxPlayers == 16,
+                         joined.Session.MaxPlayers ==
+                             ( gbServerRelaysAll ? 32 : 16 ),
                      "B joined A's session" ) ) {
             return false;
         }
 
-        if ( !Run(
-                 "e_request_nat_forward to both sides", a, inA, b, inB,
-                 [&]() { return inA.bHasNatForward && inB.bHasNatForward; },
-                 []() {} ) ) {
+        if ( gbServerRelaysAll ) {
+            OTDU_LOG_ALWAYS( "[OK] no NAT punch expected (server relays)\n" );
+        } else if ( !Run(
+                        "e_request_nat_forward to both sides", a, inA, b, inB,
+                        [&]() {
+                            return inA.bHasNatForward && inB.bHasNatForward;
+                        },
+                        []() {} ) ) {
             return false;
         }
-        OTDU_LOG_ALWAYS(
-            "A punch -> user %u %s, B punch -> user %u %s\n",
-            inA.NatForward.UserID, inA.NatForward.Address.toString().c_str(),
-            inB.NatForward.UserID, inB.NatForward.Address.toString().c_str() );
-        if ( !Check( inA.NatForward.GameID == gameID &&
-                         inA.NatForward.UserID == b.ProfileID &&
-                         inA.NatForward.Address == addressB &&
-                         inB.NatForward.GameID == gameID &&
-                         inB.NatForward.UserID == a.ProfileID &&
-                         inB.NatForward.Address == addressA,
-                     "NAT forwards carry the other side's address" ) ) {
-            return false;
+        if ( !gbServerRelaysAll ) {
+            OTDU_LOG_ALWAYS( "A punch -> user %u %s, B punch -> user %u %s\n",
+                             inA.NatForward.UserID,
+                             inA.NatForward.Address.toString().c_str(),
+                             inB.NatForward.UserID,
+                             inB.NatForward.Address.toString().c_str() );
+            if ( !Check( inA.NatForward.GameID == gameID &&
+                             inA.NatForward.UserID == b.ProfileID &&
+                             inA.NatForward.Address == addressB &&
+                             inB.NatForward.GameID == gameID &&
+                             inB.NatForward.UserID == a.ProfileID &&
+                             inB.NatForward.Address == addressA,
+                         "NAT forwards carry the other side's address" ) ) {
+                return false;
+            }
         }
 
         // A's update is checked through B's r_GetSessionInfos.
@@ -1480,8 +1562,9 @@ namespace ChallengeProbe {
         if ( !Run(
                  "B r_JoinFree", a, inA, b, inB,
                  [&]() {
-                     return inB.bHasJoin && inA.NumNatForwards > 0u &&
-                            inB.NumNatForwards > 0u;
+                     return inB.bHasJoin && ( gbServerRelaysAll ||
+                                              ( inA.NumNatForwards > 0u &&
+                                                inB.NumNatForwards > 0u ) );
                  },
                  [&]() {
                      if ( inB.bHasJoin ) {
@@ -1497,7 +1580,8 @@ namespace ChallengeProbe {
                  } ) ||
              !Check( inB.Join.ErrorCode == CE_OK && inB.Join.bHasSession &&
                          inB.Join.Session.HostAddress == addressA &&
-                         inB.NatForward.Address == addressA,
+                         ( gbServerRelaysAll ||
+                           inB.NatForward.Address == addressA ),
                      "B joined, host address and NAT forwards received" ) ) {
             return false;
         }
@@ -1598,6 +1682,679 @@ namespace ChallengeProbe {
     }
 } // namespace ChallengeProbe
 
+// Headless P2P peers for load tests (-bots <n>). Each bot logs in, joins the
+// freeride session of a real client through SessionMaster, P2P-logs in to its
+// host (port layouts of P2PPlayer::serialize / CP2PGameService::onP2PLogin /
+// P2PCarStateBlock::write) and then drives a circle: keepalives every 3 s and
+// a retime car state to every peer at -bots_rate Hz. Bots advertise NAT 3 so
+// they never become GameMaster; incoming P2P actions are acked and only
+// e_incoming_player / e_leaving_player are interpreted.
+namespace P2PBots {
+    using namespace edNetSessionMaster;
+
+    static constexpr char kProtocol[] = "TestDriveV2.30";
+    static constexpr char kVersion[] = "\"PC Beta - 2.41A\"";
+    static constexpr uint8_t kNatType = 3;
+    static constexpr uint8_t kFlagDisplayed = 1 << 1;
+    static constexpr uint32_t kKeepAliveMs = 3000u;
+    static constexpr uint32_t kJoinRetryMs = 2000u;
+    static constexpr uint32_t kUpdateUserMs = 5000u;
+    static constexpr uint32_t kSessionInfosCapacity = 0x4000;
+
+    struct Peer {
+        int32_t Index = -1;
+        edNetAddress Address;
+        std::string Name;
+    };
+
+    enum eState : int32_t {
+        S_Joining = 0,
+        S_P2PLogin,
+        S_SessionInfos,
+        S_Playing,
+        S_Failed
+    };
+
+    struct Bot {
+        Probe Client;
+        int32_t ID = 0;
+        eState State = S_Joining;
+        uint32_t GameID = 0u;
+        edNetAddress Host;
+        int32_t LocalIndex = -1;
+        std::vector<Peer> Peers;
+        std::vector<uint8_t> SessionInfos;
+        uint64_t LastJoinMs = 0ull;
+        uint64_t LastKeepAliveMs = 0ull;
+        uint64_t LastCarStateMs = 0ull;
+        uint64_t LastUpdateUserMs = 0ull;
+        float Radius = 10.0f;
+        float AngularSpeed = 1.0f;
+        float Phase = 0.0f;
+        uint64_t SentCarStates = 0ull;
+        uint64_t ReceivedActions = 0ull;
+        int32_t CarID = 0;
+    };
+
+    static void WriteExtendedInfo( Bot &bot, edStore &out ) {
+        // ExtendedInfoGamespy::serialize (FUN_008528e0)
+        const edNetAddress &address = bot.Client.Proxy.getPublicAddress();
+        out.updateCRC( edNetRPC::ExtendedInfoGamespy() );
+        out.writeULongLong( uint64_t( bot.Client.ProfileID ) );
+        out.writeInteger( int32_t( address.IP ) );
+        out.writeUShort( address.Port );
+        out.writeInteger( 0 );
+        out.writeUShort( 0 );
+    }
+
+    static bool ReadPeerAddress( edStore &desc,
+                                 edNetAddress &outAddress,
+                                 std::string &outName ) {
+        // Head of P2PPlayer::unserialize (FUN_008589c0)
+        if ( desc.compareStreamCRC( uint32_t( edNetRPC::PlayerDesc() ) ) !=
+             0 ) {
+            return false;
+        }
+        desc.readByte();
+        desc.readByte();
+        desc.readUInteger();
+        char nickname[17] = {};
+        desc.readStringNoAlloc( nickname, 16 );
+        desc.readULong();
+        desc.readUShort();
+        desc.readByte();
+        desc.readByte();
+        desc.readUInteger();
+        desc.readUInteger();
+        uint8_t extBuffer[0x80];
+        edStore ext;
+        ext.bindExternalBuffer( extBuffer, sizeof( extBuffer ) );
+        if ( !desc.popObjectNoAlloc( ext ) ||
+             ext.compareStreamCRC(
+                 uint32_t( edNetRPC::ExtendedInfoGamespy() ) ) != 0 ) {
+            return false;
+        }
+        ext.readULongLong();
+        outAddress.IP = ext.readUInteger();
+        outAddress.Port = ext.readUShort();
+        outName = nickname;
+        return desc.getStatus() == 0 && outAddress.isValid();
+    }
+
+    static void GetPose( const Bot &bot,
+                         const float timeS,
+                         float outPosition[3],
+                         float &outYaw,
+                         float outVelocity[3] ) {
+        if ( gbBotsParked ) {
+            const int32_t kColumns = gBotsColumns;
+            static constexpr float kColumnSpacing = 5.0f;
+            static constexpr float kRowSpacing = 10.0f;
+            const int32_t column = bot.ID % kColumns;
+            const int32_t row = bot.ID / kColumns;
+            outPosition[0] = gBotsCenter[0] + ( float( column ) -
+                                                float( kColumns - 1 ) * 0.5f ) *
+                                                  kColumnSpacing;
+            outPosition[1] = gBotsCenter[1];
+            outPosition[2] = gBotsCenter[2] + float( row ) * kRowSpacing;
+            outYaw = 0.0f;
+            outVelocity[0] = outVelocity[1] = outVelocity[2] = 0.0f;
+            return;
+        }
+        const float angle = bot.Phase + bot.AngularSpeed * timeS;
+        outPosition[0] = gBotsCenter[0] + bot.Radius * std::cos( angle );
+        outPosition[1] = gBotsCenter[1];
+        outPosition[2] = gBotsCenter[2] + bot.Radius * std::sin( angle );
+        // Forward = matrix row 2 = (sin yaw, 0, cos yaw) (MakeRotationMatY)
+        outYaw = -angle;
+        const float speed = bot.Radius * bot.AngularSpeed;
+        outVelocity[0] = -std::sin( angle ) * speed;
+        outVelocity[1] = 0.0f;
+        outVelocity[2] = std::cos( angle ) * speed;
+    }
+
+    static void WritePlayerDesc( Bot &bot, edStore &out, const float timeS ) {
+        // P2PPlayer::serialize (FUN_00857960), car not in world branch
+        const edNetAddress &address = bot.Client.Proxy.getPublicAddress();
+        out.updateCRC( edNetRPC::PlayerDesc() );
+        out.writeByte( 0 );
+        out.writeByte( uint8_t( kNatType << 5 ) );
+        out.writeInteger( int32_t( bot.Client.ProfileID ) );
+        out.writeString( bot.Client.Nick.c_str() );
+        out.writeInteger( int32_t( address.IP ) );
+        out.writeUShort( address.Port );
+        out.writeByte( 1 );
+        out.writeByte( kFlagDisplayed );
+        out.writeInteger( 0 );
+        out.writeInteger( 0 );
+
+        uint8_t extBuffer[0x40];
+        edStore ext;
+        ext.bindExternalBuffer( extBuffer, sizeof( extBuffer ) );
+        WriteExtendedInfo( bot, ext );
+        out.writeObject( ext );
+
+        out.writeUShort( uint16_t( bot.CarID ) );
+        out.writeByte( 0 );
+        out.writeByte( 0 );
+        out.writeByte( 0 );
+        out.writeByte( 0 );
+        for ( int32_t i = 0; i < 4 * 3; i++ ) {
+            out.writeByte( 0x80 );
+        }
+        out.writeULongLong( 0ull );
+        out.writeByte( 0 );
+        out.writeByte( 0 );
+
+        float position[3];
+        float velocity[3];
+        float yaw = 0.0f;
+        GetPose( bot, timeS, position, yaw, velocity );
+        out.writeFloat( 0.0f );
+        out.writeFloat( yaw );
+        out.writeFloat( 0.0f );
+        out.writeFloat( position[0] );
+        out.writeFloat( position[1] );
+        out.writeFloat( position[2] );
+
+        out.writeInteger( 0 );
+        out.writeByte( 1 );
+        out.writeInteger( 0 );
+        out.writeString( "" );
+        out.writeString( "" );
+        out.writeByte( 0xff );
+        out.writeULongLong( 0ull );
+    }
+
+    static void WriteCarState( Bot &bot, edStore &out, const float timeS ) {
+        // r_retime_physic_variable (p2p_car.cpp sender + FUN_0086b650)
+        float position[3];
+        float velocity[3];
+        float yaw = 0.0f;
+        GetPose( bot, timeS, position, yaw, velocity );
+        out.updateCRC( edNetRPC::RRetimePhysicVariable() );
+        out.writeByte( uint8_t( bot.LocalIndex ) );
+        out.writeInteger( int32_t( GetTimeMs() ) );
+        out.writeByte( kFlagDisplayed );
+        out.writeFloat( position[0] );
+        out.writeFloat( position[1] );
+        out.writeFloat( position[2] );
+        out.writeFloat( 0.0f );
+        out.writeFloat( yaw );
+        out.writeFloat( 0.0f );
+        out.writeFloat( 0.0f );
+        out.writeFloat( gbBotsParked ? 0.0f : -bot.AngularSpeed );
+        out.writeFloat( 0.0f );
+        out.writeFloat( velocity[0] );
+        out.writeFloat( velocity[1] );
+        out.writeFloat( velocity[2] );
+        if ( gbBotsParked ) {
+            // accel / brake / steer 0, handbrake 1 (code 1); gear 1
+            out.writeByte( uint8_t( 1 << 4 ) );
+            out.writeByte( uint8_t( 1 << 4 ) );
+        } else {
+            // accel 0.5 (code 2), brake / handbrake / steer 0
+            out.writeByte( 2 );
+            out.writeFloat( 0.5f );
+            out.writeByte( uint8_t( 3 << 4 ) );
+        }
+        out.writeUShort( 0 );
+    }
+
+    static void AddPeer( Bot &bot,
+                         const int32_t index,
+                         const edNetAddress &address,
+                         const std::string &name ) {
+        if ( index == bot.LocalIndex ) {
+            return;
+        }
+        for ( Peer &peer : bot.Peers ) {
+            if ( peer.Index == index ) {
+                peer.Address = address;
+                peer.Name = name;
+                return;
+            }
+        }
+        bot.Peers.push_back( { index, address, name } );
+    }
+
+    static bool OnRequest( Bot &bot, edNetActionClient::Request &request ) {
+        bot.ReceivedActions++;
+        edStore &message = request.Message;
+        const uint16_t id = message.getStreamCRC();
+        if ( id == edNetRPC::ACreateOrJoinFreeRide() ) {
+            const uint8_t *pData = message.getBuffer();
+            bot.Client.Inbox.emplace_back( pData,
+                                           pData + message.getWrittenSize() );
+        } else if ( id == edNetRPC::EIncomingPlayer() ) {
+            if ( message.readUInteger() != bot.GameID ) {
+                return true;
+            }
+            const int32_t index = message.readInteger();
+            uint8_t descBuffer[0x400];
+            edStore desc;
+            desc.bindExternalBuffer( descBuffer, sizeof( descBuffer ) );
+            edNetAddress address;
+            std::string name;
+            if ( message.popObjectNoAlloc( desc ) &&
+                 ReadPeerAddress( desc, address, name ) ) {
+                AddPeer( bot, index, address, name );
+            }
+        } else if ( id == edNetRPC::ELeavingPlayer() ) {
+            const int32_t index = message.readInteger();
+            bot.Peers.erase( std::remove_if( bot.Peers.begin(), bot.Peers.end(),
+                                             [index]( const Peer &peer ) {
+                                                 return peer.Index == index;
+                                             } ),
+                             bot.Peers.end() );
+        }
+        return true;
+    }
+
+    static void SendCreateOrJoin( Bot &bot ) {
+        CreateOrJoinFreeRideRequest request;
+        strncpy( request.Client.Nickname, bot.Client.Nick.c_str(),
+                 edNetSessionClientDesc::kNicknameLength );
+        edNetSessionFreeRide &desc = request.Session;
+        desc.ID = bot.Client.ProfileID;
+        strncpy( desc.Protocol, kProtocol,
+                 edNetSessionFreeRide::kStringLength );
+        strncpy( desc.Version, kVersion, edNetSessionFreeRide::kStringLength );
+        desc.NumPlayers = 1;
+        desc.MaxPlayers = 32;
+        desc.Level = 1;
+        desc.BBox[0] = gBotsCenter[0] - 1500.0f;
+        desc.BBox[1] = gBotsCenter[2] - 1500.0f;
+        desc.BBox[2] = gBotsCenter[0] + 1500.0f;
+        desc.BBox[3] = gBotsCenter[2] + 1500.0f;
+        edNetGamespyKeys keys;
+        keys.GamespyInfos = bot.Client.ProfileID;
+        keys.PublicAddress = bot.Client.Proxy.getPublicAddress();
+        desc.setKeys( keys );
+        request.bHasExtraInfos = true;
+        request.ExtraInfos.LocalUserID = bot.Client.ProfileID;
+        request.ExtraInfos.Level = 1;
+
+        edStore message;
+        request.write( message );
+        bot.Client.Actions.callActionUnreliable(
+            bot.Client.Proxy.getCoreAddress(), message );
+    }
+
+    static void OnSessionInfos( Bot &bot, const uint32_t size ) {
+        edStore infos;
+        infos.bindExternalBuffer( bot.SessionInfos.data(), size );
+        if ( infos.getStreamCRC() != edNetRPC::CurrentSessionInfos() ) {
+            bot.State = S_Failed;
+            return;
+        }
+        bot.LocalIndex = infos.readInteger();
+        infos.readByte();
+        infos.readUInteger();
+        while ( infos.isWithinBounds() ) {
+            const int32_t index = infos.readByte();
+            uint8_t descBuffer[0x400];
+            edStore desc;
+            desc.bindExternalBuffer( descBuffer, sizeof( descBuffer ) );
+            if ( !infos.popObjectNoAlloc( desc ) ) {
+                break;
+            }
+            edNetAddress address;
+            std::string name;
+            if ( ReadPeerAddress( desc, address, name ) ) {
+                AddPeer( bot, index, address, name );
+            }
+        }
+        for ( Peer &peer : bot.Peers ) {
+            if ( peer.Address.IP == bot.Host.IP &&
+                 peer.Address.Port == bot.Host.Port ) {
+                peer.Address = bot.Host;
+            }
+        }
+        bot.State = S_Playing;
+        OTDU_LOG_ALWAYS( "[bot %d] %s joined game %u as slot %d (%zu peers)\n",
+                         bot.ID, bot.Client.Nick.c_str(), bot.GameID,
+                         bot.LocalIndex, bot.Peers.size() );
+    }
+
+    static void SendP2PLogin( Bot &bot, const float timeS ) {
+        uint8_t extBuffer[0x40];
+        edStore ext;
+        ext.bindExternalBuffer( extBuffer, sizeof( extBuffer ) );
+        WriteExtendedInfo( bot, ext );
+
+        edNetSessionClientDesc session;
+        session.Address = bot.Client.Proxy.getPublicAddress();
+        strncpy( session.Nickname, bot.Client.Nick.c_str(),
+                 edNetSessionClientDesc::kNicknameLength );
+        session.ExtendedInfoSize = ext.getWrittenSize();
+        memcpy( session.ExtendedInfo, ext.getBuffer(),
+                std::min<uint32_t>(
+                    ext.getWrittenSize(),
+                    edNetSessionClientDesc::kExtendedInfoCapacity ) );
+        uint8_t sessionBuffer[0x80];
+        edStore sessionStore;
+        sessionStore.bindExternalBuffer( sessionBuffer,
+                                         sizeof( sessionBuffer ) );
+        session.write( sessionStore );
+
+        uint8_t descBuffer[0x200];
+        edStore desc;
+        desc.bindExternalBuffer( descBuffer, sizeof( descBuffer ) );
+        WritePlayerDesc( bot, desc, timeS );
+
+        edStore login;
+        login.updateCRC( edNetRPC::RP2PLogin() );
+        login.writeObject( sessionStore );
+        login.writeInteger( int32_t( bot.GameID ) );
+        login.writeInteger( int32_t( bot.Client.ProfileID ) );
+        login.writeObject( desc );
+        login.writeByte( 0 );
+
+        bot.State = S_P2PLogin;
+        Bot *pBot = &bot;
+        bot.Client.Actions.callAction(
+            bot.Host, login,
+            [pBot]( const edNetActionClient::Reply &reply ) {
+                if ( reply.Result != edNetActionClient::CR_Success ||
+                     reply.pReply == nullptr ||
+                     reply.pReply->getStreamCRC() != edNetRPC::AP2PLogin() ) {
+                    OTDU_LOG_ALWAYS( "[bot %d] P2P login failed (%d)\n",
+                                     pBot->ID, int32_t( reply.Result ) );
+                    pBot->State = S_Joining;
+                    return;
+                }
+                const int32_t index = reply.pReply->readInteger();
+                if ( index < 0 || reply.BufferID == 0u ||
+                     reply.BufferSize > kSessionInfosCapacity ) {
+                    OTDU_LOG_ALWAYS( "[bot %d] P2P login refused (%d)\n",
+                                     pBot->ID, index );
+                    pBot->State = S_Joining;
+                    return;
+                }
+                pBot->State = S_SessionInfos;
+                pBot->SessionInfos.assign( kSessionInfosCapacity, 0u );
+                const uint32_t size = reply.BufferSize;
+                pBot->Client.NetBuffers.getNetBuffer(
+                    pBot->Host, reply.BufferID, pBot->SessionInfos.data(), size,
+                    [pBot, size]( const bool bSuccess ) {
+                        if ( !bSuccess ) {
+                            pBot->State = S_Joining;
+                            return;
+                        }
+                        OnSessionInfos( *pBot, size );
+                    },
+                    GetTimeMs() );
+            },
+            GetTimeMs(), 500, 10 );
+    }
+
+    static void Tick( Bot &bot, const uint64_t nowMs, const float timeS ) {
+        bot.Client.pumpOnce();
+        for ( std::vector<uint8_t> &data : bot.Client.Inbox ) {
+            edStore message;
+            message.bindExternalBuffer( data.data(), uint32_t( data.size() ) );
+            if ( bot.State != S_Joining ||
+                 message.getStreamCRC() != edNetRPC::ACreateOrJoinFreeRide() ) {
+                continue;
+            }
+            CreateOrJoinFreeRideReply reply;
+            if ( !reply.parse( message ) || !reply.bHasSession ) {
+                continue;
+            }
+            if ( reply.ErrorCode != COJ_Joined ) {
+                // Created (no joinable session yet, e.g. the host is full of
+                // pending joins): bots never host, retry the join.
+                OTDU_LOG_ALWAYS( "[bot %d] no session to join (error %u), "
+                                 "retrying; is a real client hosting?\n",
+                                 bot.ID, reply.ErrorCode );
+                continue;
+            }
+            bot.GameID = reply.Session.GameID;
+            edNetGamespyKeys keys;
+            bot.Host = ( reply.Session.getKeys( keys ) &&
+                         keys.PublicAddress.isValid() )
+                           ? keys.PublicAddress
+                           : reply.Session.HostAddress;
+            SendP2PLogin( bot, timeS );
+        }
+        bot.Client.Inbox.clear();
+        bot.Client.InboxSenders.clear();
+
+        if ( bot.State == S_Joining && nowMs > bot.LastJoinMs + kJoinRetryMs ) {
+            bot.LastJoinMs = nowMs;
+            SendCreateOrJoin( bot );
+            return;
+        }
+        if ( bot.State != S_Playing ) {
+            return;
+        }
+
+        if ( nowMs > bot.LastKeepAliveMs + kKeepAliveMs ) {
+            bot.LastKeepAliveMs = nowMs;
+            uint8_t buffer[0x20];
+            edStore keepAlive;
+            keepAlive.bindExternalBuffer( buffer, sizeof( buffer ) );
+            keepAlive.updateCRC( edNetRPC::EKeepAlive() );
+            keepAlive.writeInteger( int32_t( bot.GameID ) );
+            keepAlive.writeByte( uint8_t( bot.LocalIndex ) );
+            for ( const Peer &peer : bot.Peers ) {
+                bot.Client.Actions.callActionUnreliable( peer.Address,
+                                                         keepAlive );
+            }
+        }
+
+        if ( nowMs > bot.LastUpdateUserMs + kUpdateUserMs ) {
+            // e_update_user: position for the GPS tracker (map icons)
+            bot.LastUpdateUserMs = nowMs;
+            float position[3];
+            float velocity[3];
+            float yaw = 0.0f;
+            GetPose( bot, timeS, position, yaw, velocity );
+            edNetGPSTracker::UpdateUserEvent event;
+            event.UserID = bot.Client.ProfileID;
+            strncpy( event.Gamertag, bot.Client.Nick.c_str(),
+                     edNetGPSTracker::UpdateUserEvent::kGamertagLength );
+            // NAT 1 for the tracker only (NAT 3 marks the map icon as
+            // unjoinable, see MngSpots::computeIconColor).
+            event.NatType = 1u;
+            event.X = position[0];
+            event.Z = position[2];
+            event.Level = 1u;
+            event.CarType = uint32_t( bot.CarID );
+            event.GameID = bot.GameID;
+            edStore message;
+            event.write( message );
+            bot.Client.Actions.callActionUnreliable(
+                bot.Client.Proxy.getCoreAddress(), message );
+        }
+
+        const uint64_t intervalMs = uint64_t( 1000.0f / gBotsRateHz );
+        if ( nowMs >= bot.LastCarStateMs + intervalMs ) {
+            bot.LastCarStateMs = nowMs;
+            uint8_t buffer[0x100];
+            edStore carState;
+            carState.bindExternalBuffer( buffer, sizeof( buffer ) );
+            WriteCarState( bot, carState, timeS );
+            for ( const Peer &peer : bot.Peers ) {
+                bot.Client.Actions.callActionUnreliable( peer.Address,
+                                                         carState );
+                bot.SentCarStates++;
+            }
+        }
+    }
+
+    static bool Run( const edNetAddress &serverAddress ) {
+        std::vector<std::unique_ptr<Bot>> bots;
+        for ( int32_t i = 0; i < gNumBots; i++ ) {
+            std::unique_ptr<Bot> pBot = std::make_unique<Bot>();
+            Bot &bot = *pBot;
+            bot.ID = i;
+            bot.Client.Nick = "Bot" + std::to_string( i + 1 );
+            bot.Radius = ( 12.0f + 4.0f * float( i % 8 ) ) * gBotsSpread;
+            bot.AngularSpeed = 12.0f / bot.Radius;
+            bot.Phase = float( i ) * 2.39996f;
+            bot.CarID = gbBotsVaryCars
+                            ? kBotCarIDs[i % int32_t( std::size( kBotCarIDs ) )]
+                            : gBotsCarID;
+            if ( !FreeRidePair::Login( bot.Client, serverAddress ) ) {
+                OTDU_LOG_ALWAYS( "[bot %d] login failed\n", i );
+                return false;
+            }
+            bot.Client.Proxy.setRelayMode(
+                edNetProxy::eRelayMode( gBotsRelayMode ) );
+            Bot *pRaw = &bot;
+            bot.Client.Actions.setRequestHandler(
+                [pRaw]( edNetActionClient::Request &request ) {
+                    return OnRequest( *pRaw, request );
+                } );
+            bots.push_back( std::move( pBot ) );
+        }
+        OTDU_LOG_ALWAYS( "%d bots logged in; joining around %.1f %.1f %.1f\n",
+                         gNumBots, gBotsCenter[0], gBotsCenter[1],
+                         gBotsCenter[2] );
+
+        const uint64_t start = GetTimeMs();
+        uint64_t lastReportMs = start;
+        while ( GetTimeMs() < start + uint64_t( gBotsDurationS ) * 1000ull ) {
+            const uint64_t nowMs = GetTimeMs();
+            const float timeS = float( nowMs - start ) * 0.001f;
+            for ( std::unique_ptr<Bot> &pBot : bots ) {
+                Tick( *pBot, nowMs, timeS );
+            }
+            if ( nowMs > lastReportMs + 10000ull ) {
+                lastReportMs = nowMs;
+                int32_t numPlaying = 0;
+                uint64_t sent = 0ull;
+                uint64_t received = 0ull;
+                for ( std::unique_ptr<Bot> &pBot : bots ) {
+                    numPlaying += ( pBot->State == S_Playing ) ? 1 : 0;
+                    sent += pBot->SentCarStates;
+                    received += pBot->ReceivedActions;
+                }
+                OTDU_LOG_ALWAYS( "[bots] %d/%d playing, %llu car states sent, "
+                                 "%llu actions received\n",
+                                 numPlaying, gNumBots, (unsigned long long)sent,
+                                 (unsigned long long)received );
+            }
+            std::this_thread::sleep_for( std::chrono::milliseconds( 1 ) );
+        }
+
+        int32_t numPlaying = 0;
+        for ( std::unique_ptr<Bot> &pBot : bots ) {
+            Bot &bot = *pBot;
+            if ( bot.State != S_Playing ) {
+                continue;
+            }
+            numPlaying++;
+            uint8_t buffer[0x20];
+            edStore leaving;
+            leaving.bindExternalBuffer( buffer, sizeof( buffer ) );
+            leaving.updateCRC( edNetRPC::ELeavingPlayer() );
+            leaving.writeInteger( bot.LocalIndex );
+            for ( const Peer &peer : bot.Peers ) {
+                bot.Client.Actions.callActionUnreliable( peer.Address,
+                                                         leaving );
+            }
+            bot.Client.pumpOnce();
+        }
+        OTDU_LOG_ALWAYS( "%d/%d bots were playing at the end\n", numPlaying,
+                         gNumBots );
+        return numPlaying == gNumBots;
+    }
+} // namespace P2PBots
+
+// OpenTDU relay: two probes exchange peer actions through the server
+// (-relay_pair <client relay mode>; the server must run with -relay 1 or 2).
+namespace RelayPair {
+    static constexpr uint32_t kNumUnreliable = 200u;
+    static constexpr uint16_t kTestCRC = 0x7e1a;
+
+    static bool Run( const edNetAddress &serverAddress, const int32_t mode ) {
+        Probe a;
+        Probe b;
+        a.Nick = "RelayProbeA";
+        b.Nick = "RelayProbeB";
+        if ( !FreeRidePair::Login( a, serverAddress ) ||
+             !FreeRidePair::Login( b, serverAddress ) ) {
+            return false;
+        }
+
+        const edNetProxy::eRelayMode relayMode = edNetProxy::eRelayMode( mode );
+        a.Proxy.setRelayMode( relayMode );
+        b.Proxy.setRelayMode( relayMode );
+        const edNetAddress addressA = a.Proxy.getPublicAddress();
+        const edNetAddress addressB = b.Proxy.getPublicAddress();
+        if ( relayMode == edNetProxy::RM_Fallback ) {
+            // Only A gave up on the direct path; B must learn the route.
+            a.Proxy.registerRoute( addressB );
+        }
+        OTDU_LOG_ALWAYS( "A %s -> B %s, client relay mode %d\n",
+                         addressA.toString().c_str(),
+                         addressB.toString().c_str(), mode );
+        a.Inbox.clear();
+        b.Inbox.clear();
+        b.InboxSenders.clear();
+        const uint32_t rawA = a.NumRawDatagrams;
+        const uint32_t rawB = b.NumRawDatagrams;
+
+        bool bReplied = false;
+        bool bReplySuccess = false;
+        edStore request;
+        request.updateCRC( kTestCRC );
+        request.writeInteger( 1234 );
+        a.Actions.callAction(
+            addressB, request,
+            [&]( const edNetActionClient::Reply &reply ) {
+                bReplied = true;
+                bReplySuccess = reply.Result == edNetActionClient::CR_Success;
+            },
+            GetTimeMs(), 500, 10 );
+
+        const uint64_t start = GetTimeMs();
+        uint32_t numSent = 0u;
+        while ( GetTimeMs() < start + gStepTimeoutMs ) {
+            a.pumpOnce();
+            b.pumpOnce();
+            if ( numSent < kNumUnreliable ) {
+                edStore message;
+                message.updateCRC( kTestCRC );
+                message.writeInteger( int32_t( numSent ) );
+                a.Actions.callActionUnreliable( addressB, message );
+                numSent++;
+            } else if ( bReplied ) {
+                break;
+            }
+            std::this_thread::sleep_for( std::chrono::milliseconds( 1 ) );
+        }
+        for ( int32_t i = 0; i < 200; i++ ) {
+            a.pumpOnce();
+            b.pumpOnce();
+            std::this_thread::sleep_for( std::chrono::milliseconds( 1 ) );
+        }
+
+        bool bSendersOK = !b.InboxSenders.empty();
+        for ( const edNetAddress &sender : b.InboxSenders ) {
+            bSendersOK &= sender == addressA;
+        }
+        const uint32_t received = uint32_t( b.Inbox.size() );
+        bool bSuccess =
+            FreeRidePair::Check( bReplied && bReplySuccess,
+                                 "reliable action answered through the relay" );
+        bSuccess &= FreeRidePair::Check(
+            bSendersOK, "relayed frames carry the sender's public address" );
+        OTDU_LOG_ALWAYS( "B received %u of %u messages\n", received,
+                         kNumUnreliable + 1u );
+        bSuccess &=
+            FreeRidePair::Check( received >= ( kNumUnreliable + 1u ) * 9u / 10u,
+                                 "unreliable stream delivered" );
+        bSuccess &= FreeRidePair::Check( a.NumRawDatagrams == rawA &&
+                                             b.NumRawDatagrams == rawB,
+                                         "no direct peer datagrams" );
+        return bSuccess;
+    }
+} // namespace RelayPair
+
 int main( int argc, char *argv[] ) {
     GetArgParserRegister().parseCmdLineArgs( (const char **)argv, argc );
     if ( !gCRCSignatures.empty() ) {
@@ -1627,6 +2384,16 @@ int main( int argc, char *argv[] ) {
     }
     if ( gbChallenge ) {
         const bool bSuccess = ChallengeProbe::Run( serverAddress );
+        OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
+        return bSuccess ? 0 : 1;
+    }
+    if ( gNumBots > 0 ) {
+        const bool bSuccess = P2PBots::Run( serverAddress );
+        OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
+        return bSuccess ? 0 : 1;
+    }
+    if ( gRelayPairMode >= 0 ) {
+        const bool bSuccess = RelayPair::Run( serverAddress, gRelayPairMode );
         OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
         return bSuccess ? 0 : 1;
     }

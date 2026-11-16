@@ -265,6 +265,16 @@ void OnlineServices::onNetConfigDownloaded( const bool bSuccess ) {
         uint32_t( gNetConfig.getInt( "EDNET_DEFAULT_TIMEOUT" ) );
     edNetActionClient::DefaultRetries =
         uint32_t( gNetConfig.getInt( "EDNET_DEFAULT_MAXRETRY" ) );
+
+    const int32_t relayMode = gNetConfig.getInt( "P2P_RELAY_MODE" );
+    if ( relayMode >= edNetProxy::RM_Off &&
+         relayMode <= edNetProxy::RM_Fallback ) {
+        gpCP2PGameService->getProxy().setRelayMode(
+            edNetProxy::eRelayMode( relayMode ) );
+        if ( relayMode != edNetProxy::RM_Off ) {
+            OTDU_LOG_INFO( "P2P relay mode %d (server relay)\n", relayMode );
+        }
+    }
 }
 
 void OnlineServices::refresh() {

@@ -93,7 +93,7 @@ bool GSCarState::initialize( TestDriveGameInstance * ) {
 void GSCarState::terminate() {
     // FUN_008adc40
     for ( uint32_t i = 0; i < kMaxNumVehicles; i++ ) {
-        if ( bUsedSlot & ( 1 << i ) ) {
+        if ( bUsedSlot & ( 1ull << i ) ) {
             VehicleBaseResources *pVVar1 = carStates[i].pResource;
             releaseCarState( &carStates[i], false );
 
@@ -379,7 +379,7 @@ void GSCarState::tick( float totalTime, float deltaTime ) {
         }
 
         for ( uint32_t i = 0; i < kMaxNumVehicles; i++ ) {
-            if ( ( ( bUsedSlot >> i ) & 1u ) == 0 ) {
+            if ( ( ( bUsedSlot >> i ) & 1ull ) == 0 ) {
                 continue;
             }
             CarState &carState = carStates[i];
@@ -647,7 +647,7 @@ void GSCarState::tick( float totalTime, float deltaTime ) {
         }
 
         for ( uint32_t i = 0; i < kMaxNumVehicles; i++ ) {
-            if ( ( bUsedSlot >> i ) & 1u ) {
+            if ( ( bUsedSlot >> i ) & 1ull ) {
                 carStates[i].updateBackOnTrack( deltaTime );
             }
         }
@@ -757,7 +757,7 @@ void GSCarState::tick( float totalTime, float deltaTime ) {
 
     if ( gpMngShadow != nullptr ) {
         for ( uint32_t iVar3 = 0; iVar3 < kMaxNumVehicles; iVar3++ ) {
-            if ( bUsedSlot & ( 1 << iVar3 ) ) {
+            if ( bUsedSlot & ( 1ull << iVar3 ) ) {
                 CarState &carState = carStates[iVar3];
                 PhysicsVehicle *pPhysicsVehicle = carState.pPhysicsVehicle;
                 if ( pPhysicsVehicle != nullptr &&
@@ -790,7 +790,7 @@ void GSCarState::pause() {
     }
 
     for ( uint32_t i = 0; i < kMaxNumVehicles; i++ ) {
-        if ( bUsedSlot & ( 1 << i ) ) {
+        if ( bUsedSlot & ( 1ull << i ) ) {
             VehicleBaseResources *pVVar1 = carStates[i].pResource;
             releaseCarState( &carStates[i], false );
 
@@ -827,8 +827,8 @@ VehicleBaseResources *GSCarState::grabFreeResourceEntry() {
 
 CarState &GSCarState::grabNextFreeCarState() {
     for ( uint32_t i = 0; i < kMaxNumVehicles; i++ ) {
-        if ( !( ( bUsedSlot >> i ) & 1u ) ) {
-            bUsedSlot |= ( 1u << i );
+        if ( !( ( bUsedSlot >> i ) & 1ull ) ) {
+            bUsedSlot |= ( 1ull << i );
             if ( i + 1 > numCarStates ) {
                 numCarStates = i + 1;
             }
@@ -842,7 +842,7 @@ CarState &GSCarState::grabNextFreeCarState() {
 CarState &GSCarState::grabCarState( const uint32_t slot ) {
     // FUN_0091d0f0 (inlined)
     OTDU_ASSERT( slot < kMaxNumVehicles );
-    bUsedSlot |= ( 1u << slot );
+    bUsedSlot |= ( 1ull << slot );
     if ( slot + 1 > numCarStates ) {
         numCarStates = slot + 1;
     }
@@ -1041,7 +1041,7 @@ void GSCarState::releaseCarState( CarState *param_2, bool param_3 ) {
     if ( pVVar2 != nullptr ) {
         pVVar2->RefCount--;
     }
-    bUsedSlot &= ~( 1 << param_2->carInstanceID );
+    bUsedSlot &= ~( 1ull << param_2->carInstanceID );
     param_2->reset();
 }
 
@@ -1096,6 +1096,9 @@ GSCarState::loadVehicleResources( const int32_t carID,
                                   const eVehicleResourceType type ) {
     // FUN_008ae220
     VehicleBaseResources *pResource = grabFreeResourceEntry();
+    if ( pResource == nullptr ) {
+        return nullptr;
+    }
     if ( !pResource->load( carID, rimID, tireID, flags, packHashcode, param_6,
                            type ) ) {
         releaseResourceEntry( pResource );

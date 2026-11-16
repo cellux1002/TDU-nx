@@ -33,6 +33,11 @@ float gReflectionFactor = 0.0f;      // DAT_010e74fc
 GSCarDisplay::GSCarDisplay()
     : GameSystem(),
       field_0x1c(),
+      numPoolEntries( kNumRetailPoolEntries ),
+      numSmallPoolEntries( kNumRetailSmallPoolEntries ),
+      pExtraBankPool( nullptr ),
+      pExtra2DMPool( nullptr ),
+      pExtra3DDPool( nullptr ),
       pMemoryPool( nullptr ),
       p2DMMemoryPool( nullptr ),
       p3DDMemoryPool( nullptr ),
@@ -129,7 +134,7 @@ bool GSCarDisplay::initialize( TestDriveGameInstance * ) {
     }
 
     uint8_t *pvVar10 = (uint8_t *)p2DMMemoryPool;
-    for ( int32_t i = 0; i < 0x10; i++ ) {
+    for ( int32_t i = 0; i < kNumRetailSmallPoolEntries; i++ ) {
         PoolEntry &ppvVar5 = resource2DMPool[i];
         ppvVar5.pMemory = pvVar10;
         ppvVar5.pBankData = nullptr;
@@ -150,13 +155,63 @@ bool GSCarDisplay::initialize( TestDriveGameInstance * ) {
     }
 
     pvVar10 = (uint8_t *)p3DDMemoryPool;
-    for ( int32_t i = 0; i < 0x10; i++ ) {
+    for ( int32_t i = 0; i < kNumRetailSmallPoolEntries; i++ ) {
         PoolEntry &ppvVar5 = resource3DDPool[i];
         ppvVar5.pMemory = pvVar10;
         ppvVar5.pBankData = nullptr;
         ppvVar5.bIsFree = true;
         ppvVar5.Type = eVehicleResourceType::VRT_Unknown;
         pvVar10 = (uint8_t *)pvVar10 + 0xc800;
+    }
+
+    const int32_t numExtraEntries =
+        std::min( GetExtraVisiblePlayers(), kMaxExtraSmallPoolEntries );
+    if ( numExtraEntries > 0 ) {
+        static constexpr size_t kSizeExterior = 0x30081c;
+        static constexpr size_t kSizeRims = 0x85a07;
+        static constexpr size_t kSizeTraffic = 0x882fd;
+        const size_t extraSize =
+            size_t( numExtraEntries ) *
+                ( kSizeExterior + 2 * kSizeRims + kSizeTraffic ) +
+            8 * sizeof( BankVehicle ) + 0x40;
+        pExtraBankPool = TestDrive::AllocAligned( extraSize, 0x10 );
+        if ( pExtraBankPool == nullptr ) {
+            return false;
+        }
+        memset( pExtraBankPool, 0xdd, extraSize );
+        puVar9 = pExtraBankPool;
+        puStack_8 = (uint8_t *)pExtraBankPool + sizeof( BankVehicle );
+        reservePoolRange( eVehicleResourceType::VRT_Exterior, numExtraEntries );
+        reservePoolRange( eVehicleResourceType::VRT_Rims, 2 * numExtraEntries );
+        reservePoolRange( eVehicleResourceType::VRT_Traffic, numExtraEntries );
+        numPoolEntries = kNumRetailPoolEntries + 4 * numExtraEntries;
+        OTDU_LOG_INFO( "Vehicle bank pool: +%d cars (%.0f MB, "
+                       "-max_visible_players %d)\n",
+                       numExtraEntries, double( extraSize ) / ( 1 << 20 ),
+                       gMaxVisiblePlayers );
+    }
+
+    if ( numExtraEntries > 0 ) {
+        const size_t extraSmallSize = size_t( numExtraEntries ) * 0xc800;
+        pExtra2DMPool = TestDrive::AllocAligned( extraSmallSize, 0x10 );
+        pExtra3DDPool = TestDrive::AllocAligned( extraSmallSize, 0x10 );
+        if ( pExtra2DMPool == nullptr || pExtra3DDPool == nullptr ) {
+            return false;
+        }
+        memset( pExtra2DMPool, 0xdd, extraSmallSize );
+        memset( pExtra3DDPool, 0xdd, extraSmallSize );
+        for ( int32_t i = 0; i < numExtraEntries; i++ ) {
+            for ( std::pair<PoolEntry *, void *> pool :
+                  { std::make_pair( &resource2DMPool[0], pExtra2DMPool ),
+                    std::make_pair( &resource3DDPool[0], pExtra3DDPool ) } ) {
+                PoolEntry &entry = pool.first[kNumRetailSmallPoolEntries + i];
+                entry.pMemory = (uint8_t *)pool.second + size_t( i ) * 0xc800;
+                entry.pBankData = nullptr;
+                entry.bIsFree = true;
+                entry.Type = eVehicleResourceType::VRT_Unknown;
+            }
+        }
+        numSmallPoolEntries = kNumRetailSmallPoolEntries + numExtraEntries;
     }
 
     uint32_t uVar4 = Render2DM::CalcSize( 6, 0x60 );
@@ -175,7 +230,7 @@ bool GSCarDisplay::initialize( TestDriveGameInstance * ) {
     sizeMaterialDeformation = uVar4;
     sizeArrayMaterialDeformation = uVar4 * 0x30;
 
-    for ( int32_t iVar16 = 0; iVar16 < 0x20; iVar16++ ) {
+    for ( int32_t iVar16 = 0; iVar16 < int32_t( kMaxNumVehicles ); iVar16++ ) {
         pDeformableMaterials[iVar16] = (Material *)TestDrive::AllocAligned(
             sizeArrayMaterialDeformation, 0x10 );
         bDeformableMaterialUsed[iVar16] = false;
@@ -236,6 +291,16 @@ void GSCarDisplay::terminate() {
         p3DDMemoryPool = nullptr;
     }
 
+    for ( void **ppExtra :
+          { &pExtraBankPool, &pExtra2DMPool, &pExtra3DDPool } ) {
+        if ( *ppExtra != nullptr ) {
+            TestDrive::FreeAligned( *ppExtra );
+            *ppExtra = nullptr;
+        }
+    }
+    numPoolEntries = kNumRetailPoolEntries;
+    numSmallPoolEntries = kNumRetailSmallPoolEntries;
+
     if ( pMatInteriorPool != nullptr ) {
         TestDrive::FreeAligned( pMatInteriorPool );
         pMatInteriorPool = nullptr;
@@ -246,7 +311,7 @@ void GSCarDisplay::terminate() {
         pMatInteriorSpecialPool = nullptr;
     }
 
-    for ( int32_t iVar1 = 0; iVar1 < 0x20; iVar1++ ) {
+    for ( int32_t iVar1 = 0; iVar1 < int32_t( kMaxNumVehicles ); iVar1++ ) {
         if ( pDeformableMaterials[iVar1] != nullptr ) {
             TestDrive::FreeAligned( pDeformableMaterials[iVar1] );
             pDeformableMaterials[iVar1] = nullptr;
@@ -381,13 +446,17 @@ void GSCarDisplay::freeResources() {
         memcpy( resourcePool[0x12 + i].pMemory, pPattern,
                 sizeof( BankVehicle ) );
     }
+    for ( int32_t i = kNumRetailPoolEntries; i < numPoolEntries; i++ ) {
+        resourcePool[i].bIsFree = true;
+        memcpy( resourcePool[i].pMemory, pPattern, sizeof( BankVehicle ) );
+    }
 }
 
 bool GSCarDisplay::allocateFromPool( eVehicleResourceType type,
                                      StreamedInBankVehicle *pOutEntry ) {
     // FUN_008b3f80
     OTDU_ASSERT( pOutEntry );
-    for ( int32_t iVar1 = 0; iVar1 < 39; iVar1++ ) {
+    for ( int32_t iVar1 = 0; iVar1 < numPoolEntries; iVar1++ ) {
         if ( resourcePool[iVar1].Type == type && resourcePool[iVar1].bIsFree ) {
             resourcePool[iVar1].bIsFree = false;
 
@@ -404,7 +473,7 @@ bool GSCarDisplay::allocateFromPool( eVehicleResourceType type,
 void GSCarDisplay::releaseEntry( StreamedInBankVehicle *pEntry ) {
     // FUN_008b3f30
     if ( pEntry->pBankInstance != nullptr ) {
-        for ( int32_t iVar1 = 0; iVar1 < 39; iVar1++ ) {
+        for ( int32_t iVar1 = 0; iVar1 < numPoolEntries; iVar1++ ) {
             if ( resourcePool[iVar1].pMemory == pEntry->pBankInstance ) {
                 resourcePool[iVar1].bIsFree = true;
                 memcpy( resourcePool[iVar1].pMemory,
@@ -522,7 +591,7 @@ GSCarDisplay::instantiateTraffic( CarState *pCarState,
 }
 
 void *GSCarDisplay::allocate2DMFromPool() {
-    for ( int32_t iVar1 = 0; iVar1 < 0x10; iVar1++ ) {
+    for ( int32_t iVar1 = 0; iVar1 < numSmallPoolEntries; iVar1++ ) {
         if ( resource2DMPool[iVar1].bIsFree ) {
             resource2DMPool[iVar1].bIsFree = false;
             return resource2DMPool[iVar1].pMemory;
@@ -533,7 +602,7 @@ void *GSCarDisplay::allocate2DMFromPool() {
 }
 
 void *GSCarDisplay::allocate3DDFromPool() {
-    for ( int32_t iVar1 = 0; iVar1 < 0x10; iVar1++ ) {
+    for ( int32_t iVar1 = 0; iVar1 < numSmallPoolEntries; iVar1++ ) {
         if ( resource3DDPool[iVar1].bIsFree ) {
             resource3DDPool[iVar1].bIsFree = false;
             return resource3DDPool[iVar1].pMemory;
@@ -545,7 +614,7 @@ void *GSCarDisplay::allocate3DDFromPool() {
 
 Material *GSCarDisplay::allocateTrafficMaterialsFromPool() {
     // FUN_008c2f05 (inlined)
-    for ( int32_t iVar1 = 0; iVar1 < 32; iVar1++ ) {
+    for ( int32_t iVar1 = 0; iVar1 < int32_t( kMaxNumVehicles ); iVar1++ ) {
         if ( !bDeformableMaterialUsed[iVar1] ) {
             bDeformableMaterialUsed[iVar1] = true;
             return pDeformableMaterials[iVar1];
@@ -556,7 +625,7 @@ Material *GSCarDisplay::allocateTrafficMaterialsFromPool() {
 }
 
 void GSCarDisplay::release3DDPoolEntry( void *pEntry ) {
-    for ( int32_t iVar1 = 0; iVar1 < 0x10; iVar1++ ) {
+    for ( int32_t iVar1 = 0; iVar1 < numSmallPoolEntries; iVar1++ ) {
         if ( resource3DDPool[iVar1].pMemory == pEntry ) {
             resource3DDPool[iVar1].bIsFree = true;
             memset( resource3DDPool[iVar1].pMemory, 0xdd, 0x3200 );
@@ -566,7 +635,7 @@ void GSCarDisplay::release3DDPoolEntry( void *pEntry ) {
 }
 
 void GSCarDisplay::release2DMPoolEntry( void *pEntry ) {
-    for ( int32_t iVar1 = 0; iVar1 < 0x10; iVar1++ ) {
+    for ( int32_t iVar1 = 0; iVar1 < numSmallPoolEntries; iVar1++ ) {
         if ( resource2DMPool[iVar1].pMemory == pEntry ) {
             resource2DMPool[iVar1].bIsFree = true;
             memset( resource2DMPool[iVar1].pMemory, 0xdd, 0x3200 );
@@ -577,7 +646,7 @@ void GSCarDisplay::release2DMPoolEntry( void *pEntry ) {
 
 void GSCarDisplay::releaseTrafficMaterial( Material *pEntry ) {
     // FUN_008c400c (inlined)
-    for ( int32_t iVar1 = 0; iVar1 < 32; iVar1++ ) {
+    for ( int32_t iVar1 = 0; iVar1 < int32_t( kMaxNumVehicles ); iVar1++ ) {
         if ( pDeformableMaterials[iVar1] == pEntry ) {
             bDeformableMaterialUsed[iVar1] = false;
             break;
@@ -838,6 +907,9 @@ void GSCarDisplay::allocateMinPoolRange( void **param_1 ) {
     }
     for ( int32_t i = 0; i < 8; i++ ) {
         resourcePool[0x12 + i].bIsFree = false;
+    }
+    for ( int32_t i = kNumRetailPoolEntries; i < numPoolEntries; i++ ) {
+        resourcePool[i].bIsFree = false;
     }
 
     *param_1 = (void *)( (uintptr_t)resourcePool[0x1a].pMemory -

@@ -1,11 +1,12 @@
 #pragma once
 
 #include "online/net/ed_net_session_master.h"
+#include "p2p_limits.h"
 
 class edStore;
 
 struct FRGroup {
-    static constexpr int32_t kMaxMembers = 16;
+    static constexpr int32_t kMaxMembers = kP2PMaxPlayers;
 
     float CreationTime = 0.0f; // +0x00
     float BBox[4] = {};        // +0x04 minX, minZ, maxX, maxZ
@@ -25,13 +26,13 @@ struct FRGroup {
 
 class CP2PFreeRideMgr {
 public:
-    static constexpr int32_t kNumGroups = 16;
+    static constexpr int32_t kNumGroups = kP2PMaxPlayers;
     static constexpr uint32_t kGetInfosTimeoutMs = 10000;
     static constexpr uint32_t kGroupMasterTimeoutMs = 10000;
     static constexpr uint32_t kElectConfirmIntervalMs = 500;
     static constexpr uint32_t kStrengthIntervalMs = 1000;
     static constexpr int32_t kStrengthStep = 10;
-    static constexpr int32_t kMaxElectUserIDs = 16;
+    static constexpr int32_t kMaxElectUserIDs = kP2PMaxPlayers;
 
     enum eFreeRideState : int32_t {
         FRS_Scanning = 0,

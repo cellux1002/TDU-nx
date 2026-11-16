@@ -24,7 +24,9 @@ edNetProxy::edNetProxy()
       responses(),
       cipher(),
       routes(),
-      numRoutes( 0u ) {}
+      numRoutes( 0u ),
+      relayMode( RM_Off ),
+      leftRoutes() {}
 
 void edNetProxy::start( edNetSocket &socket,
                         const edNetAddress &address,
@@ -41,6 +43,7 @@ void edNetProxy::start( edNetSocket &socket,
     sendCount = 0u;
     sessionID = 0u;
     numRoutes = 0u;
+    relayMode = RM_Off;
 
     // The first HELLO goes out on the first tick.
     lastSendMs = nowMs;
@@ -137,8 +140,23 @@ bool edNetProxy::onDatagram( const edNetAddress &sender,
     RelayHeader header;
     header.bToProxy = false;
     if ( !ReadRelayHeader( pData, size, header ) ||
-         header.SessionID != sessionID || !isRouted( header.Endpoint ) ) {
+         header.SessionID != sessionID ) {
         return true;
+    }
+    if ( !isRouted( header.Endpoint ) ) {
+        if ( relayMode == RM_Off ) {
+            return true;
+        }
+        if ( relayMode == RM_Fallback ) {
+            bool bRecentlyLeft = false;
+            for ( const LeftRoute &left : leftRoutes ) {
+                bRecentlyLeft |= left.Address == header.Endpoint &&
+                                 lastTickMs < left.UntilMs;
+            }
+            if ( !bRecentlyLeft ) {
+                registerRoute( header.Endpoint );
+            }
+        }
     }
 
     const uint32_t cipherSize =
@@ -239,7 +257,7 @@ bool edNetProxy::send( const edNetAddress &destination,
     }
 
     const uint32_t length = message.getWrittenSize();
-    if ( result != R_Connected || !isRouted( destination ) ) {
+    if ( result != R_Connected || !isRelayed( destination ) ) {
         return pSocket->sendTo( destination, message.getBuffer(), length );
     }
 
@@ -275,6 +293,35 @@ void edNetProxy::registerRoute( const edNetAddress &destination ) {
         return;
     }
     routes[numRoutes++] = destination;
+}
+
+void edNetProxy::unregisterRoute( const edNetAddress &destination ) {
+    if ( destination == coreAddress ) {
+        return;
+    }
+    for ( uint32_t i = 0; i < numRoutes; i++ ) {
+        if ( routes[i] == destination ) {
+            routes[i] = routes[--numRoutes];
+            LeftRoute *pSlot = &leftRoutes[0];
+            for ( LeftRoute &left : leftRoutes ) {
+                if ( left.Address == destination ||
+                     left.UntilMs < pSlot->UntilMs ) {
+                    pSlot = &left;
+                    if ( left.Address == destination ) {
+                        break;
+                    }
+                }
+            }
+            pSlot->Address = destination;
+            pSlot->UntilMs = lastTickMs + kRelayRelearnDelayMs;
+            return;
+        }
+    }
+}
+
+bool edNetProxy::isRelayed( const edNetAddress &destination ) const {
+    return isRouted( destination ) ||
+           ( relayMode == RM_Always && destination.isValid() );
 }
 
 bool edNetProxy::isRouted( const edNetAddress &destination ) const {

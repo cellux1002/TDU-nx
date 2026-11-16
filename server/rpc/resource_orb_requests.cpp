@@ -33,19 +33,24 @@ namespace {
     uint32_t gNextFileID = 1u;
 
     std::string LoadNetConfig( const Server &server ) {
+        edNetConfig config;
         const std::string &path = server.getConfig().NetConfigPath;
         if ( !path.empty() ) {
             std::ifstream file( path, std::ios::binary );
             if ( file.is_open() ) {
                 std::stringstream content;
                 content << file.rdbuf();
-                return content.str();
+                config.parse( content.str().c_str() );
+            } else {
+                OTDU_LOG_WARN( "Failed to read '%s', serving the default "
+                               "netconfig.xml\n",
+                               path.c_str() );
             }
-            OTDU_LOG_WARN( "Failed to read '%s', serving the default "
-                           "netconfig.xml\n",
-                           path.c_str() );
         }
-        return edNetConfig().toXml();
+        // The server's -relay setting wins over the file.
+        config.setValue( "P2P_RELAY_MODE",
+                         double( server.getConfig().RelayMode ) );
+        return config.toXml();
     }
 
     void WriteOpenReply( RPCCall &call,
