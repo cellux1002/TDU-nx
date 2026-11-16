@@ -544,7 +544,7 @@ void InteriorInteractors::drawBlockingVolumes( CameraGame *pCamera ) const {
         getBlockingVolumeCorners( entry, corners );
 
         const ImU32 color = IM_COL32( 255, 64, 64, 255 );
-        for ( const int32_t( &edge )[2] : kEdges ) {
+        for ( const int32_t ( &edge )[2] : kEdges ) {
             Eigen::Vector3f start = corners[edge[0]] - eyePosition;
             Eigen::Vector3f end = corners[edge[1]] - eyePosition;
             float startDepth = start.dot( forward );
