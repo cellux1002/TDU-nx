@@ -89,6 +89,9 @@ private:
     void updateExit();
     void updateCursor( float deltaTime );
     void drawDemoDebug();
+#ifdef OTDU_DEVBUILD
+    void drawInteriorJumpDebug();
+#endif
     void updatePlayerMarker();
     void updateTargetMarker();
 

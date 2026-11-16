@@ -23,6 +23,10 @@
 
 static constexpr const char *kDatabasePath =
     "opentdu_data/interior_interactors.txt";
+#ifdef OTDU_RSC_FOLDER_PATH
+static constexpr const char *kDatabaseSourcePath =
+    OTDU_RSC_FOLDER_PATH "/interior_interactors.txt";
+#endif
 
 // TODO: PLACEHOLDER (labels should be localized and replaced by icons)
 static constexpr float kLabelMaxDistance = 8.0f;
@@ -540,7 +544,7 @@ void InteriorInteractors::drawBlockingVolumes( CameraGame *pCamera ) const {
         getBlockingVolumeCorners( entry, corners );
 
         const ImU32 color = IM_COL32( 255, 64, 64, 255 );
-        for ( const int32_t ( &edge )[2] : kEdges ) {
+        for ( const int32_t( &edge )[2] : kEdges ) {
             Eigen::Vector3f start = corners[edge[0]] - eyePosition;
             Eigen::Vector3f end = corners[edge[1]] - eyePosition;
             float startDepth = start.dot( forward );
@@ -784,6 +788,13 @@ bool InteriorInteractors::drawEditor( CameraGame *pCamera,
                                               (uint32_t)content.size() );
         sStatus = bSaved ? std::string( "Saved to " ) + kDatabasePath
                          : std::string( "Failed to write " ) + kDatabasePath;
+#ifdef OTDU_RSC_FOLDER_PATH
+        const bool bSourceSaved = GSFile::SaveFile(
+            kDatabaseSourcePath, content.data(), (uint32_t)content.size() );
+        sStatus += bSourceSaved ? std::string( " and " ) + kDatabaseSourcePath
+                                : std::string( " (failed to write " ) +
+                                      kDatabaseSourcePath + ")";
+#endif
         OTDU_LOG_ALWAYS( "%s\n", sStatus.c_str() );
     }
     ImGui::SameLine();

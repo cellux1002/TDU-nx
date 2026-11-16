@@ -17,6 +17,7 @@
 #include "flash/movie_player.h"
 #include "config/gs_config.h"
 #include "game/mng_hud.h"
+#include "game/scene_interior.h"
 #include "game/vehicle/gs_brand_car.h"
 #include "world/gs_aircraft.h"
 #include "game/mng_music.h"
@@ -1774,7 +1775,91 @@ void GMMap::updateCursor( const float deltaTime ) {
     SetMapClipPosition( "/curseur", cursor, nullptr, nullptr );
 }
 
+#ifdef OTDU_DEVBUILD
+struct UnusedInterior {
+    const char *pBankName;
+    const char *pHostSpotName; // Spot entered to load the bank
+};
+
+static const char *GetSpotTypeName( const uint8_t type ) {
+    static constexpr const char *kNames[ST_Count] = {
+        "House", "Car dealer", "Bike dealer", "Goodies",  "Aftermarket",
+        "Club",  "Drive-in",   "Challenge",   "Services",
+    };
+    return ( type < ST_Count ) ? kNames[type] : "?";
+}
+
+static void GetSpotSourceName( const SpotMap *pSpot, char ( &outName )[9] ) {
+    memcpy( outName, &pSpot->SourceHashcode, sizeof( pSpot->SourceHashcode ) );
+    outName[8] = '\0';
+}
+
+static SpotMap *FindSpotBySourceName( Spots &spots, const char *pName ) {
+    for ( uint32_t i = 0; i < spots.getNumWorldSpots(); i++ ) {
+        SpotMap *pSpot = spots.getWorldSpotChecked( (int32_t)i );
+        if ( pSpot == nullptr ) {
+            continue;
+        }
+        char name[9];
+        GetSpotSourceName( pSpot, name );
+        if ( strcmp( name, pName ) == 0 ) {
+            return pSpot;
+        }
+    }
+    return nullptr;
+}
+
+void GMMap::drawInteriorJumpDebug() {
+    if ( !ImGui::CollapsingHeader( "Jump to spot" ) ) {
+        return;
+    }
+
+    const bool bCanJump = ( exitState == 0 && !bExitRequested );
+    if ( !bCanJump ) {
+        ImGui::TextDisabled( "Exit in progress..." );
+    }
+
+    Spots &spots = gpScenaric->getSpotList();
+
+    ImGui::SeparatorText( "World spots" );
+    static ImGuiTextFilter filter;
+    filter.Draw( "Filter##InteriorJump" );
+
+    if ( ImGui::BeginChild( "InteriorJumpList", ImVec2( 0.0f, 250.0f ),
+                            ImGuiChildFlags_Borders ) ) {
+        for ( uint32_t i = 0; i < spots.getNumWorldSpots(); i++ ) {
+            SpotMap *pSpot = spots.getWorldSpotChecked( (int32_t)i );
+            if ( pSpot == nullptr || pSpot->Type == ST_Challenge ) {
+                continue;
+            }
+
+            char name[9];
+            GetSpotSourceName( pSpot, name );
+
+            char label[128];
+            snprintf( label, sizeof( label ), "%-8s  %-11s  %.0f %.0f %.0f##%u",
+                      name, GetSpotTypeName( pSpot->Type ), pSpot->X, pSpot->Y,
+                      pSpot->Z, i );
+            if ( !filter.PassFilter( label ) ) {
+                continue;
+            }
+
+            ImGui::BeginDisabled( !bCanJump );
+            if ( ImGui::Selectable( label ) ) {
+                startSpotExit( pSpot );
+            }
+            ImGui::EndDisabled();
+        }
+    }
+    ImGui::EndChild();
+}
+#endif
+
 void GMMap::drawDebug( float /*deltaTime*/ ) {
+#ifdef OTDU_DEVBUILD
+    drawInteriorJumpDebug();
+#endif
+
     ImGui::Checkbox( "Free teleport", &gbMapDebugTeleportAnywhere );
 
     // FUN_0074d360
@@ -1850,7 +1935,7 @@ void GMMap::drawDemoDebug() {
         mapWidth * kMapNumSectorColumns - gDemoMaxOffsetX,
         mapDepth * kDemoZoneMinRow + gDemoMinOffsetZ,
         mapDepth * kMapNumSectorRows - gDemoMaxOffsetZ, 0.0f, 0xb40000ff );
-    for ( const float ( &zone )[4] : kDemoFordZones ) {
+    for ( const float( &zone )[4] : kDemoFordZones ) {
         PushDemoZoneQuad( demoZonesDrawList, zone[0], zone[0] + zone[2],
                           zone[1], zone[1] + zone[3], 0.0f, 0xb40000ff );
     }

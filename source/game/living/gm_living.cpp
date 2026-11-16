@@ -191,9 +191,16 @@ void GMLiving::switchHouse( int32_t spotIndex ) {
 
     firstPerson.leave();
 
+    if ( pCinematicIntroI != nullptr ) {
+        pCinematicIntroI->stop( true );
+    }
+    if ( pCinematicLoop != nullptr ) {
+        pCinematicLoop->stop( true );
+    }
     pCinematicLoop = nullptr;
     pCinematicIntroI = nullptr;
 
+    sceneLiving.suspend();
     sceneLiving.terminate();
 
     gpScenaric->setCurrentSpotIndex( spotIndex );

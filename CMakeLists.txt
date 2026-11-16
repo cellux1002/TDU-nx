@@ -64,6 +64,7 @@ add_definitions( -D"${OTDU_GFX_API}" )
 
 if ( ${OTDU_DEVBUILD} )
     add_definitions( -DOTDU_DEVBUILD )
+    add_compile_definitions( OTDU_RSC_FOLDER_PATH="${OTDU_RSC_FOLDER}" )
 endif()
 
 if ( ${OTDU_VERBOSE_LOG} )
@@ -1419,6 +1420,7 @@ add_custom_command(
             "${OTDU_RSC_FOLDER}/boattour.bnk"
             "${OTDU_RSC_FOLDER}/first_person_pointer.2db"
             "${OTDU_RSC_FOLDER}/pso_library.bin"
+            "${OTDU_RSC_FOLDER}/interior_interactors.txt"
             "${OTDU_DATA_FOLDER}"
     COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${OTDU_RSC_FOLDER}/localization"
