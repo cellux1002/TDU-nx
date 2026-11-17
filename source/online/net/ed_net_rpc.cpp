@@ -200,6 +200,10 @@ namespace edNetRPC {
     OTDU_NET_MESSAGE_ID(
         EPlayerWindows,
         "CP2GameAction::e_player_windows(byte index,byte direction)" )
+    // OTDU_ADDITION: eLightSignal bits (headlight mode, indicators, hazards)
+    OTDU_NET_MESSAGE_ID(
+        EPlayerLights,
+        "OpenTDU::CP2GameAction::e_player_lights(byte index,byte signals)" )
     OTDU_NET_MESSAGE_ID( RMessage,
                          "CP2PGameAction::r_message(int player_index,string)" )
     OTDU_NET_MESSAGE_ID(

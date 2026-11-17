@@ -34,6 +34,7 @@ static constexpr float kLatencySpeedFade = 0.04f;        // DAT_f41980
 static constexpr float kLatencyRttScale = -500.0f;       // DAT_f420ac
 static constexpr float kLinearCorrectionMinError = 0.3f; // DAT_f416bc
 static constexpr uint32_t kHonkIntervalMs = 150u;
+static constexpr uint32_t kLightsResendIntervalMs = 2000u; // OTDU_ADDITION
 static constexpr int32_t kCorrectionPatternLength = 10;
 static constexpr float kMinimalUpdateIntervalS = 0.15f;
 static constexpr float kWheelingToRad = 0.01745329238f;    // DAT_f41864
@@ -1695,6 +1696,15 @@ void P2PCarSender::forwardInput( PhysicsVehicle &vehicle,
          nowMs > localReplication.LastHonkSentMs + kHonkIntervalMs ) {
         localReplication.LastHonkSentMs = nowMs;
         service.sendHonk();
+    }
+
+    // OTDU_ADDITION: on change, and again now and then for late joiners
+    const uint8_t lightSignals = vehicle.getLightSignals();
+    if ( lightSignals != localReplication.LastLightSignalsSent ||
+         nowMs > localReplication.LastLightsSentMs + kLightsResendIntervalMs ) {
+        localReplication.LastLightSignalsSent = lightSignals;
+        localReplication.LastLightsSentMs = nowMs;
+        service.sendLightSignals( lightSignals );
     }
 
     OTDU_UNIMPLEMENTED; // TODO: ONLINE (gp+0x2efc0 / gp+0x38c78 == 5 replay

@@ -836,10 +836,10 @@ void VehicleBase::updateRendering( float param_2, float param_3 ) {
         fVar2 = pCarState->isIndicatingRight() ? 1.0f : 0.0f;
         setFlareValue( eFlareType::FT_BlinkR, fVar2 );
 
-        fVar2 = ( !pCarState->headlightsOn() ||
-                  headlightState != eHeadlightState::VHS_Open )
-                    ? 0.0f
-                    : 1.0f;
+        fVar2 = ( headlightState != eHeadlightState::VHS_Open ) ? 0.0f
+                : pCarState->headlightsOn()                     ? 1.0f
+                : pCarState->positionLightsOn() ? GetOTDUTailLightLevel()
+                                                : 0.0f;
         setFlareValue( eFlareType::FT_Headlights, fVar2 );
         setFlareValue( eFlareType::FT_HeadlightsRear, 0.0f );
 

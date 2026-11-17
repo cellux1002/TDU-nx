@@ -42,6 +42,7 @@
 #include "flash/mng_fade.h"
 #include "tdu_instance.h"
 #include "flash/implementation/flash_player.h"
+#include "gs_timer.h"
 
 GSCarState *gpCarState = nullptr; // DAT_010e7518
 
@@ -226,6 +227,29 @@ namespace {
 } // namespace
 
 // DAT_010e7870 / DAT_010e7960: local player speed sample windows, never reset
+static constexpr float kBlinkPeriod = 0.5f; // AI traffic indicators
+
+static void ApplyPlayerLightSignals( CarBodyState &body,
+                                     const PhysicsVehicle &vehicle ) {
+    const uint8_t signals = vehicle.getLightSignals();
+    const bool bNight = AreOTDUHeadlightsOn();
+    body.bHeadlightsOn =
+        vehicle.isLightsRequested() ||
+        ( bNight && vehicle.getHeadlightMode() != eHeadlightMode::HM_Position );
+    body.bPositionLightsOn = bNight;
+
+    const float blinkTime =
+        Max( 0.0f, gpTimer->GameTotalTime - vehicle.getBlinkStartTime() );
+    const bool bBlinkOn =
+        fmodf( blinkTime, kBlinkPeriod * 2.0f ) < kBlinkPeriod;
+    const bool bHazards = ( signals & LS_Hazards ) != 0;
+    body.bHazardLightsOn = bHazards && bBlinkOn;
+    body.bIndicatingLeft =
+        ( bHazards || ( signals & LS_IndicatorLeft ) != 0 ) && bBlinkOn;
+    body.bIndicatingRight =
+        ( bHazards || ( signals & LS_IndicatorRight ) != 0 ) && bBlinkOn;
+}
+
 static float gSustainedSpeedSamples[60];
 static float gShortSustainedSpeedSamples[16];
 
@@ -422,14 +446,10 @@ void GSCarState::tick( float totalTime, float deltaTime ) {
                  pAIController->getCategory() ==
                      eAiVehicleCategory::AVC_Network ) {
                 body.bHonking = pPhysicsVehicle->isHonkRequested();
-                // OTDU_ADDITION: headlights stay on at night
-                body.bHeadlightsOn = pPhysicsVehicle->isLightsRequested() ||
-                                     AreOTDUHeadlightsOn();
                 body.bFlashingLights =
                     pPhysicsVehicle->isFlashingLightsRequested();
-                body.bIndicatingLeft = false;
-                body.bIndicatingRight = false;
                 body.bPoliceGyroEnabled = false;
+                ApplyPlayerLightSignals( body, *pPhysicsVehicle );
             }
             body.WindowState = pPhysicsVehicle->getWindowsDirection();
 

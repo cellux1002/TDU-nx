@@ -52,6 +52,10 @@ public:
     // New one-frame sprite placing 'placements' (then stopping); returns its
     // character index
     uint16_t addSprite( const std::vector<VMFPlacement> &placements );
+    // New two-frame sprite: the first one is empty, the second one (labelled
+    // 'pLabel') places 'content'; it stops on both. Returns its character
+    // index
+    uint16_t addSwitchSprite( const VMFPlacement &content, const char *pLabel );
     // Tag id of the source definition of 'characterIndex' (0 if unknown)
     uint32_t getDefinitionTagId( const uint16_t characterIndex ) const;
 

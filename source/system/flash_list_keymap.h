@@ -69,6 +69,9 @@ public:
     void bind( FlashPlayer *pPlayer,
                SavedInputBindings *pLiveBindings,
                PlayerConfiguration *pInputConfig );
+    void setPortCategories( const char *pListPath,
+                            const int8_t firstPortCategory,
+                            std::vector<std::string> &&tabLabels );
 
     bool onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) override;
     void tick( float deltaTime, float totalTime ) override;
@@ -89,6 +92,12 @@ private:
     const char *findConflictingAction( const int32_t bindingIndex,
                                        const InputChannel &channel ) const;
 
+    // OTDU_ADDITION
+    inline bool isPortList() const { return !portTabLabels.empty(); }
+    void selectPortTab( const int32_t movieTab );
+    void showPortTabs();
+    void resetPortCategoriesToDefaults();
+
 private:
     FlashPlayer *pConfigPlayer;
     SavedInputBindings *pBindings;
@@ -100,4 +109,8 @@ private:
     int32_t currentTab;
     int32_t numTabs;
     InputTemplates::Selection backupTemplateSelection; // OTDU_ADDITION
+    // OTDU_ADDITION
+    std::string listPath;
+    int8_t firstCategory;
+    std::vector<std::string> portTabLabels;
 };

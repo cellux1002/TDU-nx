@@ -1421,6 +1421,7 @@ add_custom_command(
             "${OTDU_RSC_FOLDER}/first_person_pointer.2db"
             "${OTDU_RSC_FOLDER}/pso_library.bin"
             "${OTDU_RSC_FOLDER}/interior_interactors.txt"
+            "${OTDU_RSC_FOLDER}/DevicesPC_OpenTDU.ini"
             "${OTDU_DATA_FOLDER}"
     COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${OTDU_RSC_FOLDER}/localization"

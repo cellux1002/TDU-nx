@@ -8,6 +8,7 @@
 #include "game/vehicle/car_state.h"
 #include "game/vehicle/gs_car_state.h"
 #include "game/vehicle/vehicle_base.h"
+#include "physics/vehicle/physics_vehicle.h"
 #include "render/hiearchy_node.h"
 #include "render/3dd.h"
 #include "render/instance.h"
@@ -923,9 +924,14 @@ void UpdateOTDUHeadlights() {
             ( forward * std::cos( pitch ) - up * std::sin( pitch ) )
                 .normalized();
 
-        const bool bHighBeams = candidate.pCarState->getOwner() ==
-                                    CarState::eOwner::CSO_LocalPlayer &&
-                                gbOTDUPlayerHighBeams;
+        const PhysicsVehicle *pPhysicsVehicle =
+            candidate.pCarState->getPhysicsVehicle();
+        const bool bHighBeams = ( candidate.pCarState->getOwner() ==
+                                  CarState::eOwner::CSO_LocalPlayer )
+                                    ? gbOTDUPlayerHighBeams
+                                    : ( pPhysicsVehicle != nullptr &&
+                                        pPhysicsVehicle->getHeadlightMode() ==
+                                            eHeadlightMode::HM_High );
         const float range = bHighBeams ? gHeadlightConfig.HighBeamRange
                                        : gHeadlightConfig.LowBeamRange;
         for ( const Eigen::Vector3f &light : candidate.Lights ) {

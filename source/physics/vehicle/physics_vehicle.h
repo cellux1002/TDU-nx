@@ -24,6 +24,22 @@ struct DBEntryCarPhysicsData;
 struct DBEntryAftermarketPack;
 class PhysicsVehicle;
 
+// OTDU_ADDITION: player light controls
+enum class eHeadlightMode : uint8_t {
+    HM_Position = 0, // the headlights stay off at night
+    HM_Low = 1,
+    HM_High = 2,
+    HM_Count
+};
+
+enum eLightSignal : uint8_t {
+    LS_HeadlightModeMask = 0x03, // eHeadlightMode
+    LS_IndicatorLeft = 0x04,
+    LS_IndicatorRight = 0x08,
+    LS_Hazards = 0x10,
+    LS_BlinkMask = LS_IndicatorLeft | LS_IndicatorRight | LS_Hazards,
+};
+
 struct ReplayDriving {
     uint8_t DrivingMode = 0;
     float Accelerate = 0.0f;
@@ -309,6 +325,18 @@ public:
     int8_t getWindowsDirection() const { return windowsDirection; }
     void setHonkRequest( bool bValue ) { bHonkRequest = bValue; }
     bool isHonkRequested() const { return bHonkRequest; }
+    // OTDU_ADDITION: eLightSignal bits, set by the player (or a P2P peer)
+    void setLightSignals( const uint8_t signals, const float totalTime ) {
+        if ( ( ( signals ^ lightSignals ) & LS_BlinkMask ) != 0 ) {
+            blinkStartTime = totalTime;
+        }
+        lightSignals = signals;
+    }
+    uint8_t getLightSignals() const { return lightSignals; }
+    eHeadlightMode getHeadlightMode() const {
+        return eHeadlightMode( lightSignals & LS_HeadlightModeMask );
+    }
+    float getBlinkStartTime() const { return blinkStartTime; }
     void updateFlashingLightsRequest() {
         // FUN_0083bbd0 (inlined, +0xef2 is never written)
         bFlashingLightsRequest = bLightsRequest;
@@ -944,10 +972,12 @@ private:
     int32_t secondaryDrivingControlArgument = 0; // +0xe44
     bool bBackView = false;
     bool bChangeView = false;
-    bool bLightsRequest = false;         // +0xe22
-    bool bFlashingLightsRequest = false; // +0xe23
-    int8_t windowsDirection = 0;         // +0xe24
-    bool bHonkRequest = false;           // +0xe27
+    bool bLightsRequest = false;                              // +0xe22
+    bool bFlashingLightsRequest = false;                      // +0xe23
+    int8_t windowsDirection = 0;                              // +0xe24
+    bool bHonkRequest = false;                                // +0xe27
+    uint8_t lightSignals = uint8_t( eHeadlightMode::HM_Low ); // OTDU_ADDITION
+    float blinkStartTime = 0.0f;                              // OTDU_ADDITION
     float prevInputThrottle;
     float prevInputBrake;
     float prevInputSteer;

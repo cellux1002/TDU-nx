@@ -589,6 +589,7 @@ public:
                             const int32_t rim,
                             const int32_t interior );
     void sendHonk();
+    void sendLightSignals( const uint8_t signals ); // OTDU_ADDITION
     void queueUnreliableSend( const int32_t index, const edStore &message );
     inline void setGameID( const uint32_t value ) { gameID = value; }
     inline char *getSessionPassword() { return sessionPassword; } // vt +0x38
@@ -774,6 +775,7 @@ private:
                       const bool bLobby );
     bool onCarHasChanged( edStore &message, const int32_t senderIndex );
     bool onPlayerHonking( edStore &message );
+    bool onPlayerLights( edStore &message ); // OTDU_ADDITION
     bool onChatMessage( edStore &message );
     bool onPlayerWindows( edStore &message );
     bool onCarStateMessage( edStore &message,

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "flash/entities/flash_entity.h"
+#include "flash_list_keymap.h"
 #include "opentdu_mods_settings.h"
 #include "opentdu_video_settings.h"
 #include "options_widget_page.h"
@@ -41,6 +42,7 @@ private:
     void tickOptionsEntry();
     void tickCategoryList();
     void onCategorySelected( const int32_t category );
+    void tickControlsPage( float totalTime, float deltaTime );
 
     bool setMovieActive( const bool bActive );
     void setOptionsPageVisible( const bool bVisible );
@@ -49,6 +51,8 @@ private:
     FlashPlayer *pMovie;
     FlashPlayer *pOptionsMovie;
     OptionsWidgetPage settingsPage;
+    // The CONTROLS page: the retail key mapping list (a copy in this movie)
+    FlashListKeymap controlsList;
     OpenTDUVideoSettings videoSettings;
     OpenTDUModsSettings modsSettings;
     int32_t optionsCursor;
@@ -59,6 +63,7 @@ private:
     uint8_t bVideoPageRequested : 1;
     uint8_t bDirectVideoPage : 1;
     uint8_t bPageHidden : 1;
+    uint8_t bControlsPage : 1;
 };
 
 extern MngOpenTDUOptions *gpOpenTDUOptions;

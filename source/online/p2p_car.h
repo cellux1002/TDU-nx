@@ -159,6 +159,10 @@ struct P2PReplicationState {
     std::mutex Mutex;                              // +0x21e8
     P2PMailbox RetimeMailbox;                      // +0x2244
     P2PMailbox MinimalMailbox;                     // +0x2378
+
+    // OTDU_ADDITION
+    uint32_t LastLightsSentMs = 0u;
+    uint8_t LastLightSignalsSent = 0u;
 };
 
 void ClearReplicatedLeanWheeling( PhysicsVehicle &vehicle,

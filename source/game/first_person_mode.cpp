@@ -17,6 +17,7 @@
 #include "game/scenaric/entity/entity_cinematic.h"
 #include "game/scenaric/gs_scenaric.h"
 #include "input/ed_dev.h"
+#include "config/gs_config.h"
 #include "input/input_device.h"
 #include "physics/gs_physics.h"
 #include "physics/vehicle/physics_vehicle.h"
@@ -385,7 +386,7 @@ void FirstPersonMode::findHeuristicSpawn(
             {0.0f,  1.0f },
             {0.0f,  -1.0f}
         };
-        for ( const float( &offset )[2] : kOffsets ) {
+        for ( const float ( &offset )[2] : kOffsets ) {
             Eigen::Vector4f position = hullCentre;
             position.x() += offset[0] * spreadX;
             position.z() += offset[1] * spreadZ;
@@ -970,17 +971,28 @@ void FirstPersonMode::tick( SceneInterior *pScene,
         interactors.clearHovered();
     }
 
+    // The mouse button always selects, next to the interact action
     Device *pMouse = gEdDev.getDevice( eDeviceType::DT_Mouse, 0 );
     const InputChannel *pSelect =
         ( pMouse != nullptr ) ? pMouse->getChannel( kSelectChannel ) : nullptr;
-    if ( !bActive || bInputCaptured || pSelect == nullptr ) {
+    DeviceAction *pInteract = ( gpConfig != nullptr && gpConfig->pPlayerConfig )
+                                  ? gpConfig->pPlayerConfig->pWalkInteract
+                                  : nullptr;
+    const bool bSelectPressed =
+        ( pSelect != nullptr && IsChannelJustPressed( pSelect ) ) ||
+        IsActionPressed( pInteract );
+    const bool bSelectDown =
+        ( pSelect != nullptr &&
+          ( static_cast<uint8_t>( pSelect->Flags ) & 0x10u ) != 0u ) ||
+        IsActionDown( pInteract );
+    if ( !bActive || bInputCaptured ) {
         pressedCar = -1;
         pressedInteractor = -1;
-    } else if ( IsChannelJustPressed( pSelect ) ) {
+    } else if ( bSelectPressed ) {
         pressedCar = hoveredCar;
         pressedInteractor =
             ( hoveredCar == -1 ) ? interactors.getHovered() : -1;
-    } else if ( ( static_cast<uint8_t>( pSelect->Flags ) & 0x10u ) == 0u ) {
+    } else if ( !bSelectDown ) {
         if ( pressedCar != -1 && pressedCar == hoveredCar ) {
             clickedCar = hoveredCar;
         } else if ( pressedInteractor != -1 &&

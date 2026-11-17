@@ -110,6 +110,24 @@ struct PlayerConfiguration {
     DeviceAction *pFriendRequest = nullptr;
     DeviceAction *pChat = nullptr;
 
+    // OTDU_ADDITION
+    DeviceAction *pCarHeadlights = nullptr;
+    DeviceAction *pCarIndicatorLeft = nullptr;
+    DeviceAction *pCarIndicatorRight = nullptr;
+    DeviceAction *pCarHazards = nullptr;
+
+    DeviceAction *pWalkForward = nullptr;
+    DeviceAction *pWalkBackward = nullptr;
+    DeviceAction *pWalkLeft = nullptr;
+    DeviceAction *pWalkRight = nullptr;
+    DeviceAction *pWalkRun = nullptr;
+    DeviceAction *pWalkCrouch = nullptr;
+    DeviceAction *pWalkInteract = nullptr;
+    DeviceAction *pWalkLookLeft = nullptr;
+    DeviceAction *pWalkLookRight = nullptr;
+    DeviceAction *pWalkLookUp = nullptr;
+    DeviceAction *pWalkLookDown = nullptr;
+
     bool bCarReset = false;
     bool bUseSteerControl = false;
     bool bUseAutomatic = false;

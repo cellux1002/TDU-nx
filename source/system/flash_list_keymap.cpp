@@ -11,6 +11,8 @@
 #include "input/ed_dev.h"
 #include "input/input_device.h"
 #include "input/input_templates.h"
+#include "database/port_strings.h"
+#include "flash/implementation/flash_sprite.h"
 #include "player_data/opentdu_settings.h"
 
 static constexpr const char *kKeymapPath = "/keymap";           // DAT_00f2e81c
@@ -47,7 +49,21 @@ static const char *GetActionLabel( const SavedInputBinding &binding ) {
     const char *pLabel = ( pMapping != nullptr )
                              ? GetDatabaseString( pMapping->ActionID )
                              : nullptr;
+    // OTDU_ADDITION: OpenTDU actions are labelled by port strings
+    if ( pLabel == nullptr && pMapping != nullptr ) {
+        pLabel = FindPortString( pMapping->ActionID );
+    }
     return ( pLabel != nullptr ) ? pLabel : kNotLocalized;
+}
+
+static void SetClipVisible( FlashPlayer *pPlayer,
+                            const std::string &path,
+                            const bool bVisible ) {
+    FlashClip clip;
+    if ( pPlayer->getClipPlayer( path.c_str(), &clip ) &&
+         clip.pSprite != nullptr ) {
+        clip.setProperty( eFlashProperty::FP_Visible, bVisible );
+    }
 }
 
 static void SetMoviesInputLocked( const bool bLocked ) {
@@ -351,7 +367,9 @@ FlashListKeymap::FlashListKeymap()
       capture(),
       currentTab( 0 ),
       numTabs( SavedInputBindings::kNumCategories ),
-      backupTemplateSelection() {
+      backupTemplateSelection(),
+      listPath( kKeymapListPath ),
+      firstCategory( 1 ) {
     // FUN_007c6320
     field16_0x67 = true;
 }
@@ -363,7 +381,7 @@ void FlashListKeymap::bind( FlashPlayer *pPlayer,
     pBindings = pLiveBindings;
     pConfigPlayer = pPlayer;
     pPlayerConfig = pInputConfig;
-    setPlayer( pPlayer, kKeymapListPath );
+    setPlayer( pPlayer, listPath.c_str() );
     capture.pPlayer = pPlayer;
     bIsEmpty = false;
 }
@@ -373,8 +391,12 @@ bool FlashListKeymap::onMessage( FlashMessage *pMessage,
     // FUN_007c6910
     if ( *pMessage == kTab ) {
         const int32_t tabIndex =
-            pPlayer->getVariableAsInt( "/keymap/list:cur_onglet" );
-        selectTab( tabIndex - 1 );
+            pPlayer->getVariableAsInt( ( listPath + ":cur_onglet" ).c_str() );
+        if ( isPortList() ) {
+            selectPortTab( tabIndex );
+        } else {
+            selectTab( tabIndex - 1 );
+        }
         return true;
     }
 
@@ -387,6 +409,12 @@ bool FlashListKeymap::onMessage( FlashMessage *pMessage,
     }
 
     if ( *pMessage == kDefaults ) {
+        // OTDU_ADDITION
+        if ( isPortList() ) {
+            resetPortCategoriesToDefaults();
+            reset();
+            return true;
+        }
         pBindings->resetToDefaults();
         reset();
         InputTemplates::PromptFromDefaults(); // OTDU_ADDITION
@@ -423,6 +451,11 @@ void FlashListKeymap::tick( float deltaTime, float totalTime ) {
     // FUN_007c6b30
     FlashList::tick( deltaTime, totalTime );
 
+    // OTDU_ADDITION
+    if ( bOpened && isPortList() ) {
+        showPortTabs();
+    }
+
     if ( !bCapturePending && !bCalibrating ) {
         return;
     }
@@ -449,7 +482,8 @@ int32_t FlashListKeymap::getListLength() const {
         return pBindings->NumEntries;
     }
 
-    return pBindings->NumEntriesPerCategory[Min( currentTab, numTabs - 1 )];
+    return pBindings->NumEntriesPerCategory[firstCategory - 1 +
+                                            Min( currentTab, numTabs - 1 )];
 }
 
 void FlashListKeymap::open() {
@@ -529,7 +563,7 @@ int32_t FlashListKeymap::getBindingIndex( const int32_t entryIndex ) const {
         return entryIndex;
     }
 
-    const int32_t category = currentTab + 1;
+    const int32_t category = firstCategory + currentTab;
     int32_t categoryIndex = 0;
     for ( int32_t i = 0; i < pBindings->NumEntries; i++ ) {
         const PCOptionMapping *pMapping =
@@ -703,4 +737,79 @@ FlashListKeymap::findConflictingAction( const int32_t bindingIndex,
     }
 
     return nullptr;
+}
+
+void FlashListKeymap::setPortCategories(
+    const char *pListPath,
+    const int8_t firstPortCategory,
+    std::vector<std::string> &&tabLabels ) {
+    listPath = pListPath;
+    firstCategory = firstPortCategory;
+    portTabLabels = std::move( tabLabels );
+    numTabs = int32_t( portTabLabels.size() );
+}
+
+void FlashListKeymap::selectPortTab( const int32_t movieTab ) {
+    if ( movieTab >= 1 && movieTab <= numTabs ) {
+        currentTab = movieTab - 1;
+        reset();
+        return;
+    }
+
+    int32_t tab = currentTab;
+    if ( movieTab == SavedInputBindings::kNumCategories && currentTab == 0 ) {
+        tab = numTabs - 1;
+    } else if ( movieTab == currentTab + 2 ) {
+        tab = 0;
+    }
+
+    if ( movieTab == SavedInputBindings::kNumCategories ) {
+        pMovie->showFrame( "list", movieName.c_str(), false );
+    }
+    selectTab( tab );
+}
+
+void FlashListKeymap::showPortTabs() {
+    for ( int32_t i = 0; i < SavedInputBindings::kNumCategories; i++ ) {
+        const std::string tabPath =
+            movieName + "/onglet" + std::to_string( i + 1 );
+        const bool bUsed = i < numTabs;
+        SetClipVisible( pMovie, tabPath, bUsed );
+        if ( !bUsed ) {
+            continue;
+        }
+
+        pMovie->setVariableValueNonLinked( ( tabPath + ":m_name" ).c_str(),
+                                           portTabLabels[i].c_str() );
+        const char *pState = ( i == currentTab ) ? "selected" : "normal";
+        if ( !pMovie->isClipAtLabel( tabPath.c_str(), pState ) ) {
+            pMovie->showFrame( pState, tabPath.c_str(), false );
+        }
+    }
+    pMovie->setVariableValue( ( movieName + ":cur_onglet" ).c_str(),
+                              currentTab + 1 );
+}
+
+void FlashListKeymap::resetPortCategoriesToDefaults() {
+    std::unique_ptr<SavedInputBindings> pDefaults =
+        std::make_unique<SavedInputBindings>();
+    pDefaults->resetToDefaults();
+
+    for ( int32_t i = 0; i < pBindings->NumEntries; i++ ) {
+        SavedInputBinding &binding = pBindings->Entries[i];
+        const PCOptionMapping *pMapping =
+            FindPCOptionMapping( binding.ActionName );
+        if ( pMapping == nullptr || pMapping->Category < firstCategory ||
+             pMapping->Category >= firstCategory + numTabs ) {
+            continue;
+        }
+
+        const SavedInputBinding *pDefault =
+            pDefaults->find( binding.ActionName );
+        if ( pDefault != nullptr ) {
+            binding = *pDefault;
+        } else {
+            binding.setChannel( nullptr, false, false );
+        }
+    }
 }

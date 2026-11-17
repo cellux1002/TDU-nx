@@ -18,8 +18,15 @@ static constexpr float kLookSensitivity = 2.2f;
 
 static constexpr float kWalkSpeed = 2.4f;
 static constexpr float kRunSpeed = 5.2f;
+static constexpr float kCrouchSpeed = 1.2f;
 
 static constexpr float kEyeHeight = 1.65f;
+static constexpr float kCrouchEyeHeight = 1.0f;
+// Eye height change per second when crouching or standing up
+static constexpr float kCrouchRate = 4.0f;
+
+// Radians per second at full stick deflection
+static constexpr float kPadLookSpeed = 2.5f;
 
 static constexpr float kMaxPitch = 1.5533431f; // 89 degrees
 
@@ -101,68 +108,82 @@ void CameraFirstPerson::initialize() {
     setFOV( kFieldOfView * kDegToRad );
 }
 
+static PlayerConfiguration *GetPlayerInput() {
+    return ( gpConfig != nullptr ) ? gpConfig->pPlayerConfig : nullptr;
+}
+
 void CameraFirstPerson::updateLook() {
+    float yawDelta = 0.0f;
+    float pitchDelta = 0.0f;
+
     Device *pMouse = gEdDev.getDevice( eDeviceType::DT_Mouse, 0 );
-    if ( pMouse == nullptr ) {
-        return;
+    if ( pMouse != nullptr ) {
+        const float invert =
+            ( gpConfig != nullptr && gpConfig->bInvertMouse ) ? -1.0f : 1.0f;
+        // +X = moving right, +Y = moving up
+        yawDelta += pMouse->getChannelValue( "LEFT" ) * lookSensitivity;
+        pitchDelta +=
+            pMouse->getChannelValue( "UP" ) * lookSensitivity * invert;
     }
 
-    const float mouseX = pMouse->getChannelValue( "LEFT" ); // +X = moving right
-    const float mouseY = pMouse->getChannelValue( "UP" );   // +Y = moving up
-
-    const float invert =
-        ( gpConfig != nullptr && gpConfig->bInvertMouse ) ? -1.0f : 1.0f;
+    const PlayerConfiguration *pInput = GetPlayerInput();
+    if ( pInput != nullptr && gpTimer != nullptr ) {
+        const float step = kPadLookSpeed * gpTimer->SystemDeltaTime;
+        yawDelta += ( ReadActionAxis( pInput->pWalkLookRight ) -
+                      ReadActionAxis( pInput->pWalkLookLeft ) ) *
+                    step;
+        pitchDelta += ( ReadActionAxis( pInput->pWalkLookUp ) -
+                        ReadActionAxis( pInput->pWalkLookDown ) ) *
+                      step;
+    }
 
     PhysicsLock lock;
-    yaw = WrapAngle( yaw + mouseX * lookSensitivity );
-    pitch = Clamp( pitch + mouseY * lookSensitivity * invert, -kMaxPitch,
-                   kMaxPitch );
+    yaw = WrapAngle( yaw + yawDelta );
+    pitch = Clamp( pitch + pitchDelta, -kMaxPitch, kMaxPitch );
 }
 
 bool CameraFirstPerson::tick( float deltaTime, bool param_1, bool param_2 ) {
     const bool bInputCaptured = IsFirstPersonInputCaptured();
 
-    Device *pKeyboard = gEdDev.getDevice( eDeviceType::DT_Keyboard, 0 );
+    PlayerConfiguration *pInput = GetPlayerInput();
 
     float forwardInput = 0.0f;
     float strafeInput = 0.0f;
     bool bRunning = false;
+    bool bCrouching = false;
 
-    if ( !bInputCaptured && pKeyboard != nullptr ) {
-        if ( pKeyboard->getChannelValueBinary( "Z" ) ||
-             pKeyboard->getChannelValueBinary( "UP" ) ) {
-            forwardInput += 1.0f;
-        }
-        if ( pKeyboard->getChannelValueBinary( "S" ) ||
-             pKeyboard->getChannelValueBinary( "DOWN" ) ) {
-            forwardInput -= 1.0f;
-        }
-        if ( pKeyboard->getChannelValueBinary( "D" ) ||
-             pKeyboard->getChannelValueBinary( "RIGHT" ) ) {
-            strafeInput += 1.0f;
-        }
-        if ( pKeyboard->getChannelValueBinary( "Q" ) ||
-             pKeyboard->getChannelValueBinary( "LEFT" ) ) {
-            strafeInput -= 1.0f;
-        }
-
-        bRunning = pKeyboard->getChannelValueBinary( "LSHIFT" ) ||
-                   pKeyboard->getChannelValueBinary( "RSHIFT" );
+    if ( !bInputCaptured && pInput != nullptr ) {
+        forwardInput = ReadActionAxis( pInput->pWalkForward ) -
+                       ReadActionAxis( pInput->pWalkBackward );
+        strafeInput = ReadActionAxis( pInput->pWalkRight ) -
+                      ReadActionAxis( pInput->pWalkLeft );
+        bRunning = IsActionDown( pInput->pWalkRun );
+        bCrouching = IsActionDown( pInput->pWalkCrouch );
     }
 
-    const float speed = bRunning ? runSpeed : walkSpeed;
+    const float targetEyeHeight = bCrouching ? kCrouchEyeHeight : kEyeHeight;
+    const float crouchStep = kCrouchRate * deltaTime;
+    // The no clip position is the eye, placed with the previous eye height
+    const float previousEyeHeight = eyeHeight;
+    eyeHeight = Clamp( targetEyeHeight, eyeHeight - crouchStep,
+                       eyeHeight + crouchStep );
+
+    const float speed = bCrouching ? kCrouchSpeed
+                        : bRunning ? runSpeed
+                                   : walkSpeed;
 
     const Eigen::Vector3f forwardFlat( sinf( yaw ), 0.0f, -cosf( yaw ) );
     const Eigen::Vector3f rightFlat( cosf( yaw ), 0.0f, sinf( yaw ) );
     const Eigen::Vector3f moveForward =
         bNoClip ? getForwardVector() : forwardFlat;
 
+    // Analog sticks walk slower when not fully deflected
     Eigen::Vector3f moveDirection =
         moveForward * forwardInput + rightFlat * strafeInput;
     const float moveLength = moveDirection.norm();
-    if ( moveLength > 1.0e-4f ) {
+    if ( moveLength > 1.0f ) {
         moveDirection /= moveLength;
-    } else {
+    } else if ( moveLength <= 1.0e-4f ) {
         moveDirection.setZero();
     }
 
@@ -188,10 +209,10 @@ bool CameraFirstPerson::tick( float deltaTime, bool param_1, bool param_2 ) {
     } else if ( !bInputCaptured ) {
         eyePosition = worldPosition;
         eyePosition.head<3>() += desiredVelocity * deltaTime;
-        eyePosition.y() -= eyeHeight;
+        eyePosition.y() -= previousEyeHeight;
     } else {
         eyePosition = worldPosition;
-        eyePosition.y() -= eyeHeight;
+        eyePosition.y() -= previousEyeHeight;
     }
 
     eyePosition.y() += eyeHeight;

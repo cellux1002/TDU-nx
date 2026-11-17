@@ -37,10 +37,12 @@ struct SavedInputBinding {
 struct SavedInputBindings {
     static constexpr int32_t kMaxBindings = 0x100;
     static constexpr int32_t kNumCategories = 6;
+    // OTDU_ADDITION: and the OpenTDU ones (kFirstOpenTDUInputCategory)
+    static constexpr int32_t kMaxCategories = 8;
 
     SavedInputBinding Entries[kMaxBindings] = {};
     int32_t NumEntries = 0;
-    int32_t NumEntriesPerCategory[kNumCategories] = {};
+    int32_t NumEntriesPerCategory[kMaxCategories] = {};
 
     void clear();
     void deserialize( edStore &stream );

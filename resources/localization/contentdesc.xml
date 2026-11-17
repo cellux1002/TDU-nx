@@ -533,4 +533,208 @@
         <ru>СВОЯ ГОНКА: ВКЛ</ru>
         <po>WŁASNY WYŚCIG: WŁ.</po>
     </ACTION>
+    <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000501">
+        <us>HEADLIGHTS</us>
+        <fr>PHARES</fr>
+        <it>FARI</it>
+        <ge>SCHEINWERFER</ge>
+        <sp>FAROS</sp>
+        <ja>ヘッドライト</ja>
+        <ko>헤드라이트</ko>
+        <ch>頭燈</ch>
+        <ru>ФАРЫ</ru>
+        <po>ŚWIATŁA</po>
+    </ACTION>
+    <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000502">
+        <us>LEFT INDICATOR</us>
+        <fr>CLIGNOTANT GAUCHE</fr>
+        <it>FRECCIA SINISTRA</it>
+        <ge>BLINKER LINKS</ge>
+        <sp>INTERMITENTE IZQ.</sp>
+        <ja>左ウインカー</ja>
+        <ko>좌측 방향지시등</ko>
+        <ch>左方向燈</ch>
+        <ru>ПОВОРОТ ВЛЕВО</ru>
+        <po>KIERUNKOWSKAZ L.</po>
+    </ACTION>
+    <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000503">
+        <us>RIGHT INDICATOR</us>
+        <fr>CLIGNOTANT DROIT</fr>
+        <it>FRECCIA DESTRA</it>
+        <ge>BLINKER RECHTS</ge>
+        <sp>INTERMITENTE DER.</sp>
+        <ja>右ウインカー</ja>
+        <ko>우측 방향지시등</ko>
+        <ch>右方向燈</ch>
+        <ru>ПОВОРОТ ВПРАВО</ru>
+        <po>KIERUNKOWSKAZ P.</po>
+    </ACTION>
+    <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000504">
+        <us>HAZARD LIGHTS</us>
+        <fr>FEUX DE DÉTRESSE</fr>
+        <it>QUATTRO FRECCE</it>
+        <ge>WARNBLINKER</ge>
+        <sp>LUCES DE EMERGENCIA</sp>
+        <ja>ハザードランプ</ja>
+        <ko>비상등</ko>
+        <ch>警示燈</ch>
+        <ru>АВАРИЙКА</ru>
+        <po>ŚWIATŁA AWARYJNE</po>
+    </ACTION>
+    <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000505">
+        <us>FORWARD</us>
+        <fr>AVANCER</fr>
+        <it>AVANTI</it>
+        <ge>VORWÄRTS</ge>
+        <sp>AVANZAR</sp>
+        <ja>前進</ja>
+        <ko>앞으로</ko>
+        <ch>前進</ch>
+        <ru>ВПЕРЁД</ru>
+        <po>DO PRZODU</po>
+    </ACTION>
+    <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000506">
+        <us>BACKWARD</us>
+        <fr>RECULER</fr>
+        <it>INDIETRO</it>
+        <ge>RÜCKWÄRTS</ge>
+        <sp>RETROCEDER</sp>
+        <ja>後退</ja>
+        <ko>뒤로</ko>
+        <ch>後退</ch>
+        <ru>НАЗАД</ru>
+        <po>DO TYŁU</po>
+    </ACTION>
+    <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000507">
+        <us>STRAFE LEFT</us>
+        <fr>PAS À GAUCHE</fr>
+        <it>PASSO A SINISTRA</it>
+        <ge>SEITLICH LINKS</ge>
+        <sp>PASO IZQUIERDA</sp>
+        <ja>左へ移動</ja>
+        <ko>왼쪽 이동</ko>
+        <ch>向左移動</ch>
+        <ru>ШАГ ВЛЕВО</ru>
+        <po>KROK W LEWO</po>
+    </ACTION>
+    <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000508">
+        <us>STRAFE RIGHT</us>
+        <fr>PAS À DROITE</fr>
+        <it>PASSO A DESTRA</it>
+        <ge>SEITLICH RECHTS</ge>
+        <sp>PASO DERECHA</sp>
+        <ja>右へ移動</ja>
+        <ko>오른쪽 이동</ko>
+        <ch>向右移動</ch>
+        <ru>ШАГ ВПРАВО</ru>
+        <po>KROK W PRAWO</po>
+    </ACTION>
+    <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000509">
+        <us>RUN</us>
+        <fr>COURIR</fr>
+        <it>CORRERE</it>
+        <ge>RENNEN</ge>
+        <sp>CORRER</sp>
+        <ja>走る</ja>
+        <ko>달리기</ko>
+        <ch>奔跑</ch>
+        <ru>БЕГ</ru>
+        <po>BIEG</po>
+    </ACTION>
+    <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000510">
+        <us>CROUCH</us>
+        <fr>S'ACCROUPIR</fr>
+        <it>ACCOVACCIARSI</it>
+        <ge>DUCKEN</ge>
+        <sp>AGACHARSE</sp>
+        <ja>しゃがむ</ja>
+        <ko>웅크리기</ko>
+        <ch>蹲下</ch>
+        <ru>ПРИСЕСТЬ</ru>
+        <po>KUCNIĘCIE</po>
+    </ACTION>
+    <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000511">
+        <us>INTERACT</us>
+        <fr>INTERAGIR</fr>
+        <it>INTERAGIRE</it>
+        <ge>INTERAGIEREN</ge>
+        <sp>INTERACTUAR</sp>
+        <ja>インタラクト</ja>
+        <ko>상호작용</ko>
+        <ch>互動</ch>
+        <ru>ДЕЙСТВИЕ</ru>
+        <po>INTERAKCJA</po>
+    </ACTION>
+    <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000512">
+        <us>LOOK LEFT</us>
+        <fr>REGARDER À GAUCHE</fr>
+        <it>GUARDA A SINISTRA</it>
+        <ge>NACH LINKS SEHEN</ge>
+        <sp>MIRAR IZQUIERDA</sp>
+        <ja>左を見る</ja>
+        <ko>왼쪽 보기</ko>
+        <ch>向左看</ch>
+        <ru>ВЗГЛЯД ВЛЕВО</ru>
+        <po>SPÓJRZ W LEWO</po>
+    </ACTION>
+    <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000513">
+        <us>LOOK RIGHT</us>
+        <fr>REGARDER À DROITE</fr>
+        <it>GUARDA A DESTRA</it>
+        <ge>NACH RECHTS SEHEN</ge>
+        <sp>MIRAR DERECHA</sp>
+        <ja>右を見る</ja>
+        <ko>오른쪽 보기</ko>
+        <ch>向右看</ch>
+        <ru>ВЗГЛЯД ВПРАВО</ru>
+        <po>SPÓJRZ W PRAWO</po>
+    </ACTION>
+    <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000514">
+        <us>LOOK UP</us>
+        <fr>REGARDER EN HAUT</fr>
+        <it>GUARDA IN ALTO</it>
+        <ge>NACH OBEN SEHEN</ge>
+        <sp>MIRAR ARRIBA</sp>
+        <ja>上を見る</ja>
+        <ko>위쪽 보기</ko>
+        <ch>向上看</ch>
+        <ru>ВЗГЛЯД ВВЕРХ</ru>
+        <po>SPÓJRZ W GÓRĘ</po>
+    </ACTION>
+    <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000515">
+        <us>LOOK DOWN</us>
+        <fr>REGARDER EN BAS</fr>
+        <it>GUARDA IN BASSO</it>
+        <ge>NACH UNTEN SEHEN</ge>
+        <sp>MIRAR ABAJO</sp>
+        <ja>下を見る</ja>
+        <ko>아래쪽 보기</ko>
+        <ch>向下看</ch>
+        <ru>ВЗГЛЯД ВНИЗ</ru>
+        <po>SPÓJRZ W DÓŁ</po>
+    </ACTION>
+    <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000516">
+        <us>VEHICLE</us>
+        <fr>VÉHICULE</fr>
+        <it>VEICOLO</it>
+        <ge>FAHRZEUG</ge>
+        <sp>VEHÍCULO</sp>
+        <ja>車両</ja>
+        <ko>차량</ko>
+        <ch>車輛</ch>
+        <ru>МАШИНА</ru>
+        <po>POJAZD</po>
+    </ACTION>
+    <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000517">
+        <us>WALK MODE</us>
+        <fr>MODE MARCHE</fr>
+        <it>MODALITÀ A PIEDI</it>
+        <ge>ZU FUSS</ge>
+        <sp>MODO A PIE</sp>
+        <ja>徒歩モード</ja>
+        <ko>도보 모드</ko>
+        <ch>步行模式</ch>
+        <ru>ПЕШКОМ</ru>
+        <po>TRYB PIESZY</po>
+    </ACTION>
 </CONTENTDESC>

@@ -1,12 +1,16 @@
 #include "shared.h"
 #include "mng_opentdu_options.h"
 
+#include "config/gs_config.h"
 #include "database/gs_database.h"
 #include "database/port_strings.h"
 #include "flash/gs_flash.h"
 #include "flash/implementation/flash_display_list.h"
 #include "flash/implementation/flash_player.h"
 #include "flash/implementation/flash_sprite.h"
+#include "input/ed_dev.h"
+#include "player_data/gs_playerdata.h"
+#include "gs_timer.h"
 #include "tdu_instance.h"
 
 static MngOpenTDUOptions gOpenTDUOptions = {};
@@ -28,6 +32,18 @@ static constexpr const char *kHelpClip = "/help";
 static constexpr const char *kMouseClip = "/mouse";
 static constexpr const char *kListPath = "/menus/ss_menus/ssm";
 static constexpr const char *kCategoryListOwnerClip = "/menus/ss_menus";
+static constexpr const char *kKeymapHolderPath = "/keymap/list/kholder";
+static constexpr const char *kKeymapHolderOnLabel = "on";
+static constexpr const char *kKeymapListPath = "/keymap/list/kholder/klist";
+static constexpr FlashMessage kWidgetMessage = FlashMessage( "widg" );
+static constexpr FlashMessage kKeymapListMessage = FlashMessage( "kmap" );
+// Settings page clips the key mapping list replaces
+static constexpr const char *kSettingsPageClips[] = {
+    "bg_list", "bg_split", "scrollbar", "onglet1", "onglet2",
+    "onglet3", "onglet4",  "onglet5",   "onglet6" };
+static constexpr const char *kSettingsPagePools[] = { "arr", "chk", "gau",
+                                                      "inf" };
+static constexpr int32_t kSettingsPagePoolSize = 10;
 
 // Set by the '/menus/ss_menus' script that fills the options list. Moving the
 // cursor sends '/help' to the label '<WhereTo>_<entry>'; validating an entry
@@ -75,6 +91,7 @@ static constexpr OpenTDUCategoryDesc kCategories[] = {
 
 // Their list entries open the controls page
 // (AssetExtractor::BuildGeneratedMovies)
+static constexpr int32_t kControlsCategory = 0;
 static constexpr int32_t kVideoCategory = 2;
 static constexpr int32_t kModsCategory = 3;
 static constexpr int32_t kNumCategories = int32_t( std::size( kCategories ) );
@@ -153,7 +170,8 @@ MngOpenTDUOptions::MngOpenTDUOptions()
       bBackLatched( false ),
       bVideoPageRequested( false ),
       bDirectVideoPage( false ),
-      bPageHidden( false ) {}
+      bPageHidden( false ),
+      bControlsPage( false ) {}
 
 MngOpenTDUOptions::~MngOpenTDUOptions() {
     pMovie = nullptr;
@@ -197,6 +215,13 @@ bool MngOpenTDUOptions::bind() {
 
     gpFlash->bindPlayerEntity( this, kMovieName );
     settingsPage.bind( pMovie );
+    controlsList.setPortCategories( kKeymapListPath, kFirstOpenTDUInputCategory,
+                                    { GetPortString( PS_ControlsVehicle ),
+                                      GetPortString( PS_ControlsWalkMode ) } );
+    controlsList.bind(
+        pMovie, &gpPlayerData->getLocalPlayerData().InputBindings,
+        ( gpConfig != nullptr ) ? gpConfig->pPlayerConfig : nullptr );
+    bControlsPage = false;
 
     state = OS_Closed;
     optionsCursor = 0;
@@ -294,6 +319,10 @@ void MngOpenTDUOptions::finishClose() {
     bVideoPageRequested = false;
     bDirectVideoPage = false;
     settingsPage.close();
+    if ( bControlsPage ) {
+        bControlsPage = false;
+        controlsList.close();
+    }
 
     setMovieActive( false );
     setOptionsPageVisible( true );
@@ -415,11 +444,39 @@ void MngOpenTDUOptions::onCategorySelected( const int32_t category ) {
 
     // The video settings page opens on its own (the list goes to the
     // controls page label)
-    if ( category == kVideoCategory ) {
+    if ( category == kControlsCategory ) {
+        bControlsPage = true;
+    } else if ( category == kVideoCategory ) {
         videoSettings.open( settingsPage, pMovie );
     } else if ( category == kModsCategory ) {
         modsSettings.open( settingsPage );
     }
+}
+
+void MngOpenTDUOptions::tickControlsPage( float totalTime, float deltaTime ) {
+    if ( !bControlsPage ) {
+        return;
+    }
+
+    FlashClip holder;
+    if ( pMovie->getClipPlayer( kKeymapHolderPath, &holder ) &&
+         holder.pSprite != nullptr &&
+         !pMovie->isClipAtLabel( kKeymapHolderPath, kKeymapHolderOnLabel ) ) {
+        const std::string listPath = kSettingsClip + std::string( "/list/" );
+        for ( const char *pClip : kSettingsPageClips ) {
+            SetClipVisible( pMovie, ( listPath + pClip ).c_str(), false );
+        }
+        for ( const char *pPool : kSettingsPagePools ) {
+            for ( int32_t i = 1; i <= kSettingsPagePoolSize; i++ ) {
+                SetClipVisible(
+                    pMovie, ( listPath + pPool + std::to_string( i ) ).c_str(),
+                    false );
+            }
+        }
+        pMovie->showFrame( kKeymapHolderOnLabel, kKeymapHolderPath, false );
+    }
+
+    controlsList.tick( deltaTime, totalTime );
 }
 
 void MngOpenTDUOptions::tick( float totalTime, float deltaTime ) {
@@ -444,9 +501,12 @@ void MngOpenTDUOptions::tick( float totalTime, float deltaTime ) {
 
         // A settings page handles its own way back to the list, which may
         // already have happened on the movie side (see tickCategoryList)
-        const bool bPageOpen = settingsPage.isOpen();
+        const bool bPageOpen = settingsPage.isOpen() || bControlsPage;
         tickCategoryList();
-        settingsPage.tick( deltaTime );
+        // Game time stands still under the in-game pause menu (the retail key
+        // mapping list runs on system time too)
+        settingsPage.tick( gpTimer->SystemDeltaTime );
+        tickControlsPage( gpTimer->SystemTotalTime, gpTimer->SystemDeltaTime );
 
         // Opened from the retail video entry: back to it
         if ( bDirectVideoPage && bPageOpen && !settingsPage.isOpen() ) {
@@ -478,6 +538,18 @@ bool MngOpenTDUOptions::onMessage( FlashMessage *pMessage,
 
     if ( settingsPage.onMessage( pMessage ) ) {
         return true;
+    }
+
+    // Sent by the key mapping list, and by the controls page when it closes
+    // (whatever page it held)
+    if ( pMessage[0] == kWidgetMessage && pMessage[1] == kKeymapListMessage ) {
+        if ( !bControlsPage ) {
+            return true;
+        }
+        if ( pMessage[2] == FlashList::kClose ) {
+            bControlsPage = false;
+        }
+        return controlsList.onMessage( pMessage + 2, pPlayer );
     }
 
     if ( *pMessage == kPlaySound ) {

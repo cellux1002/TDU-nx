@@ -377,6 +377,29 @@ VMFMovieBuilder::addSprite( const std::vector<VMFPlacement> &placements ) {
     return characterIndex;
 }
 
+uint16_t VMFMovieBuilder::addSwitchSprite( const VMFPlacement &content,
+                                           const char *pLabel ) {
+    const uint16_t characterIndex = addSprite( {} );
+    VMFTag &sprite = addedSprites.back();
+
+    sprite.Children.push_back( CreateFrameLabel( pLabel ) );
+    VMFTag place;
+    place.TagId = kVMFTagPlaceObject2;
+    place.Payload = content.encode();
+    sprite.Children.push_back( std::move( place ) );
+    sprite.NumDepths = uint16_t( content.Depth + 1 );
+
+    VMFTag stop;
+    stop.TagId = kTagDoAction;
+    stop.Payload = { 0x07, 0x00, 0x00, 0x00 }; // Stop, End
+    sprite.Children.push_back( std::move( stop ) );
+
+    VMFTag showFrame;
+    showFrame.TagId = kVMFTagShowFrame;
+    sprite.Children.push_back( std::move( showFrame ) );
+    return characterIndex;
+}
+
 uint32_t
 VMFMovieBuilder::getDefinitionTagId( const uint16_t characterIndex ) const {
     auto it = definitions.find( characterIndex );

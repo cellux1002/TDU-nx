@@ -103,6 +103,7 @@ struct CarBodyState {
     uint8_t bHasBikeAvatar : 1;
     uint8_t bBikeRiderOnGround : 1;
     uint8_t bBikeRiderMoving : 1;
+    uint8_t bPositionLightsOn : 1; // OTDU_ADDITION
 
     CarBodyState()
         : bInitialized( false ),
@@ -123,7 +124,8 @@ struct CarBodyState {
           bBikeIdle( false ),
           bHasBikeAvatar( false ),
           bBikeRiderOnGround( false ),
-          bBikeRiderMoving( false ) {}
+          bBikeRiderMoving( false ),
+          bPositionLightsOn( false ) {}
 
     int32_t WindowState;
     int32_t Gears;
@@ -310,6 +312,8 @@ public:
     bool isIndicatingRight() const;
     bool headlightsOn() const;
     bool hazardLightsOn() const;
+    // OTDU_ADDITION
+    bool positionLightsOn() const { return body.bPositionLightsOn; }
 
     void resetBackOnTrack();
     void updateBackOnTrack( float deltaTime );

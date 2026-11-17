@@ -605,6 +605,29 @@ static bool IsVehicleViewSwitchAllowed() {
     return pCameraGPS == nullptr || !pCameraGPS->isInTransition();
 }
 
+// OTDU_ADDITION
+static uint8_t UpdatePlayerLightSignals( const PlayerConfiguration &config,
+                                         uint8_t signals ) {
+    if ( IsActionPressed( config.pCarHeadlights ) ) {
+        const uint8_t mode = ( ( signals & LS_HeadlightModeMask ) + 1 ) %
+                             uint8_t( eHeadlightMode::HM_Count );
+        signals = uint8_t( ( signals & ~LS_HeadlightModeMask ) | mode );
+    }
+
+    if ( IsActionPressed( config.pCarIndicatorLeft ) ) {
+        signals =
+            uint8_t( ( signals ^ LS_IndicatorLeft ) & ~LS_IndicatorRight );
+    }
+    if ( IsActionPressed( config.pCarIndicatorRight ) ) {
+        signals =
+            uint8_t( ( signals ^ LS_IndicatorRight ) & ~LS_IndicatorLeft );
+    }
+    if ( IsActionPressed( config.pCarHazards ) ) {
+        signals ^= LS_Hazards;
+    }
+    return signals;
+}
+
 void GameModeWorld::updateLocalPlayerDrivingInput( float deltaTime ) {
     // FUN_00849380
     if ( pPlayerPhysicsVehicle == nullptr ||
@@ -728,10 +751,13 @@ void GameModeWorld::updateLocalPlayerDrivingInput( float deltaTime ) {
 
     pCfg->bCarReset = false;
     pBody->bBackOnTrackRequest = IsActionPressed( pCfg->pBotPad );
-    // OTDU_ADDITION: at night the headlights are on by default and the light
-    // key switches to high beams
-    gbOTDUPlayerHighBeams = IsActionDown( pCfg->pCarLight );
-    const bool bLightsRequest = gbOTDUPlayerHighBeams;
+    const bool bLightsRequest = IsActionDown( pCfg->pCarLight );
+    const uint8_t lightSignals = UpdatePlayerLightSignals(
+        *pCfg, pPlayerPhysicsVehicle->getLightSignals() );
+    gbOTDUPlayerHighBeams =
+        bLightsRequest ||
+        eHeadlightMode( lightSignals & LS_HeadlightModeMask ) ==
+            eHeadlightMode::HM_High;
     const bool bHonkRequest = IsActionDown( pCfg->pCarHorn );
 
     const bool bViewSwitchAllowed = IsVehicleViewSwitchAllowed();
@@ -775,6 +801,8 @@ void GameModeWorld::updateLocalPlayerDrivingInput( float deltaTime ) {
         pPlayerPhysicsVehicle->setBackView( bBackViewRequest );
         pPlayerPhysicsVehicle->setLightsRequest( bLightsRequest );
         pPlayerPhysicsVehicle->setHonkRequest( bHonkRequest );
+        pPlayerPhysicsVehicle->setLightSignals( lightSignals,
+                                                gpTimer->GameTotalTime );
         pPlayerPhysicsVehicle->setWindowsDirection( windowsDirection );
         pPlayerPhysicsVehicle->setGearRequests(
             !bShiftRequestsBlocked && pBody->bGearUpEdge,

@@ -352,8 +352,11 @@ void SavedInputBindings::addFromLiveMapping(
     InputChannel *pChannel =
         ( channelIndex >= 0 ) ? &pDevice->getChannels()[channelIndex] : nullptr;
 
+    // OTDU_ADDITION: OpenTDU actions name their keys by position (as the
+    // live actions do), so that the walk keys are WASD on every layout
     if ( pDevice->getType() == eDeviceType::DT_Keyboard &&
-         strlen( liveMapping.pCurrentChannel ) == 1 ) {
+         strlen( liveMapping.pCurrentChannel ) == 1 &&
+         liveMapping.Category < kFirstOpenTDUInputCategory ) {
         const int32_t asciiChannelIndex = pDevice->getChannelIndexFromAscii(
             uint8_t( liveMapping.pCurrentChannel[0] ) );
         if ( asciiChannelIndex >= 0 ) {
@@ -379,7 +382,7 @@ void SavedInputBindings::updateCategoryCounts() {
         }
 
         const uint8_t category = uint8_t( pLiveMapping->Category );
-        if ( category != 0u && category <= uint8_t( kNumCategories ) ) {
+        if ( category != 0u && category <= uint8_t( kMaxCategories ) ) {
             NumEntriesPerCategory[category - 1]++;
         }
     }

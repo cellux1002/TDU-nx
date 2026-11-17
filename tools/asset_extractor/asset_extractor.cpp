@@ -97,8 +97,17 @@ namespace {
     constexpr const char *kSettingsShellDroppedInstances[] = {
         "sur", "line", "barre", "avert", "test", "change_line" };
 
+    // OTDU_ADDITION: OPENTDU CONTROLS: an untouched copy of the retail key
+    // mapping list, placed by a holder whose first frame is empty (the list
+    // plays and takes over the help bar as soon as it exists); see
+    // MngOpenTDUOptions
+    constexpr const char *kSettingsKeymapHolder = "kholder";
+    constexpr const char *kSettingsKeymapHolderOnLabel = "on";
+    constexpr const char *kSettingsKeymapList = "klist";
+
     bool BuildSettingsPage( VMFMovieBuilder &builder,
-                            const bool bPictureArea ) {
+                            const bool bPictureArea,
+                            const bool bKeymapList ) {
         // The list tabs' single panel, and the OPTIONS tab's widgets
         std::vector<VMFPlacement> shell;
         std::vector<VMFPlacement> optionsTab;
@@ -211,18 +220,37 @@ namespace {
         if ( !builder.findPlacement( "keymap", "open", "list", list ) ) {
             return false;
         }
+
+        if ( bKeymapList ) {
+            VMFPlacement retailList;
+            retailList.Flags =
+                VMFPlacement::PF_HasCharacter | VMFPlacement::PF_HasName;
+            retailList.CharacterIndex = list.CharacterIndex;
+            retailList.Name = kSettingsKeymapList;
+
+            VMFPlacement holder;
+            holder.Depth = depth++;
+            holder.Flags = VMFPlacement::PF_HasCharacter |
+                           VMFPlacement::PF_HasMatrix |
+                           VMFPlacement::PF_HasName;
+            holder.CharacterIndex = builder.addSwitchSprite(
+                retailList, kSettingsKeymapHolderOnLabel );
+            holder.Name = kSettingsKeymapHolder;
+            placements.push_back( holder );
+        }
+
         list.CharacterIndex = builder.addSprite( placements );
         return builder.setPlacement( "keymap", "open", list.Depth, &list );
     }
 
     bool BuildOpenTDUSettingsPage( VMFMovieBuilder &builder ) {
-        return BuildSettingsPage( builder, false );
+        return BuildSettingsPage( builder, false, true );
     }
 
     // OTDU_ADDITION: CUSTRACE (see MngCustomRace), the Custom Race menu: the
     // OPENTDU settings page in a movie of its own, with a picture area
     bool BuildCustomRaceMenu( VMFMovieBuilder &builder ) {
-        return BuildSettingsPage( builder, true );
+        return BuildSettingsPage( builder, true, false );
     }
 
     // OTDU_ADDITION: CRPROMPT (see MngCustomRace), the Custom Race
@@ -406,13 +434,15 @@ namespace {
     // The OpenTDU list owner gets labels that leave the list in place and
     // show a generic help line (select + back); they sit one frame before
     // 'options_stop', where the list rests: a goto to the current frame would
-    // play on into the next page. Entries 3 and 4 (VIDEO, MODS) open the
-    // controls page, which holds the settings page.
+    // play on into the next page. Entries 1, 3 and 4 (CONTROLS, VIDEO, MODS)
+    // open the controls page, which holds the settings page. 'BindKey' is the
+    // key capture popup of the CONTROLS page.
     const GeneratedMovie kGeneratedMovies[] = {
         { "ConfigPC.bnk",
-         "OPENTDU.bnk", { "fond", "menus", "help", "keymap", "mouse" },
+         "OPENTDU.bnk", { "fond", "menus", "help", "keymap", "BindKey", "mouse" },
          { 1 },
-         { { "menus/ss_menus", "options_stop", -1, "opentdu_", 1, 2 },
+         { { "menus/ss_menus", "options_3", 0, "opentdu_", 1, 1 },
+            { "menus/ss_menus", "options_stop", -1, "opentdu_", 2, 2 },
             { "menus/ss_menus", "options_3", 0, "opentdu_", 3, 4 },
             { "menus/ss_menus", "options_stop", -1, "opentdu_", 5, 12 },
             { "help", "options_2", 0, "opentdu_", 1, 12 } },
@@ -1218,6 +1248,12 @@ namespace AssetExtractor {
         return result;
     }
 
+    // Bump when kGeneratedMovies or a builder changes: movies stamped with
+    // another version are generated again
+    constexpr uint32_t kGeneratedMoviesVersion = 3;
+    constexpr const char *kGeneratedMoviesStamp =
+        "opentdu_data/flash/generated_version.txt";
+
     bool BuildGeneratedMovies( const char *pOutputPath ) {
         bool bSuccess = true;
         for ( const GeneratedMovieFolders &folders : kGeneratedMovieFolders ) {
@@ -1229,11 +1265,22 @@ namespace AssetExtractor {
             }
         }
 
+        if ( bSuccess ) {
+            std::ofstream stamp( std::string( pOutputPath ) + "/" +
+                                 kGeneratedMoviesStamp );
+            stamp << kGeneratedMoviesVersion;
+        }
         return bSuccess;
     }
 
     bool AreGeneratedMoviesBuilt( const char *pOutputPath ) {
         const std::string root = std::string( pOutputPath ) + "/";
+        uint32_t version = 0;
+        std::ifstream stamp( root + kGeneratedMoviesStamp );
+        if ( !( stamp >> version ) || version != kGeneratedMoviesVersion ) {
+            return false;
+        }
+
         for ( const GeneratedMovieFolders &folders : kGeneratedMovieFolders ) {
             for ( const GeneratedMovie &movie : kGeneratedMovies ) {
                 std::error_code errorCode;

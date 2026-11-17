@@ -42,6 +42,9 @@ static constexpr const char *kLightsModIniFilename =
     "FX/Lights_OpenTDU.ini"; // OTDU_ADDITION
 static constexpr const char *kDeviceIniFilename =
     "DevicesPC.ini"; // DAT_00f76540
+// OTDU_ADDITION: OpenTDU actions (listed in the OPENTDU CONTROLS page)
+static constexpr const char *kOpenTDUDeviceIniFilename =
+    "opentdu_data/DevicesPC_OpenTDU.ini";
 
 static bool gForceWindowed = true; // DAT_0143f5ac
 static CmdLineArg CmdLineArgWindowed( "w", []( const char *pArg ) {
@@ -496,6 +499,7 @@ void GSConfig::parseDeviceIni() {
     ParseArgValueFromCmdLine( "device", deviceIniPath.data(), OTDU_MAX_PATH );
     InitializeDeviceMapping();
     parseIniFile( deviceIniPath.c_str() );
+    parseIniFile( kOpenTDUDeviceIniFilename ); // OTDU_ADDITION
 
     for ( int32_t iVar13 = 0; iVar13 < NbMaxPlayers; iVar13++ ) {
         PlayerConfiguration &peVar2 = pPlayerConfig[iVar13];

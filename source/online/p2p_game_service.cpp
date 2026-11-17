@@ -16,6 +16,7 @@
 #include "game/vehicle/car_state.h"
 #include "online/net/ed_net_config.h"
 #include "physics/vehicle/physics_vehicle.h"
+#include "gs_timer.h"
 #include "core/maths_helper.h"
 #include "database/gs_database.h"
 #include "game/avatar/avatar_configuration.h"
@@ -846,6 +847,9 @@ bool CP2PGameService::onIncomingAction( edNetActionClient::Request &request ) {
     }
     if ( messageID == edNetRPC::EPlayerWindows() ) {
         return onPlayerWindows( message );
+    }
+    if ( messageID == edNetRPC::EPlayerLights() ) {
+        return onPlayerLights( message );
     }
     if ( messageID == edNetRPC::RMessage() ) {
         return onChatMessage( message );
@@ -4279,6 +4283,20 @@ bool CP2PGameService::onPlayerWindows( edStore &message ) {
     return true;
 }
 
+bool CP2PGameService::onPlayerLights( edStore &message ) {
+    P2PPlayer *pPlayer = getPlayer( message.readByte() );
+    CarState *pCarState = ( pPlayer != nullptr && !pPlayer->isLocal() )
+                              ? pPlayer->getCarState()
+                              : nullptr;
+    const uint8_t signals = message.readByte();
+    if ( pCarState != nullptr && pCarState->getPhysicsVehicle() != nullptr ) {
+        PhysicsLock lock;
+        pCarState->getPhysicsVehicle()->setLightSignals(
+            signals, gpTimer->GameTotalTime );
+    }
+    return true;
+}
+
 bool CP2PGameService::onRequestNatForward( edStore &message ) {
     // FUN_00859d30 (e_request_nat_forward)
     P2PPlayer *pLocal = getLocalPlayer();
@@ -4514,6 +4532,19 @@ void CP2PGameService::sendHonk() {
     message.bindExternalBuffer( buffer, sizeof( buffer ) );
     message.updateCRC( edNetRPC::EPlayerHonking() );
     message.writeInteger( localPlayerIndex );
+    queueUnreliableSend( QueuedSend::kToCarPeers, message );
+}
+
+void CP2PGameService::sendLightSignals( const uint8_t signals ) {
+    if ( getLocalPlayer() == nullptr ) {
+        return;
+    }
+    uint8_t buffer[0x10];
+    edStore message;
+    message.bindExternalBuffer( buffer, sizeof( buffer ) );
+    message.updateCRC( edNetRPC::EPlayerLights() );
+    message.writeByte( uint8_t( localPlayerIndex ) );
+    message.writeByte( signals );
     queueUnreliableSend( QueuedSend::kToCarPeers, message );
 }
 

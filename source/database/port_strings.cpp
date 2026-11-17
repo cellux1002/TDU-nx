@@ -64,6 +64,24 @@ static constexpr PortStringDesc kPortStrings[PS_Count] = {
     {2026000408ull, "TRAFFIC"                                               },
     {2026000409ull, "COPS"                                                  },
     {2026000410ull, "CUSTOM RACE: ON"                                       },
+
+    {2026000501ull, "HEADLIGHTS"                                            },
+    {2026000502ull, "LEFT INDICATOR"                                        },
+    {2026000503ull, "RIGHT INDICATOR"                                       },
+    {2026000504ull, "HAZARD LIGHTS"                                         },
+    {2026000505ull, "FORWARD"                                               },
+    {2026000506ull, "BACKWARD"                                              },
+    {2026000507ull, "STRAFE LEFT"                                           },
+    {2026000508ull, "STRAFE RIGHT"                                          },
+    {2026000509ull, "RUN"                                                   },
+    {2026000510ull, "CROUCH"                                                },
+    {2026000511ull, "INTERACT"                                              },
+    {2026000512ull, "LOOK LEFT"                                             },
+    {2026000513ull, "LOOK RIGHT"                                            },
+    {2026000514ull, "LOOK UP"                                               },
+    {2026000515ull, "LOOK DOWN"                                             },
+    {2026000516ull, "VEHICLE"                                               },
+    {2026000517ull, "WALK MODE"                                             },
 };
 
 const char *GetPortString( const ePortString id ) {
@@ -80,6 +98,15 @@ const char *GetPortString( const ePortString id ) {
     }
 
     return desc.pFallback;
+}
+
+const char *FindPortString( const uint64_t hashcode ) {
+    for ( uint32_t i = 0; i < PS_Count; i++ ) {
+        if ( kPortStrings[i].Hashcode == hashcode ) {
+            return GetPortString( ePortString( i ) );
+        }
+    }
+    return nullptr;
 }
 
 uint64_t GetPortStringHashcode( const ePortString id ) {
