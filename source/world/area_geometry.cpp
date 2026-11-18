@@ -429,6 +429,8 @@ void AreaGeometry::instanciateHeightmapEnvInstances(
         pInstance->setHeightmapLODCache( heightmapEnvLODCaches[i].data() );
         pInstance->setHeightmapLODCoef(
             pHeightmapInstance->getHeightmapLODCoef() );
+        pInstance->setHeightmapDrawDistanceLOD(
+            pHeightmapInstance->isHeightmapDrawDistanceLOD() );
         pInstance->getFlagsWrite() &= ~3u;
 
         heightmapEnvInstances[i] = pInstance;
@@ -708,6 +710,8 @@ void InstanciateTerrainGeometry( Bank &bank,
                     pInstance->setHeightmapLODCoef(
                         ( heightmap.getQuadScale() > 100.0f ) ? 1.0e-6f
                                                               : 6.0e-6f );
+                    pInstance->setHeightmapDrawDistanceLOD(
+                        tier == eTerrainTier::TT_Area );
                     geometry.instanciateHeightmapEnvInstances(
                         (InstanceEntry *)( pInstSection + 1 ), hashcode, tier );
                 } else {

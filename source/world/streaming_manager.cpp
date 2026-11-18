@@ -22,6 +22,10 @@
 #include "gs_world.h"
 #include "gs_world_streaming.h"
 
+#include <algorithm>
+#include <cstdint>
+#include <cstdlib>
+
 static void EnsureHeightmapCoordsLUT();
 static Eigen::Vector4f
 ComputeCellWorldPosition( float originX, float originZ, uint32_t cell );
@@ -750,6 +754,7 @@ void StreamingManager::loadActiveLevel() {
 void StreamingManager::shutdown() {
     // FUN_009b99b0
     farImpostors.release();
+    releaseExtraAreas();
 
     // FUN_0070a040 (inlined)
     level.unload();
@@ -779,6 +784,7 @@ void StreamingManager::tick( Eigen::Vector4f *pStreamPosition,
     }
 
     centerUpdate( pStreamPosition );
+    updateExtraAreas();
 
     // Feed the impostor manager the active render camera so it can pre-compute
     // billboard orientation for this frame (HideDistanceUnit = LODFactor^2 *
@@ -799,12 +805,19 @@ void StreamingManager::tick( Eigen::Vector4f *pStreamPosition,
     submitAreaHeightmaps();
     submitLevelHeightmap();
     resetHeightmapTileMasks();
-    stitchActiveAreaCardinalSeams();
+    const bool bExtraAreas = !areaGrid.extraAreas.empty();
+    if ( !bExtraAreas ) {
+        stitchActiveAreaCardinalSeams();
+    }
     updateHeightmapExclusionMasks();
     stitchSectorToSectorSeams();
     stitchSectorsToArea();
     stitchAreaToAreaSeams();
-    stitchActiveAreaSeams();
+    if ( bExtraAreas ) {
+        stitchAreaEdgesToLevel();
+    } else {
+        stitchActiveAreaSeams();
+    }
     farImpostors.gatherTerrain( areaGrid, level.getHeightmapGeometry() );
 }
 
@@ -1279,7 +1292,7 @@ void StreamingManager::submitArea( Area &area, uint32_t &numSubInstances ) {
 
     GridPos2D eastCoords = area.coords;
     eastCoords.posX += 1;
-    Area *pEastArea = findAreaEntry( eastCoords );
+    Area *pEastArea = findAnyAreaEntry( eastCoords );
     if ( pEastArea != nullptr && pEastArea->state != 1 ) {
         pEastArea = nullptr;
     }
@@ -1313,11 +1326,11 @@ void StreamingManager::submitAreaHeightmap( Area &area ) {
 
 void StreamingManager::submitAreaHeightmaps() {
     // FUN_00708c40
-    for ( Area &area : areaGrid.areas ) {
+    areaGrid.forEachArea( [this]( Area &area ) {
         if ( area.state == 1 ) {
             submitAreaHeightmap( area );
         }
-    }
+    } );
 }
 
 void StreamingManager::submitLevelHeightmap() {
@@ -1377,9 +1390,8 @@ void StreamingManager::resetHeightmapTileMasks() {
     for ( Sector &sector : sectorManager.sectors ) {
         resetPatch( sector.geometry );
     }
-    for ( Area &area : areaGrid.areas ) {
-        resetPatch( area.geometry );
-    }
+    areaGrid.forEachArea(
+        [&resetPatch]( Area &area ) { resetPatch( area.geometry ); } );
     resetPatch( level.getHeightmapGeometry() );
 }
 
@@ -1410,7 +1422,7 @@ void StreamingManager::updateHeightmapExclusionMasks() {
             if ( sector.geometry.pHeightmapInstance == nullptr ) {
                 continue;
             }
-            Area *pArea = findAreaEntry( sector.installedArea );
+            Area *pArea = findAnyAreaEntry( sector.installedArea );
             if ( pArea == nullptr || pArea->state != 1 ) {
                 continue;
             }
@@ -1425,7 +1437,7 @@ void StreamingManager::updateHeightmapExclusionMasks() {
             if ( baseCol + tilesPerSectorX > kHeightmapNumTile ) {
                 GridPos2D eastCoords = sector.installedArea;
                 eastCoords.posX += 1;
-                pEastArea = findAreaEntry( eastCoords );
+                pEastArea = findAnyAreaEntry( eastCoords );
                 if ( pEastArea != nullptr &&
                      ( pEastArea->state != 1 ||
                        pEastArea->geometry.pHeightmapInstance == nullptr ) ) {
@@ -1459,25 +1471,22 @@ void StreamingManager::updateHeightmapExclusionMasks() {
                 }
             }
         }
-        for ( Area &area : areaGrid.areas ) {
+        areaGrid.forEachArea( [&]( Area &area ) {
             if ( area.state != 1 ) {
-                continue;
+                return;
             }
             if ( area.coords.posX < 0 ||
                  area.coords.posX >= (int32_t)areaGrid.numAreas ||
                  area.coords.posY < 0 ||
                  area.coords.posY >= (int32_t)areaGrid.numSubAreas ) {
-                continue;
+                return;
             }
             if ( area.geometry.pHeightmapInstance == nullptr ) {
-                continue;
-            }
-            if ( area.geometry.pHeightmapInstance == nullptr ) {
-                continue;
+                return;
             }
             HideMaskTile( HmapPassDst( levelGeometry ), area.coords.posX,
                           area.coords.posY );
-        }
+        } );
     }
 }
 
@@ -1741,7 +1750,7 @@ void StreamingManager::stitchSectorEdgeToArea( Sector &sector,
                                           nbSector ) ) {
         return;
     }
-    Area *pArea = findAreaEntry( nbArea );
+    Area *pArea = findAnyAreaEntry( nbArea );
     if ( pArea == nullptr || pArea->state != 1 ||
          pArea->geometry.pHeightmapInstance == nullptr ) {
         return;
@@ -2013,25 +2022,25 @@ void StreamingManager::stitchAreaToAreaSeams() {
         return;
     }
 
-    for ( Area &a : areaGrid.areas ) {
+    areaGrid.forEachArea( [&]( Area &a ) {
         if ( a.state != 1 || a.coords.posX < 0 || a.coords.posY < 0 ) {
-            continue;
+            return;
         }
-        for ( Area &b : areaGrid.areas ) {
+        areaGrid.forEachArea( [&]( Area &b ) {
             if ( &b == &a || b.state != 1 || b.coords.posX < 0 ||
                  b.coords.posY < 0 ) {
-                continue;
+                return;
             }
             const int32_t dx = b.coords.posX - a.coords.posX;
             const int32_t dy = b.coords.posY - a.coords.posY;
             const int32_t manhattan =
                 ( dx < 0 ? -dx : dx ) + ( dy < 0 ? -dy : dy );
             if ( manhattan != 1 ) {
-                continue;
+                return;
             }
             stitchAreaToArea( a, b, dx, dy );
-        }
-    }
+        } );
+    } );
 }
 
 // gSectorHmapCoords (DAT_010dfec0) — per-cell clipmap coordinate table. Each of
@@ -2600,6 +2609,129 @@ Area *StreamingManager::findAreaEntry( const GridPos2D &areaCell ) {
     return nullptr;
 }
 
+Area *StreamingManager::findAnyAreaEntry( const GridPos2D &areaCell ) {
+    Area *pArea = findAreaEntry( areaCell );
+    if ( pArea != nullptr ) {
+        return pArea;
+    }
+    for ( std::unique_ptr<Area> &pExtra : areaGrid.extraAreas ) {
+        if ( pExtra->coords.posX == areaCell.posX &&
+             pExtra->coords.posY == areaCell.posY ) {
+            return pExtra.get();
+        }
+    }
+    return nullptr;
+}
+
+void StreamingManager::releaseExtraAreas() {
+    for ( std::unique_ptr<Area> &pArea : areaGrid.extraAreas ) {
+        pArea->reset();
+    }
+    areaGrid.extraAreas.clear();
+}
+
+void StreamingManager::updateExtraAreas() {
+    const int32_t radius =
+        std::min( GetDrawDistanceAreaRadius(), kMaxDrawDistanceAreaRadius );
+    const Area *pCurrent = areaGrid.pCurrentArea;
+    if ( radius <= 0 || !areaGrid.bActiveAreasSet || pCurrent == nullptr ||
+         pCurrent->state != 1 ) {
+        releaseExtraAreas();
+        return;
+    }
+
+    const GridPos2D centre = pCurrent->coords;
+    auto isWanted = [&]( const GridPos2D &cell ) {
+        if ( cell.posX < 0 || cell.posX >= (int32_t)areaGrid.numAreas ||
+             cell.posY < 0 || cell.posY >= (int32_t)areaGrid.numSubAreas ) {
+            return false;
+        }
+        if ( std::abs( cell.posX - centre.posX ) > radius ||
+             std::abs( cell.posY - centre.posY ) > radius ) {
+            return false;
+        }
+        // Cells streamed by the retail 2x2 block are never duplicated.
+        return findAreaEntry( cell ) == nullptr;
+    };
+
+    Area *pFree = nullptr;
+    for ( std::unique_ptr<Area> &pArea : areaGrid.extraAreas ) {
+        if ( pArea->coords.posX != -1 && !isWanted( pArea->coords ) ) {
+            pArea->reset();
+        }
+        if ( pFree == nullptr && pArea->coords.posX == -1 ) {
+            pFree = pArea.get();
+        }
+    }
+
+    // One synchronous area install per frame (the bank is read and
+    // instanciated on this thread), nearest cell first.
+    GridPos2D bestCell = { -1, -1 };
+    int32_t bestDistance = INT32_MAX;
+    for ( int32_t dy = -radius; dy <= radius; dy++ ) {
+        for ( int32_t dx = -radius; dx <= radius; dx++ ) {
+            const GridPos2D cell = { centre.posX + dx, centre.posY + dy };
+            const int32_t distance = dx * dx + dy * dy;
+            if ( distance >= bestDistance || !isWanted( cell ) ) {
+                continue;
+            }
+            bool bInstalled = false;
+            for ( std::unique_ptr<Area> &pArea : areaGrid.extraAreas ) {
+                if ( pArea->coords.posX == cell.posX &&
+                     pArea->coords.posY == cell.posY ) {
+                    bInstalled = true;
+                    break;
+                }
+            }
+            if ( !bInstalled ) {
+                bestCell = cell;
+                bestDistance = distance;
+            }
+        }
+    }
+    if ( bestCell.posX == -1 ) {
+        return;
+    }
+
+    if ( pFree == nullptr ) {
+        areaGrid.extraAreas.push_back( std::make_unique<Area>() );
+        pFree = areaGrid.extraAreas.back().get();
+    }
+    installArea( *pFree, bestCell );
+}
+
+void StreamingManager::stitchAreaEdgesToLevel() {
+    // Generalisation of FUN_009b9250 (+ the cardinal pass) to any set of
+    // loaded areas: every edge without a loaded neighbour area is stitched to
+    // the level heightmap. Same result as the retail passes for the 2x2 block.
+    if ( !areaGrid.bActiveAreasSet ||
+         level.getHeightmapGeometry().pHeightmapInstance == nullptr ) {
+        return;
+    }
+
+    static constexpr eCardinalDirection kCardinals[4] = { CD_West, CD_East,
+                                                          CD_South, CD_North };
+    static constexpr int32_t kOffsets[4][2] = {
+        {-1, 0 },
+        {1,  0 },
+        {0,  -1},
+        {0,  1 }
+    };
+    areaGrid.forEachArea( [&]( Area &area ) {
+        if ( area.state != 1 || area.coords.posX < 0 ) {
+            return;
+        }
+        for ( int32_t i = 0; i < 4; i++ ) {
+            const GridPos2D cell = { area.coords.posX + kOffsets[i][0],
+                                     area.coords.posY + kOffsets[i][1] };
+            const Area *pNeighbour = findAnyAreaEntry( cell );
+            if ( pNeighbour == nullptr || pNeighbour->state != 1 ) {
+                stitchAreaEdgeToLevel( area, kCardinals[i] );
+            }
+        }
+    } );
+}
+
 eCardinalDirection
 StreamingManager::findAreaShiftDirection( const Area &targetArea ) {
     // FUN_00706dc0
@@ -2693,11 +2825,11 @@ void StreamingManager::centerUpdate( Eigen::Vector4f *pStreamPosition ) {
 
 void StreamingManager::onWorldOriginStepped(
     const Eigen::Vector4f &newOrigin ) {
-    for ( Area &area : areaGrid.areas ) {
+    areaGrid.forEachArea( [&newOrigin]( Area &area ) {
         if ( area.state == 1 ) {
             area.geometry.rebaseHeightmapInstance( newOrigin );
         }
-    }
+    } );
     level.getHeightmapGeometry().rebaseHeightmapInstance( newOrigin );
 }
 
@@ -2928,6 +3060,7 @@ void StreamingManager::resetSectorGrid() {
 
 void StreamingManager::resetAreaGrid() {
     // FUN_00708b10
+    releaseExtraAreas();
     if ( !areaGrid.bActiveAreasSet ) {
         return;
     }
@@ -3038,6 +3171,12 @@ void StreamingManager::render() {
         uint32_t numAreaSubInstances = 0;
         for ( Area &area : areaGrid.areas ) {
             submitArea( area, numAreaSubInstances );
+        }
+        // Extra areas get their own BLOCK budget so they never take the
+        // retail areas' one.
+        for ( std::unique_ptr<Area> &pArea : areaGrid.extraAreas ) {
+            uint32_t numExtraSubInstances = 0;
+            submitArea( *pArea, numExtraSubInstances );
         }
     }
     if ( areaGrid.bDrawArea ) {
@@ -3413,11 +3552,11 @@ void StreamingManager::resetHeightmapLODCoefs( const uint32_t layerMask ) {
     }
 
     if ( ( layerMask & 2 ) != 0 ) {
-        for ( Area &area : areaGrid.areas ) {
+        areaGrid.forEachArea( []( Area &area ) {
             if ( area.state == 1 ) {
                 SetHeightmapLODCoef( area.geometry, 6.0e-6f );
             }
-        }
+        } );
     }
 
     if ( ( layerMask & 4 ) != 0 ) {
@@ -3437,11 +3576,11 @@ void StreamingManager::scaleHeightmapLODCoefs( const uint32_t layerMask,
     }
 
     if ( ( layerMask & 2 ) != 0 ) {
-        for ( Area &area : areaGrid.areas ) {
+        areaGrid.forEachArea( [scale]( Area &area ) {
             if ( area.state == 1 ) {
                 ScaleHeightmapLODCoef( area.geometry, scale );
             }
-        }
+        } );
     }
 
     if ( ( layerMask & 4 ) != 0 ) {

@@ -547,3 +547,9 @@ enum eDrawDistance : int32_t {
 
 void SetDrawDistance( eDrawDistance level );
 eDrawDistance GetDrawDistance();
+// Radius (in areas, around the current one) of the terrain area ring drawn
+// instead of the coarse level heightmap. 0 = retail.
+int32_t GetDrawDistanceAreaRadius();
+// Scale of the area terrain LOD coefficient (smaller = finer tiles further).
+float GetDrawDistanceAreaLODCoefScale();
+static constexpr int32_t kMaxDrawDistanceAreaRadius = 3;

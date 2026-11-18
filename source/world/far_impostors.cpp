@@ -920,14 +920,13 @@ void FarImpostorField::gatherTerrain( const AreaGrid &areaGrid,
         return;
     }
 
-    static_assert( sizeof( areaGrid.areas ) / sizeof( areaGrid.areas[0] ) ==
-                       kNumTerrainSlots - 1,
-                   "one terrain slot per area" );
-    for ( uint32_t i = 0; i < kNumTerrainSlots - 1; i++ ) {
-        if ( areaGrid.areas[i].state == 1 ) {
-            addTerrainMap( i, areaGrid.areas[i].geometry );
+    uint32_t slot = 0;
+    areaGrid.forEachArea( [&]( const Area &area ) {
+        if ( slot < kNumTerrainSlots - 1 && area.state == 1 ) {
+            addTerrainMap( slot, area.geometry );
         }
-    }
+        slot++;
+    } );
     addTerrainMap( kNumTerrainSlots - 1, levelGeometry );
 }
 

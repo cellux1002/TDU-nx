@@ -1,6 +1,7 @@
 #pragma once
 
 #include "render/draw_list.h"
+#include "render/gs_render.h"
 #include "world/far_impostor_pack.h"
 #include "world/mng_impostor.h"
 
@@ -158,7 +159,11 @@ private:
     std::vector<Eigen::Vector4f> typeParams;
     uint32_t numJobInstances;
 
-    static constexpr uint32_t kNumTerrainSlots = 5; // 4 areas + the level
+    // Every loaded area (retail 2x2 + the draw distance ring) + the level.
+    static constexpr uint32_t kNumTerrainSlots =
+        ( 2 * kMaxDrawDistanceAreaRadius + 1 ) *
+            ( 2 * kMaxDrawDistanceAreaRadius + 1 ) +
+        1;
     static constexpr uint32_t kTerrainGridSize = 257;
     static constexpr uint32_t kTerrainNumTile = 18; // kHeightmapNumRealTile
     struct GPUTerrainMap {

@@ -71,6 +71,19 @@ void SetDrawDistance( const eDrawDistance level ) {
 
 eDrawDistance GetDrawDistance() { return gDrawDistance; }
 
+float GetDrawDistanceAreaLODCoefScale() {
+    // LOD distances grow with 1/sqrt(scale): x1 / x2 / x3 / x4.
+    static constexpr float kScales[DD_Count] = { 1.0f, 1.0f / 4.0f, 1.0f / 9.0f,
+                                                 1.0f / 16.0f };
+    return kScales[gDrawDistance];
+}
+
+int32_t GetDrawDistanceAreaRadius() {
+    // Low = retail (2x2 areas only), then 3x3 / 5x5 / 7x7 areas.
+    static constexpr int32_t kAreaRadius[DD_Count] = { 0, 1, 2, 3 };
+    return kAreaRadius[gDrawDistance];
+}
+
 eViewFormat gDepthStencilFormat = eViewFormat::VF_D24S8F; // DAT_00fac8e4
 GPUTexture *gpMainDepthBuffer = nullptr;                  // DAT_00f47920
 static float gUVATime = 0.0f;                             // DAT_016a2c14

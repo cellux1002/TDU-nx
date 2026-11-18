@@ -70,6 +70,13 @@ public:
     }
     inline float getHeightmapLODCoef() const { return heightmapLODCoef; }
     inline void setHeightmapLODCoef( float coef ) { heightmapLODCoef = coef; }
+    // OTDU_ADDITION: area terrain LOD follows the draw distance setting.
+    inline bool isHeightmapDrawDistanceLOD() const {
+        return bHeightmapDrawDistanceLOD;
+    }
+    inline void setHeightmapDrawDistanceLOD( bool bEnabled ) {
+        bHeightmapDrawDistanceLOD = bEnabled;
+    }
 
     inline const uint8_t *getHeightmapWorkGrid() const {
         return pHeightmapWorkGrid;
@@ -130,6 +137,7 @@ private:
     const uint8_t *pHeightmapWorkGrid = nullptr;
     float heightmapLODCoef = 5.0e-5f; // DAT_009f1830, the ctor default
     bool bHeightmapLODCacheDriven = false;
+    bool bHeightmapDrawDistanceLOD = false;
     std::array<InstanceLOD, kMaxNumLOD> lods;
     SetupGraph setupGraph;
     InstanceEntry *pInstanceDef;

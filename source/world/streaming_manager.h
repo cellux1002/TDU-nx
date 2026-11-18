@@ -190,6 +190,12 @@ private:
     void stitchAreaToArea( Area &a, Area &b, int32_t dx, int32_t dy );
     void stitchAreaToAreaSeams();
     Area *findAreaEntry( const GridPos2D &areaCell );
+
+    // OTDU_ADDITION: extra area ring (see AreaGrid::extraAreas).
+    Area *findAnyAreaEntry( const GridPos2D &areaCell );
+    void updateExtraAreas();
+    void releaseExtraAreas();
+    void stitchAreaEdgesToLevel();
     void loadActiveLevel();
     void restreamAroundStartSector();
     void setupActiveAreas( const GridPos2D &areaCell,

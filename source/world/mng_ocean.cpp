@@ -246,13 +246,13 @@ void MngOcean::draw() {
 
     if ( bDrawArea ) {
         if ( pStreamingManager != nullptr ) {
-            for ( Area &area : pStreamingManager->areaGrid.areas ) {
+            pStreamingManager->areaGrid.forEachArea( [this]( Area &area ) {
                 if ( area.state != 1 ) {
-                    continue;
+                    return;
                 }
                 area.geometry.submitHeightmapInstance(
                     &scnReflNear, GetReflectionHeightmapSlot() );
-            }
+            } );
         }
     }
 

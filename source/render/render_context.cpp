@@ -1122,6 +1122,16 @@ static void DrawHmapPatch( const uint8_t *pLODValue,
     }
 }
 
+static float GetHeightmapLODCoef( const Instance *pInstance ) {
+    if ( pInstance == nullptr ) {
+        return kHeightmapLODCoef;
+    }
+    const float coef = pInstance->getHeightmapLODCoef();
+    return pInstance->isHeightmapDrawDistanceLOD()
+               ? coef * GetDrawDistanceAreaLODCoefScale()
+               : coef;
+}
+
 static uint8_t
 HeightmapTileLOD( const float *pErrorsTile, float distSq, float coefLODTile ) {
     // FUN_0050efb0
@@ -1431,7 +1441,7 @@ void UpdateHeightmapLODCache( Instance *pInstance, RenderScene *pScene ) {
     ComputeHeightmapLODGrid( pHeightmap, pInstance->getModelMatrix(),
                              gpCamera->getRenderCamera(),
                              &pScene->getFrustumWrite(), true,
-                             pInstance->getHeightmapLODCoef(), pLODCache );
+                             GetHeightmapLODCoef( pInstance ), pLODCache );
     pInstance->setHeightmapLODCacheDriven();
 }
 
@@ -1479,11 +1489,9 @@ void RenderContext::drawHeightmap( Primitive *param_1, InstanceLOD *param_2 ) {
     if ( pCachedLOD != nullptr ) {
         memcpy( lodGrid, pCachedLOD, kNumRealTile * kNumRealTile );
     } else {
-        ComputeHeightmapLODGrid(
-            pHeightmap, m, pActiveCamera, pActiveFrustum, pInstance != nullptr,
-            ( pInstance != nullptr ) ? pInstance->getHeightmapLODCoef()
-                                     : kHeightmapLODCoef,
-            lodGrid );
+        ComputeHeightmapLODGrid( pHeightmap, m, pActiveCamera, pActiveFrustum,
+                                 pInstance != nullptr,
+                                 GetHeightmapLODCoef( pInstance ), lodGrid );
 
         if ( pInstance != nullptr ) {
             uint8_t *pLODCache = pInstance->getHeightmapLODCache();

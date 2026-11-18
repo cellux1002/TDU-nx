@@ -5,6 +5,9 @@
 #include "filesystem/streamed_resource.h"
 #include "sector_geometry.h"
 
+#include <memory>
+#include <vector>
+
 class SectorManager;
 class Sector;
 class Area;
@@ -111,6 +114,28 @@ struct AreaGrid {
 
     Area areas[4];
     Area *pCurrentArea = nullptr;
+
+    // OTDU_ADDITION: render-only areas loaded around the retail 2x2 block
+    // (draw distance setting), so the coarse level heightmap only draws far
+    // away. The retail area streaming never sees them.
+    std::vector<std::unique_ptr<Area>> extraAreas;
+
+    template <typename Func> void forEachArea( Func &&func ) {
+        for ( Area &area : areas ) {
+            func( area );
+        }
+        for ( std::unique_ptr<Area> &pArea : extraAreas ) {
+            func( *pArea );
+        }
+    }
+    template <typename Func> void forEachArea( Func &&func ) const {
+        for ( const Area &area : areas ) {
+            func( area );
+        }
+        for ( const std::unique_ptr<Area> &pArea : extraAreas ) {
+            func( static_cast<const Area &>( *pArea ) );
+        }
+    }
 
     bool computeAreaCell( const Eigen::Vector4f &worldPos,
                           GridPos2D &outArea ) const;
