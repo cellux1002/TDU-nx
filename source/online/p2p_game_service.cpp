@@ -71,7 +71,7 @@ static uint64_t GetTickCountMs() {
     return uint64_t( MonotonicToMs( GetTimeMonotonic() ) );
 }
 
-int32_t gMaxVisiblePlayers = 0;
+int32_t gMaxVisiblePlayers = kP2PMaxPlayers;
 static CmdLineArg
     CmdLineArgMaxVisiblePlayers( "max_visible_players", []( const char *pArg ) {
         gMaxVisiblePlayers = std::clamp( atoi( pArg ), 0, kP2PMaxPlayers );
