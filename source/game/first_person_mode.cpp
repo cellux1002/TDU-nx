@@ -124,9 +124,9 @@ FirstPersonMode::FirstPersonMode()
       bActive( false ),
       bSavedFlashCursorVisible( false ),
       bAutoEnterArmed( true ),
+      bWorldCollision( false ),
       bMenuSettling( false ),
       pDeferredPanelMovie( nullptr ),
-      pDeferredPanelClip( nullptr ),
       autoEnterIdleTime( 0.0f ),
       menuSettlingTime( 0.0f ),
       autoEnteredTime( kAutoEnterCameraGuardTime ) {}
@@ -220,8 +220,8 @@ void FirstPersonMode::rebuildCollision() {
     removeCollision();
     installCollision( pActiveScene );
     if ( pCharacter != nullptr ) {
-        gpPhysics->setCharacterCollisionRestriction( pCharacter,
-                                                     pCollisionBody );
+        gpPhysics->setCharacterCollisionRestriction(
+            pCharacter, bWorldCollision ? nullptr : pCollisionBody );
     }
 }
 
@@ -516,11 +516,11 @@ void FirstPersonMode::enter( SceneInterior *pScene,
     spawnPosition.y() += kSpawnFallbackHeight;
     pSpawnSource = "interior origin (nothing validated)";
 
-    if ( bHasCollision && gpPhysics != nullptr ) {
+    if ( ( bHasCollision || bWorldCollision ) && gpPhysics != nullptr ) {
         pCharacter = gpPhysics->createCharacter( spawnPosition, kCapsuleRadius,
                                                  kCapsuleCylinderHeight );
-        gpPhysics->setCharacterCollisionRestriction( pCharacter,
-                                                     pCollisionBody );
+        gpPhysics->setCharacterCollisionRestriction(
+            pCharacter, bWorldCollision ? nullptr : pCollisionBody );
         gpPhysics->setCharacterExtraCollisionBodies( pCharacter,
                                                      extraCollisionBodies );
     }
@@ -605,7 +605,7 @@ void FirstPersonMode::leave() {
     }
     bMenuSettling = false;
     pDeferredPanelMovie = nullptr;
-    pDeferredPanelClip = nullptr;
+    deferredPanelClips.clear();
 
     if ( !bActive ) {
         return;
@@ -709,7 +709,7 @@ void FirstPersonMode::updateHoveredCar( SceneCarPark &carPark ) {
 }
 
 void FirstPersonMode::showMoviePanel( const char *pMovieName,
-                                      const char *pClipPath ) {
+                                      std::vector<PanelClip> clips ) {
     hideMoviePanel();
     if ( !bActive || gpFlash == nullptr ) {
         return;
@@ -717,7 +717,7 @@ void FirstPersonMode::showMoviePanel( const char *pMovieName,
 
     if ( bMenuSettling ) {
         pDeferredPanelMovie = pMovieName;
-        pDeferredPanelClip = pClipPath;
+        deferredPanelClips = std::move( clips );
         return;
     }
 
@@ -734,22 +734,39 @@ void FirstPersonMode::showMoviePanel( const char *pMovieName,
         return;
     }
 
-    // Sprites from the movie root down to the panel (e.g. /, /buy, /buy/data)
-    std::vector<FlashSprite *> panelPath;
-    panelPath.push_back( pPlayer->getBoundFlashResource()->getRoot() );
-    const std::string clipPath = pClipPath;
-    for ( size_t separator = clipPath.find( '/', 1 );;
-          separator = clipPath.find( '/', separator + 1 ) ) {
-        FlashClip clip;
-        if ( !pPlayer->getClipPlayer( clipPath.substr( 0, separator ).c_str(),
-                                      &clip ) ) {
-            return;
-        }
-        panelPath.push_back( clip.pSprite );
+    // Sprites from the movie root down to each panel clip (e.g. /, /buy,
+    // /buy/data): the parents only keep these visible
+    std::vector<FlashSprite *> parents;
+    std::vector<FlashSprite *> keptSprites;
+    std::vector<FlashSprite *> isolatedParents;
+    for ( const PanelClip &panelClip : clips ) {
+        FlashSprite *pParent = pPlayer->getBoundFlashResource()->getRoot();
+        const std::string clipPath = panelClip.pPath;
+        for ( size_t separator = clipPath.find( '/', 1 );;
+              separator = clipPath.find( '/', separator + 1 ) ) {
+            FlashClip clip;
+            if ( !pPlayer->getClipPlayer(
+                     clipPath.substr( 0, separator ).c_str(), &clip ) ) {
+                break;
+            }
 
-        if ( separator == std::string::npos ) {
-            break;
+            if ( std::find( parents.begin(), parents.end(), pParent ) ==
+                 parents.end() ) {
+                parents.push_back( pParent );
+            }
+            keptSprites.push_back( clip.pSprite );
+
+            if ( separator == std::string::npos ) {
+                if ( panelClip.bIsolated ) {
+                    isolatedParents.push_back( pParent );
+                }
+                break;
+            }
+            pParent = clip.pSprite;
         }
+    }
+    if ( keptSprites.empty() ) {
+        return;
     }
 
     {
@@ -761,16 +778,43 @@ void FirstPersonMode::showMoviePanel( const char *pMovieName,
             pSprite->setProperty( eFlashProperty::FP_Visible, bVisible );
         };
 
-        for ( size_t i = 0; i + 1 < panelPath.size(); i++ ) {
+        for ( FlashSprite *pParent : parents ) {
             for ( FlashDisplayListEntry *pEntry =
-                      panelPath[i]->getDisplayList()->getFirstEntry();
+                      pParent->getDisplayList()->getFirstEntry();
                   pEntry != nullptr; pEntry = pEntry->pNext ) {
                 if ( pEntry->pSprite == nullptr || !pEntry->isSprite() ) {
                     continue;
                 }
 
-                setVisible( pEntry->pSprite,
-                            pEntry->pSprite == panelPath[i + 1] );
+                // Unnamed sprites of an isolated clip parent are decoration
+                // (e.g. the background of the isolated clip)
+                const bool bKept =
+                    std::find( keptSprites.begin(), keptSprites.end(),
+                               pEntry->pSprite ) != keptSprites.end() ||
+                    ( pEntry->pName[0] == '\0' &&
+                      std::find( isolatedParents.begin(), isolatedParents.end(),
+                                 pParent ) != isolatedParents.end() );
+                setVisible( pEntry->pSprite, bKept );
+            }
+        }
+
+        // Only sprites have a visibility flag
+        for ( FlashSprite *pParent : isolatedParents ) {
+            for ( FlashDisplayListEntry *pEntry =
+                      pParent->getDisplayList()->getFirstEntry();
+                  pEntry != nullptr; pEntry = pEntry->pNext ) {
+                if ( pEntry->isSprite() ) {
+                    continue;
+                }
+
+                panelHiddenEntries.push_back( { pParent, pEntry,
+                                                pEntry->InstanceTransform,
+                                                pEntry->Transform } );
+                // Edit texts ignore the color transform
+                for ( FlashTransform *pTransform :
+                      { &pEntry->InstanceTransform, &pEntry->Transform } ) {
+                    std::fill_n( pTransform->ScalarsFloat, 4, 0.0f );
+                }
             }
         }
     }
@@ -781,7 +825,7 @@ void FirstPersonMode::showMoviePanel( const char *pMovieName,
 
 void FirstPersonMode::hideMoviePanel() {
     pDeferredPanelMovie = nullptr;
-    pDeferredPanelClip = nullptr;
+    deferredPanelClips.clear();
     if ( pPanelMovie == nullptr ) {
         return;
     }
@@ -792,8 +836,21 @@ void FirstPersonMode::hideMoviePanel() {
               it != panelClipsVisibility.rend(); ++it ) {
             it->first->setProperty( eFlashProperty::FP_Visible, it->second );
         }
+        // The movie kept playing: skip entries removed since
+        for ( const HiddenPanelEntry &hidden : panelHiddenEntries ) {
+            for ( FlashDisplayListEntry *pEntry =
+                      hidden.pParent->getDisplayList()->getFirstEntry();
+                  pEntry != nullptr; pEntry = pEntry->pNext ) {
+                if ( pEntry == hidden.pEntry ) {
+                    pEntry->InstanceTransform = hidden.InstanceTransform;
+                    pEntry->Transform = hidden.Transform;
+                    break;
+                }
+            }
+        }
     }
     panelClipsVisibility.clear();
+    panelHiddenEntries.clear();
 
     if ( bActive ) {
         pPanelMovie->IsMoviePaused |= 2;
@@ -1055,7 +1112,7 @@ void FirstPersonMode::endMenuSettling() {
 
     SetHUDMoviesPaused( true );
     if ( pDeferredPanelMovie != nullptr ) {
-        showMoviePanel( pDeferredPanelMovie, pDeferredPanelClip );
+        showMoviePanel( pDeferredPanelMovie, deferredPanelClips );
     }
 }
 
@@ -1069,10 +1126,18 @@ void FirstPersonMode::tick( SceneInterior *pScene,
         rearmAutoEnter();
     }
 
-    // The scene is live during the intro cinematic
+    // The scene is live during the intro cinematic. The game mode only drops
+    // its intro cinematic once it ended (it is not foreground yet while it
+    // starts)
+    const bool bIntroCinematicPending =
+        gpActiveGMScene != nullptr &&
+        ( gpActiveGMScene->getCinematicIntroI() != nullptr ||
+          gpActiveGMScene->getIntroExteriorCinematic() != nullptr );
     const bool bCinematicPlaying =
-        bSceneLive && gpMngCinematics != nullptr &&
-        gpMngCinematics->isOtherForegroundCinematicActive( pLoopCine );
+        bSceneLive &&
+        ( bIntroCinematicPending ||
+          ( gpMngCinematics != nullptr &&
+            gpMngCinematics->isOtherForegroundCinematicActive( pLoopCine ) ) );
     // The intro cinematic camera can be bound before the cinematic plays
     if ( !bSceneLive || bCinematicPlaying || !autoEnterCondition ||
          !autoEnterCondition() ) {

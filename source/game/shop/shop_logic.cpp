@@ -2456,9 +2456,12 @@ bool ShopLogicRental::onMessage( FlashMessage *pMessage,
 
 void ShopLogicRental::onCarSelected( int32_t carIndex ) {
     // FUN_009dada0
-    const CarDesc &desc = pOwner->getSelectedCarDesc();
-    DBEntryCarPhysicsData *pCarEntry =
-        gpDatabase->getCarDBEntry( pOwner->getSelectedCarID() );
+    showCarPrices( pOwner->getSelectedCarDesc(), pOwner->getSelectedCarID() );
+}
+
+void ShopLogicRental::showCarPrices( const CarDesc &desc,
+                                     const int32_t carID ) {
+    DBEntryCarPhysicsData *pCarEntry = gpDatabase->getCarDBEntry( carID );
     if ( pCarEntry == nullptr ) {
         return;
     }

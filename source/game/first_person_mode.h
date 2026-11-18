@@ -1,6 +1,7 @@
 #pragma once
 
 #include "first_person_pointer.h"
+#include "flash/implementation/flash_transform.h"
 #include "interior_interactors.h"
 #include "physics/gs_physics.h"
 
@@ -9,6 +10,7 @@
 class CameraFirstPerson;
 class FlashPlayer;
 class FlashSprite;
+struct FlashDisplayListEntry;
 class MngFlash;
 struct MoviePlayer;
 class CameraGame;
@@ -49,6 +51,11 @@ public:
                                        std::function<bool()> condition ) {
         autoEnterPlayer = std::move( getPlayer );
         autoEnterCondition = std::move( condition );
+    }
+    // Exterior scenes (car rental): the floor is world geometry, not the
+    // interior bank
+    inline void setWorldCollision( const bool bEnabled ) {
+        bWorldCollision = bEnabled;
     }
     inline bool isActive() const { return bActive; }
     // Walk mode is entered again on the next tick (bAlwaysWalk)
@@ -91,8 +98,17 @@ public:
     setExtraCollisionBodies( const std::vector<const JPH::Body *> &bodies );
     void updateHoveredCar( SceneCarPark &carPark );
 
-    // Draws a single clip of a game mode movie (paused while in first person)
-    void showMoviePanel( const char *pMovieName, const char *pClipPath );
+    struct PanelClip {
+        PanelClip( const char *pClipPath, const bool bIsolated = false )
+            : pPath( pClipPath ), bIsolated( bIsolated ) {}
+
+        const char *pPath;
+        // Hides the shapes, texts and buttons of the parent clip too
+        bool bIsolated;
+    };
+    // Draws only the given clips of a game mode movie (paused while in first
+    // person)
+    void showMoviePanel( const char *pMovieName, std::vector<PanelClip> clips );
     void hideMoviePanel();
 
     // Sends the message of the interactor clicked this frame (if any)
@@ -156,6 +172,13 @@ private:
 
     MoviePlayer *pPanelMovie;
     std::vector<std::pair<FlashSprite *, bool>> panelClipsVisibility;
+    struct HiddenPanelEntry {
+        FlashSprite *pParent;
+        FlashDisplayListEntry *pEntry;
+        FlashTransform InstanceTransform;
+        FlashTransform Transform;
+    };
+    std::vector<HiddenPanelEntry> panelHiddenEntries;
     std::vector<std::pair<EntityAvatar *, bool>> hiddenAvatars;
 
     Eigen::Vector4f spawnPosition;
@@ -181,11 +204,12 @@ private:
     bool bActive;
     bool bSavedFlashCursorVisible;
     bool bAutoEnterArmed;
+    bool bWorldCollision;
     // Walk mode was entered before the menu got idle: the menu keeps playing
     // hidden until then
     bool bMenuSettling;
     const char *pDeferredPanelMovie;
-    const char *pDeferredPanelClip;
+    std::vector<PanelClip> deferredPanelClips;
     // Time without a foreground cinematic (bAlwaysWalk)
     float autoEnterIdleTime;
     float menuSettlingTime;

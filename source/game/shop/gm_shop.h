@@ -73,6 +73,9 @@ private:
     void updateFirstPersonSpecs();
     void selectFirstPersonCar( const int32_t slot );
     bool validateFirstPersonCar();
+    bool isRental() const;
+    const struct ShopMenuClips &getMenuClips() const;
+    bool isMenuIdle( FlashPlayer *pPlayer ) const;
     void updateFirstPersonInnerView();
     void updateOwnedCarHighlight();
 

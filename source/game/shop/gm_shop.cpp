@@ -40,14 +40,27 @@ static constexpr float kShowcaseCameraFarPlane = 5000.0f; // DAT_00f41b54
 static constexpr uint32_t kDefaultRandomSeed = 12345u;
 static constexpr float kCarFadeDuration = 0.5f; // FLOAT_00f41674
 static constexpr int32_t kNumCheatCars = 8;
-static constexpr const char *kSpecsPanelClip = "/buy/data";
-static constexpr const char *kMenuParamClip = "/buy/param";
-static constexpr const char *kMenuMessageClip = "/buy/message";
-// Plays /:AfterValid once its "valid" animation is over
-static constexpr const char *kMenuSelectionClip = "/buy/param/sur";
 static constexpr float kValidateTimeout = 3.0f;
-static constexpr const char *kMenuClip = "/buy";
-static constexpr const char *kMenuIdleLabel = "rent_stop";
+// The rental menu (/rent) uses the same sub clips as the dealer one (/buy)
+struct ShopMenuClips {
+    const char *pRoot;
+    const char *pIdleLabel;
+    // Optional: placed once the root idle label is done animating
+    const char *pIdleRequiredClip;
+    const char *pSpecsPanel;
+    const char *pParam;
+    const char *pMessage;
+    // Plays /:AfterValid once its "valid" animation is over
+    const char *pSelection;
+    // Rental prices
+    const char *pPricesPanel;
+};
+static constexpr ShopMenuClips kMenuClips = {
+    "/buy",       "rent_stop",    nullptr,          "/buy/data",
+    "/buy/param", "/buy/message", "/buy/param/sur", nullptr };
+static constexpr ShopMenuClips kRentalMenuClips = {
+    "/rent",       "select",        "/rent/param/infos", "/rent/data",
+    "/rent/param", "/rent/message", "/rent/param/sur",   "/rent/param/infos" };
 static constexpr const char *kMenuReturnLabel = "open";
 static constexpr int32_t kSpecsFirstPersonInactive = -2;
 static constexpr uint32_t kMessageDB = 11;
@@ -205,11 +218,7 @@ GMShop::GMShop()
 
     firstPerson.setAutoEnterCondition(
         []() { return gpFlash->getFlashPlayer( "SHOPS" ); },
-        []() {
-            FlashPlayer *pPlayer = gpFlash->getFlashPlayer( "SHOPS" );
-            return pPlayer != nullptr &&
-                   pPlayer->isClipAtLabel( kMenuClip, kMenuIdleLabel );
-        } );
+        [this]() { return isMenuIdle( gpFlash->getFlashPlayer( "SHOPS" ) ); } );
 }
 
 GMShop::~GMShop() {
@@ -280,7 +289,7 @@ void GMShop::initialize() {
     }
 
     sceneShop.setOwner( this );
-    sceneShop.loadResources( pShopLogic->getType() == ShopLogic::SLT_Rental );
+    sceneShop.loadResources( isRental() );
     sceneShop.getContent()->setModeActive( true );
     sceneShop.getCarPark().setEnabled( true );
     sceneShop.setupCamera();
@@ -293,6 +302,27 @@ void GMShop::initialize() {
     gpMngMusic->setPlayFlags( 1 );
 
     randomSeed = static_cast<uint32_t>( MonotonicToMs( GetTimeMonotonic() ) );
+
+    // The car rental lot is outdoors
+    firstPerson.setWorldCollision( isRental() );
+}
+
+bool GMShop::isRental() const {
+    return pShopLogic != nullptr &&
+           pShopLogic->getType() == ShopLogic::SLT_Rental;
+}
+
+const ShopMenuClips &GMShop::getMenuClips() const {
+    return isRental() ? kRentalMenuClips : kMenuClips;
+}
+
+bool GMShop::isMenuIdle( FlashPlayer *pPlayer ) const {
+    const ShopMenuClips &clips = getMenuClips();
+    FlashClip requiredClip;
+    return pPlayer != nullptr &&
+           pPlayer->isClipAtLabel( clips.pRoot, clips.pIdleLabel ) &&
+           ( clips.pIdleRequiredClip == nullptr ||
+             pPlayer->getClipPlayer( clips.pIdleRequiredClip, &requiredClip ) );
 }
 
 void GMShop::reset() {
@@ -415,8 +445,7 @@ void GMShop::selectFirstPersonCar( const int32_t slot ) {
     }
 
     // The buy screen is part of the regular menu
-    const bool bMenuIdle =
-        pFlashPlayer->isClipAtLabel( kMenuClip, kMenuIdleLabel );
+    const bool bMenuIdle = isMenuIdle( pFlashPlayer );
     firstPerson.leave();
     updateFirstPersonSpecs();
 
@@ -429,8 +458,8 @@ void GMShop::selectFirstPersonCar( const int32_t slot ) {
     pendingValidateTime = kValidateTimeout;
 
     if ( bMenuIdle ) {
-        firstPerson.resumeOnClipLabels( pFlashPlayer, kMenuClip,
-                                        { kMenuIdleLabel }, nullptr,
+        firstPerson.resumeOnClipLabels( pFlashPlayer, getMenuClips().pRoot,
+                                        { getMenuClips().pIdleLabel }, nullptr,
                                         kMenuReturnLabel, true );
     }
 }
@@ -488,7 +517,8 @@ bool GMShop::validateFirstPersonCar() {
         pendingValidateTime = 0.0f;
         pFlashPlayer->setVariableValueNonLinked( "/:AfterValid", "car_action" );
         FlashClip selection;
-        if ( pFlashPlayer->getClipPlayer( kMenuSelectionClip, &selection ) ) {
+        if ( pFlashPlayer->getClipPlayer( getMenuClips().pSelection,
+                                          &selection ) ) {
             selection.goToLabelAndPlay( "valid", true );
         }
         return true;
@@ -500,8 +530,8 @@ bool GMShop::validateFirstPersonCar() {
     FlashClip param;
     FlashClip message;
     if ( ( rewardType == 1 || rewardType == 2 ) &&
-         pFlashPlayer->getClipPlayer( kMenuParamClip, &param ) &&
-         pFlashPlayer->getClipPlayer( kMenuMessageClip, &message ) ) {
+         pFlashPlayer->getClipPlayer( getMenuClips().pParam, &param ) &&
+         pFlashPlayer->getClipPlayer( getMenuClips().pMessage, &message ) ) {
         param.goToLabelAndPlay( "wait", false );
         message.goToLabelAndPlay( rewardType == 1 ? "award" : "bought", true );
     }
@@ -531,17 +561,30 @@ void GMShop::updateFirstPersonSpecs() {
                               entry.RimID, entry.InteriorID, 0u );
         carSpecs.watch( &hoveredCarDesc );
         ApplyCarSpecsGauges( gpFlash->getFlashPlayer( "SHOPS" ),
-                             kSpecsPanelClip );
+                             getMenuClips().pSpecsPanel );
+        if ( isRental() ) {
+            static_cast<ShopLogicRental *>( pShopLogic )
+                ->showCarPrices( hoveredCarDesc, entry.ConfigID );
+        }
     } else if ( bSpecsShowHoveredCar ) {
         carSpecs.watch( pSpecsRestoreCar );
         ApplyCarSpecsGauges( gpFlash->getFlashPlayer( "SHOPS" ),
-                             kSpecsPanelClip );
+                             getMenuClips().pSpecsPanel );
+        if ( isRental() ) {
+            static_cast<ShopLogicRental *>( pShopLogic )
+                ->showCarPrices( selectedCarDesc, selectedCarID );
+        }
         pSpecsRestoreCar = nullptr;
         bSpecsShowHoveredCar = false;
     }
 
     if ( hoveredCar >= 0 ) {
-        firstPerson.showMoviePanel( "SHOPS", kSpecsPanelClip );
+        std::vector<FirstPersonMode::PanelClip> panelClips = {
+            getMenuClips().pSpecsPanel };
+        if ( getMenuClips().pPricesPanel != nullptr ) {
+            panelClips.push_back( { getMenuClips().pPricesPanel, true } );
+        }
+        firstPerson.showMoviePanel( "SHOPS", std::move( panelClips ) );
     } else {
         firstPerson.hideMoviePanel();
     }

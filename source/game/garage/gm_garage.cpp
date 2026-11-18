@@ -488,7 +488,7 @@ void GMGarage::updateFirstPersonSpecs() {
     }
 
     if ( pHoveredCar != nullptr ) {
-        firstPerson.showMoviePanel( kMovieName, kSpecsPanelClip );
+        firstPerson.showMoviePanel( kMovieName, { kSpecsPanelClip } );
     } else {
         firstPerson.hideMoviePanel();
     }
