@@ -706,6 +706,20 @@ void FlashPlayer::setObjectMatrix( const char *pParentPath,
         (FlashTagPlaceObject2Data *)&move );
 }
 
+bool FlashPlayer::getObjectCharacterId( const char *pParentPath,
+                                        uint16_t depth,
+                                        uint32_t &characterId ) {
+    ScopedMutexLock lock = gpFlash->scopedLock();
+    ScopedFlashParentClip parentClip( pFlashResource, pParentPath );
+    const FlashDisplayListEntry *pEntry = parentClip.findEntry( depth );
+    if ( pEntry == nullptr ) {
+        return false;
+    }
+
+    characterId = pEntry->Index;
+    return true;
+}
+
 void FlashPlayer::setClipProperty( const char *pClipPath,
                                    const eFlashProperty property,
                                    const float value ) {

@@ -84,6 +84,9 @@ static constexpr float kHiddenOffsetX = -40000.0f;
 struct HelpBarObject {
     bool bRoot; // else in '/help'
     uint16_t Depth;
+    // Placed at 'Depth' by the solo layout; other layouts (e.g. the vehicle
+    // list's) reuse the depths for other characters
+    uint16_t CharacterId;
     // In the retail layout (twips)
     float RetailX;
 };
@@ -103,26 +106,26 @@ struct HelpBarEntry {
 // TEST RUN, START, CHANGE VEHICLE, EXIT: icon (or icon and label), label,
 // '/help' button (its highlight) and root button (mouse area)
 static constexpr HelpBarObject kTestRunObjects[] = {
-    {false, 70,   6372.0f},
-    {false, 29,   6250.0f},
-    {true,  1243, 5397.0f},
+    {false, 70,   112, 6372.0f},
+    {false, 29,   19,  6250.0f},
+    {true,  1243, 626, 5397.0f},
 };
 static constexpr HelpBarObject kStartObjects[] = {
-    {false, 61,   11010.0f},
-    {false, 69,   11699.0f},
-    {false, 22,   10850.0f},
-    {true,  1242, 9841.0f },
+    {false, 61,   123, 11010.0f},
+    {false, 69,   137, 11699.0f},
+    {false, 22,   19,  10850.0f},
+    {true,  1242, 625, 9841.0f },
 };
 static constexpr HelpBarObject kChangeVehicleObjects[] = {
-    {false, 54,  15496.0f},
-    {false, 60,  16110.0f},
-    {false, 39,  15370.0f},
-    {true,  859, 14441.0f},
+    {false, 54,  36,  15496.0f},
+    {false, 60,  136, 16110.0f},
+    {false, 39,  19,  15370.0f},
+    {true,  859, 624, 14441.0f},
 };
 static constexpr HelpBarObject kExitObjects[] = {
-    {false, 85,  20687.0f},
-    {false, 15,  20690.0f},
-    {true,  858, 19841.0f},
+    {false, 85,  139, 20687.0f},
+    {false, 15,  19,  20690.0f},
+    {true,  858, 623, 19841.0f},
 };
 
 static constexpr HelpBarEntry kSoloHelpEntries[] = {
@@ -159,6 +162,22 @@ static void MoveHelpBarEntry( FlashPlayer *pChallenge,
         MoveHelpBarObject( pChallenge, object,
                            object.RetailX + offset + hiddenOffset );
     }
+}
+
+static bool IsSoloHelpBarPlaced( FlashPlayer *pChallenge ) {
+    for ( const HelpBarEntry &entry : kSoloHelpEntries ) {
+        for ( int32_t i = 0; i < entry.NumObjects; i++ ) {
+            const HelpBarObject &object = entry.pObjects[i];
+            uint32_t characterId = 0;
+            if ( !pChallenge->getObjectCharacterId(
+                     object.bRoot ? kRootPath : kHelpPath, object.Depth,
+                     characterId ) ||
+                 characterId != object.CharacterId ) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 static bool IsHelpBarEntryShown( FlashPlayer *pChallenge,
@@ -634,7 +653,8 @@ bool MngCustomRace::layoutHelpBar( FlashPlayer *pPrompt,
     char helpState[64] = {};
     if ( pChallenge == nullptr ||
          !pChallenge->getVariableAsString( kHelpStateVariable, helpState ) ||
-         strcmp( helpState, kSoloHelpState ) != 0 ) {
+         strcmp( helpState, kSoloHelpState ) != 0 ||
+         !IsSoloHelpBarPlaced( pChallenge ) ) {
         return false;
     }
 

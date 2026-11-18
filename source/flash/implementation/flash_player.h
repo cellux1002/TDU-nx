@@ -91,6 +91,9 @@ public:
     void setObjectMatrix( const char *pParentPath,
                           uint16_t depth,
                           const float pMatrix[6] );
+    bool getObjectCharacterId( const char *pParentPath,
+                               uint16_t depth,
+                               uint32_t &characterId );
 
 private:
     FlashResource *pFlashResource;
