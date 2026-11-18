@@ -3841,6 +3841,7 @@ void GSPhysics::drawDebug( float ) {
     extern float gVehicleMaxCoupling;    // FIXME
     extern bool gVehicleStartChronopack; //
     extern bool gVehicleESPEnabled;      //
+    extern bool gVehicleDBFinalDrive;
     extern int
         gVehicleDrivelineInertiaMode; // -1=per-car, 0 /|k|, 1 /k^2, 2 /sqrt
 
@@ -3864,6 +3865,7 @@ void GSPhysics::drawDebug( float ) {
     ImGui::SliderFloat( "Aero drag scale", &gVehicleAeroDragScale, 0.0f, 4.0f,
                         "%.2f" );
     ImGui::Checkbox( "Enable ESP", &gVehicleESPEnabled );
+    ImGui::Checkbox( "Use DB final drive", &gVehicleDBFinalDrive );
     if ( ImGui::Button( "Start accel chrono" ) ) {
         gVehicleStartChronopack =
             true; // stop, then move off: splits go to the log

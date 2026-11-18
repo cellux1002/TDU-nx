@@ -221,6 +221,7 @@ static void ApplySimuConfigOverrides( PhysicsConfig &c ) {
 
 float gVehicleAeroDragScale = 1.0f;   // debug: aero drag multiplier
 bool gVehicleStartChronopack = false; // debug: arm the chronopack (ImGui)
+bool gVehicleDBFinalDrive = false; // debug: db.FinalDriveRatio, no derivation
 
 bool gVehicleESPEnabled = true;
 
@@ -1214,7 +1215,9 @@ bool PhysicsVehicle::create( JPH::PhysicsSystem *pSystem,
         const float rearRadiusM =
             ( rearRadius > 1.0e-3f ) ? rearRadius : kDefaultWheelRadius;
         gb.FinalDrive =
-            ( topGear > 1.0e-4f && topSpeedMS > 1.0f )
+            ( gVehicleDBFinalDrive && db.FinalDriveRatio > 0 )
+                ? db.FinalDriveRatio
+            : ( topGear > 1.0e-4f && topSpeedMS > 1.0f )
                 ? ( redlineOmega * kFinalDriveRedlineFrac * rearRadiusM ) /
                       ( topGear * topSpeedMS )
                 : ( db.FinalDriveRatio > 0 ? db.FinalDriveRatio : 4.0f );
