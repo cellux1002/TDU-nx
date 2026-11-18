@@ -178,6 +178,15 @@ static CmdLineArg CmdLineArgDuplication( "sim_dup", []( const char *pArg ) {
     gSimulatedDuplication = float( atof( pArg ) );
 } );
 
+// Same "vX.Y.<build>" layout as TestDrive::GetVersion(), so a server running
+// with -min_client_build accepts the probe built from the same commit
+static std::string gClientVersion =
+    "OpenTDU netprobe v0.0." OTDU_BUILD_NUMBER " " OTDU_COMMIT_HASH;
+static CmdLineArg CmdLineArgClientVersion( "client_version",
+                                           []( const char *pArg ) {
+                                               gClientVersion = pArg;
+                                           } );
+
 static uint64_t GetTimeMs() {
     static const auto kStart = std::chrono::steady_clock::now();
     return uint64_t( std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -192,7 +201,7 @@ public:
 
     void buildHello( edNetProxyProtocol::Hello &outHello ) override {
         memset( &outHello, 0, sizeof( outHello ) );
-        strncpy( outHello.Version, "OpenTDU netprobe",
+        strncpy( outHello.Version, gClientVersion.c_str(),
                  sizeof( outHello.Version ) - 1 );
         strncpy( outHello.CDKey, "PROBE", sizeof( outHello.CDKey ) - 1 );
         strncpy( outHello.PlayerName, "netprobe",

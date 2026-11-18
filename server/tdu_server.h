@@ -27,6 +27,12 @@ struct ServerConfig {
     int32_t RelayMode = 0;
     // Forwarded bytes per second per client (excess frames are dropped).
     uint32_t RelayRateLimit = 128u * 1024u;
+    // Clients whose build number ("OpenTDU vX.Y.<build> <hash>") is below this
+    // are rejected at the proxy HELLO and sent to UpdateURL (0 = accept all).
+    uint32_t MinClientBuild = 0u;
+    std::string UpdateURL =
+        "https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited/"
+        "releases";
 };
 
 class ProxyService;

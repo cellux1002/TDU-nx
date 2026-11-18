@@ -79,6 +79,16 @@ static CmdLineArg CmdLineArgRelayRate( "relay_rate", []( const char *pArg ) {
     gServerConfig.RelayRateLimit = uint32_t( atoi( pArg ) );
 } );
 
+static CmdLineArg CmdLineArgMinClientBuild( "min_client_build",
+                                            []( const char *pArg ) {
+                                                gServerConfig.MinClientBuild =
+                                                    uint32_t( atoi( pArg ) );
+                                            } );
+
+static CmdLineArg CmdLineArgUpdateURL( "update_url", []( const char *pArg ) {
+    gServerConfig.UpdateURL = pArg;
+} );
+
 static std::atomic<bool> gbRunning( true );
 
 static void OnSignal( int ) { gbRunning = false; }
@@ -96,9 +106,10 @@ int main( int argc, char *argv[] ) {
         return 1;
     }
 
-    OTDU_LOG_ALWAYS( "OpenTDU server listening on %s:%u\n",
-                     gServerConfig.BindAddress.c_str(),
-                     gServerConfig.ProxyPort );
+    OTDU_LOG_ALWAYS( "OpenTDU server build " OTDU_BUILD_NUMBER
+                     " listening on %s:%u (min client build %u)\n",
+                     gServerConfig.BindAddress.c_str(), gServerConfig.ProxyPort,
+                     gServerConfig.MinClientBuild );
 
     while ( gbRunning ) {
         if ( !server.tick() ) {

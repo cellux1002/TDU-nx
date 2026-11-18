@@ -150,6 +150,44 @@ bool ProxyService::forwardToPeer( ClientSession &source,
     return true;
 }
 
+// "OpenTDU v0.1.1234 a45b92d3" => 1234; 0 for older formats ("OpenTDU v0.1
+// a45b92d3")
+static uint32_t ParseClientBuildNumber( const char *pVersion ) {
+    const char *pToken = strstr( pVersion, " v" );
+    if ( pToken == nullptr ) {
+        return 0u;
+    }
+    pToken += 2;
+
+    const char *pTokenEnd = strchr( pToken, ' ' );
+    if ( pTokenEnd == nullptr ) {
+        pTokenEnd = pToken + strlen( pToken );
+    }
+
+    const std::string token( pToken, pTokenEnd );
+    if ( std::count( token.begin(), token.end(), '.' ) < 2 ) {
+        return 0u;
+    }
+    return uint32_t(
+        strtoul( token.c_str() + token.rfind( '.' ) + 1, nullptr, 10 ) );
+}
+
+void ProxyService::sendOutdatedClientChallenge( const edNetAddress &sender ) {
+    // The client fails with IE_Rejected when the echoed version differs and
+    // offers to open the message as its update URL
+    Challenge challenge = {};
+    challenge.ClientPublicAddress = sender;
+    challenge.Magic = kMagic;
+    snprintf( challenge.Version, kVersionLength, "OpenTDU build %u",
+              server.getConfig().MinClientBuild );
+    strncpy( challenge.Message, server.getConfig().UpdateURL.c_str(),
+             kMessageLength - 1 );
+
+    uint8_t frame[kChallengeSize];
+    const uint32_t frameSize = WriteChallenge( challenge, frame );
+    server.getSocket().sendTo( sender, frame, frameSize );
+}
+
 void ProxyService::onHello( const edNetAddress &sender,
                             const uint8_t *pData,
                             const uint32_t size ) {
@@ -157,6 +195,20 @@ void ProxyService::onHello( const edNetAddress &sender,
     if ( !ReadHello( pData, size, hello ) ) {
         OTDU_LOG_WARN( "Malformed HELLO from %s\n", sender.toString().c_str() );
         return;
+    }
+
+    const uint32_t minClientBuild = server.getConfig().MinClientBuild;
+    if ( minClientBuild != 0u ) {
+        const uint32_t clientBuild = ParseClientBuildNumber( hello.Version );
+        if ( clientBuild < minClientBuild ) {
+            OTDU_LOG_INFO(
+                "Rejected HELLO from %s (player '%s', version '%s'): "
+                "build %u is below %u\n",
+                sender.toString().c_str(), hello.PlayerName, hello.Version,
+                clientBuild, minClientBuild );
+            sendOutdatedClientChallenge( sender );
+            return;
+        }
     }
 
     ClientSession *pSession = findSession( sender );

@@ -478,9 +478,26 @@ void GSOnline::setORBAddress( const char *pAddress ) {
     pORBAddress[0x7f] = '\0';
 }
 
+static constexpr const char *kRetailORBAddresses[] = {
+    "orb.testdriveunlimited.com", "83.145.75.75" };
+
+static bool IsRetailORBAddress( const char *pAddress ) {
+    for ( const char *pRetail : kRetailORBAddresses ) {
+        if ( strcmp( pAddress, pRetail ) == 0 ) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void GSOnline::setORBAddressFromIni( const char *pAddress,
                                      const int32_t port ) {
     if ( gbORBAddressOverridden ) {
+        return;
+    }
+
+    if ( IsRetailORBAddress( pAddress ) ) {
+        OTDU_LOG_INFO( "Ignoring ORB '%s' from GamePC.ini\n", pAddress );
         return;
     }
 
@@ -492,19 +509,11 @@ void GSOnline::setORBAddressFromIni( const char *pAddress,
 }
 
 bool GSOnline::isORBConfigured() const {
-    static constexpr const char *kBlockedAddresses[] = {
-        "orb.testdriveunlimited.com", "83.145.75.75" };
-
     if ( pORBAddress[0] == '\0' || strcmp( pORBAddress, "none" ) == 0 ) {
         return false;
     }
 
-    for ( const char *pBlocked : kBlockedAddresses ) {
-        if ( strcmp( pORBAddress, pBlocked ) == 0 ) {
-            return false;
-        }
-    }
-    return true;
+    return !IsRetailORBAddress( pORBAddress );
 }
 
 void GSOnline::startProxy() {

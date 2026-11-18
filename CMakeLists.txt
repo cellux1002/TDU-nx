@@ -126,9 +126,25 @@ if (GIT_FOUND)
                     OUTPUT_VARIABLE OTDU_COMMIT_HASH)
     string(STRIP "${OTDU_COMMIT_HASH}" OTDU_COMMIT_HASH) # Remove trailing newline
     add_definitions( -DOTDU_COMMIT_HASH="${OTDU_COMMIT_HASH}" )
+
+    execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse --is-shallow-repository
+                    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+                    OUTPUT_VARIABLE OTDU_GIT_SHALLOW
+                    OUTPUT_STRIP_TRAILING_WHITESPACE)
+    execute_process(COMMAND ${GIT_EXECUTABLE} rev-list --count HEAD
+                    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+                    OUTPUT_VARIABLE OTDU_BUILD_NUMBER
+                    OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if ( OTDU_GIT_SHALLOW STREQUAL "true" OR NOT OTDU_BUILD_NUMBER MATCHES "^[0-9]+$" )
+        message( WARNING "Shallow or missing git history: build number set to 0 (use a full clone, e.g. fetch-depth: 0 in CI)" )
+        set( OTDU_BUILD_NUMBER 0 )
+    endif()
 else()
     add_definitions( -DOTDU_COMMIT_HASH="???" )
+    set( OTDU_BUILD_NUMBER 0 )
 endif()
+add_definitions( -DOTDU_BUILD_NUMBER="${OTDU_BUILD_NUMBER}" )
+message( STATUS "OpenTDU build number: ${OTDU_BUILD_NUMBER}" )
 
 # CMake Modules
 include( ${OTDU_BASE_FOLDER}/cmake_modules/ide_filters.cmake )

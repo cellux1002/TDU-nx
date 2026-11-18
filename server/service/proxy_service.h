@@ -73,6 +73,7 @@ private:
 private:
     static uint64_t GetSessionKey( const edNetAddress &address );
 
+    void sendOutdatedClientChallenge( const edNetAddress &sender );
     void onHello( const edNetAddress &sender,
                   const uint8_t *pData,
                   const uint32_t size );

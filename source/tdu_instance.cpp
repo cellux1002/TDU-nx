@@ -108,7 +108,7 @@
 
 #include <filesystem>
 
-static constexpr const char *kDefaultORBAddress = "orb.testdriveunlimited.com";
+static constexpr const char *kDefaultORBAddress = "159.173.143.178";
 
 const char **gpCmdLineArgs = nullptr;
 int32_t gCmdLineArgCount = 0;
@@ -409,7 +409,7 @@ InstanciationWorker( void *in_param_1 ) {
 int32_t TestDrive::InitAndRun( const char **pCmdLineArgs,
                                const int32_t argCount ) {
     // FUN_009b4f60
-    strncpy( gORBAddress, kDefaultORBAddress, sizeof( char ) * 26 );
+    strncpy( gORBAddress, kDefaultORBAddress, sizeof( gORBAddress ) - 1 );
 
     gpCmdLineArgs = (const char **)( pCmdLineArgs );
     gCmdLineArgCount = argCount;
@@ -440,7 +440,7 @@ int32_t TestDrive::InitAndRun( const char **pCmdLineArgs,
 }
 
 #define OTDU_VERSION "v0.1"
-#define OTDU_VERSION_ID OTDU_VERSION " " OTDU_COMMIT_HASH
+#define OTDU_VERSION_ID OTDU_VERSION "." OTDU_BUILD_NUMBER " " OTDU_COMMIT_HASH
 const char *TestDrive::GetVersion() { return "OpenTDU " OTDU_VERSION_ID; }
 const char *TestDrive::GetVersionID() { return OTDU_VERSION_ID; }
 
