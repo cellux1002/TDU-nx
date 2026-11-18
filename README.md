@@ -3,8 +3,6 @@
 
 Source port of Test Drive Unlimited PC (TDU) (MC 1.66A)
 
-**WORK IN PROGRESS**
-
 The goal of this project is to create a new client fixing various issues encountered on modern systems (AI, rendering, security, etc.) as well as providing cross-platform compatibility.
 
 **This project is not a replacement for the game (you still need to own a legal copy); and does not provide any game assets!**
@@ -12,6 +10,12 @@ The goal of this project is to create a new client fixing various issues encount
 <img src="/screenshots/carshowcase_exige.jpg" alt="GMCarShowcase" width="256" height="144"> <img src="/screenshots/worldviewer_3.jpg" alt="GMSandbox" width="256" height="144"> <img src="/screenshots/freeride.jpg" alt="GMFreeride" width="256" height="144"> <img src="/screenshots/login.jpg" alt="GMLogin" width="256" height="144"> <img src="/screenshots/cinviewer.jpg" alt="GMCinViewer" width="256" height="144"> <img src="/screenshots/boattour.jpg" alt="GMBoatTour" width="256" height="144"> <img src="/screenshots/living.jpg" alt="GMLiving" width="256" height="144"> <img src="/screenshots/garage.jpg" alt="GMGarage" width="256" height="144"> <img src="/screenshots/cockpit.jpg" alt="GMFreeride (cockpit)" width="256" height="144"> 
 
 Regular updates/screenshots can be found in this [thread](https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited/discussions/175).
+
+## Status
+- Offline: fully playable/feature complete since v0.1.
+- Online: work in progress. Partially working (freeride, races). Only available with nightly binaries (see below).
+
+You can share online feedback in this [thread](https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited/discussions/570).
 
 ## Download
 Latest stable binary can be found here: [https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited/releases/tag/v0.1](https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited/releases/tag/v0.1).
