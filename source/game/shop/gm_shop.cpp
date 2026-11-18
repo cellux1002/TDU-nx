@@ -203,11 +203,13 @@ GMShop::GMShop()
     registerManager( &mngLogoDisplay );
     registerManager( &mngColorPalette );
 
-    firstPerson.setAutoEnterCondition( []() {
-        FlashPlayer *pPlayer = gpFlash->getFlashPlayer( "SHOPS" );
-        return pPlayer != nullptr &&
-               pPlayer->isClipAtLabel( kMenuClip, kMenuIdleLabel );
-    } );
+    firstPerson.setAutoEnterCondition(
+        []() { return gpFlash->getFlashPlayer( "SHOPS" ); },
+        []() {
+            FlashPlayer *pPlayer = gpFlash->getFlashPlayer( "SHOPS" );
+            return pPlayer != nullptr &&
+                   pPlayer->isClipAtLabel( kMenuClip, kMenuIdleLabel );
+        } );
 }
 
 GMShop::~GMShop() {

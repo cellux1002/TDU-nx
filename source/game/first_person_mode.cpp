@@ -35,8 +35,12 @@ static constexpr const char *kSelectChannel = "BUTTON_0";
 // TODO: PLACEHOLDER
 static constexpr float kHoverMaxDistance = 5.0f;
 
-// Lets the game mode restore its camera once an intro cinematic ended
+// Fallback when the game mode never binds its interior camera
 static constexpr float kAutoEnterSettleTime = 0.5f;
+// Pauses the menu even if the game mode never gets idle
+static constexpr float kMenuSettlingTimeout = 5.0f;
+// The game mode may still request its interior camera right after the intro
+static constexpr float kAutoEnterCameraGuardTime = 2.0f;
 
 static constexpr float kCapsuleRadius = 0.4f;
 static constexpr float kCapsuleCylinderHeight = 1.0f;
@@ -59,6 +63,18 @@ static constexpr float kOpenSpaceGoodEnough = 1.2f;
 static constexpr float kArrivalDistances[] = { 1.0f, 1.5f, 0.6f, 2.2f };
 
 bool FirstPersonMode::bAlwaysWalk = false;
+
+static MoviePlayer *FindHUDMoviePlayer( const FlashPlayer *pPlayer ) {
+    const int32_t numMovies = gpFlash->getNumMovies( 1 );
+    for ( int32_t i = 0; i < numMovies; i++ ) {
+        MoviePlayer *pMovie = gpFlash->getMoviePlayer( 1, i );
+        if ( pMovie != nullptr &&
+             pMovie->MovieBank.getFlashPlayer() == pPlayer ) {
+            return pMovie;
+        }
+    }
+    return nullptr;
+}
 
 static bool IsAvatarEntity( const Entity *pEntity ) {
     switch ( pEntity->getType() ) {
@@ -108,7 +124,12 @@ FirstPersonMode::FirstPersonMode()
       bActive( false ),
       bSavedFlashCursorVisible( false ),
       bAutoEnterArmed( true ),
-      autoEnterIdleTime( 0.0f ) {}
+      bMenuSettling( false ),
+      pDeferredPanelMovie( nullptr ),
+      pDeferredPanelClip( nullptr ),
+      autoEnterIdleTime( 0.0f ),
+      menuSettlingTime( 0.0f ),
+      autoEnteredTime( kAutoEnterCameraGuardTime ) {}
 
 FirstPersonMode::~FirstPersonMode() {
     leave();
@@ -579,6 +600,13 @@ void FirstPersonMode::restoreHiddenAvatars() {
 }
 
 void FirstPersonMode::leave() {
+    if ( pendingResume.pPlayer == nullptr ) {
+        restoreReturnClips();
+    }
+    bMenuSettling = false;
+    pDeferredPanelMovie = nullptr;
+    pDeferredPanelClip = nullptr;
+
     if ( !bActive ) {
         return;
     }
@@ -687,6 +715,12 @@ void FirstPersonMode::showMoviePanel( const char *pMovieName,
         return;
     }
 
+    if ( bMenuSettling ) {
+        pDeferredPanelMovie = pMovieName;
+        pDeferredPanelClip = pClipPath;
+        return;
+    }
+
     uint32_t levelIndex = 0u;
     uint32_t movieIndex = 0u;
     if ( !gpFlash->getFlashMovieIndex( &levelIndex, &movieIndex,
@@ -746,6 +780,8 @@ void FirstPersonMode::showMoviePanel( const char *pMovieName,
 }
 
 void FirstPersonMode::hideMoviePanel() {
+    pDeferredPanelMovie = nullptr;
+    pDeferredPanelClip = nullptr;
     if ( pPanelMovie == nullptr ) {
         return;
     }
@@ -831,7 +867,7 @@ void FirstPersonMode::resumeOnClipLabels( FlashPlayer *pPlayer,
     pendingResume.pReturnLabel = pReturnLabel;
     pendingResume.bHideUntilLeft = bHideUntilLeft;
     if ( bHideUntilLeft ) {
-        hideReturnClips();
+        hideReturnClips( pendingResume.pPlayer );
     }
 }
 
@@ -869,9 +905,8 @@ bool FirstPersonMode::isResumeClipReturning() const {
     return returnFrame > 0 && frame >= returnFrame && frame <= idleFrame;
 }
 
-void FirstPersonMode::hideReturnClips() {
-    FlashSprite *pRoot =
-        pendingResume.pPlayer->getBoundFlashResource()->getRoot();
+void FirstPersonMode::hideReturnClips( FlashPlayer *pPlayer ) {
+    FlashSprite *pRoot = pPlayer->getBoundFlashResource()->getRoot();
 
     ScopedMutexLock lock = gpFlash->scopedLock();
     for ( FlashDisplayListEntry *pEntry =
@@ -936,14 +971,14 @@ void FirstPersonMode::tickPendingResume( SceneInterior *pScene,
             if ( pendingResume.bLeftLabels ) {
                 restoreReturnClips();
             } else {
-                hideReturnClips();
+                hideReturnClips( pendingResume.pPlayer );
             }
         }
         return;
     }
 
     if ( !returnHiddenClips.empty() || isResumeClipReturning() ) {
-        hideReturnClips();
+        hideReturnClips( pendingResume.pPlayer );
     }
 
     if ( bAtLabel && pScene != nullptr &&
@@ -954,6 +989,76 @@ void FirstPersonMode::tickPendingResume( SceneInterior *pScene,
     }
 }
 
+void FirstPersonMode::tickAutoEnterHiding() {
+    if ( pendingResume.pPlayer != nullptr ) {
+        return;
+    }
+
+    const bool bExitRequested =
+        gpActiveGameMode != nullptr && gpActiveGameMode->hasRequestedExit();
+    const bool bWaiting = bAlwaysWalk && !bExitRequested && autoEnterPlayer &&
+                          ( bActive ? bMenuSettling : bAutoEnterArmed );
+    FlashPlayer *pPlayer = bWaiting ? autoEnterPlayer() : nullptr;
+    const bool bPlayerReady =
+        pPlayer != nullptr && pPlayer->getBoundFlashResource() != nullptr &&
+        pPlayer->getBoundFlashResource()->getRoot() != nullptr;
+
+    if ( bMenuSettling ) {
+        menuSettlingTime += gpTimer->SystemDeltaTime;
+        if ( !bPlayerReady || autoEnterCondition() ||
+             menuSettlingTime >= kMenuSettlingTimeout ) {
+            endMenuSettling();
+            return;
+        }
+
+        MoviePlayer *pMovie = FindHUDMoviePlayer( pPlayer );
+        if ( pMovie != nullptr ) {
+            pMovie->IsMoviePaused &= ~2;
+        }
+    }
+
+    if ( !bWaiting ) {
+        restoreReturnClips();
+        return;
+    }
+
+    if ( bPlayerReady ) {
+        hideReturnClips( pPlayer );
+    }
+}
+
+void FirstPersonMode::guardAutoEnterCamera() {
+    if ( !bActive || autoEnteredTime >= kAutoEnterCameraGuardTime ) {
+        return;
+    }
+    autoEnteredTime += gpTimer->SystemDeltaTime;
+
+    CameraGame *pBoundCamera = gpCamera->getActiveCamera();
+    if ( pActiveScene == nullptr || gpCamera->hasPendingCameraChange() ||
+         pBoundCamera == pCamera ||
+         pBoundCamera != pActiveScene->getInteriorCamera() ) {
+        return;
+    }
+
+    OTDU_LOG_INFO( "First person: interior camera rebound after auto enter, "
+                   "binding first person again\n" );
+    pPreviousCamera = pBoundCamera;
+    gpCamera->bindCamera( pCamera, 0, 0.0f );
+}
+
+void FirstPersonMode::endMenuSettling() {
+    bMenuSettling = false;
+    restoreReturnClips();
+    if ( !bActive ) {
+        return;
+    }
+
+    SetHUDMoviesPaused( true );
+    if ( pDeferredPanelMovie != nullptr ) {
+        showMoviePanel( pDeferredPanelMovie, pDeferredPanelClip );
+    }
+}
+
 void FirstPersonMode::tick( SceneInterior *pScene,
                             EntityCinematic *pLoopCine ) {
     tickPendingResume( pScene, pLoopCine );
@@ -961,19 +1066,39 @@ void FirstPersonMode::tick( SceneInterior *pScene,
     const bool bSceneLive =
         pScene != nullptr && pScene->getState() == SceneInterior::SIS_Live;
     if ( !bSceneLive ) {
-        bAutoEnterArmed = true;
+        rearmAutoEnter();
     }
 
-    // The scene is live during the intro (camera path, cinematic)
-    if ( !bSceneLive || !autoEnterCondition || !autoEnterCondition() ||
-         ( pScene->getInteriorCamera() != nullptr &&
-           pScene->getInteriorCamera()->isPathPlaying() ) ||
-         ( gpMngCinematics != nullptr &&
-           gpMngCinematics->isOtherForegroundCinematicActive( pLoopCine ) ) ) {
+    // The scene is live during the intro cinematic
+    const bool bCinematicPlaying =
+        bSceneLive && gpMngCinematics != nullptr &&
+        gpMngCinematics->isOtherForegroundCinematicActive( pLoopCine );
+    // The intro cinematic camera can be bound before the cinematic plays
+    if ( !bSceneLive || bCinematicPlaying || !autoEnterCondition ||
+         !autoEnterCondition() ) {
         autoEnterIdleTime = 0.0f;
     } else {
         autoEnterIdleTime += gpTimer->SystemDeltaTime;
     }
+
+    // Camera changes are deferred to the camera tick: entering before the game
+    // mode request is applied would get the first person camera overridden
+    const CameraPath *pInteriorCamera =
+        bSceneLive ? pScene->getInteriorCamera() : nullptr;
+    const bool bInteriorCameraBound =
+        pInteriorCamera != nullptr && gpCamera != nullptr &&
+        gpCamera->getActiveCamera() == pInteriorCamera;
+    // Interiors without a camera path (player house) start their loop
+    // cinematic once the transition is over
+    const bool bLoopCinematicPlaying =
+        pLoopCine != nullptr && pLoopCine->isPlaying();
+    const bool bIntroDone = bSceneLive && !bCinematicPlaying &&
+                            gpCamera != nullptr &&
+                            !gpCamera->hasPendingCameraChange() &&
+                            ( bInteriorCameraBound || bLoopCinematicPlaying ||
+                              autoEnterIdleTime >= kAutoEnterSettleTime );
+    tickAutoEnterHiding();
+    guardAutoEnterCamera();
 
     Device *pKeyboard = gEdDev.getDevice( eDeviceType::DT_Keyboard, 0 );
     const bool bTogglePressed =
@@ -1009,7 +1134,7 @@ void FirstPersonMode::tick( SceneInterior *pScene,
         ( pSelect != nullptr &&
           ( static_cast<uint8_t>( pSelect->Flags ) & 0x10u ) != 0u ) ||
         IsActionDown( pInteract );
-    if ( !bActive || bInputCaptured ) {
+    if ( !bActive || bInputCaptured || bMenuSettling ) {
         pressedCar = -1;
         pressedInteractor = -1;
     } else if ( bSelectPressed ) {
@@ -1043,8 +1168,8 @@ void FirstPersonMode::tick( SceneInterior *pScene,
 
     // Menus opened from an interactor resume walk mode on their own
     const bool bAutoEnter = bAlwaysWalk && bAutoEnterArmed && !bActive &&
-                            pendingResume.pPlayer == nullptr &&
-                            autoEnterIdleTime >= kAutoEnterSettleTime;
+                            pendingResume.pPlayer == nullptr && bIntroDone &&
+                            autoEnterCondition;
     if ( !bTogglePressed && !bAutoEnter ) {
         return;
     }
@@ -1060,6 +1185,14 @@ void FirstPersonMode::tick( SceneInterior *pScene,
 
     bAutoEnterArmed = false;
     enter( pScene, pLoopCine );
+    autoEnteredTime = bAutoEnter ? 0.0f : kAutoEnterCameraGuardTime;
+
+    if ( bAutoEnter && bActive && !autoEnterCondition() ) {
+        OTDU_LOG_INFO( "First person: auto entered, menu settling\n" );
+        bMenuSettling = true;
+        menuSettlingTime = 0.0f;
+        tickAutoEnterHiding();
+    }
 }
 
 void FirstPersonMode::dispatchTriggeredMessage( MngFlash &mngFlash,

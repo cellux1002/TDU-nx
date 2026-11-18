@@ -63,6 +63,10 @@ public:
     inline void setBoundCarState( CarState *pCarState ) { pTarget = pCarState; }
 
     inline CameraGame *getActiveCamera() { return pActiveVehicleCamera; }
+    // OTDU_ADDITION
+    inline bool hasPendingCameraChange() const {
+        return nextCameraMode >= 0 || pNextCamera != nullptr;
+    }
     inline CameraGame *getPreviousCamera() { return pPrevCamera; }
     inline CameraVehicle *getActiveVehicleCamera() {
         return pActiveVehicleCamera;

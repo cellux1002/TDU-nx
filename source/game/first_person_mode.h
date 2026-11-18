@@ -42,9 +42,12 @@ public:
     inline void setMessageHandler( MessageHandler handler ) {
         messageHandler = std::move( handler );
     }
-    // bAlwaysWalk: walk mode is only entered once the game mode is idle (its
-    // intro and menus are done)
-    inline void setAutoEnterCondition( std::function<bool()> condition ) {
+    // bAlwaysWalk: walk mode is entered once the intro cinematic is done. The
+    // movie returned by getPlayer is hidden until condition reports its menu
+    // idle.
+    inline void setAutoEnterCondition( std::function<FlashPlayer *()> getPlayer,
+                                       std::function<bool()> condition ) {
+        autoEnterPlayer = std::move( getPlayer );
         autoEnterCondition = std::move( condition );
     }
     inline bool isActive() const { return bActive; }
@@ -118,11 +121,14 @@ private:
     void removeCollision();
     bool isResumeClipAtLabel() const;
     bool isResumeClipReturning() const;
-    void hideReturnClips();
+    void hideReturnClips( FlashPlayer *pPlayer );
     void restoreReturnClips();
     void clearPendingResume();
     void tickPendingResume( SceneInterior *pScene,
                             EntityCinematic *pLoopCinematic );
+    void tickAutoEnterHiding();
+    void endMenuSettling();
+    void guardAutoEnterCamera();
 
 private:
     CameraFirstPerson *pCamera;
@@ -146,6 +152,7 @@ private:
     FlashMessage triggeredMessage;
     MessageHandler messageHandler;
     std::function<bool()> autoEnterCondition;
+    std::function<FlashPlayer *()> autoEnterPlayer;
 
     MoviePlayer *pPanelMovie;
     std::vector<std::pair<FlashSprite *, bool>> panelClipsVisibility;
@@ -174,6 +181,14 @@ private:
     bool bActive;
     bool bSavedFlashCursorVisible;
     bool bAutoEnterArmed;
+    // Walk mode was entered before the menu got idle: the menu keeps playing
+    // hidden until then
+    bool bMenuSettling;
+    const char *pDeferredPanelMovie;
+    const char *pDeferredPanelClip;
     // Time without a foreground cinematic (bAlwaysWalk)
     float autoEnterIdleTime;
+    float menuSettlingTime;
+    // Time since walk mode was auto entered (bAlwaysWalk)
+    float autoEnteredTime;
 };
