@@ -44,6 +44,7 @@ set( OTDU_USE_IMGUI ON CACHE BOOL "Use imgui for debug gui" )
 set( OTDU_USE_JOLT ON CACHE BOOL "Use Jolt for physics" )
 set( OTDU_TARGET_WIN7 OFF CACHE BOOL "Target legacy Windows 7 (Win32/x64) API level" )
 set( OTDU_BUILD_DATA ON CACHE BOOL "Compile the shader cache and pack the built-in mods (platform agnostic)" )
+set( OTDU_SERVER_ONLY OFF CACHE BOOL "Only build the online server" )
 if ( APPLE )
     set( OTDU_APPLE_BUNDLE ON CACHE BOOL "Build OpenTDU as an application bundle (OpenTDU.app)" )
     if ( OTDU_IOS AND NOT OTDU_APPLE_BUNDLE )
@@ -92,7 +93,9 @@ if ( ${OTDU_USE_SDL} )
     set(SDL_SHARED OFF)
     set(SDL_STATIC ON)
 
-    add_subdirectory( "${OTDU_THIRDPARTY_FOLDER}/SDL" EXCLUDE_FROM_ALL)
+    if ( NOT OTDU_SERVER_ONLY )
+        add_subdirectory( "${OTDU_THIRDPARTY_FOLDER}/SDL" EXCLUDE_FROM_ALL )
+    endif()
 endif()
 
 if ( ${OTDU_USE_IMGUI} )
@@ -109,7 +112,9 @@ if ( ${OTDU_USE_JOLT} )
     set(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF)
     set(FLOATING_POINT_EXCEPTIONS_ENABLED OFF)
 
-    add_subdirectory( "${OTDU_THIRDPARTY_FOLDER}/JoltPhysics/Build" EXCLUDE_FROM_ALL)
+    if ( NOT OTDU_SERVER_ONLY )
+        add_subdirectory( "${OTDU_THIRDPARTY_FOLDER}/JoltPhysics/Build" EXCLUDE_FROM_ALL )
+    endif()
 endif()
 
 set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} ${OTDU_BASE_FOLDER}/cmake_modules)
@@ -129,6 +134,45 @@ endif()
 include( ${OTDU_BASE_FOLDER}/cmake_modules/ide_filters.cmake )
 if ( APPLE )
     include( ${OTDU_BASE_FOLDER}/cmake_modules/apple_bundle.cmake )
+endif()
+
+if ( WIN32 )
+    add_definitions( -DOTDU_WIN32 )
+elseif ( OTDU_IOS )
+    add_definitions( -DOTDU_UNIX -DOTDU_MACOS -DOTDU_IOS )
+elseif ( APPLE )
+    add_definitions( -DOTDU_UNIX -DOTDU_MACOS )
+else()
+    add_definitions( -DOTDU_UNIX )
+endif()
+
+if( MSVC )
+    add_definitions( -DOTDU_MSVC -D_CRT_SECURE_NO_WARNINGS -D_SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING )
+elseif( ${CMAKE_CXX_COMPILER_ID} STREQUAL "Clang" OR ${CMAKE_CXX_COMPILER_ID} STREQUAL "AppleClang" )
+    add_definitions( -DOTDU_CLANG )
+elseif( ${CMAKE_CXX_COMPILER_ID} STREQUAL "GNU" )
+    add_definitions( -DOTDU_GCC )
+else()
+    message("WARNING: Unknown compiler; project might fail to compile!")
+endif()
+
+include_directories( "${OTDU_SRC_FOLDER}" )
+include_directories( "${OTDU_THIRDPARTY_FOLDER}" )
+
+include_directories( "${OTDU_THIRDPARTY_FOLDER}/cityhash/" )
+include_directories( "${OTDU_THIRDPARTY_FOLDER}/cityhash/src/" )
+
+include_directories( "${OTDU_THIRDPARTY_FOLDER}/eigen" )
+include_directories( "${OTDU_THIRDPARTY_FOLDER}/eigen/unsupported" ) # Required for EulerAngles calc
+add_definitions( -DEIGEN_MAX_ALIGN_BYTES=16 )
+
+include_directories( SYSTEM "${OTDU_THIRDPARTY_FOLDER}/asio/asio/include" )
+add_definitions( -DASIO_STANDALONE -DASIO_NO_DEPRECATED )
+
+if ( OTDU_SERVER_ONLY )
+    include_directories( "${OTDU_THIRDPARTY_FOLDER}/SDL/include" ) # pch.h includes SDL3/SDL.h unconditionally
+    add_subdirectory( server )
+    return()
 endif()
 
 file( GLOB OTDU_SRC "${OTDU_SRC_FOLDER}/tdu_instance.cpp"
@@ -1438,17 +1482,6 @@ add_custom_command(
 )
 
 # Third-Party includes
-include_directories( "${OTDU_SRC_FOLDER}" )
-include_directories( "${OTDU_THIRDPARTY_FOLDER}" )
-
-include_directories( "${OTDU_THIRDPARTY_FOLDER}/cityhash/" )
-include_directories( "${OTDU_THIRDPARTY_FOLDER}/cityhash/src/" )
-
-include_directories( "${OTDU_THIRDPARTY_FOLDER}/eigen" )
-include_directories( "${OTDU_THIRDPARTY_FOLDER}/eigen/unsupported" ) # Required for EulerAngles calc
-
-add_definitions( -DEIGEN_MAX_ALIGN_BYTES=16 )
-
 if ( ${OTDU_USE_IMGUI} )
 include_directories( "${OTDU_THIRDPARTY_FOLDER}/imgui" )
 endif()
@@ -1456,8 +1489,6 @@ endif()
 # zlib
 include_directories( "${OTDU_THIRDPARTY_FOLDER}/zlib/" )
 include_directories( "${OTDU_THIRDPARTY_FOLDER}/minimp3/" )
-include_directories( SYSTEM "${OTDU_THIRDPARTY_FOLDER}/asio/asio/include" )
-add_definitions( -DASIO_STANDALONE -DASIO_NO_DEPRECATED )
 if ( WIN32 )
     target_link_libraries(opentdu debug "${OTDU_THIRDPARTY_FOLDER}/zlib/lib/Debug/zsd.lib"
                                   optimized "${OTDU_THIRDPARTY_FOLDER}/zlib/lib/Release/zs.lib" )
@@ -1705,22 +1736,16 @@ if ( WIN32 )
     else()
         set_target_properties( opentdu PROPERTIES LINK_FLAGS "/SUBSYSTEM:WINDOWS" )
     endif()
-    add_definitions( -DOTDU_WIN32 )
 elseif ( OTDU_IOS )
     target_link_libraries( opentdu "-framework QuartzCore -framework Metal -framework UIKit -framework Foundation -framework IOSurface -framework CoreVideo" )
-    add_definitions( -DOTDU_UNIX -DOTDU_MACOS -DOTDU_IOS )
 elseif ( APPLE )
     target_link_libraries( opentdu "-framework QuartzCore -framework Metal -framework Cocoa -framework IOKit -framework IOSurface -framework CoreVideo" )
-    add_definitions( -DOTDU_UNIX -DOTDU_MACOS )
-else()
-    add_definitions( -DOTDU_UNIX )
 endif ( WIN32 )
 
 # Compiler Options
 if( MSVC )
     set_property( TARGET opentdu PROPERTY VS_DEBUGGER_WORKING_DIRECTORY ${OTDU_BIN_FOLDER} )
     target_compile_options( opentdu PRIVATE /W3 /WX /MP )
-    add_definitions( -DOTDU_MSVC -D_CRT_SECURE_NO_WARNINGS -D_SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING )
 
     if( OTDU_TARGET_WIN7 )
         target_compile_definitions( opentdu PRIVATE _WIN32_WINNT=0x0601 WINVER=0x0601 NTDDI_VERSION=0x06010000 )
@@ -1728,11 +1753,6 @@ if( MSVC )
 elseif( ${CMAKE_CXX_COMPILER_ID} STREQUAL "Clang" OR ${CMAKE_CXX_COMPILER_ID} STREQUAL "AppleClang" )
     target_compile_options( opentdu PRIVATE -Wall -Wextra -Werror )
     target_compile_options( opentdu PUBLIC -Wno-unused-but-set-variable -Wno-unused-variable -Wno-unused-private-field -Wno-unused-function -Wno-unused-parameter -Wno-deprecated-declarations )
-    add_definitions( -DOTDU_CLANG )
-elseif( ${CMAKE_CXX_COMPILER_ID} STREQUAL "GNU" )
-    add_definitions( -DOTDU_GCC )
-else()
-    message("WARNING: Unknown compiler; project might fail to compile!")
 endif()
 
 if ( ${OTDU_CRASH_REPORTER} )

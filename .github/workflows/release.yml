@@ -166,8 +166,40 @@ jobs:
         name: ${{ env.PACKAGE_NAME }}
         path: ${{ github.workspace }}/dist/*.zip
 
+  server:
+    runs-on: ubuntu-24.04
+    container: debian:bookworm
+
+    steps:
+    - name: Install build tools
+      run: |
+        apt-get update
+        apt-get install -y --no-install-recommends git ca-certificates build-essential clang cmake zip
+
+    - uses: actions/checkout@v4
+      with:
+        submodules: recursive
+
+    - name: Build
+      run: |
+        git config --global --add safe.directory "$GITHUB_WORKSPACE"
+        cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOTDU_SERVER_ONLY=ON -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+        cmake --build build --parallel 4 --config Release
+
+    - name: Package
+      working-directory: build/bin
+      run: |
+        objdump -T opentdu_server_unix | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
+        zip -r "$GITHUB_WORKSPACE/build/opentdu_${{ inputs.version }}_linux_server.zip" opentdu_server_unix opentdu_netprobe
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: opentdu_${{ inputs.version }}_linux_server
+        path: build/opentdu_${{ inputs.version }}_linux_server.zip
+        if-no-files-found: error
+
   publish:
-    needs: [data, windows, unix]
+    needs: [data, windows, unix, server]
     runs-on: ubuntu-latest
     steps:
     - uses: actions/download-artifact@v4
@@ -186,7 +218,7 @@ jobs:
       run: |
         test -f shared/opentdu_data/shader_cache.bin
         for archive in dist/*.zip; do
-          case "$archive" in *_symbols.zip) continue ;; esac
+          case "$archive" in *_symbols.zip|*_server.zip) continue ;; esac
           echo "Appending shared data to $archive"
           (cd shared && zip -qr "../$archive" opentdu_data)
         done

@@ -98,7 +98,7 @@ jobs:
       run: |
         test -f shared/opentdu_data/shader_cache.bin
         for archive in dist/*.zip; do
-          case "$archive" in *_symbols.zip) continue ;; esac
+          case "$archive" in *_symbols.zip|*_server.zip) continue ;; esac
           echo "Appending shared data to $archive"
           (cd shared && zip -qr "../$archive" opentdu_data)
         done

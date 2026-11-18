@@ -70,6 +70,7 @@ elseif ( APPLE )
 else()
     find_package( Threads REQUIRED )
     target_link_libraries( opentdu_server Threads::Threads )
+    target_link_options( opentdu_server PRIVATE -static-libstdc++ -static-libgcc )
     set_target_properties( opentdu_server PROPERTIES OUTPUT_NAME "opentdu_server_unix" )
 endif()
 
