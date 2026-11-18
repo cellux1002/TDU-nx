@@ -202,6 +202,12 @@ GMShop::GMShop()
     registerManager( &mngReflection );
     registerManager( &mngLogoDisplay );
     registerManager( &mngColorPalette );
+
+    firstPerson.setAutoEnterCondition( []() {
+        FlashPlayer *pPlayer = gpFlash->getFlashPlayer( "SHOPS" );
+        return pPlayer != nullptr &&
+               pPlayer->isClipAtLabel( kMenuClip, kMenuIdleLabel );
+    } );
 }
 
 GMShop::~GMShop() {
@@ -547,6 +553,7 @@ void GMShop::draw( float deltaTime, float totalTime ) {
 void GMShop::pause() {
     // FUN_00724e40
     firstPerson.leave();
+    firstPerson.rearmAutoEnter();
 
     GameModeScene::pause();
 

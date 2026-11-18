@@ -77,6 +77,15 @@ GMLiving::GMLiving()
     firstPerson.setMessageHandler( [this]( const FlashMessage message ) {
         return onFirstPersonMessage( message );
     } );
+    firstPerson.setAutoEnterCondition( [this]() {
+        return pFlashPlayer != nullptr && !tradingMenu.isOpen() &&
+               bSceneResumeAllowed &&
+               std::any_of(
+                   std::begin( kLivingIdleLabels ),
+                   std::end( kLivingIdleLabels ), [this]( const char *pLabel ) {
+                       return pFlashPlayer->isClipAtLabel( "/", pLabel );
+                   } );
+    } );
 
     setTransitionFlags( 0x27 );
 
@@ -538,6 +547,7 @@ bool GMLiving::selectLivingMenu( const int32_t menuIndex,
 void GMLiving::pause() {
     // FUN_007698b0
     firstPerson.leave();
+    firstPerson.rearmAutoEnter();
 
     sceneLiving.suspend();
 

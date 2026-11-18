@@ -174,6 +174,20 @@ EntityCinematic *MngCinematics::findFocusedPlayingCinematic() const {
     return nullptr;
 }
 
+bool MngCinematics::isOtherForegroundCinematicActive(
+    const EntityCinematic *pIgnored ) const {
+    for ( const EntityCinematic *pCinematic : pCinematics ) {
+        if ( pCinematic == nullptr || pCinematic == pIgnored ||
+             !pCinematic->hasFocus() ) {
+            continue;
+        }
+        if ( ( pCinematic->getFlags() & ( 4u | 1u ) ) != 0 ) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void StopActiveForegroundCinematic() {
     // FUN_007698f0 / FUN_007676e0 (inlined)
     if ( gpMngCinematics == nullptr ||

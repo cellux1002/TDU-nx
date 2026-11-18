@@ -2,6 +2,7 @@
 #include "opentdu_settings.h"
 
 #include "filesystem/gs_file.h"
+#include "game/first_person_mode.h"
 #include "game/vehicle/vehicle_base.h"
 #include "input/input_templates.h"
 #include "gs_timer.h"
@@ -85,6 +86,8 @@ static void ApplySetting( const std::string &key, const std::string &value ) {
                        value.c_str() );
     } else if ( StringCmpI( key.c_str(), "CalibratedCustomPaint" ) == 0 ) {
         VehicleBase::bCalibratedDeluxePaint = atoi( value.c_str() ) != 0;
+    } else if ( StringCmpI( key.c_str(), "AlwaysWalkInInteriors" ) == 0 ) {
+        FirstPersonMode::bAlwaysWalk = atoi( value.c_str() ) != 0;
     } else if ( StringCmpI( key.c_str(), "SoftHighlights" ) == 0 ) {
         gbSoftHighlights = atoi( value.c_str() ) != 0;
     } else if ( StringCmpI( key.c_str(), "HDRHighlights" ) == 0 ) {
@@ -119,6 +122,7 @@ namespace OpenTDUSettings {
         gProfileMaxFrameRate = IsMaxFrameRateForced() ? 0 : GetMaxFrameRate();
         SetDrawDistance( DD_Default );
         VehicleBase::bCalibratedDeluxePaint = false;
+        FirstPersonMode::bAlwaysWalk = false;
         InputTemplates::ResetSettings();
         gbHDROutput = false;
         gHDRPaperWhiteNits = kDefaultHDRPaperWhiteNits;
@@ -227,6 +231,10 @@ namespace OpenTDUSettings {
         stream << "HDRHighlights = "
                << gEdRender.pRenderDevice->getHDRHighlightStrength() << "\n";
         stream << "SoftHighlights = " << ( gbSoftHighlights ? 1 : 0 ) << "\n";
+
+        stream << "[Gameplay]\n";
+        stream << "AlwaysWalkInInteriors = "
+               << ( FirstPersonMode::bAlwaysWalk ? 1 : 0 ) << "\n";
 
         InputTemplates::WriteSettings( stream );
     }

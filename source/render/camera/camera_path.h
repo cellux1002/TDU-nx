@@ -28,6 +28,10 @@ public:
                   const Matrix4x4f_t *pOffsetMatrix );
 
     inline void setTime( const float value ) { time = value; }
+    // OTDU_ADDITION
+    inline bool isPathPlaying() const {
+        return bHasPath && !bPaused && time < 1.0f;
+    }
 
 private:
     static constexpr float kDefaultReferenceAspect = 1.7777778f;

@@ -92,6 +92,7 @@ static constexpr OpenTDUCategoryDesc kCategories[] = {
 // Their list entries open the controls page
 // (AssetExtractor::BuildGeneratedMovies)
 static constexpr int32_t kControlsCategory = 0;
+static constexpr int32_t kGameSettingsCategory = 1;
 static constexpr int32_t kVideoCategory = 2;
 static constexpr int32_t kModsCategory = 3;
 static constexpr int32_t kNumCategories = int32_t( std::size( kCategories ) );
@@ -446,6 +447,8 @@ void MngOpenTDUOptions::onCategorySelected( const int32_t category ) {
     // controls page label)
     if ( category == kControlsCategory ) {
         bControlsPage = true;
+    } else if ( category == kGameSettingsCategory ) {
+        gameplaySettings.open( settingsPage, pMovie );
     } else if ( category == kVideoCategory ) {
         videoSettings.open( settingsPage, pMovie );
     } else if ( category == kModsCategory ) {

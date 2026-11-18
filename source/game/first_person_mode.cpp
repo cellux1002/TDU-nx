@@ -9,6 +9,7 @@
 #include "flash/movie_player.h"
 #include "gs_timer.h"
 #include "game/cinematic/cin_res_collection.h"
+#include "game/cinematic/mng_cinematics.h"
 #include "game/gm_scene.h"
 #include "game/scene_car_park.h"
 #include "game/scene_interior.h"
@@ -22,18 +23,20 @@
 #include "physics/gs_physics.h"
 #include "physics/vehicle/physics_vehicle.h"
 #include "render/camera/camera_first_person.h"
+#include "render/camera/camera_path.h"
 #include "render/camera/gs_camera.h"
 #include "render/hierarchy_geometry.h"
 #include "system/ed_sys.h"
 #include "tdu_instance.h"
 
-// TODO: Should be an option in a new panel
-// (e.g. Interior Navigation: [] TDU1 [x] TDU2)
 static constexpr const char *kToggleChannel = "TAB";
 static constexpr const char *kSelectChannel = "BUTTON_0";
 
 // TODO: PLACEHOLDER
 static constexpr float kHoverMaxDistance = 5.0f;
+
+// Lets the game mode restore its camera once an intro cinematic ended
+static constexpr float kAutoEnterSettleTime = 0.5f;
 
 static constexpr float kCapsuleRadius = 0.4f;
 static constexpr float kCapsuleCylinderHeight = 1.0f;
@@ -54,6 +57,8 @@ static constexpr int32_t kMobilitySteps = 10;
 static constexpr float kMobilityTestSpeed = 2.4f;
 static constexpr float kOpenSpaceGoodEnough = 1.2f;
 static constexpr float kArrivalDistances[] = { 1.0f, 1.5f, 0.6f, 2.2f };
+
+bool FirstPersonMode::bAlwaysWalk = false;
 
 static bool IsAvatarEntity( const Entity *pEntity ) {
     switch ( pEntity->getType() ) {
@@ -101,7 +106,9 @@ FirstPersonMode::FirstPersonMode()
       hullNumTriangles( 0 ),
       pSpawnSource( "<none>" ),
       bActive( false ),
-      bSavedFlashCursorVisible( false ) {}
+      bSavedFlashCursorVisible( false ),
+      bAutoEnterArmed( true ),
+      autoEnterIdleTime( 0.0f ) {}
 
 FirstPersonMode::~FirstPersonMode() {
     leave();
@@ -951,6 +958,23 @@ void FirstPersonMode::tick( SceneInterior *pScene,
                             EntityCinematic *pLoopCine ) {
     tickPendingResume( pScene, pLoopCine );
 
+    const bool bSceneLive =
+        pScene != nullptr && pScene->getState() == SceneInterior::SIS_Live;
+    if ( !bSceneLive ) {
+        bAutoEnterArmed = true;
+    }
+
+    // The scene is live during the intro (camera path, cinematic)
+    if ( !bSceneLive || !autoEnterCondition || !autoEnterCondition() ||
+         ( pScene->getInteriorCamera() != nullptr &&
+           pScene->getInteriorCamera()->isPathPlaying() ) ||
+         ( gpMngCinematics != nullptr &&
+           gpMngCinematics->isOtherForegroundCinematicActive( pLoopCine ) ) ) {
+        autoEnterIdleTime = 0.0f;
+    } else {
+        autoEnterIdleTime += gpTimer->SystemDeltaTime;
+    }
+
     Device *pKeyboard = gEdDev.getDevice( eDeviceType::DT_Keyboard, 0 );
     const bool bTogglePressed =
         pKeyboard != nullptr &&
@@ -1017,7 +1041,11 @@ void FirstPersonMode::tick( SceneInterior *pScene,
         return;
     }
 
-    if ( !bTogglePressed ) {
+    // Menus opened from an interactor resume walk mode on their own
+    const bool bAutoEnter = bAlwaysWalk && bAutoEnterArmed && !bActive &&
+                            pendingResume.pPlayer == nullptr &&
+                            autoEnterIdleTime >= kAutoEnterSettleTime;
+    if ( !bTogglePressed && !bAutoEnter ) {
         return;
     }
 
@@ -1026,10 +1054,11 @@ void FirstPersonMode::tick( SceneInterior *pScene,
         return;
     }
 
-    if ( pScene == nullptr || pScene->getState() != SceneInterior::SIS_Live ) {
+    if ( !bSceneLive ) {
         return;
     }
 
+    bAutoEnterArmed = false;
     enter( pScene, pLoopCine );
 }
 

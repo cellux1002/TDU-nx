@@ -2,6 +2,7 @@
 
 #include "flash/entities/flash_entity.h"
 #include "flash_list_keymap.h"
+#include "opentdu_gameplay_settings.h"
 #include "opentdu_mods_settings.h"
 #include "opentdu_video_settings.h"
 #include "options_widget_page.h"
@@ -53,6 +54,7 @@ private:
     OptionsWidgetPage settingsPage;
     // The CONTROLS page: the retail key mapping list (a copy in this movie)
     FlashListKeymap controlsList;
+    OpenTDUGameplaySettings gameplaySettings;
     OpenTDUVideoSettings videoSettings;
     OpenTDUModsSettings modsSettings;
     int32_t optionsCursor;

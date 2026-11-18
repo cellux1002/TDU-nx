@@ -434,16 +434,14 @@ namespace {
     // The OpenTDU list owner gets labels that leave the list in place and
     // show a generic help line (select + back); they sit one frame before
     // 'options_stop', where the list rests: a goto to the current frame would
-    // play on into the next page. Entries 1, 3 and 4 (CONTROLS, VIDEO, MODS)
-    // open the controls page, which holds the settings page. 'BindKey' is the
-    // key capture popup of the CONTROLS page.
+    // play on into the next page. Entries 1 to 4 (CONTROLS, GAME SETTINGS,
+    // VIDEO, MODS) open the controls page, which holds the settings page.
+    // 'BindKey' is the key capture popup of the CONTROLS page.
     const GeneratedMovie kGeneratedMovies[] = {
         { "ConfigPC.bnk",
          "OPENTDU.bnk", { "fond", "menus", "help", "keymap", "BindKey", "mouse" },
          { 1 },
-         { { "menus/ss_menus", "options_3", 0, "opentdu_", 1, 1 },
-            { "menus/ss_menus", "options_stop", -1, "opentdu_", 2, 2 },
-            { "menus/ss_menus", "options_3", 0, "opentdu_", 3, 4 },
+         { { "menus/ss_menus", "options_3", 0, "opentdu_", 1, 4 },
             { "menus/ss_menus", "options_stop", -1, "opentdu_", 5, 12 },
             { "help", "options_2", 0, "opentdu_", 1, 12 } },
          BuildOpenTDUSettingsPage },
@@ -1250,7 +1248,7 @@ namespace AssetExtractor {
 
     // Bump when kGeneratedMovies or a builder changes: movies stamped with
     // another version are generated again
-    constexpr uint32_t kGeneratedMoviesVersion = 3;
+    constexpr uint32_t kGeneratedMoviesVersion = 4;
     constexpr const char *kGeneratedMoviesStamp =
         "opentdu_data/flash/generated_version.txt";
 

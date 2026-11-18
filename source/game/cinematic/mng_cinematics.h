@@ -37,6 +37,10 @@ public:
                              bool bRequireAudio,
                              bool bIncludeRequested ) const;
     void removeCinematic( EntityCinematic *pCinematic );
+    // OTDU_ADDITION: a focused cinematic other than 'pIgnored' is playing or
+    // requested
+    bool
+    isOtherForegroundCinematicActive( const EntityCinematic *pIgnored ) const;
 
     bool onWorldStreamed( Eigen::Vector4f *param_1,
                           Eigen::Vector4f *param_2,

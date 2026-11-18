@@ -78,6 +78,10 @@ enum ePortString : uint32_t {
     PS_ControlsVehicle,
     PS_ControlsWalkMode,
 
+    // OpenTDU game settings
+    PS_AlwaysWalkInInteriors,
+    PS_CalibratedCustomPaint,
+
     PS_Count
 };
 

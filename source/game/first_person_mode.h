@@ -29,6 +29,11 @@ void ApplyCarSpecsGauges( FlashPlayer *pPlayer, const char *pPanelPath );
 // First Person Mode for interior game modes (GMLiving/GMGarage/GMGoodies/etc.).
 class FirstPersonMode {
 public:
+    // Gameplay option: enters walk mode once the interior is live (TAB still
+    // leaves it)
+    static bool bAlwaysWalk;
+
+public:
     // Returns true if the game mode handled the interactor message (the
     // message is then not sent to the movie)
     using MessageHandler = std::function<bool( const FlashMessage message )>;
@@ -37,7 +42,14 @@ public:
     inline void setMessageHandler( MessageHandler handler ) {
         messageHandler = std::move( handler );
     }
+    // bAlwaysWalk: walk mode is only entered once the game mode is idle (its
+    // intro and menus are done)
+    inline void setAutoEnterCondition( std::function<bool()> condition ) {
+        autoEnterCondition = std::move( condition );
+    }
     inline bool isActive() const { return bActive; }
+    // Walk mode is entered again on the next tick (bAlwaysWalk)
+    inline void rearmAutoEnter() { bAutoEnterArmed = true; }
     inline const Eigen::Vector4f &getHullMin() const { return hullMin; }
     inline const Eigen::Vector4f &getHullMax() const { return hullMax; }
     inline uint32_t getHullNumTriangles() const { return hullNumTriangles; }
@@ -133,6 +145,7 @@ private:
     InteriorInteractors interactors;
     FlashMessage triggeredMessage;
     MessageHandler messageHandler;
+    std::function<bool()> autoEnterCondition;
 
     MoviePlayer *pPanelMovie;
     std::vector<std::pair<FlashSprite *, bool>> panelClipsVisibility;
@@ -160,4 +173,7 @@ private:
 
     bool bActive;
     bool bSavedFlashCursorVisible;
+    bool bAutoEnterArmed;
+    // Time without a foreground cinematic (bAlwaysWalk)
+    float autoEnterIdleTime;
 };

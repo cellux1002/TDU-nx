@@ -737,4 +737,28 @@
         <ru>ПЕШКОМ</ru>
         <po>TRYB PIESZY</po>
     </ACTION>
+    <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000601">
+        <us>WALK IN INTERIORS</us>
+        <fr>MARCHE EN INTÉRIEUR</fr>
+        <it>A PIEDI NEGLI INTERNI</it>
+        <ge>ZU FUSS IN RÄUMEN</ge>
+        <sp>A PIE EN INTERIORES</sp>
+        <ja>室内を徒歩で移動</ja>
+        <ko>실내 도보 이동</ko>
+        <ch>室內步行</ch>
+        <ru>ПЕШКОМ В ДОМАХ</ru>
+        <po>PIESZO WEWNĄTRZ</po>
+    </ACTION>
+    <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000602">
+        <us>CALIBRATED CUSTOM PAINT</us>
+        <fr>PEINTURE PERSO CALIBRÉE</fr>
+        <it>VERNICE PERSON. CALIBRATA</it>
+        <ge>KALIBRIERTE LACKIERUNG</ge>
+        <sp>PINTURA PERSON. CALIBRADA</sp>
+        <ja>カスタム塗装の補正</ja>
+        <ko>커스텀 도장 보정</ko>
+        <ch>校準自訂塗裝</ch>
+        <ru>КАЛИБР. ОКРАСКА</ru>
+        <po>KALIBROWANY LAKIER</po>
+    </ACTION>
 </CONTENTDESC>

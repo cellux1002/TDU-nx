@@ -82,6 +82,8 @@ static constexpr PortStringDesc kPortStrings[PS_Count] = {
     {2026000515ull, "LOOK DOWN"                                             },
     {2026000516ull, "VEHICLE"                                               },
     {2026000517ull, "WALK MODE"                                             },
+    {2026000601ull, "WALK IN INTERIORS"                                     },
+    {2026000602ull, "CALIBRATED CUSTOM PAINT"                               },
 };
 
 const char *GetPortString( const ePortString id ) {

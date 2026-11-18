@@ -101,6 +101,10 @@ GMGarage::GMGarage()
     firstPerson.setMessageHandler( [this]( const FlashMessage message ) {
         return onFirstPersonMessage( message );
     } );
+    firstPerson.setAutoEnterCondition( [this]() {
+        return pFlashPlayer != nullptr &&
+               pFlashPlayer->isClipAtLabel( kMenuClip, kMenuIdleLabel );
+    } );
 }
 
 GMGarage::~GMGarage() {
