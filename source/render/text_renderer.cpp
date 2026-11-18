@@ -419,10 +419,18 @@ uint32_t TextRenderer::submitDrawCommand( float originX,
     float cursorX = initialCursorX;
     uint32_t primitiveCount = 0;
 
-    auto *pBase = static_cast<GlyphVertex *>(
-        gEdRender.pRenderDevice->lockBuffer( pGlyphVertexBuffer, 0, 0, true ) );
-    OTDU_ASSERT( pBase );
-    auto *pOut = pBase + firstVertex;
+    uint32_t drawStart = firstVertex;
+    uint32_t numVertices = 0;
+    auto lockGlyphs = [&]( const char *pRemainingText, const bool bDiscard ) {
+        // At most 6 vertices per character
+        const uint32_t lockSize = static_cast<uint32_t>(
+            strlen( pRemainingText ) * 6 * sizeof( GlyphVertex ) );
+        return static_cast<GlyphVertex *>( gEdRender.pRenderDevice->lockBuffer(
+            pGlyphVertexBuffer, drawStart * sizeof( GlyphVertex ),
+            Max( lockSize, uint32_t( sizeof( GlyphVertex ) ) ), bDiscard ) );
+    };
+    auto *pOut = lockGlyphs( pText, firstVertex == 0 );
+    OTDU_ASSERT( pOut );
 
     const uint32_t col = color.Color;
 
@@ -469,11 +477,10 @@ uint32_t TextRenderer::submitDrawCommand( float originX,
                 gEdRender.pRenderDevice->unlockBuffer( pGlyphVertexBuffer );
                 gEdRender.pRenderDevice->draw( ePrimitiveType::PT_Triangle,
                                                primitiveCount * 3, 1,
-                                               firstVertex );
-                pBase = static_cast<GlyphVertex *>(
-                    gEdRender.pRenderDevice->lockBuffer( pGlyphVertexBuffer, 0,
-                                                         0, true ) );
-                pOut = pBase + firstVertex;
+                                               drawStart );
+                drawStart += primitiveCount * 3;
+                numVertices += primitiveCount * 3;
+                pOut = lockGlyphs( p, false );
                 primitiveCount = 0;
             }
         }
@@ -485,10 +492,10 @@ uint32_t TextRenderer::submitDrawCommand( float originX,
 
     if ( primitiveCount != 0 ) {
         gEdRender.pRenderDevice->draw( ePrimitiveType::PT_Triangle,
-                                       primitiveCount * 3, 1, firstVertex );
+                                       primitiveCount * 3, 1, drawStart );
     }
 
-    return primitiveCount * 3;
+    return numVertices + primitiveCount * 3;
 }
 
 void DrawDebugText( uint32_t param_1, uint32_t param_2, const char *param_3 ) {
