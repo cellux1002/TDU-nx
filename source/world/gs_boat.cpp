@@ -29,7 +29,7 @@ static constexpr float kHornPitchRange = 0.2f; // DAT_00f42058
 static constexpr float kHornFadeIn = 0.1f;
 static constexpr float kHornClipNear = 50.0f;
 static constexpr float kHornClipFar = 2000.0f;
-static constexpr float kHornMinVolume = 0.8f;
+static constexpr float kHornRefractionFactor = 0.8f;
 static constexpr float kMaxHornDistanceSq = 4000000.0f; // DAT_00f41fe4
 
 #ifdef OTDU_USE_IMGUI
@@ -602,7 +602,7 @@ bool GSBoat::initialize( TestDriveGameInstance *param_2 ) {
         pHornSoundInstance->setLoopCount( 0 );
         pHornSoundInstance->setVolume( 1.0f );
         pHornSoundInstance->setClipDistances( kHornClipNear, kHornClipFar );
-        pHornSoundInstance->getNextValues().MinVolume = kHornMinVolume;
+        pHornSoundInstance->setRefractionFactor( kHornRefractionFactor );
     }
 
     mngActor.initialize( param_2 );
