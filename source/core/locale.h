@@ -192,9 +192,18 @@ static eLocale GetLocaleFromSystem() {
     return L_Unknown;
 }
 #elif OTDU_UNIX
+static const char *GetSystemLocaleName() {
+    for ( const char *pVar : { "LC_ALL", "LC_MESSAGES", "LANG" } ) {
+        const char *pValue = getenv( pVar );
+        if ( pValue != nullptr && pValue[0] != '\0' ) {
+            return pValue;
+        }
+    }
+    return "C";
+}
+
 static eLocale GetLocaleFromSystem() {
-    setlocale( LC_ALL, "" );
-    const char *pLocale = setlocale( LC_ALL, NULL );
+    const char *pLocale = GetSystemLocaleName();
 
     if ( strstr( pLocale, "zh_" ) ) {
         return L_Chinese;
@@ -351,8 +360,7 @@ static uint32_t GetCountryCodeFromSystem() {
         {"ZW", 263},
     };
 
-    setlocale( LC_ALL, "" );
-    const char *pLocale = setlocale( LC_ALL, NULL );
+    const char *pLocale = GetSystemLocaleName();
     const char *pSeparator =
         ( pLocale != nullptr ) ? strchr( pLocale, '_' ) : nullptr;
     if ( pSeparator == nullptr ) {
