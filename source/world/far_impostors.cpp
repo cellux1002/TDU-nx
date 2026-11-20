@@ -155,7 +155,10 @@ FarImpostorField::FarImpostorField()
       uploadedTerrain(),
       frameTerrain(),
       beginSceneCallback( 0 ),
-      bComputePending( false ) {}
+      bComputePending( false ),
+      pTargetLevel( nullptr ),
+      targetLevelName(),
+      bLoadAttempted( false ) {}
 
 // TODO: REMOVEME: Switch to investigate
 // https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited/issues/557
@@ -180,10 +183,22 @@ void FarImpostorField::initialize( Level &level,
 
     numSectors = sectorsPerArea;
     numSubSectors = subSectorsPerArea;
-    if ( !loadPack( pLevelName ) ) {
+    pTargetLevel = &level;
+    targetLevelName = ( pLevelName != nullptr ) ? pLevelName : "";
+
+    // Draw Distance Low is the retail impostor distance: the field never
+    // draws, so it stays unloaded (tick() follows later setting changes).
+    if ( GetDrawDistance() != DD_Low ) {
+        load();
+    }
+}
+
+void FarImpostorField::load() {
+    bLoadAttempted = true;
+    if ( !loadPack( targetLevelName.c_str() ) ) {
         return;
     }
-    bindTypes( level );
+    bindTypes( *pTargetLevel );
 
     DrawStreams streams;
     streams.Diffuse = 1;
@@ -220,8 +235,20 @@ void FarImpostorField::release() {
     pRuns = nullptr;
     pRecords = nullptr;
     pLevel = nullptr;
+    pTargetLevel = nullptr;
+    targetLevelName.clear();
+    bLoadAttempted = false;
     numSprites = 0;
     bHasSprites = false;
+}
+
+void FarImpostorField::unload() {
+    Level *pLevelToKeep = pTargetLevel;
+    std::string levelNameToKeep = targetLevelName;
+    release();
+    pTargetLevel = pLevelToKeep;
+    targetLevelName = levelNameToKeep;
+    OTDU_LOG_INFO( "Far impostors: unloaded (Draw Distance Low)\n" );
 }
 
 bool FarImpostorField::loadPack( const char *pLevelName ) {
@@ -953,6 +980,15 @@ void FarImpostorField::uploadTerrainHeights() {
 }
 
 void FarImpostorField::tick( const SectorManager &sectorManager ) {
+    if ( pTargetLevel != nullptr ) {
+        const bool bWanted = GetDrawDistance() != DD_Low;
+        if ( !bWanted && bLoadAttempted ) {
+            unload();
+        } else if ( bWanted && !bLoadAttempted ) {
+            load();
+        }
+    }
+
     numSprites = 0;
     bHasSprites = false;
     bComputePending = false;

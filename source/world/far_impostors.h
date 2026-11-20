@@ -44,6 +44,9 @@ public:
     void submit();
 
 private:
+    void load();
+    void unload();
+
     struct GPUDraw : public DrawListCustomDraw {
         FarImpostorField *pField = nullptr;
         uint32_t TypeIndex = 0u;
@@ -200,4 +203,10 @@ private:
     TerrainSlotKey frameTerrain[kNumTerrainSlots];
     uint32_t beginSceneCallback;
     bool bComputePending;
+
+    // Level given to initialize(): the field is loaded or unloaded by tick()
+    // when the Draw Distance setting goes above or back to Low
+    Level *pTargetLevel;
+    std::string targetLevelName;
+    bool bLoadAttempted;
 };

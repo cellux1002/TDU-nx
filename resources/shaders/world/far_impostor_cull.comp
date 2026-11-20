@@ -206,20 +206,30 @@ void main() {
         runStart = max( segmentBase, groupStart ) - groupStart;
 
         vec4 instance = instances[job.x + thread - job.w];
-        instance.y = terrainHeight( instance.xz, instance.y );
         uint packed = uint( instance.w + 0.5 );
         float scale = float( ( packed >> 8u ) & 0x7ffu ) * ( 1.0 / 512.0 );
-        vec3 origin = instance.xyz - params.origin.xyz;
+        float sizeFactor = params.origin.w / max( scale * scale, 1e-6 );
 
-        // ComputeImpostorBillboardVisible: projected size of the bounding
-        // sphere
-        vec3 toSphere =
-            origin + vec3( 0.0, type1.x * scale, 0.0 ) - params.camera.xyz;
-        float projectedSize = dot( toSphere, toSphere ) * params.origin.w /
-                              max( scale * scale, 1e-6 );
-        float fade = spriteFade( projectedSize, type0.y, type0.x );
-        bEmit = projectedSize < type0.x && fade > 0.0 &&
-                bFadePass == ( fade < 1.0 );
+        // The horizontal distance alone is a lower bound of the projected
+        // size: most instances are rejected before sampling the terrain
+        vec2 toSphereXZ = instance.xz - params.origin.xz - params.camera.xz;
+        bool bInRange = dot( toSphereXZ, toSphereXZ ) * sizeFactor < type0.x;
+
+        vec3 origin = vec3( 0.0 );
+        float fade = 0.0;
+        if ( bInRange ) {
+            instance.y = terrainHeight( instance.xz, instance.y );
+            origin = instance.xyz - params.origin.xyz;
+
+            // ComputeImpostorBillboardVisible: projected size of the bounding
+            // sphere
+            vec3 toSphere =
+                origin + vec3( 0.0, type1.x * scale, 0.0 ) - params.camera.xyz;
+            float projectedSize = dot( toSphere, toSphere ) * sizeFactor;
+            fade = spriteFade( projectedSize, type0.y, type0.x );
+            bEmit = projectedSize < type0.x && fade > 0.0 &&
+                    bFadePass == ( fade < 1.0 );
+        }
 
         if ( bEmit ) {
             float angle = float( packed & 0xffu ) * ( kTwoPi / 256.0 );
