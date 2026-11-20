@@ -550,6 +550,7 @@ RenderDevice::~RenderDevice() {
 #endif
     releaseRetireList( pendingRetire );
     releaseRetireList( nextFrameRetire );
+    destroyStagingPool();
 
     vmaDestroyAllocator( allocator );
     vkDestroyDevice( device, nullptr );
@@ -929,7 +930,13 @@ GPUTexture *RenderDevice::createTexture( Texture *pTexture ) {
     }
     VmaAllocationCreateInfo allocCreateInfo = {};
     allocCreateInfo.usage = VMA_MEMORY_USAGE_AUTO;
-    allocCreateInfo.flags = VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
+    // Sampled-only textures are suballocated (VMA still honours driver
+    // dedicated allocation requirements); renderable surfaces keep their own
+    // allocation.
+    allocCreateInfo.flags =
+        ( imgCreateInfo.usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT )
+            ? VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT
+            : 0;
     allocCreateInfo.priority = 1.0f;
 
     GPUTexture *renderTarget = new GPUTexture();
@@ -1164,7 +1171,8 @@ GPUBuffer *RenderDevice::createBuffer( const struct GPUBufferDesc *desc ) {
     // through a staging buffer on unlock)
     allocInfo.usage =
         desc->bDynamic ? GetPerFrameBufferMemoryUsage() : VMA_MEMORY_USAGE_AUTO;
-    allocInfo.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;
+    allocInfo.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+                      VMA_ALLOCATION_CREATE_MAPPED_BIT;
     if ( desc->bDeviceLocal ) {
         OTDU_ASSERT( !desc->bDynamic );
         allocInfo.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
@@ -1173,6 +1181,7 @@ GPUBuffer *RenderDevice::createBuffer( const struct GPUBufferDesc *desc ) {
 
     VkBuffer buffer;
     VmaAllocation allocation;
+    VmaAllocationInfo allocationInfo = {};
     VkResult opResult = VK_SUCCESS;
 
     GPUBuffer *pBuffer = new GPUBuffer();
@@ -1180,11 +1189,13 @@ GPUBuffer *RenderDevice::createBuffer( const struct GPUBufferDesc *desc ) {
     if ( desc->bDynamic ) {
         for ( uint32_t i = 0; i < PendingFrameCount; i++ ) {
             opResult = vmaCreateBuffer( allocator, &bufferInfo, &allocInfo,
-                                        &buffer, &allocation, nullptr );
+                                        &buffer, &allocation, &allocationInfo );
             OTDU_ASSERT_FATAL( opResult == VK_SUCCESS );
 
             pBuffer->NativeBuffer[i] = buffer;
             pBuffer->Allocation[i] = allocation;
+            pBuffer->pMappedData[i] =
+                static_cast<uint8_t *>( allocationInfo.pMappedData );
         }
         LogBufferPlacement( allocator, allocation, "Dynamic VB/IB" );
 
@@ -1192,11 +1203,13 @@ GPUBuffer *RenderDevice::createBuffer( const struct GPUBufferDesc *desc ) {
         pBuffer->ShadowCopy.resize( desc->Size, 0u );
     } else {
         opResult = vmaCreateBuffer( allocator, &bufferInfo, &allocInfo, &buffer,
-                                    &allocation, nullptr );
+                                    &allocation, &allocationInfo );
         OTDU_ASSERT_FATAL( opResult == VK_SUCCESS );
 
         pBuffer->NativeBuffer[0] = buffer;
         pBuffer->Allocation[0] = allocation;
+        pBuffer->pMappedData[0] =
+            static_cast<uint8_t *>( allocationInfo.pMappedData );
         pBuffer->NumResources = 1;
         LogBufferPlacement( allocator, allocation, "Static VB/IB" );
     }
@@ -1235,14 +1248,11 @@ void *RenderDevice::lockBuffer( GPUBuffer *pBuffer,
         return pBuffer->ShadowCopy.data() + offset;
     }
 
-    void *pMappedMemory = nullptr;
-    VkResult opResult =
-        vmaMapMemory( allocator, pBuffer->Allocation[0], &pMappedMemory );
-    OTDU_ASSERT( opResult == VK_SUCCESS && pMappedMemory != nullptr );
+    OTDU_ASSERT( pBuffer->pMappedData[0] != nullptr );
 
     pBuffer->LockStart = offset;
     pBuffer->LockEnd = offset + lockSize;
-    return static_cast<uint8_t *>( pMappedMemory ) + offset;
+    return pBuffer->pMappedData[0] + offset;
 }
 
 void RenderDevice::unlockBuffer( GPUBuffer *pBuffer ) {
@@ -1255,7 +1265,6 @@ void RenderDevice::unlockBuffer( GPUBuffer *pBuffer ) {
         }
         pBuffer->LockStart = 0;
         pBuffer->LockEnd = 0;
-        vmaUnmapMemory( allocator, pBuffer->Allocation[0] );
         return;
     }
 
@@ -1346,15 +1355,10 @@ void RenderDevice::syncDynamicBuffer( GPUBuffer *pBuffer,
     const uint32_t start = pBuffer->StaleStart[resourceIndex];
     const uint32_t length = pBuffer->StaleEnd[resourceIndex] - start;
 
-    void *pMappedMemory = nullptr;
-    VkResult opResult = vmaMapMemory(
-        allocator, pBuffer->Allocation[resourceIndex], &pMappedMemory );
-    OTDU_ASSERT( opResult == VK_SUCCESS && pMappedMemory != nullptr );
-
-    memcpy( static_cast<uint8_t *>( pMappedMemory ) + start,
+    OTDU_ASSERT( pBuffer->pMappedData[resourceIndex] != nullptr );
+    memcpy( pBuffer->pMappedData[resourceIndex] + start,
             pBuffer->ShadowCopy.data() + start, length );
 
-    vmaUnmapMemory( allocator, pBuffer->Allocation[resourceIndex] );
     vmaFlushAllocation( allocator, pBuffer->Allocation[resourceIndex], start,
                         length );
 
@@ -1548,6 +1552,73 @@ void RenderDevice::releaseRetireList( RetireList &list ) {
         vkDestroyImageView( device, entry.imageView, nullptr );
     }
     list.Textures.clear();
+
+    for ( const StagingBuffer &staging : list.StagingBuffers ) {
+        recycleStagingBuffer( staging );
+    }
+    list.StagingBuffers.clear();
+}
+
+RenderDevice::StagingBuffer
+RenderDevice::acquireStagingBuffer( const VkDeviceSize size ) {
+    VkDeviceSize pooledSize = kStagingMinSize;
+    while ( pooledSize < size ) {
+        pooledSize <<= 1ull;
+    }
+
+    {
+        std::lock_guard<std::mutex> lock( stagingPoolMutex );
+        for ( size_t i = 0; i < stagingPool.size(); i++ ) {
+            if ( stagingPool[i].Size == pooledSize ) {
+                StagingBuffer staging = stagingPool[i];
+                stagingPool[i] = stagingPool.back();
+                stagingPool.pop_back();
+                stagingPoolBytes -= pooledSize;
+                return staging;
+            }
+        }
+    }
+
+    VkBufferCreateInfo bufferInfo = {};
+    bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    bufferInfo.size = pooledSize;
+    bufferInfo.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+
+    VmaAllocationCreateInfo allocInfo = {};
+    allocInfo.usage = VMA_MEMORY_USAGE_AUTO;
+    allocInfo.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+                      VMA_ALLOCATION_CREATE_MAPPED_BIT;
+
+    StagingBuffer staging;
+    VmaAllocationInfo info = {};
+    VkResult result =
+        vmaCreateBuffer( allocator, &bufferInfo, &allocInfo, &staging.Buffer,
+                         &staging.Allocation, &info );
+    OTDU_ASSERT_FATAL( result == VK_SUCCESS );
+    staging.pMapped = static_cast<uint8_t *>( info.pMappedData );
+    staging.Size = pooledSize;
+    return staging;
+}
+
+void RenderDevice::recycleStagingBuffer( const StagingBuffer &staging ) {
+    {
+        std::lock_guard<std::mutex> lock( stagingPoolMutex );
+        if ( stagingPoolBytes + staging.Size <= kStagingPoolMaxBytes ) {
+            stagingPool.push_back( staging );
+            stagingPoolBytes += staging.Size;
+            return;
+        }
+    }
+    vmaDestroyBuffer( allocator, staging.Buffer, staging.Allocation );
+}
+
+void RenderDevice::destroyStagingPool() {
+    std::lock_guard<std::mutex> lock( stagingPoolMutex );
+    for ( const StagingBuffer &staging : stagingPool ) {
+        vmaDestroyBuffer( allocator, staging.Buffer, staging.Allocation );
+    }
+    stagingPool.clear();
+    stagingPoolBytes = 0ull;
 }
 
 bool RenderDevice::resize( uint32_t width, uint32_t height ) {
@@ -3366,35 +3437,27 @@ void RenderDevice::setDepthWrite( bool param_1 ) {
 bool RenderDevice::uploadTexture( Texture *pTexture ) {
     uint32_t textureSize = Render2DB::CalcRenderTargetSize( pTexture );
 
-    // Allocate staging buffer for all mips/slices
-    VkBufferCreateInfo bufferInfo = {};
-    bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-    bufferInfo.pNext = nullptr;
-    bufferInfo.size = textureSize;
-    bufferInfo.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-    bufferInfo.flags = 0;
+    // Staging buffer for all mips/slices
+    const StagingBuffer staging = acquireStagingBuffer( textureSize );
 
-    VmaAllocationCreateInfo allocInfo = {};
-    allocInfo.usage = VMA_MEMORY_USAGE_AUTO;
-    allocInfo.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;
+    const bool bIs3DTexture = ( ( pTexture->Flags >> 0xb ) & 1 ) != 0;
 
-    GPUBuffer *pBuffer = new GPUBuffer();
-    pBuffer->NumResources = 1;
-    VkResult opResult = vmaCreateBuffer( allocator, &bufferInfo, &allocInfo,
-                                         &pBuffer->NativeBuffer[0],
-                                         &pBuffer->Allocation[0], nullptr );
-    OTDU_ASSERT( opResult == VK_SUCCESS );
+    VkBufferImageCopy copyRegion = {};
+    copyRegion.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    copyRegion.imageSubresource.layerCount = 1;
+    copyRegion.imageExtent.depth = 1;
 
-    // Upload mips to staging buffer
-    void *pMappedMemory = nullptr;
-    opResult =
-        vmaMapMemory( allocator, pBuffer->Allocation[0], &pMappedMemory );
-    OTDU_ASSERT( opResult == VK_SUCCESS && pMappedMemory != nullptr );
+    uploadCopyRegions.clear();
+    if ( bIs3DTexture ) {
+        copyRegion.imageExtent.width = pTexture->Width;
+        copyRegion.imageExtent.height = pTexture->Height;
+        copyRegion.imageExtent.depth = pTexture->Depth;
+        uploadCopyRegions.push_back( copyRegion );
+    }
 
     eViewFormat eVar2 = pTexture->Format;
     uint32_t local_1c = 0;
     uint32_t local_18 = 0;
-    std::queue<size_t> mipOffsets; // Offsets in staging buffer
     size_t offset = 0;
     for ( int32_t j = 0; j < pTexture->Depth; j++ ) {
         local_1c = pTexture->Width;
@@ -3405,15 +3468,23 @@ bool RenderDevice::uploadTexture( Texture *pTexture ) {
                 Render2DB::CalcMipSize( local_1c, local_18, eVar2 );
 
             void *pTexels = Render2DB::GetTexelsPointer( pTexture, i, j );
-            memcpy( (uint8_t *)pMappedMemory + offset, pTexels, mipSize );
-            mipOffsets.push( offset );
+            memcpy( staging.pMapped + offset, pTexels, mipSize );
+
+            if ( !bIs3DTexture ) {
+                copyRegion.imageSubresource.baseArrayLayer = j;
+                copyRegion.imageSubresource.mipLevel = i;
+                copyRegion.imageExtent.width = local_1c;
+                copyRegion.imageExtent.height = local_18;
+                copyRegion.bufferOffset = offset;
+                uploadCopyRegions.push_back( copyRegion );
+            }
             offset += mipSize;
 
             local_1c = local_1c >> 1;
             local_18 = local_18 >> 1;
         }
     }
-    vmaUnmapMemory( allocator, pBuffer->Allocation[0] );
+    vmaFlushAllocation( allocator, staging.Allocation, 0, offset );
 
     // FIXME: Implement proper async texture upload (so that we do not have to
     // insert upload inside main pending cmdbuffer).
@@ -3426,8 +3497,6 @@ bool RenderDevice::uploadTexture( Texture *pTexture ) {
                                : getPreFrameCommandBuffer( PFCL_TextureUpload );
 
     GPUTexture *pVulkanTex = pTexture->pTexture;
-
-    const bool bIs3DTexture = ( ( pTexture->Flags >> 0xb ) & 1 ) != 0;
 
     VkImageSubresourceRange range;
     range.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
@@ -3448,52 +3517,10 @@ bool RenderDevice::uploadTexture( Texture *pTexture ) {
                           VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
                           nullptr, 1, &barrier );
 
-    std::vector<VkBufferImageCopy> copyRegions;
-    VkBufferImageCopy copyRegion = {};
-    copyRegion.bufferOffset = 0;
-    copyRegion.bufferRowLength = 0;
-    copyRegion.bufferImageHeight = 0;
-    copyRegion.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    copyRegion.imageSubresource.baseArrayLayer = 0;
-    copyRegion.imageSubresource.layerCount = 1;
-    copyRegion.imageExtent.depth = 1; // pTexture->Depth;
-
-    if ( bIs3DTexture ) {
-        copyRegion.imageSubresource.mipLevel = 0;
-        copyRegion.imageSubresource.baseArrayLayer = 0;
-        copyRegion.imageOffset.z = 0;
-        copyRegion.imageExtent.width = pTexture->Width;
-        copyRegion.imageExtent.height = pTexture->Height;
-        copyRegion.imageExtent.depth = pTexture->Depth;
-        copyRegion.bufferOffset = mipOffsets.front();
-        copyRegions.push_back( copyRegion );
-    } else {
-        for ( int32_t j = 0; j < pTexture->Depth; j++ ) {
-            local_1c = pTexture->Width;
-            local_18 = pTexture->Height;
-
-            copyRegion.imageSubresource.baseArrayLayer = j;
-            copyRegion.imageOffset.z = 0;
-            for ( int32_t i = 0; i < pTexture->NumMipmap; i++ ) {
-                copyRegion.imageSubresource.mipLevel = i;
-                copyRegion.imageExtent.width = local_1c;
-                copyRegion.imageExtent.height = local_18;
-
-                size_t offset = mipOffsets.front();
-                mipOffsets.pop();
-                copyRegion.bufferOffset = offset;
-
-                copyRegions.push_back( copyRegion );
-                local_1c = local_1c >> 1;
-                local_18 = local_18 >> 1;
-            }
-        }
-    }
-
-    vkCmdCopyBufferToImage( cmdBuffer, pBuffer->NativeBuffer[0],
-                            pVulkanTex->Image,
+    vkCmdCopyBufferToImage( cmdBuffer, staging.Buffer, pVulkanTex->Image,
                             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                            (uint32_t)copyRegions.size(), copyRegions.data() );
+                            (uint32_t)uploadCopyRegions.size(),
+                            uploadCopyRegions.data() );
 
     barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
@@ -3505,8 +3532,8 @@ bool RenderDevice::uploadTexture( Texture *pTexture ) {
 
     pVulkanTex->CurrentLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
-    // Released once the frame submitting the copy completed
-    destroyBuffer( pBuffer );
+    // Recycled once the frame submitting the copy completed
+    getRetireList().StagingBuffers.push_back( staging );
 
     return true;
 }
@@ -3518,31 +3545,9 @@ void RenderDevice::uploadTexels( Texture *pTexture,
     OTDU_ASSERT( pTexels );
     OTDU_ASSERT_FATAL( !bRecordingCommands );
 
-    // Allocate staging buffer for texels copy
-    VkBufferCreateInfo bufferInfo = {};
-    bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-    bufferInfo.pNext = nullptr;
-    bufferInfo.size = texelsSize;
-    bufferInfo.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-    bufferInfo.flags = 0;
-
-    VmaAllocationCreateInfo allocInfo = {};
-    allocInfo.usage = VMA_MEMORY_USAGE_AUTO;
-    allocInfo.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;
-
-    GPUBuffer *pBuffer = new GPUBuffer();
-    pBuffer->NumResources = 1;
-    VkResult opResult = vmaCreateBuffer( allocator, &bufferInfo, &allocInfo,
-                                         &pBuffer->NativeBuffer[0],
-                                         &pBuffer->Allocation[0], nullptr );
-    OTDU_ASSERT( opResult == VK_SUCCESS );
-
-    void *pMappedMemory = nullptr;
-    opResult =
-        vmaMapMemory( allocator, pBuffer->Allocation[0], &pMappedMemory );
-    OTDU_ASSERT( opResult == VK_SUCCESS && pMappedMemory != nullptr );
-    memcpy( pMappedMemory, pTexels, texelsSize );
-    vmaUnmapMemory( allocator, pBuffer->Allocation[0] );
+    const StagingBuffer staging = acquireStagingBuffer( texelsSize );
+    memcpy( staging.pMapped, pTexels, texelsSize );
+    vmaFlushAllocation( allocator, staging.Allocation, 0, texelsSize );
 
     VkCommandBuffer cmdBuffer = getPreFrameCommandBuffer( PFCL_TextureUpload );
 
@@ -3578,9 +3583,9 @@ void RenderDevice::uploadTexels( Texture *pTexture,
     copyRegion.imageExtent.width = pTexture->Width;
     copyRegion.imageExtent.height = pTexture->Height;
     copyRegion.imageExtent.depth = pTexture->Depth;
-    vkCmdCopyBufferToImage(
-        cmdBuffer, pBuffer->NativeBuffer[0], pVulkanTex->Image,
-        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copyRegion );
+    vkCmdCopyBufferToImage( cmdBuffer, staging.Buffer, pVulkanTex->Image,
+                            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
+                            &copyRegion );
 
     barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
@@ -3592,7 +3597,7 @@ void RenderDevice::uploadTexels( Texture *pTexture,
 
     pVulkanTex->CurrentLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
-    destroyBuffer( pBuffer );
+    getRetireList().StagingBuffers.push_back( staging );
 }
 
 void RenderDevice::beginScene() {
@@ -3717,18 +3722,8 @@ void RenderDevice::resolveMSAA( RenderTarget *param_1, uint32_t param_2 ) {
 
     endActiveRenderPass();
 
-    insertImageBarrier(
-        pSrc, pSrc->CurrentLayout, VK_IMAGE_LAYOUT_GENERAL,
-        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
-            VK_PIPELINE_STAGE_TRANSFER_BIT,
-        VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
-        VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT );
-    insertImageBarrier(
-        pDst, pDst->CurrentLayout, VK_IMAGE_LAYOUT_GENERAL,
-        VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT |
-            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-        VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-        VK_ACCESS_TRANSFER_WRITE_BIT );
+    insertMemoryBarrier( pSrc, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL );
+    insertMemoryBarrier( pDst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL );
 
     VkImage srcImage = pSrc->Image;
     VkImage dstImage = pDst->Image;
@@ -6004,8 +5999,7 @@ static ImageSyncScope GetImageSyncScope( const VkImageLayout layout ) {
     case VK_IMAGE_LAYOUT_UNDEFINED:
         return { VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0 };
     case VK_IMAGE_LAYOUT_GENERAL:
-        // Transfer ops; resolveMSAA also leaves its target in GENERAL for
-        // shader sampling
+        // Transfer ops (clears, copies)
         return { VK_PIPELINE_STAGE_TRANSFER_BIT |
                      VK_PIPELINE_STAGE_VERTEX_SHADER_BIT |
                      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,

@@ -43,6 +43,7 @@ struct GPUBuffer {
     VkBuffer NativeBuffer[PendingFrameCount] = { VK_NULL_HANDLE, VK_NULL_HANDLE,
                                                  VK_NULL_HANDLE };
     VmaAllocation Allocation[PendingFrameCount] = { nullptr, nullptr, nullptr };
+    uint8_t *pMappedData[PendingFrameCount] = { nullptr, nullptr, nullptr };
     uint32_t NumResources = 1; // 1 if static; 3 if dynamic
     uint32_t ByteSize = 0;
 
@@ -388,6 +389,7 @@ public:
     uint32_t addBeginSceneCallback( std::function<void()> callback );
     void removeBeginSceneCallback( uint32_t handle );
     inline uint32_t getFrameIndex() const { return frameIndex; }
+    inline uint32_t getAbsoluteFrameIndex() const { return absoluteFrameIndex; }
 
     void
     blit( Render2DB *pSrc, RenderTarget *pDst, const bool bLinearFiltering );
@@ -786,12 +788,34 @@ private:
         VmaAllocation allocation; // nullptr if not VMA-allocated
         VkImageView imageView;
     };
+    struct StagingBuffer {
+        VkBuffer Buffer = VK_NULL_HANDLE;
+        VmaAllocation Allocation = nullptr;
+        uint8_t *pMapped = nullptr;
+        VkDeviceSize Size = 0ull;
+    };
     struct RetireList {
         std::vector<GPUBufferDeletion> Buffers;
         std::vector<GPUTextureDeletion> Textures;
+        std::vector<StagingBuffer> StagingBuffers;
     };
     RetireList pendingRetire;
     RetireList nextFrameRetire;
+
+    // Upload staging buffers go back to this pool (instead of being
+    // destroyed) once the frame that used them retired. Released on the
+    // submit thread, hence the mutex.
+    static constexpr VkDeviceSize kStagingMinSize = 64ull * 1024ull;
+    static constexpr VkDeviceSize kStagingPoolMaxBytes =
+        64ull * 1024ull * 1024ull;
+    std::mutex stagingPoolMutex;
+    std::vector<StagingBuffer> stagingPool;
+    VkDeviceSize stagingPoolBytes = 0ull;
+    std::vector<VkBufferImageCopy> uploadCopyRegions;
+
+    StagingBuffer acquireStagingBuffer( const VkDeviceSize size );
+    void recycleStagingBuffer( const StagingBuffer &staging );
+    void destroyStagingPool();
 
     // Everything the submit thread needs to submit and present a frame
     struct FrameSubmission {
