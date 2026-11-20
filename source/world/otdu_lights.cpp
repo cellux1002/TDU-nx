@@ -1102,6 +1102,32 @@ static int32_t FindWindowProfile( uint64_t hashcode ) {
     return best;
 }
 
+// Instances are drawn grouped by material: the material-only checks are cached
+// for the last material seen this frame (banks never unload mid-frame).
+template <typename TResult> struct MaterialCheckCache {
+    const Material *pMaterial = nullptr;
+    uint32_t FrameIndex = ~0u;
+    TResult Result = {};
+
+    template <typename TFunc>
+    TResult get( const Material *pMat, const TFunc &compute ) {
+        const uint32_t frame = gEdRender.pRenderDevice->getAbsoluteFrameIndex();
+        if ( pMat != pMaterial || frame != FrameIndex ) {
+            pMaterial = pMat;
+            FrameIndex = frame;
+            Result = compute( pMat );
+        }
+        return Result;
+    }
+};
+
+static bool IsWindowMaterialRejected( const Material *pMaterial ) {
+    static MaterialCheckCache<bool> sCache;
+    return sCache.get( pMaterial, []( const Material *pMat ) {
+        return IsInLoadedSpot( pMat ) || IsWindowTextureExcluded( pMat );
+    } );
+}
+
 void BindOTDUWindowConstants( const Instance *pInstance ) {
     std::array<Eigen::Vector4f, 3> constants = { Eigen::Vector4f::Zero(),
                                                  Eigen::Vector4f::Zero(),
@@ -1112,8 +1138,7 @@ void BindOTDUWindowConstants( const Instance *pInstance ) {
                                : -1;
     if ( profileIndex >= 0 &&
          ( gWindowProfiles[profileIndex].Intensity <= 0.0f ||
-           IsInLoadedSpot( gSceneRenderer.pActiveMaterial ) ||
-           IsWindowTextureExcluded( gSceneRenderer.pActiveMaterial ) ) ) {
+           IsWindowMaterialRejected( gSceneRenderer.pActiveMaterial ) ) ) {
         profileIndex = -1;
     }
     Eigen::Vector4f position = Eigen::Vector4f::Zero();
@@ -1167,7 +1192,7 @@ void RegisterOTDUEmissiveTexture( uint64_t textureHashcode ) {
     gEmissiveTextures.push_back( textureHashcode );
 }
 
-static bool IsEmissiveMaterial( const Material *pMaterial ) {
+static bool ComputeIsEmissiveMaterial( const Material *pMaterial ) {
     if ( pMaterial == nullptr ) {
         return false;
     }
@@ -1190,6 +1215,11 @@ static bool IsEmissiveMaterial( const Material *pMaterial ) {
     const uint64_t hashcode = pLayer->pLayerTextures[0].Hashcode;
     return std::find( gEmissiveTextures.begin(), gEmissiveTextures.end(),
                       hashcode ) != gEmissiveTextures.end();
+}
+
+static bool IsEmissiveMaterial( const Material *pMaterial ) {
+    static MaterialCheckCache<bool> sCache;
+    return sCache.get( pMaterial, ComputeIsEmissiveMaterial );
 }
 
 void BindOTDUEmissiveConstants() {

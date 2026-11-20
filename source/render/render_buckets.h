@@ -1,7 +1,10 @@
 #pragma once
 
 #include "core/ed_std_allocator.h"
+#include "core/recycling_allocator.h"
 #include "instance.h"
+
+#include <list>
 
 struct Primitive;
 class DrawList;
@@ -9,6 +12,10 @@ class SetupGraph;
 class LightSetupNode;
 struct Material;
 struct BucketConfiguration;
+
+// Rebuilt every frame on the render thread; nodes are recycled instead of
+// going through malloc/free (retail uses fixed-size pools).
+template <class T> using edFrameList = std::list<T, edRecyclingAllocator<T>>;
 
 enum eRenderBucket : uint16_t {
     RB_Car = 0x00,
@@ -62,7 +69,7 @@ enum eRenderBucket : uint16_t {
 
 static constexpr int32_t kNumRenderBuckets = 0x2d; // DAT_00faf470
 
-template<typename... Ts>
+template <typename... Ts>
 static constexpr uint64_t BucketMask( Ts... buckets ) {
     return ( ... | ( 1ULL << static_cast<uint64_t>( buckets ) ) );
 }
@@ -123,6 +130,13 @@ static RenderBucket gRenderBuckets[45] = {
     RenderBucket{0x2c, "PROFILE",              4, 0.0f},
 };
 
+// OTDU_ADDITION: front-to-back ordering of opaque buckets
+struct RenderBucketData;
+static constexpr bool kOpaqueDepthSort = false;
+static constexpr float kNoSortDepth = 3.402823466e+38f;
+bool IsOpaqueDepthSortBucket( const uint32_t bucketIndex );
+void SortBucketFrontToBack( RenderBucketData &bucket );
+
 struct TransformMatrixCommand {
     Matrix4x4f_t ModelMatrix = Matrix4x4f_t::Identity();
     int32_t NumInstances = -1;
@@ -130,6 +144,7 @@ struct TransformMatrixCommand {
     DrawList *pDrawList = nullptr;
     Instance *pInstance = nullptr;
     const SetupGraph *pSetup = nullptr;
+    float SortDepth = kNoSortDepth; // OTDU_ADDITION (see kOpaqueDepthSort)
 
     void
     execute( uint32_t isHeightmap, Primitive *param_3, InstanceLOD *param_4 );
@@ -141,7 +156,8 @@ struct DrawCommand {
     uint32_t Unknown = 0;
     Primitive *pPrimitive = nullptr;
     InstanceLOD *pActiveLOD = nullptr;
-    std::list<TransformMatrixCommand> Matrices;
+    edFrameList<TransformMatrixCommand> Matrices;
+    float MinSortDepth = kNoSortDepth; // OTDU_ADDITION
 
     void execute( bool param_2, uint32_t param_3 );
 };
@@ -151,7 +167,8 @@ struct DrawCommandMaterial {
     uint32_t Unknown = 0;
     float ZSort = 0.0f;
     Material *pMaterial = nullptr;
-    std::list<DrawCommand> DrawCommands;
+    edFrameList<DrawCommand> DrawCommands;
+    float MinSortDepth = kNoSortDepth; // OTDU_ADDITION
 
     void execute();
 };
@@ -159,7 +176,7 @@ extern edStdAllocator<DrawCommandMaterial> gDrawCommandMatAllocator;
 
 struct SceneSetupCommand {
     LightSetupNode *pLightSetupNode = nullptr;
-    std::list<DrawCommandMaterial> MaterialCommands;
+    edFrameList<DrawCommandMaterial> MaterialCommands;
 
     void execute();
 };
@@ -170,8 +187,8 @@ struct RenderBucketData {
     uint32_t Flags = 0;
     char pName[0x20] = "";
 
-    std::list<DrawCommand> DrawCommands;
-    std::list<SceneSetupCommand> SceneSetupCommands;
+    edFrameList<DrawCommand> DrawCommands;
+    edFrameList<SceneSetupCommand> SceneSetupCommands;
 
     SceneSetupCommand *allocateSceneSetupCommand( LightSetupNode *param_2 );
 };

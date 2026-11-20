@@ -32,6 +32,46 @@ edStdAllocator<SceneSetupCommand> gSceneSetupCmdAllocator;    // DAT_00faf47c
 
 static uint32_t gNumActiveMaterials = 0; // DAT_00fe8a10
 
+static constexpr uint64_t kOpaqueDepthSortBuckets =
+    BucketMask( RB_Car,
+                RB_CarAlphaTest,
+                RB_Avatar,
+                RB_AvatarAlphaTest,
+                RB_Building,
+                RB_BuildingAlphaTest,
+                RB_Vegetation,
+                RB_VegetationAlphaTest,
+                RB_Opaque,
+                RB_AlphaTest,
+                RB_Heightmap,
+                RB_HeightmapAlphaTest );
+
+bool IsOpaqueDepthSortBucket( const uint32_t bucketIndex ) {
+    return bucketIndex < 64u &&
+           ( ( kOpaqueDepthSortBuckets >> bucketIndex ) & 1ull ) != 0ull;
+}
+
+void SortBucketFrontToBack( RenderBucketData &bucket ) {
+    for ( SceneSetupCommand &setupCmd : bucket.SceneSetupCommands ) {
+        for ( DrawCommandMaterial &materialCmd : setupCmd.MaterialCommands ) {
+            for ( DrawCommand &drawCmd : materialCmd.DrawCommands ) {
+                drawCmd.Matrices.sort( []( const TransformMatrixCommand &lhs,
+                                           const TransformMatrixCommand &rhs ) {
+                    return lhs.SortDepth < rhs.SortDepth;
+                } );
+            }
+            materialCmd.DrawCommands.sort(
+                []( const DrawCommand &lhs, const DrawCommand &rhs ) {
+                    return lhs.MinSortDepth < rhs.MinSortDepth;
+                } );
+        }
+        setupCmd.MaterialCommands.sort( []( const DrawCommandMaterial &lhs,
+                                            const DrawCommandMaterial &rhs ) {
+            return lhs.MinSortDepth < rhs.MinSortDepth;
+        } );
+    }
+}
+
 inline RenderBucketData &GetBucket( const uint16_t param_1 ) {
     return gRenderBucketDatas[param_1];
 }
@@ -227,6 +267,21 @@ void AddPrimToBucket( Material *param_1,
     pfVar6->pDrawList = nullptr;
     pfVar6->pInstance = param_2;
     pfVar6->pSetup = param_2->getSetup();
+
+    if ( kOpaqueDepthSort && IsOpaqueDepthSortBucket( param_1->OT ) ) {
+        const Eigen::Vector4f localCenter = {
+            boundingSphereAndRadius.x(), boundingSphereAndRadius.y(),
+            boundingSphereAndRadius.z(), 0.0f };
+        const Eigen::Vector4f worldCenter =
+            Mat4x4fTransform( param_2->getModelMatrix(), localCenter );
+        const Eigen::Vector4f viewCenter = Mat4x4fTransform(
+            gpRenderContext->getActiveCamera()->getWorldToCam(), worldCenter );
+        const float depth = -viewCenter.z() - boundingSphereAndRadius.w() *
+                                                  param_2->getBoundingScale();
+        pfVar6->SortDepth = depth;
+        puVar6->MinSortDepth = Min( puVar6->MinSortDepth, depth );
+        peVar3->MinSortDepth = Min( peVar3->MinSortDepth, depth );
+    }
 }
 
 void DrawCommand::execute( bool param_2, uint32_t param_3 ) {

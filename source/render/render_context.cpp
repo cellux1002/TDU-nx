@@ -217,6 +217,11 @@ void RenderContextBase::renderScene() {
         bindBucket( &gRenderBuckets[i] );
 
         if ( !gRenderBucketDatas[i].SceneSetupCommands.empty() ) {
+            // OTDU_ADDITION
+            if ( kOpaqueDepthSort && IsOpaqueDepthSortBucket( i ) ) {
+                SortBucketFrontToBack( gRenderBucketDatas[i] );
+            }
+
             for ( SceneSetupCommand &cmd :
                   gRenderBucketDatas[i].SceneSetupCommands ) {
                 cmd.execute();
