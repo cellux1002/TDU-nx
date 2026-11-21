@@ -7,6 +7,7 @@
 #include "game/vehicle/mng_car_alpha.h"
 #include "render/mng_reflection.h"
 #include "game/first_person_mode.h"
+#include "core/popup_callback.h"
 
 #include "flash_list_garage.h"
 #include "scene_garage.h"
@@ -25,6 +26,12 @@ private:
     GMGarage *pGMGarage;
 };
 
+// Leaves the garage once a modal prompt closes (e.g. a car sold on eBay).
+class GMGarageExitPopupCallback : public PopupCallback {
+public:
+    void onClose( ePopupAnswer answer, void *, int32_t ) override;
+};
+
 class GMGarage : public GameModeScene {
 public:
     enum eExitAction : int32_t {
@@ -37,6 +44,7 @@ public:
 
 public:
     inline int32_t getSelectedSlot() const { return selectedSlot; }
+    inline PopupCallback *getExitPopupCallback() { return &exitPopupCallback; }
 
 public:
     GMGarage();
@@ -85,6 +93,7 @@ private:
     MngLogoDisplay mngLogoDisplay;
     MngCarAlpha mngCarAlpha;
     GMGarageNotifier garageNotifier;
+    GMGarageExitPopupCallback exitPopupCallback;
     FlashPlayer *pFlashPlayer;
     SceneGarage sceneGarage;
     FirstPersonMode firstPerson;

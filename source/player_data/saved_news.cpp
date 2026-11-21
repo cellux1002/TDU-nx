@@ -217,3 +217,18 @@ void SavedNewsList::removeExpiredEntries( const uint16_t currentDate ) {
         i++;
     }
 }
+
+void SavedNewsList::addTeamInvite( const NewsEntry &invite ) {
+    // FUN_0088f2e0
+    if ( NumTeamInvites < uint32_t( kNumTeamInvites ) ) {
+        TeamInvites[NumTeamInvites] = invite;
+        NumTeamInvites++;
+    } else {
+        for ( int32_t i = 0; i < kNumTeamInvites - 1; i++ ) {
+            TeamInvites[i] = TeamInvites[i + 1];
+        }
+        TeamInvites[kNumTeamInvites - 1] = invite;
+    }
+
+    notify( 0u );
+}

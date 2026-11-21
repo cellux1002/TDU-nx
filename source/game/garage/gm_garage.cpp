@@ -69,12 +69,22 @@ void GMGarageNotifier::onUpdate( uint32_t param ) {
     }
 }
 
+void GMGarageExitPopupCallback::onClose( ePopupAnswer, void *, int32_t ) {
+    // FUN_00790160
+    if ( gpActiveGameMode != nullptr &&
+         gpActiveGameMode->getCurrentGameMode() == GM_Garage &&
+         gpTestDriveInstance->getActiveGameMode() == GM_Garage ) {
+        gpActiveGameMode->requestExit();
+    }
+}
+
 GMGarage::GMGarage()
     : GameModeScene(),
       mngReflection(),
       mngLogoDisplay(),
       mngCarAlpha(),
       garageNotifier( this ),
+      exitPopupCallback(),
       pFlashPlayer( nullptr ),
       sceneGarage(),
       firstPerson(),

@@ -21,6 +21,8 @@
 #include "online/net/ed_net_session_master.h"
 #include "online/net/ed_net_gps_tracker.h"
 #include "online/net/ed_net_ebay.h"
+#include "online/net/ed_net_news.h"
+#include "rpc/news_requests.h"
 #include "online/net/ed_net_friends.h"
 
 #include <algorithm>
@@ -50,6 +52,9 @@ static bool gbGPSTracker = false;
 static bool gbChallenge = false;
 static bool gbFriends = false;
 static bool gbEbay = false;
+static bool gbNews = false;
+static int64_t gNewsClubTarget = -1;
+static std::string gNewsExpectBroadcast;
 static int64_t gEbayBuyFrom = -1;
 static int64_t gEbayListCar = -1;
 static bool gbBotsFriendAccept = false;
@@ -138,6 +143,24 @@ static CmdLineArg CmdLineArgFreeRidePair( "freeride_pair",
 static CmdLineArg CmdLineArgChallenge( "challenge", []( const char *pArg ) {
     gbChallenge = true;
 } );
+// -news: News::r_getlastnewsbuffer (the server needs -debug_rpcs)
+static CmdLineArg CmdLineArgNews( "news",
+                                  []( const char * ) { gbNews = true; } );
+
+// -news_expect_broadcast <text>: -news also checks the server's
+// -news_broadcast login popup
+static CmdLineArg CmdLineArgNewsExpectBroadcast( "news_expect_broadcast",
+                                                 []( const char *pArg ) {
+                                                     gNewsExpectBroadcast =
+                                                         pArg;
+                                                 } );
+
+// -news_club <user id>: posts club news for that user (invite, joined
+// "ProbeClub", kicked; the server needs -debug_rpcs)
+static CmdLineArg CmdLineArgNewsClub( "news_club", []( const char *pArg ) {
+    gNewsClubTarget = atoll( pArg );
+} );
+
 // -ebay: Database:: eBay listings (the server needs -car_table)
 static CmdLineArg CmdLineArgEbay( "ebay",
                                   []( const char * ) { gbEbay = true; } );
@@ -3180,6 +3203,352 @@ namespace EbayProbe {
     }
 } // namespace EbayProbe
 
+namespace NewsProbe {
+    using FreeRidePair::Check;
+
+    static constexpr uint16_t kLanguageEN = 'E' << 8 | 'N';
+    static constexpr uint16_t kLanguageFR = 'F' << 8 | 'R';
+
+    struct PollResult {
+        bool bReplied = false;
+        uint8_t Status = 0xff;
+        uint32_t NumNews = 0u;
+        bool bHasBuffer = false;
+        std::vector<edNetNews::Entry> Entries;
+    };
+
+    // Returns the news id (0 on failure)
+    static uint32_t Post( Probe &probe,
+                          const edNetNews::Entry &entry,
+                          const uint32_t targetUser,
+                          const uint16_t language ) {
+        edStore entryStore;
+        entryStore.updateCRC( 0 );
+        entry.write( entryStore );
+
+        edStore request;
+        request.updateCRC(
+            edNetRPC::MessageID( NewsRequests::kDebugPostNews ) );
+        request.writeObject( entryStore );
+        request.writeInteger( int32_t( targetUser ) );
+        request.writeInteger( 0 );
+        request.writeUShort( language );
+
+        EbayProbe::Result result;
+        if ( !EbayProbe::Call(
+                 probe, request,
+                 edNetRPC::MessageID( NewsRequests::kDebugPostNewsReply ),
+                 result ) ) {
+            return 0u;
+        }
+        return result.Reply.readUInteger();
+    }
+
+    static PollResult
+    Poll( Probe &probe, const uint32_t lastNewsID, const uint16_t language ) {
+        // GSOnline::RefreshNews FUN_00878030
+        edStore request;
+        request.updateCRC( edNetRPC::RGetLastNewsBuffer() );
+        request.writeInteger( int32_t( probe.ProfileID ) );
+        request.writeInteger( 0 );
+        request.writeInteger( int32_t( language ) );
+        request.writeInteger( 1 );
+        request.writeInteger( int32_t( lastNewsID ) );
+
+        PollResult result;
+        std::vector<uint8_t> data;
+        bool bDone = false;
+        probe.Actions.callAction(
+            probe.Proxy.getCoreAddress(), request,
+            [&]( const edNetActionClient::Reply &reply ) {
+                if ( reply.Result != edNetActionClient::CR_Success ||
+                     reply.pReply == nullptr ||
+                     reply.pReply->getStreamCRC() !=
+                         edNetRPC::AGetLastNewsBuffer() ) {
+                    bDone = true;
+                    return;
+                }
+                result.bReplied = true;
+                result.Status = reply.pReply->readByte();
+                reply.pReply->readUInteger();
+                result.NumNews = reply.pReply->readUInteger();
+                if ( reply.BufferSize == 0u ) {
+                    bDone = true;
+                    return;
+                }
+
+                result.bHasBuffer = true;
+                data.resize( reply.BufferSize );
+                probe.NetBuffers.getNetBuffer(
+                    probe.Proxy.getCoreAddress(), reply.BufferID, data.data(),
+                    reply.BufferSize,
+                    [&]( const bool bDownloaded ) {
+                        if ( bDownloaded ) {
+                            edStore buffer;
+                            buffer.bindExternalBuffer(
+                                data.data(), uint32_t( data.size() ) );
+                            edNetNews::ParseBuffer( buffer, result.Entries );
+                        }
+                        bDone = true;
+                    },
+                    GetTimeMs() );
+            },
+            GetTimeMs(), 1000, 4 );
+        probe.pumpUntil( "News poll", [&]() { return bDone; } );
+        return result;
+    }
+
+    static const edNetNews::Entry *Find( const PollResult &result,
+                                         const uint32_t newsID ) {
+        for ( const edNetNews::Entry &entry : result.Entries ) {
+            if ( entry.NewsID == newsID ) {
+                return &entry;
+            }
+        }
+        return nullptr;
+    }
+
+    struct Notify {
+        uint8_t Type = 0xffu;
+        std::string Text;
+        int32_t Hashcode = 0;
+        std::vector<std::pair<std::string, std::string>> SysVars;
+    };
+
+    // CP2PGameService::OnIncomingAction (CRC_E_NOTIFYNEWS) reader
+    static std::vector<Notify> DrainNotifies( Probe &probe ) {
+        std::vector<Notify> notifies;
+        for ( std::vector<uint8_t> &data : probe.Inbox ) {
+            edStore message;
+            message.bindExternalBuffer( data.data(), uint32_t( data.size() ) );
+            if ( message.getStreamCRC() != edNetRPC::ENotifyNews() ) {
+                continue;
+            }
+            Notify notify;
+            notify.Type = message.readByte();
+            char value[edNetNews::kMaxNotifyTextLength + 1] = {};
+            if ( notify.Type == edNetNews::NT_Text ) {
+                message.readStringNoAlloc( value,
+                                           edNetNews::kMaxNotifyTextLength );
+                notify.Text = value;
+            } else if ( notify.Type == edNetNews::NT_Localized ) {
+                notify.Hashcode = message.readInteger();
+                const uint8_t numSysVars = message.readByte();
+                for ( uint8_t i = 0; i < numSysVars; i++ ) {
+                    char name[edNetNews::kMaxNotifyNameLength + 1] = {};
+                    memset( value, 0, sizeof( value ) );
+                    message.readStringNoAlloc(
+                        name, edNetNews::kMaxNotifyNameLength );
+                    message.readStringNoAlloc(
+                        value, edNetNews::kMaxNotifyTextLength );
+                    notify.SysVars.emplace_back( name, value );
+                }
+            }
+            if ( message.getStatus() == 0 ) {
+                notifies.push_back( notify );
+            }
+        }
+        probe.Inbox.clear();
+        return notifies;
+    }
+
+    // Returns the delivered flag (-1 = no answer)
+    static int32_t
+    NotifyUser( Probe &probe, const uint32_t userID, edStore &notify ) {
+        edStore request;
+        request.updateCRC( edNetRPC::RNotifyUser() );
+        request.writeInteger( int32_t( userID ) );
+        request.writeObject( notify );
+
+        EbayProbe::Result result;
+        if ( !EbayProbe::Call( probe, request, edNetRPC::RNotifyUser(),
+                               result ) ) {
+            return -1;
+        }
+        return int32_t( result.Reply.readByte() );
+    }
+
+    static std::vector<Notify> WaitNotifies( Probe &probe ) {
+        std::vector<Notify> notifies;
+        probe.pumpUntil( "e_notifynews", [&]() {
+            std::vector<Notify> drained = DrainNotifies( probe );
+            notifies.insert( notifies.end(), drained.begin(), drained.end() );
+            return !notifies.empty();
+        } );
+        return notifies;
+    }
+
+    static bool RunPushes( Probe &a, Probe &b ) {
+        bool bSuccess = true;
+        DrainNotifies( b );
+
+        edStore text;
+        edNetNews::WriteNotifyText( text, "Probe push" );
+        bSuccess &= Check( NotifyUser( a, b.ProfileID, text ) == 1,
+                           "r_notify_user: delivered to B" );
+        std::vector<Notify> notifies = WaitNotifies( b );
+        bSuccess &= Check( notifies.size() == 1u &&
+                               notifies[0].Type == edNetNews::NT_Text &&
+                               notifies[0].Text == "Probe push",
+                           "B receives the text e_notifynews" );
+
+        edStore localized;
+        const std::vector<std::pair<std::string, std::string>> sysVars = {
+            {"CAR_NAME", "Cobra"},
+            {"NICK",     "NewsA"}
+        };
+        edNetNews::WriteNotifyLocalized( localized, 0x5eb0a4, sysVars );
+        bSuccess &= Check( NotifyUser( a, b.ProfileID, localized ) == 1,
+                           "r_notify_user: localized push delivered" );
+        notifies = WaitNotifies( b );
+        bSuccess &= Check( notifies.size() == 1u &&
+                               notifies[0].Type == edNetNews::NT_Localized &&
+                               notifies[0].Hashcode == 0x5eb0a4 &&
+                               notifies[0].SysVars == sysVars,
+                           "B receives the hashcode + sysvars" );
+
+        bSuccess &= Check( NotifyUser( a, 0x7ffffff0u, text ) == 0,
+                           "r_notify_user: unknown user not delivered" );
+        return bSuccess;
+    }
+
+    static bool RunClub( const edNetAddress &serverAddress,
+                         const uint32_t targetID ) {
+        static constexpr uint32_t kTeamID = 77u;
+        static constexpr const char *kClubName = "ProbeClub";
+        Probe admin;
+        admin.Nick = "NewsClubAdmin";
+        if ( !FreeRidePair::Login( admin, serverAddress ) ) {
+            return false;
+        }
+
+        edNetNews::Entry invite;
+        invite.Kind = edNetNews::K_Club;
+        invite.SubKind = 6u;
+        invite.Title.Text = "Club invite";
+        invite.Text.Text = "ProbeClub invites you";
+        invite.SenderID = admin.ProfileID;
+        invite.SenderName = admin.Nick;
+        invite.ClubName = kClubName;
+        invite.TeamID = kTeamID;
+        invite.TargetID = targetID;
+
+        edNetNews::Entry joined = invite;
+        joined.SubKind = edNetNews::kLayoutPlain;
+        joined.Title.Text.clear();
+        joined.Title.Hashcode = 0x57abc4ull;
+        joined.Text.Text = "Joined";
+
+        edNetNews::Entry kicked = invite;
+        kicked.SubKind = edNetNews::kLayoutPlain;
+        kicked.Title.Text = "Kicked";
+        kicked.Text.Text.clear();
+        kicked.Text.Hashcode = 0x5a6ae4ull;
+
+        bool bSuccess = true;
+        for ( const edNetNews::Entry *pEntry : { &invite, &joined, &kicked } ) {
+            const uint32_t newsID = Post( admin, *pEntry, targetID, 0u );
+            OTDU_LOG_ALWAYS( "[news club] posted news %u for user %u\n", newsID,
+                             targetID );
+            bSuccess &= newsID != 0u;
+        }
+        return bSuccess;
+    }
+
+    static bool Run( const edNetAddress &serverAddress ) {
+        Probe a;
+        Probe b;
+        const uint32_t suffix = uint32_t( time( nullptr ) ) % 100000u;
+        a.Nick = "NewsA" + std::to_string( suffix );
+        b.Nick = "NewsB" + std::to_string( suffix );
+        if ( !FreeRidePair::Login( a, serverAddress ) ||
+             !FreeRidePair::Login( b, serverAddress ) ) {
+            return false;
+        }
+
+        bool bSuccess = true;
+        if ( !gNewsExpectBroadcast.empty() ) {
+            const std::vector<Notify> notifies = WaitNotifies( a );
+            bSuccess &= Check( !notifies.empty() &&
+                                   notifies[0].Type == edNetNews::NT_Text &&
+                                   notifies[0].Text == gNewsExpectBroadcast,
+                               "login broadcast received" );
+        }
+
+        edNetNews::Entry plain;
+        plain.Title.Text = "Probe news";
+        plain.Text.Text = "Hello from opentdu_netprobe";
+        plain.SenderName = "Probe";
+        plain.SpotHashcode = 0x1122334455667788ull;
+        plain.ClubName = "Club";
+        const uint32_t plainID = Post( a, plain, 0u, 0u );
+        bSuccess &= Check( plainID != 0u, "post a news for everyone" );
+
+        PollResult poll = Poll( a, plainID - 1u, kLanguageEN );
+        const edNetNews::Entry *pPlain = Find( poll, plainID );
+        bSuccess &=
+            Check( poll.bReplied && poll.Status == 0u &&
+                       poll.NumNews == poll.Entries.size() && pPlain != nullptr,
+                   "poll returns it (count = downloaded entries)" );
+        bSuccess &= Check(
+            pPlain != nullptr && pPlain->Title.Text == plain.Title.Text &&
+                pPlain->Text.Text == plain.Text.Text &&
+                pPlain->SenderName == plain.SenderName &&
+                pPlain->SpotHashcode == plain.SpotHashcode &&
+                pPlain->ClubName == plain.ClubName && pPlain->Date != 0u,
+            "entry fields round trip (date set by the server)" );
+
+        edNetNews::Entry localized;
+        localized.Title.Hashcode = 0x5eb0a4ull;
+        localized.Title.Params = {
+            { "1", "42" }
+        };
+        localized.Text.Hashcode = 0x3517e94ull;
+        localized.Text.Params = {
+            {"CAR_NAME", "Cobra"},
+            {"1",        "7"    }
+        };
+        localized.Kind = edNetNews::K_Personal;
+        localized.SubKind = 2u;
+        const uint32_t localizedID = Post( a, localized, b.ProfileID, 0u );
+        bSuccess &= Check( localizedID > plainID, "post a news for B only" );
+
+        poll = Poll( a, plainID, kLanguageEN );
+        bSuccess &=
+            Check( poll.bReplied && Find( poll, localizedID ) == nullptr,
+                   "A does not get B's news" );
+        poll = Poll( b, plainID, kLanguageEN );
+        const edNetNews::Entry *pLocalized = Find( poll, localizedID );
+        bSuccess &=
+            Check( pLocalized != nullptr &&
+                       pLocalized->Title.Hashcode == localized.Title.Hashcode &&
+                       pLocalized->Title.Params == localized.Title.Params &&
+                       pLocalized->Text.Params == localized.Text.Params &&
+                       pLocalized->Kind == edNetNews::K_Personal &&
+                       pLocalized->SubKind == 2u &&
+                       pLocalized->TargetID == b.ProfileID,
+                   "B gets it, param lists round trip" );
+
+        edNetNews::Entry french;
+        french.Title.Text = "Nouvelle";
+        const uint32_t frenchID = Post( a, french, 0u, kLanguageFR );
+        bSuccess &= Check( frenchID > localizedID, "post a French news" );
+        bSuccess &= Check(
+            Find( Poll( a, localizedID, kLanguageEN ), frenchID ) == nullptr,
+            "an English client does not get it" );
+        bSuccess &= Check(
+            Find( Poll( a, localizedID, kLanguageFR ), frenchID ) != nullptr,
+            "a French client gets it" );
+
+        poll = Poll( a, frenchID, kLanguageFR );
+        bSuccess &= Check( poll.bReplied && poll.Status == 0u &&
+                               poll.NumNews == 0u && !poll.bHasBuffer,
+                           "nothing new: count 0, no net buffer" );
+        bSuccess &= RunPushes( a, b );
+        return bSuccess;
+    }
+} // namespace NewsProbe
+
 int main( int argc, char *argv[] ) {
     GetArgParserRegister().parseCmdLineArgs( (const char **)argv, argc );
     if ( !gCRCSignatures.empty() ) {
@@ -3221,6 +3590,17 @@ int main( int argc, char *argv[] ) {
     }
     if ( gbEbay ) {
         const bool bSuccess = EbayProbe::Run( serverAddress );
+        OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
+        return bSuccess ? 0 : 1;
+    }
+    if ( gNewsClubTarget >= 0 ) {
+        const bool bSuccess =
+            NewsProbe::RunClub( serverAddress, uint32_t( gNewsClubTarget ) );
+        OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
+        return bSuccess ? 0 : 1;
+    }
+    if ( gbNews ) {
+        const bool bSuccess = NewsProbe::Run( serverAddress );
         OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
         return bSuccess ? 0 : 1;
     }

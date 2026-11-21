@@ -52,7 +52,7 @@ void Driver::clear() {
         gpScenaric->getIntroTutorial().reset();
     }
 
-    field28_0x78 = 0u;
+    LastNewsID = 0u;
 
     setLocale( 0u );
     setReputation( 0.0f );
@@ -85,7 +85,7 @@ void Driver::deserialize( edStore &stream ) {
 
     pCurrentHouse[0] = stream.readULong();
     pCurrentHouse[1] = stream.readULong();
-    field28_0x78 = stream.readULong();
+    LastNewsID = stream.readULong();
 
     TutorialState = int32_t( stream.readUInteger() );
     TutorialUserParam = int32_t( stream.readUInteger() );
@@ -119,7 +119,7 @@ void Driver::serialize( edStore &stream, const uint16_t garageCurrentCar ) {
     stream.writeInteger( int32_t( TeamID ) );
     stream.writeInteger( int32_t( pCurrentHouse[0] ) );
     stream.writeInteger( int32_t( pCurrentHouse[1] ) );
-    stream.writeInteger( int32_t( field28_0x78 ) );
+    stream.writeInteger( int32_t( LastNewsID ) );
 
     stream.writeInteger( TutorialState );
     stream.writeInteger( TutorialUserParam );
@@ -157,7 +157,7 @@ void Driver::initialize( const char *pNickname,
     strncpy( Nickname, pNickname, kNicknameLength );
     Nickname[kNicknameLength - 1] = '\0';
 
-    field28_0x78 = 0u;
+    LastNewsID = 0u;
     TeamID = teamID;
     TeamSpotID = teamSpotID;
     field4_0x24 = param_9;

@@ -6,6 +6,7 @@
 #include "core/time.h"
 #include "ed_net_gamespy_manager.h"
 #include "online/net/ed_net_ebay.h"
+#include "online/net/ed_net_news.h"
 #include "online/net/ed_net_rpc.h"
 #include "database/gs_database.h"
 #include "flash/mng_flash_localize.h"
@@ -15,9 +16,12 @@
 #include "player_data/saved_ebay_state.h"
 #include "game/living/flash_list_ebay.h"
 #include "player_data/saved_news.h"
+#include "player_data/saved_road_discovery.h"
+#include "game/scenaric/spots.h"
 #include "gs_cd_key.h"
 #include "lobby_network_service.h"
 #include "p2p_game_service.h"
+#include "game/garage/gm_garage.h"
 #include "player_data/driver.h"
 #include "player_data/gs_playerdata.h"
 #include "player_data/player_data_interface.h"
@@ -75,6 +79,7 @@ static constexpr uint32_t kIdentityNetBufferMode = 5u;
 static constexpr uint32_t kEbaySellNetBufferMode = 3u;
 static constexpr uint32_t kEbayNetBufferMode = 0u;
 static constexpr uint64_t kEbayCarSoldHashcode = 0x5eb0a4;
+static constexpr uint32_t kEbayCarSoldPopupDurationMs = 10000u;
 static constexpr uint64_t kEbayExpiredMailHashcode = 0x5bf184;
 static constexpr uint64_t kEbayExpiredMailTitleHashcode = 0x33c55f2;
 
@@ -264,6 +269,11 @@ GSOnline::GSOnline()
       bLoggedIn( false ),
       bLoginAnswered( false ),
       field_0xa713( false ),
+      newsPollDeadlineMs( 0u ),
+      newsState( NS_Idle ),
+      newsReply(),
+      bNewsFastPolling( false ),
+      newsBuffer(),
       bInitialized( false ),
       pFreerideVersion( "PC Beta - 2.41A" ),
       natType( 1 ),
@@ -364,7 +374,7 @@ void GSOnline::tick( float totalTime, float deltaTime ) {
     services.refresh();
 
     if ( bLoggedIn ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (news refresh FUN_0087c9c0)
+        refreshNews();
         tickEbayCheck();
         OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (custom challenge check
                                  // FUN_0087be70)
@@ -1503,12 +1513,15 @@ static void OnEbayCarSold( GarageSlot &slot ) {
 
     if ( gpActiveGameMode != nullptr &&
          gpActiveGameMode->getCurrentGameMode() == GM_Garage ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: GMGarage prompt callback
-        TestDrive::DisplayModalPrompt(
-            false, kEbayCarSoldHashcode, 0xb, nullptr, nullptr, nullptr, 0,
-            nullptr, true, false, MPT_Warning, gpFlashMessageBox );
+        GMGarage *pGarage = static_cast<GMGarage *>( gpActiveGameMode );
+        TestDrive::DisplayModalPrompt( false, kEbayCarSoldHashcode, 0xb,
+                                       nullptr, pGarage->getExitPopupCallback(),
+                                       nullptr, 0, nullptr, true, false,
+                                       MPT_Warning, gpFlashMessageBox );
     }
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (10 s ticker message)
+    gpCP2PGameService->getNewsPopup().push(
+        P2PNewsPopup::PK_Normal, kEbayCarSoldPopupDurationMs,
+        gpDatabase->getStringByHashcode( 0xb, kEbayCarSoldHashcode ) );
 }
 
 void GSOnline::onEbayCheckComplete( edStore &reply ) {
@@ -1584,4 +1597,422 @@ void GSOnline::addChallengeLeaderboard( const eChallengeLeaderboard kind,
     challengeLeaderboards[kind][count].SpotHashcode = spotHashcode;
     challengeLeaderboards[kind][count].LeaderboardID = leaderboardID;
     count++;
+}
+
+static constexpr uint32_t kNewsRequestIntervalMs = 1000u;
+static constexpr uint32_t kNewsRequestRetries = 4u;
+static constexpr int32_t kNewsRequestMode = 1;
+static constexpr uint32_t kNewsTitleLength = 0x90u;
+static constexpr uint32_t kNewsTextLength = 0x800u;
+static constexpr uint32_t kNewsPersonalTextLength = 0x108u;
+static constexpr int32_t kNewsTutorialDatabase = 0xb;
+static constexpr uint64_t kNewsPersonalTextHashcode = 0x35c2cf4ull;
+static constexpr uint64_t kNewsClubJoinedTitleHashcode = 0x57abc4ull;
+static constexpr uint64_t kNewsSkipMailTextHashcode = 0x3517e94ull;
+static constexpr uint64_t kNewsClubJoinedMailTitleHashcode = 0x51bc3cull;
+static constexpr uint64_t kNewsClubJoinedMailTextHashcode = 0x3731054ull;
+static constexpr uint64_t kNewsClubKickedTextHashcode = 0x5a6ae4ull;
+static constexpr uint64_t kNewsClubDeletedTextHashcode = 0x595d5cull;
+static constexpr uint64_t kNewsClubMemberLeftTextHashcode = 0x360c0d4ull;
+static constexpr uint64_t kNewsClubNewPresidentTextHashcode = 0x3700314ull;
+static constexpr uint64_t kNewsClubKickedPopupHashcode = 0x605e54ull;
+static constexpr uint64_t kNewsClubMemberLeftPopupHashcode = 0x5ed7b4ull;
+static constexpr uint8_t kNewsClubInviteSubKind = 6u;
+static constexpr uint32_t kNewsClubPopupDurationMs = 3000u;
+static constexpr int32_t kTeamInviteLifeDays = 7;
+
+static void LocalizeNewsText( char *pDest,
+                              const size_t maxLength,
+                              const edNetNews::LocalizedText &text ) {
+    // FUN_0087b980
+    pDest[0] = '\0';
+    const char *pPositional = nullptr;
+    for ( const auto &param : text.Params ) {
+        if ( param.first == edNetNews::kPositionalParamName ) {
+            pPositional = param.second.c_str();
+        } else {
+            gpMngFlashLocalize->setSysVar( param.first.c_str(),
+                                           param.second.c_str() );
+        }
+    }
+
+    gpMngFlashLocalize->makeSentenceFromHashcode(
+        pDest, maxLength, text.Hashcode, pPositional, nullptr );
+    if ( pDest[0] == '\0' ) {
+        gpMngFlashLocalize->setDatabaseContext( kNewsTutorialDatabase );
+        gpMngFlashLocalize->makeSentenceFromHashcode(
+            pDest, maxLength, text.Hashcode, pPositional, nullptr );
+        gpMngFlashLocalize->setDatabaseContext( 0 );
+    }
+    gpMngFlashLocalize->clearAllSysVar();
+}
+
+static void GetNewsText( char *pDest,
+                         const size_t destLength,
+                         const uint32_t maxPlainLength,
+                         const edNetNews::LocalizedText &text ) {
+    if ( text.Hashcode == 0ull ) {
+        const size_t length =
+            std::min<size_t>( destLength - 1u, maxPlainLength );
+        strncpy( pDest, text.Text.c_str(), length );
+        pDest[length] = '\0';
+        return;
+    }
+    LocalizeNewsText( pDest, destLength, text );
+}
+
+static void SetDriverClub( Driver *pDriver,
+                           const uint32_t teamID,
+                           const uint64_t teamSpotHashcode,
+                           const char *pClubName ) {
+    pDriver->TeamID = teamID;
+    pDriver->TeamSpotID = uint32_t( teamSpotHashcode );
+    pDriver->field4_0x24 = uint32_t( teamSpotHashcode >> 32 );
+    strncpy( pDriver->ClubName, pClubName, Driver::kClubNameLength );
+    pDriver->ClubName[Driver::kClubNameLength] = '\0';
+}
+
+static bool IsInClubGameMode() {
+    return gpTestDriveInstance != nullptr && gpActiveGameMode != nullptr &&
+           gpTestDriveInstance->getActiveGameMode() == GM_Club;
+}
+
+static uint16_t GetTeamInviteExpiryDate() {
+    // FUN_0087b5a0
+    static constexpr uint16_t kDaysPerMonth[12] = { 31, 28, 31, 30, 31, 30,
+                                                    31, 31, 30, 31, 30, 31 };
+    const time_t nowSeconds = time( nullptr );
+    const struct tm *pNow = localtime( &nowSeconds );
+    if ( pNow == nullptr ) {
+        return 0u;
+    }
+
+    uint16_t year = uint16_t( pNow->tm_year + 1900 );
+    uint16_t month = uint16_t( pNow->tm_mon + 1 );
+    uint16_t day = uint16_t( pNow->tm_mday + kTeamInviteLifeDays );
+    const uint16_t monthLength = kDaysPerMonth[month - 1];
+    if ( day > monthLength ) {
+        day -= monthLength;
+        month++;
+        if ( month > 12 ) {
+            year++;
+            month = 1;
+        }
+    }
+    return edNetNews::PackDate( year, month, day );
+}
+
+static void LeaveClubFromNews( Driver *pDriver, const uint64_t popupHashcode ) {
+    if ( gpScenaric->getClubChallengeKind() == 0 ) {
+        SetDriverClub( pDriver, 0u, 0ull, "" );
+    } else {
+        gpCP2PGameService->getNewsPopup().push(
+            P2PNewsPopup::PK_Normal, kNewsClubPopupDurationMs,
+            gpDatabase->getStringByHashcode( 0xb, popupHashcode ) );
+    }
+}
+
+static void ApplyClubNews( const edNetNews::Entry &entry,
+                           Driver *pDriver,
+                           const bool bSameClub ) {
+    // FUN_0087cd70
+    if ( entry.SubKind == kNewsClubInviteSubKind ) {
+        NewsEntry invite;
+        invite.ID = entry.SenderID;
+        invite.Kind = bSameClub ? 2u : 1u;
+        invite.ExpiryDate = GetTeamInviteExpiryDate();
+        invite.Param0 = entry.TeamID;
+        invite.Param1 = 0u;
+        gpPlayerData->getLoadedSave()->getNewsList()->addTeamInvite( invite );
+        if ( IsInClubGameMode() ) {
+            OTDU_UNIMPLEMENTED; // TODO: CLUBS (GMClub invite refresh
+                                // FUN_007aa500)
+        }
+        return;
+    }
+
+    const uint64_t textHashcode = entry.Text.Hashcode;
+    if ( entry.Title.Hashcode == kNewsClubJoinedTitleHashcode &&
+         pDriver->ID != entry.SenderID ) {
+        if ( pDriver->ID != entry.TargetID ) {
+            if ( IsInClubGameMode() ) {
+                OTDU_UNIMPLEMENTED; // TODO: CLUBS (GMClub refresh
+                                    // FUN_007aa500)
+            }
+            return;
+        }
+
+        const bool bSameTeam = pDriver->TeamID == entry.TeamID;
+        SetDriverClub( pDriver, entry.TeamID, entry.SpotHashcode,
+                       entry.ClubName.c_str() );
+        Spots &spots = gpScenaric->getSpotList();
+        DiscoverSpotRoad( spots.getWorldSpotChecked(
+            spots.getSpotMapIndex( entry.SpotHashcode ) ) );
+        gpPlayerData->getLoadedSave()->getAchievements()->notify( 4u, false );
+        if ( !bSameTeam && IsInClubGameMode() ) {
+            gpScenaric->setClubChallengeKind( 0 );
+            OTDU_UNIMPLEMENTED; // TODO: CLUBS (GMClub::RefreshImInClubFromNews
+                                // FUN_007a97e0)
+        }
+        return;
+    }
+
+    if ( textHashcode == kNewsClubKickedTextHashcode ||
+         textHashcode == kNewsClubDeletedTextHashcode ) {
+        const bool bOtherTeam = pDriver->TeamID != entry.TeamID;
+        LeaveClubFromNews( pDriver, kNewsClubKickedPopupHashcode );
+        if ( !bOtherTeam && IsInClubGameMode() ) {
+            OTDU_UNIMPLEMENTED; // TODO: CLUBS (GMClub FUN_007abaf0)
+        }
+        return;
+    }
+
+    if ( textHashcode == kNewsSkipMailTextHashcode ) {
+        if ( pDriver->ID != entry.TargetID && IsInClubGameMode() ) {
+            OTDU_UNIMPLEMENTED; // TODO: CLUBS (GMClub refresh FUN_007aa500)
+        }
+        return;
+    }
+
+    if ( textHashcode == kNewsClubMemberLeftTextHashcode ) {
+        if ( pDriver->ID == entry.SenderID ) {
+            return;
+        }
+        const bool bOtherTeam = pDriver->TeamID != entry.TeamID;
+        LeaveClubFromNews( pDriver, kNewsClubMemberLeftPopupHashcode );
+        if ( !bOtherTeam && IsInClubGameMode() ) {
+            OTDU_UNIMPLEMENTED; // TODO: CLUBS (GMClub FUN_007ab990)
+        }
+        return;
+    }
+
+    if ( textHashcode == kNewsClubNewPresidentTextHashcode &&
+         pDriver->ID != entry.SenderID && IsInClubGameMode() ) {
+        OTDU_UNIMPLEMENTED; // TODO: CLUBS (GMClub::RefreshNewPresidentFromNews)
+    }
+}
+
+void GSOnline::refreshNews() {
+    // FUN_0087c9c0
+    const Driver *pDriver = gpScenaric->getLocalPlayer().getDriver();
+    if ( services.News.IP == 0u || pDriver == nullptr ||
+         gpTestDriveInstance->getActiveGameMode() == GM_Login ) {
+        return;
+    }
+
+    if ( newsState == NS_Idle ) {
+        const uint32_t nowMs = GetTickCountMs();
+        if ( newsPollDeadlineMs < nowMs && !field_0xa713 ) {
+            if ( sendGetLastNewsBuffer(
+                     pDriver->ID, pDriver->TeamID,
+                     GetMailLanguageCode( gpPlayerData->getLanguage() ),
+                     kNewsRequestMode, pDriver->LastNewsID ) ) {
+                newsState = NS_WaitingReply;
+            }
+            newsPollDeadlineMs =
+                nowMs + uint32_t( gNetConfig.getInt( bNewsFastPolling
+                                                         ? "GR_DELAY_NEWS_FAST"
+                                                         : "GR_DELAY_NEWS" ) );
+            return;
+        }
+    }
+
+    if ( newsState != NS_WaitingReply || !newsReply.bDone || field_0xa713 ) {
+        return;
+    }
+
+    if ( !newsReply.bSuccess ) {
+        OTDU_LOG_DEBUG( "GServiceOnline::RefreshNews()->switching to "
+                        "StandardPolling\n" );
+        newsState = NS_Idle;
+        bNewsFastPolling = false;
+        OTDU_LOG_DEBUG( "GServiceOnline::RefreshNews GetLastNewsBuffer "
+                        "FAILED\n" );
+        return;
+    }
+
+    newsState = NS_Idle;
+    bNewsFastPolling = newsReply.NumNews >= 2u;
+    if ( newsReply.NumNews != 0u ) {
+        newsBuffer.assign( newsReply.BufferSize, 0u );
+        gpCP2PGameService->getNetBufferClient().getNetBuffer(
+            services.News, newsReply.BufferID, newsBuffer.data(),
+            newsReply.BufferSize,
+            [this]( const bool bDownloaded ) {
+                onNewsDownloaded( bDownloaded );
+            },
+            uint64_t( MonotonicToMs( GetTimeMonotonic() ) ) );
+        newsState = NS_Downloading;
+    }
+
+    OTDU_LOG_DEBUG( "GServiceOnline::RefreshNews GetLastNewsBuffer nbnews %u "
+                    "OK (%s polling)\n",
+                    newsReply.NumNews, bNewsFastPolling ? "fast" : "standard" );
+    newsReply = NewsReplyStatus();
+}
+
+bool GSOnline::sendGetLastNewsBuffer( const uint32_t driverID,
+                                      const uint32_t teamID,
+                                      const uint32_t languageCode,
+                                      const int32_t mode,
+                                      const uint32_t lastNewsID ) {
+    // FUN_00878030
+    newsReply = NewsReplyStatus();
+    if ( services.News.IP == 0u ) {
+        return false;
+    }
+
+    edStore request;
+    request.updateCRC( edNetRPC::RGetLastNewsBuffer() );
+    request.writeInteger( int32_t( driverID ) );
+    request.writeInteger( int32_t( teamID ) );
+    request.writeInteger( int32_t( languageCode ) );
+    request.writeInteger( mode );
+    request.writeInteger( int32_t( lastNewsID ) );
+
+    gpCP2PGameService->getActionClient().callAction(
+        services.News, request,
+        [this]( const edNetActionClient::Reply &reply ) {
+            // 0x873400
+            newsReply.bDone = true;
+            newsReply.bSuccess = false;
+            if ( reply.Result != edNetActionClient::CR_Success ||
+                 reply.pReply == nullptr ||
+                 reply.pReply->getStreamCRC() !=
+                     edNetRPC::AGetLastNewsBuffer() ) {
+                return;
+            }
+
+            edStore &stream = *reply.pReply;
+            newsReply.Status = stream.readByte();
+            if ( newsReply.Status != 0u ) {
+                return;
+            }
+            stream.readUInteger();
+            newsReply.NumNews = stream.readUInteger();
+            newsReply.BufferID = reply.BufferID;
+            newsReply.BufferSize = reply.BufferSize;
+            newsReply.bSuccess = true;
+        },
+        uint64_t( MonotonicToMs( GetTimeMonotonic() ) ), kNewsRequestIntervalMs,
+        kNewsRequestRetries );
+    return true;
+}
+
+void GSOnline::onNewsDownloaded( const bool bSuccess ) {
+    // FUN_0087cd70
+    if ( !bSuccess ) {
+        OTDU_LOG_WARN( "in edNetServiceNetBufferNews::OnTransferComplete "
+                       "transfer failed\n" );
+    } else {
+        edStore stream;
+        stream.bindExternalBuffer( newsBuffer.data(),
+                                   uint32_t( newsBuffer.size() ) );
+        std::vector<edNetNews::Entry> entries;
+        edNetNews::ParseBuffer( stream, entries );
+
+        IPlayerData *pSave = gpPlayerData->getLoadedSave();
+        Driver *pDriver = pSave->getDriver();
+        uint32_t maxNewsID = 0u;
+        for ( const edNetNews::Entry &entry : entries ) {
+            maxNewsID = std::max( maxNewsID, entry.NewsID );
+            if ( entry.Kind == edNetNews::K_OldClub ) {
+                OTDU_LOG_DEBUG( "edNetServiceNetBufferNews::OnTransferComplete"
+                                "() ==> Old Club news received, IGNORED!\n" );
+                continue;
+            }
+
+            char title[kNewsTitleLength] = {};
+            char text[kNewsTextLength] = {};
+            GetNewsText( title, sizeof( title ), edNetNews::kMaxTitleLength,
+                         entry.Title );
+            GetNewsText( text, sizeof( text ), edNetNews::kMaxTextLength,
+                         entry.Text );
+
+            const bool bSameClub = pDriver->TeamID == entry.TeamID;
+            bool bSkipMail = false;
+            MailMessage mail;
+            if ( entry.Kind == edNetNews::K_Personal ) {
+                char personal[kNewsPersonalTextLength] = {};
+                gpMngFlashLocalize->setDatabaseContext( kNewsTutorialDatabase );
+                gpMngFlashLocalize->setSysVar( "PERSO", title );
+                gpMngFlashLocalize->makeSentenceFromHashcode(
+                    personal, sizeof( personal ), kNewsPersonalTextHashcode,
+                    nullptr );
+                gpMngFlashLocalize->clearAllSysVar();
+                gpMngFlashLocalize->setDatabaseContext( 0 );
+                mail.set( 0xffffffffu, 1, 1, entry.Date, title, personal, "",
+                          -1, 0ull, "", "", 0u, 0u, 0u, false, false );
+            } else {
+                if ( entry.Title.Hashcode == kNewsClubJoinedTitleHashcode &&
+                     pDriver->ID == entry.TargetID ) {
+                    edNetNews::LocalizedText joinedTitle;
+                    joinedTitle.Hashcode = kNewsClubJoinedMailTitleHashcode;
+                    joinedTitle.Params = {
+                        { "CLUB_NAME", "" }
+                    };
+                    LocalizeNewsText( title, sizeof( title ), joinedTitle );
+
+                    edNetNews::LocalizedText joinedText;
+                    joinedText.Hashcode = kNewsClubJoinedMailTextHashcode;
+                    joinedText.Params = {
+                        { "CLUBNAME", entry.ClubName }
+                    };
+                    LocalizeNewsText( text, sizeof( text ), joinedText );
+
+                    strncpy( pDriver->ClubName, entry.ClubName.c_str(),
+                             Driver::kClubNameLength );
+                    pDriver->ClubName[Driver::kClubNameLength] = '\0';
+                }
+                if ( entry.Text.Hashcode == kNewsSkipMailTextHashcode &&
+                     pDriver->ID == entry.TargetID ) {
+                    bSkipMail = true;
+                }
+                mail.set( 0xffffffffu, entry.Kind, entry.SubKind, entry.Date,
+                          title, text, entry.Line1.c_str(), -1,
+                          entry.SpotHashcode, entry.SenderName.c_str(),
+                          entry.ClubName.c_str(), entry.SenderID, pDriver->ID,
+                          entry.TeamID, bSameClub, false );
+            }
+
+            bool bPostMail = true;
+            if ( entry.Kind == edNetNews::K_Kind2 ) {
+                bPostMail = gpPlayerData->getOnlineOp( 6 );
+            } else if ( entry.Kind == edNetNews::K_Personal ) {
+                bPostMail = gpPlayerData->getOnlineOp( 8 );
+            } else if ( entry.Kind == edNetNews::K_Club ) {
+                bPostMail = gpPlayerData->getOnlineOp( 5 ) && !bSkipMail;
+            }
+            if ( bPostMail ) {
+                pSave->getMailbox()->post( mail );
+                OTDU_LOG_DEBUG( "News %u mailed (kind %d, layout %d): %d "
+                                "visible mail(s)\n",
+                                entry.NewsID, mail.Kind, mail.Category,
+                                pSave->getMailbox()->getNumVisibleMessages() );
+            }
+
+            if ( entry.Kind == edNetNews::K_Club &&
+                 gpPlayerData->getOnlineOp( 5 ) ) {
+                ApplyClubNews( entry, pDriver, bSameClub );
+                OTDU_LOG_DEBUG(
+                    "Club news %u: team %u, club '%s', %u team invite(s)\n",
+                    entry.NewsID, pDriver->TeamID, pDriver->ClubName,
+                    pSave->getNewsList()->NumTeamInvites );
+            }
+
+            OTDU_LOG_DEBUG( "in edNetServiceNetBufferNews::OnTransferComplete "
+                            "newsid %u title %s text %s\n",
+                            entry.NewsID, title, text );
+        }
+
+        if ( pDriver->LastNewsID < maxNewsID ) {
+            pDriver->LastNewsID = maxNewsID;
+        }
+        OTDU_LOG_DEBUG( "in edNetServiceNetBufferNews::OnTransferComplete "
+                        "transfer OK (%u news)\n",
+                        uint32_t( entries.size() ) );
+    }
+
+    newsState = NS_Idle;
+    gpPlayerData->requestSave( 2 );
 }

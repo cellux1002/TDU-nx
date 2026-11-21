@@ -62,6 +62,12 @@ public:
                                    size_t maxLen,
                                    uint64_t hashcode,
                                    ... );
+    void
+    makeSentenceV( char *pDest, size_t maxLen, const char *pSrc, va_list args );
+    void makeSentenceFromHashcodeV( char *pDest,
+                                    size_t maxLen,
+                                    uint64_t hashcode,
+                                    va_list args );
 
 private:
     FlashLocalizedString localizedStrings[kNumLocalizedStrings];

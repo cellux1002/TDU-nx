@@ -88,6 +88,59 @@ void MailMessage::copyFrom( const MailMessage &other ) {
     bFlagged = other.bFlagged;
 }
 
+void MailMessage::set( const uint32_t language,
+                       const int32_t kind,
+                       const int32_t category,
+                       const uint16_t date,
+                       const char *pTitle,
+                       const char *pBody,
+                       const char *pSender,
+                       const int32_t index,
+                       const uint64_t hashcode,
+                       const char *pSenderName,
+                       const char *pClubName,
+                       const uint32_t param0,
+                       const uint32_t param1,
+                       const uint32_t param2,
+                       const bool bReadFlag,
+                       const bool bFlaggedFlag ) {
+    // FUN_008956c0
+    clear();
+
+    Language = ( language == 0xffffffffu )
+                   ? GetMailLanguageCode( gpPlayerData->getLanguage() )
+                   : language;
+    Kind = kind;
+    Category = category;
+    Date = date;
+
+    strncpy( Title, pTitle, kTitleLength );
+    Title[kTitleLength - 1u] = '\0';
+
+    if ( pBody != nullptr ) {
+        strncpy( Body, pBody, kBodyLength );
+        Body[0x76f] = '\0';
+    }
+
+    if ( pSender != nullptr ) {
+        strncpy( Sender, pSender, kSenderLength );
+        Index = index;
+    }
+
+    Hashcode = hashcode;
+    strncpy( (char *)Blob1, pSenderName, sizeof( Blob1 ) );
+    Blob1[sizeof( Blob1 ) - 1u] = '\0';
+    strncpy( (char *)Blob0, pClubName, sizeof( Blob0 ) );
+    Blob0[sizeof( Blob0 ) - 1u] = '\0';
+
+    Param0 = param0;
+    Param1 = param1;
+    Param2 = param2;
+
+    bRead = bReadFlag;
+    bFlagged = bFlaggedFlag;
+}
+
 bool MailMessage::isVisible() const {
     // FUN_00895880
     const uint32_t currentLanguage =

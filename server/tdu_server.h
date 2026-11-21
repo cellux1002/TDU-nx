@@ -24,6 +24,12 @@ struct ServerConfig {
     std::string CheckReferencePath = "opentdu_data/check_reference.bin";
     // Car data for the eBay filters (asset extractor, edNetCarTable)
     std::string CarTablePath = "opentdu_data/car_table.txt";
+    // -news_post "<title>|<text>" (repeatable): news for everyone, posted at
+    // startup
+    std::vector<std::string> NewsPosts;
+    // -news_broadcast "<text>" (repeatable): News::e_notifynews popup sent to
+    // every client when it logs in
+    std::vector<std::string> NewsBroadcasts;
     // eBay listing life in seconds (0 = the duration the client sends)
     uint32_t EbayListingLife = 0u;
     // P2P relay (netconfig P2P_RELAY_MODE): 0 = off (retail direct P2P),

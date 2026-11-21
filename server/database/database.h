@@ -1,6 +1,7 @@
 #pragma once
 
 #include "online/net/ed_net_ebay.h"
+#include "online/net/ed_net_news.h"
 
 #include <string>
 #include <vector>
@@ -62,6 +63,16 @@ struct FriendEntry {
 
 // SQLite storage of the server's persistent state (accounts for now).
 // Car data stored with a listing (edNetCarTable), for the eBay filters
+struct NewsRow {
+    edNetNews::Entry Entry;
+    uint32_t TargetUser = 0u;
+    uint32_t TargetTeam = 0u;
+    // GetMailLanguageCode (lang[0] << 8 | lang[1]), 0 = every language
+    uint16_t Language = 0u;
+    // Unix time, 0 = never
+    int64_t ExpiresAt = 0;
+};
+
 struct EbayCarMeta {
     uint64_t BrandHash = 0ull;
     bool bBike = false;
@@ -144,6 +155,14 @@ public:
                                                 const uint32_t count );
 
     // Keeps the best score per (spot, user); returns true when it improved.
+    // Returns the news id (0 on failure)
+    uint32_t addNews( const NewsRow &row );
+    std::vector<edNetNews::Entry> getNewsAfter( const uint32_t lastNewsID,
+                                                const uint32_t userID,
+                                                const uint32_t teamID,
+                                                const uint16_t language,
+                                                const uint32_t maxCount );
+
     bool submitSoloScore( const SoloScore &score, const bool bLowerIsBetter );
     bool findSoloTheme( const uint64_t spotHashcode, uint8_t &outTheme );
     std::vector<LeaderboardRow> readSoloByRank( const uint64_t spotHashcode,

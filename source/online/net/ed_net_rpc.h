@@ -53,6 +53,13 @@ namespace edNetRPC {
     uint16_t RDriverData();
     uint16_t ADriverData();
 
+    // News
+    uint16_t RGetLastNewsBuffer();
+    uint16_t AGetLastNewsBuffer();
+    uint16_t NewsBuffer();
+    uint16_t ENotifyNews();
+    uint16_t RNotifyUser();
+
     // edNetResourceORB (PTS/PUS storage handlers): file transfer
     uint16_t ROpenFile();
     uint16_t AOpenFile();

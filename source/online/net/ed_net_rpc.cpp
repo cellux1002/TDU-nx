@@ -101,6 +101,19 @@ namespace edNetRPC {
     OTDU_NET_MESSAGE_ID( ADriverData, "Database::a_driverdata(uint)" )
 
     OTDU_NET_MESSAGE_ID(
+        RGetLastNewsBuffer,
+        "News::r_getlastnewsbuffer(uint,uint,uint,int,int_paramLocalized)" )
+    OTDU_NET_MESSAGE_ID( AGetLastNewsBuffer,
+                         "News::a_getlastnewsbuffer(uint,uint,uint,int)" )
+    OTDU_NET_MESSAGE_ID( NewsBuffer,
+                         "News::newsbuffer({byte,uint,uint,buffer_with_full_"
+                         "infos_with_localized_txt_title_param}...)" )
+    OTDU_NET_MESSAGE_ID( ENotifyNews, "News::e_notifynews()" )
+    OTDU_NET_MESSAGE_ID(
+        RNotifyUser,
+        "coreresquests::r_notify_user(uint user_id_in,edStore object_in)" )
+
+    OTDU_NET_MESSAGE_ID(
         ROpenFile,
         "ednetresourceorb::r_open_file(byte facility,uint user_id,string "
         "filename,byte bupdload_wanted,ed32 uploadtotalsize)" )

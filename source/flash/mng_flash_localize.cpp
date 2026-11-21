@@ -444,6 +444,24 @@ void MngFlashLocalize::makeSentenceFromHashcode( char *pDest,
     va_end( args );
 }
 
+void MngFlashLocalize::makeSentenceV( char *pDest,
+                                      size_t maxLen,
+                                      const char *pSrc,
+                                      va_list args ) {
+    // FUN_007171b0
+    makeSentenceInternal( pDest, maxLen, pSrc, args );
+}
+
+void MngFlashLocalize::makeSentenceFromHashcodeV( char *pDest,
+                                                  size_t maxLen,
+                                                  uint64_t hashcode,
+                                                  va_list args ) {
+    // FUN_00717280
+    makeSentenceInternal(
+        pDest, maxLen, gpDatabase->getStringByHashcode( dbContext, hashcode ),
+        args );
+}
+
 void MngFlashLocalize::addSentenceAndSet( FlashPlayer *pPlayer,
                                           const char *pVarName,
                                           const char *pValue ) {

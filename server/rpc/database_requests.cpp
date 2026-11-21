@@ -5,6 +5,7 @@
 #include "database/database.h"
 #include "service/proxy_service.h"
 #include "tdu_server.h"
+#include "news_requests.h"
 
 #include "core/ed_store.h"
 #include "online/net/ed_net_rpc.h"
@@ -59,6 +60,7 @@ namespace {
         WriteLoginReply( call, true, serverTime );
 
         AttachIdentityRecord( call, account );
+        SendLoginNewsBroadcasts( server, call.Session );
 
         OTDU_LOG_INFO( "r_login_pc: '%s' logged in to the game server "
                        "(account %u, country %u)\n",

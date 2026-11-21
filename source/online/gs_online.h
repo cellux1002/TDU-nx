@@ -130,6 +130,9 @@ public:
         bLoginAnswered = false;
     }
     inline void clearFieldA713() { field_0xa713 = false; }
+    inline void setNewsPollDeadline( const uint32_t timeMs ) {
+        newsPollDeadlineMs = timeMs;
+    }
 
 public:
     GSOnline();
@@ -197,6 +200,23 @@ public:
     void resetForNewGame();
 
 private:
+    enum eNewsState : int32_t {
+        NS_Idle = 0,
+        NS_WaitingReply = 1,
+        NS_Downloading = 2,
+    };
+
+    // a_getlastnewsbuffer status (vtbl 0xf1c6cc)
+    struct NewsReplyStatus {
+        bool bDone = false;
+        bool bSuccess = false;
+        uint8_t Status = 0u;
+        uint32_t NumNews = 0u;
+        uint32_t BufferID = 0u;
+        uint32_t BufferSize = 0u;
+    };
+
+private:
     edNetProxyHostInterfaceTDU proxyHostInterface;
     OnlineServices services;
     LobbySessionClient lobbySessionClient; // +0x20
@@ -227,12 +247,17 @@ private:
     bool bLoggedIn;                             // +0xa711
     bool bLoginAnswered;                        // +0xa712
     bool field_0xa713;                          // +0xa713
-    bool bInitialized;                          // +0xaec1
-    char pFreerideVersion[32];                  // +0xaec2
-    int32_t natType;                            // +0xaee4
-    uint32_t userID;                            // +0x7ac
-    uint32_t teamID;                            // +0x7b0
-    uint64_t teamSpotHash;                      // +0x7b8
+    uint32_t newsPollDeadlineMs;                // +0xa718
+    eNewsState newsState;                       // +0xa71c
+    NewsReplyStatus newsReply;                  // +0x94a8
+    bool bNewsFastPolling;                      // +0xbf38
+    std::vector<uint8_t> newsBuffer;
+    bool bInitialized;         // +0xaec1
+    char pFreerideVersion[32]; // +0xaec2
+    int32_t natType;           // +0xaee4
+    uint32_t userID;           // +0x7ac
+    uint32_t teamID;           // +0x7b0
+    uint64_t teamSpotHash;     // +0x7b8
     uint32_t serverTime;
     std::vector<uint8_t> identityBuffer;
     uint32_t ebayCheckTimeMs; // +0xbd9c
@@ -281,6 +306,13 @@ private:
                             const edNetActionClient::Reply &action,
                             const int32_t requestID );
     void refreshUserMap();
+    void refreshNews();
+    bool sendGetLastNewsBuffer( const uint32_t driverID,
+                                const uint32_t teamID,
+                                const uint32_t languageCode,
+                                const int32_t mode,
+                                const uint32_t lastNewsID );
+    void onNewsDownloaded( const bool bSuccess );
 };
 
 uint32_t GetCountryIndex();

@@ -36,6 +36,22 @@ struct MailMessage {
 
     void clear();
     void copyFrom( const MailMessage &other );
+    void set( const uint32_t language,
+              const int32_t kind,
+              const int32_t category,
+              const uint16_t date,
+              const char *pTitle,
+              const char *pBody,
+              const char *pSender,
+              const int32_t index,
+              const uint64_t hashcode,
+              const char *pSenderName,
+              const char *pClubName,
+              const uint32_t param0,
+              const uint32_t param1,
+              const uint32_t param2,
+              const bool bReadFlag,
+              const bool bFlaggedFlag );
     bool isVisible() const;
     void deserialize( edStore &stream );
     void serialize( edStore &stream ) const;

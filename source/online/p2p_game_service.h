@@ -17,6 +17,7 @@
 #include "p2p_freeride_mgr.h"
 #include "p2p_limits.h"
 #include "p2p_net_stats.h"
+#include "p2p_news_popup.h"
 #include "p2p_transport.h"
 
 class CP2PGameService;
@@ -376,6 +377,7 @@ public:
 
 public:
     inline edNetSocket &getSocket() { return socket; }
+    inline P2PNewsPopup &getNewsPopup() { return newsPopup; }
     int32_t getFreeRideMaxPlayers() const;
     int32_t getMaxRemoteCars() const;
     bool hasRemoteCarBudget();
@@ -696,6 +698,7 @@ private:
     uint32_t densityMapNumPlayers; // +0x2ce34
     int32_t spotDensityMaxGames;   // +0x2ce38
     int32_t spotDensityNumSpots;   // +0x2ce3c
+    P2PNewsPopup newsPopup;        // +0x2ce40
     int32_t numTrackUsers;         // +0x2e0c8
     std::array<edNetGPSTracker::TrackUser, edNetGPSTracker::kMaxTrackUsers>
         trackUsers;                                       // +0x2e0d0
@@ -793,6 +796,7 @@ private:
     bool onDeclarePlayerState( edStore &message, const int32_t senderIndex );
     bool onStartSignal( edStore &message, const int32_t senderIndex );
     bool onCheckThisPlayerAnswer( edStore &message, const int32_t senderIndex );
+    bool onNotifyNews( edStore &message );
     bool onCheckMessage( edStore &message, const uint16_t messageID );
     void onCheckPhysAndPack( const int32_t userID,
                              const int32_t mode,

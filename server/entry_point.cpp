@@ -81,6 +81,15 @@ static CmdLineArg CmdLineArgEbayListingLife( "ebay_listing_life",
                                                      uint32_t( atoi( pArg ) );
                                              } );
 
+static CmdLineArg CmdLineArgNewsPost( "news_post", []( const char *pArg ) {
+    gServerConfig.NewsPosts.push_back( pArg );
+} );
+
+static CmdLineArg
+    CmdLineArgNewsBroadcast( "news_broadcast", []( const char *pArg ) {
+        gServerConfig.NewsBroadcasts.push_back( pArg );
+    } );
+
 static CmdLineArg CmdLineArgRelay( "relay", []( const char *pArg ) {
     gServerConfig.RelayMode = atoi( pArg );
 } );

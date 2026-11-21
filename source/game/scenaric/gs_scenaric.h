@@ -127,6 +127,7 @@ public:
     inline void setTimeLeftForRental( const float time ) { rentalTimer = time; }
     inline SpotMap *getRentalSpot() const { return pRentalSpot; }
     inline void setRentalSpot( SpotMap *pSpot ) { pRentalSpot = pSpot; }
+    inline bool isMailboxUpdated() const { return bMailboxUpdated; }
     inline void setMailboxUpdated( const bool bUpdated ) {
         bMailboxUpdated = bUpdated;
     }

@@ -15,6 +15,8 @@
 #include "ed_net_gamespy_manager.h"
 #include "game/vehicle/car_state.h"
 #include "online/net/ed_net_config.h"
+#include "online/net/ed_net_news.h"
+#include "flash/mng_flash_localize.h"
 #include "physics/vehicle/physics_vehicle.h"
 #include "gs_timer.h"
 #include "core/maths_helper.h"
@@ -888,6 +890,9 @@ bool CP2PGameService::onIncomingAction( edNetActionClient::Request &request ) {
     if ( messageID == edNetRPC::EPlayerLights() ) {
         return onPlayerLights( message );
     }
+    if ( messageID == edNetRPC::ENotifyNews() ) {
+        return onNotifyNews( message );
+    }
     if ( messageID == edNetRPC::RMessage() ) {
         return onChatMessage( message );
     }
@@ -935,6 +940,45 @@ bool CP2PGameService::onIncomingAction( edNetActionClient::Request &request ) {
         "CActionListP2PGame::OnIncomingAction(%s, 0x%04X) unhandled\n",
         request.Sender.toString().c_str(), messageID );
     return false;
+}
+
+static constexpr uint32_t kNotifyNewsDurationMs = 3000u;
+
+bool CP2PGameService::onNotifyNews( edStore &message ) {
+    // FUN_00859d30 (CRC_E_NOTIFYNEWS)
+    if ( !gpPlayerData->getOnlineOp( 4 ) ) {
+        return true;
+    }
+
+    const uint8_t type = message.readByte();
+    if ( type == edNetNews::NT_Text ) {
+        char value[edNetNews::kMaxNotifyTextLength + 1] = {};
+        message.readStringNoAlloc( value, edNetNews::kMaxNotifyTextLength );
+        gpMngFlashLocalize->setSysVar( "MSG", value );
+
+        char text[edNetNews::kMaxNotifyTextLength] = {};
+        ToUTF8( -1, text, "\xa7MSG\xa7", sizeof( text ) );
+        newsPopup.push( P2PNewsPopup::PK_Normal, kNotifyNewsDurationMs, text,
+                        value );
+        gpMngFlashLocalize->clearAllSysVar();
+        return true;
+    }
+
+    if ( type == edNetNews::NT_Localized ) {
+        const uint64_t hashcode = uint64_t( int64_t( message.readInteger() ) );
+        const uint8_t numSysVars = message.readByte();
+        for ( uint8_t i = 0; i < numSysVars; i++ ) {
+            char name[edNetNews::kMaxNotifyNameLength + 1] = {};
+            char value[edNetNews::kMaxNotifyTextLength + 1] = {};
+            message.readStringNoAlloc( name, edNetNews::kMaxNotifyNameLength );
+            message.readStringNoAlloc( value, edNetNews::kMaxNotifyTextLength );
+            gpMngFlashLocalize->setSysVar( name, value );
+        }
+        newsPopup.push( P2PNewsPopup::PK_Normal, kNotifyNewsDurationMs,
+                        hashcode );
+        gpMngFlashLocalize->clearAllSysVar();
+    }
+    return true;
 }
 
 bool CP2PGameService::onCheckMessage( edStore &message,
@@ -3168,6 +3212,7 @@ CP2PGameService::CP2PGameService()
       densityMapNumPlayers( 0u ),
       spotDensityMaxGames( 0 ),
       spotDensityNumSpots( 0 ),
+      newsPopup(),
       numTrackUsers( 0 ),
       trackUsers(),
       pSessionChallengeName{},
@@ -3321,12 +3366,12 @@ void CP2PGameService::pollSocket() {
 
 void CP2PGameService::refresh() {
     // FUN_0085cb70
+    newsPopup.tick();
     if ( !socket.isOpen() ) {
         return;
     }
 
-    OTDU_UNIMPLEMENTED; //  TODO: ONLINE (news popup, HUD
-                        //  flag timer, replay server)
+    OTDU_UNIMPLEMENTED; //  TODO: ONLINE (HUD flag timer, replay server)
     refreshTrackerPolls();
     refreshCheckKick();
     OTDU_UNIMPLEMENTED; // TODO: ONLINE (speed sampler FUN_008550a0)

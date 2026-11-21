@@ -76,7 +76,7 @@ public:
     int32_t TutorialUserParam = 0;
     uint32_t pCurrentHouse[2] = {}; // TEA encrypted
     char Nickname[kNicknameLength] = {};
-    uint32_t field28_0x78 = 0u;
+    uint32_t LastNewsID = 0u;
     uint32_t pLocale[2] = {};     // TEA encrypted
     uint32_t pReputation[2] = {}; // TEA encrypted
     char ClubName[kClubNameLength + 1] = {};

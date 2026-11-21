@@ -170,7 +170,32 @@ bool Database::migrate() {
            execute( "CREATE INDEX IF NOT EXISTS ebay_listings_seller ON "
                     "ebay_listings (seller);" ) &&
            execute( "CREATE INDEX IF NOT EXISTS ebay_listings_buyer ON "
-                    "ebay_listings (buyer);" );
+                    "ebay_listings (buyer);" ) &&
+           // Params = "name\tvalue" lines (edNetNews::LocalizedText::Params)
+           execute( "CREATE TABLE IF NOT EXISTS news ("
+                    "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                    "  kind INTEGER NOT NULL DEFAULT 0,"
+                    "  sub_kind INTEGER NOT NULL DEFAULT 0,"
+                    "  target_user INTEGER NOT NULL DEFAULT 0,"
+                    "  target_team INTEGER NOT NULL DEFAULT 0,"
+                    "  language INTEGER NOT NULL DEFAULT 0,"
+                    "  date INTEGER NOT NULL DEFAULT 0,"
+                    "  sender_id INTEGER NOT NULL DEFAULT 0,"
+                    "  sender_name TEXT NOT NULL DEFAULT '',"
+                    "  title_hash INTEGER NOT NULL DEFAULT 0,"
+                    "  title TEXT NOT NULL DEFAULT '',"
+                    "  title_params TEXT NOT NULL DEFAULT '',"
+                    "  text_hash INTEGER NOT NULL DEFAULT 0,"
+                    "  text TEXT NOT NULL DEFAULT '',"
+                    "  text_params TEXT NOT NULL DEFAULT '',"
+                    "  line0 TEXT NOT NULL DEFAULT '',"
+                    "  line1 TEXT NOT NULL DEFAULT '',"
+                    "  spot INTEGER NOT NULL DEFAULT 0,"
+                    "  club_name TEXT NOT NULL DEFAULT '',"
+                    "  team_id INTEGER NOT NULL DEFAULT 0,"
+                    "  created_at INTEGER NOT NULL DEFAULT (strftime('%s')),"
+                    "  expires_at INTEGER NOT NULL DEFAULT 0"
+                    ");" );
 }
 
 bool Database::findAccountByNick( const std::string &nick,
@@ -938,4 +963,123 @@ std::vector<EbayListing> Database::queryEbayListings( const EbayFilter &filter,
         listings.push_back( listing );
     }
     return listings;
+}
+
+namespace {
+    std::string EncodeNewsParams(
+        const std::vector<std::pair<std::string, std::string>> &params ) {
+        std::string encoded;
+        for ( const auto &param : params ) {
+            encoded += param.first + '\t' + param.second + '\n';
+        }
+        return encoded;
+    }
+
+    std::vector<std::pair<std::string, std::string>>
+    DecodeNewsParams( const std::string &encoded ) {
+        std::vector<std::pair<std::string, std::string>> params;
+        size_t start = 0;
+        while ( start < encoded.size() ) {
+            size_t end = encoded.find( '\n', start );
+            if ( end == std::string::npos ) {
+                end = encoded.size();
+            }
+            const std::string line = encoded.substr( start, end - start );
+            const size_t separator = line.find( '\t' );
+            if ( separator != std::string::npos ) {
+                params.emplace_back( line.substr( 0, separator ),
+                                     line.substr( separator + 1 ) );
+            }
+            start = end + 1;
+        }
+        return params;
+    }
+} // namespace
+
+uint32_t Database::addNews( const NewsRow &row ) {
+    const edNetNews::Entry &entry = row.Entry;
+    Statement statement(
+        pDatabase,
+        "INSERT INTO news (kind, sub_kind, target_user, target_team, "
+        "language, date, sender_id, sender_name, title_hash, title, "
+        "title_params, text_hash, text, text_params, line0, line1, spot, "
+        "club_name, team_id, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, "
+        "?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20);" );
+    if ( !statement.isValid() ) {
+        return 0u;
+    }
+    statement.bind( 1, int64_t( entry.Kind ) );
+    statement.bind( 2, int64_t( entry.SubKind ) );
+    statement.bind( 3, int64_t( row.TargetUser ) );
+    statement.bind( 4, int64_t( row.TargetTeam ) );
+    statement.bind( 5, int64_t( row.Language ) );
+    statement.bind( 6, int64_t( entry.Date ) );
+    statement.bind( 7, int64_t( entry.SenderID ) );
+    statement.bind( 8, entry.SenderName );
+    statement.bind( 9, int64_t( entry.Title.Hashcode ) );
+    statement.bind( 10, entry.Title.Text );
+    statement.bind( 11, EncodeNewsParams( entry.Title.Params ) );
+    statement.bind( 12, int64_t( entry.Text.Hashcode ) );
+    statement.bind( 13, entry.Text.Text );
+    statement.bind( 14, EncodeNewsParams( entry.Text.Params ) );
+    statement.bind( 15, entry.Line0 );
+    statement.bind( 16, entry.Line1 );
+    statement.bind( 17, int64_t( entry.SpotHashcode ) );
+    statement.bind( 18, entry.ClubName );
+    statement.bind( 19, int64_t( entry.TeamID ) );
+    statement.bind( 20, row.ExpiresAt );
+    if ( sqlite3_step( statement.get() ) != SQLITE_DONE ) {
+        return 0u;
+    }
+    return uint32_t( sqlite3_last_insert_rowid( pDatabase ) );
+}
+
+std::vector<edNetNews::Entry>
+Database::getNewsAfter( const uint32_t lastNewsID,
+                        const uint32_t userID,
+                        const uint32_t teamID,
+                        const uint16_t language,
+                        const uint32_t maxCount ) {
+    std::vector<edNetNews::Entry> news;
+    Statement statement(
+        pDatabase,
+        "SELECT id, kind, sub_kind, target_user, date, sender_id, "
+        "sender_name, title_hash, title, title_params, text_hash, text, "
+        "text_params, line0, line1, spot, club_name, team_id FROM news WHERE "
+        "id > ?1 AND (target_user = 0 OR target_user = ?2) AND (target_team "
+        "= 0 OR target_team = ?3) AND (language = 0 OR language = ?4) AND "
+        "(expires_at = 0 OR expires_at > strftime('%s')) ORDER BY id LIMIT "
+        "?5;" );
+    if ( !statement.isValid() ) {
+        return news;
+    }
+    statement.bind( 1, int64_t( lastNewsID ) );
+    statement.bind( 2, int64_t( userID ) );
+    statement.bind( 3, int64_t( teamID ) );
+    statement.bind( 4, int64_t( language ) );
+    statement.bind( 5, int64_t( maxCount ) );
+    sqlite3_stmt *pRow = statement.get();
+    while ( sqlite3_step( pRow ) == SQLITE_ROW ) {
+        edNetNews::Entry entry;
+        entry.NewsID = uint32_t( sqlite3_column_int64( pRow, 0 ) );
+        entry.Kind = uint8_t( sqlite3_column_int64( pRow, 1 ) );
+        entry.SubKind = uint8_t( sqlite3_column_int64( pRow, 2 ) );
+        entry.TargetID = uint32_t( sqlite3_column_int64( pRow, 3 ) );
+        entry.Date = uint16_t( sqlite3_column_int64( pRow, 4 ) );
+        entry.SenderID = uint32_t( sqlite3_column_int64( pRow, 5 ) );
+        entry.SenderName = statement.columnText( 6 );
+        entry.Title.Hashcode = uint64_t( sqlite3_column_int64( pRow, 7 ) );
+        entry.Title.Text = statement.columnText( 8 );
+        entry.Title.Params = DecodeNewsParams( statement.columnText( 9 ) );
+        entry.Text.Hashcode = uint64_t( sqlite3_column_int64( pRow, 10 ) );
+        entry.Text.Text = statement.columnText( 11 );
+        entry.Text.Params = DecodeNewsParams( statement.columnText( 12 ) );
+        entry.Line0 = statement.columnText( 13 );
+        entry.Line1 = statement.columnText( 14 );
+        entry.SpotHashcode = uint64_t( sqlite3_column_int64( pRow, 15 ) );
+        entry.ClubName = statement.columnText( 16 );
+        entry.TeamID = uint32_t( sqlite3_column_int64( pRow, 17 ) );
+        news.push_back( std::move( entry ) );
+    }
+    return news;
 }
