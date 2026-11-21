@@ -165,34 +165,6 @@ void MngInGameMenu::tick( float deltaTime, float ) {
     pFlashVariable =
         ( gpMngHud != nullptr ) ? gpMngHud->getHudPlayer() : nullptr;
 
-#ifdef OTDU_DEVBUILD
-    if ( gDebugRestartAfterS > 0.0f ) {
-        gDebugRestartElapsedS += deltaTime;
-        if ( gDebugRestartElapsedS >= gDebugRestartAfterS ) {
-            gDebugRestartAfterS = 0.0f;
-            if ( getenv( "OTDU_DEBUG_RESTARTED" ) == nullptr ) {
-                setenv( "OTDU_DEBUG_RESTARTED", "1", 1 );
-                OTDU_LOG_ALWAYS( "[debug] restart requested\n" );
-                TestDrive::RequestRestart();
-            } else {
-                OTDU_LOG_ALWAYS( "[debug] restarted process running\n" );
-            }
-        }
-    }
-    if ( gDebugPlayersMenuAfterS > 0.0f &&
-         gpCP2PGameService->getSessionPlayerCount() > 1 ) {
-        gDebugPlayersMenuElapsedS += deltaTime;
-        if ( gDebugPlayersMenuElapsedS >= gDebugPlayersMenuAfterS &&
-             changeMenu( IGM_Players ) && OpenedMenu == IGM_Players ) {
-            OTDU_LOG_ALWAYS( "[P2P debug] players menu opened (%d session "
-                             "players)\n",
-                             gpCP2PGameService->getSessionPlayerCount() );
-            gDebugPlayersMenuAfterS = 0.0f;
-            gbDebugPlayersMenuLogRows = true;
-        }
-    }
-#endif
-
     updateInput();
 
     if ( LockStateMenu == IGMS_Closing ) {
