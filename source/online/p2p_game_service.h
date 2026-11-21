@@ -18,6 +18,7 @@
 #include "p2p_limits.h"
 #include "p2p_net_stats.h"
 #include "p2p_news_popup.h"
+#include "replay_server_manager.h"
 #include "p2p_transport.h"
 
 class CP2PGameService;
@@ -336,7 +337,7 @@ static constexpr const char *kFreeRideProtocolName =
 uint32_t GetLocalUserID();
 void BuildLocalGamespyKeys( edNetGamespyKeys &outKeys );
 
-class CP2PGameService {
+class CP2PGameService : public IReplayStreamListener {
 public:
     static constexpr uint16_t kDefaultPort = 8889;
     static constexpr int32_t kMaxPlayers = kP2PMaxPlayers;
@@ -378,6 +379,7 @@ public:
 public:
     inline edNetSocket &getSocket() { return socket; }
     inline P2PNewsPopup &getNewsPopup() { return newsPopup; }
+    inline ReplayServerManager &getReplayServer() { return replayServer; }
     int32_t getFreeRideMaxPlayers() const;
     int32_t getMaxRemoteCars() const;
     bool hasRemoteCarBudget();
@@ -694,13 +696,15 @@ private:
     std::array<uint8_t, edNetGPSTracker::kDensityMapSize>
         playerDensityMap; // +0x2c36c
     std::array<uint8_t, edNetSessionMaster::SessionDensityReply::kMaxBufferSize>
-        spotDensity;               // +0x2c8b5
-    int32_t densityMapUnknown;     // +0x2ce30
-    uint32_t densityMapNumPlayers; // +0x2ce34
-    int32_t spotDensityMaxGames;   // +0x2ce38
-    int32_t spotDensityNumSpots;   // +0x2ce3c
-    P2PNewsPopup newsPopup;        // +0x2ce40
-    int32_t numTrackUsers;         // +0x2e0c8
+        spotDensity;                  // +0x2c8b5
+    int32_t densityMapUnknown;        // +0x2ce30
+    uint32_t densityMapNumPlayers;    // +0x2ce34
+    int32_t spotDensityMaxGames;      // +0x2ce38
+    int32_t spotDensityNumSpots;      // +0x2ce3c
+    P2PNewsPopup newsPopup;           // +0x2ce40
+    ReplayServerManager replayServer; // +0x38c70
+    bool bReplayStreamCreator;        // +0x3e868
+    int32_t numTrackUsers;            // +0x2e0c8
     std::array<edNetGPSTracker::TrackUser, edNetGPSTracker::kMaxTrackUsers>
         trackUsers;                                       // +0x2e0d0
     char pSessionChallengeName[kChallengeNameLength + 1]; // +0x30c71
@@ -798,6 +802,13 @@ private:
     bool onStartSignal( edStore &message, const int32_t senderIndex );
     bool onCheckThisPlayerAnswer( edStore &message, const int32_t senderIndex );
     bool onNotifyNews( edStore &message );
+    bool onOpenReplayStreamCmd( edNetActionClient::Request &request );
+    bool onCloseReplayStreamCmd( edNetActionClient::Request &request );
+    void sendReplayStreamCmd( const uint16_t messageID );
+    void tickDebugReplayStream();
+    void onReplayStreamOpened( const int32_t error ) override;
+    void onReplayStreamCreated( const int32_t error ) override;
+    void onReplayStreamClosed( const int32_t error ) override;
     bool onCheckMessage( edStore &message, const uint16_t messageID );
     void onCheckPhysAndPack( const int32_t userID,
                              const int32_t mode,

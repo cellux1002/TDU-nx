@@ -87,7 +87,8 @@ static void TickDebugConnect() {
     switch ( gDebugConnectState ) {
     case DCS_Pending:
         if ( ( gpTestDriveInstance->getActiveGameMode() != GM_FreeRide &&
-               gpTestDriveInstance->getActiveGameMode() != GM_Living ) ||
+               gpTestDriveInstance->getActiveGameMode() != GM_Living &&
+               gpTestDriveInstance->getActiveGameMode() != GM_OnlineReplay ) ||
              gpPlayerData->getLoadedSave() == nullptr ||
              gpEdNetGamespyManager == nullptr ) {
             return;

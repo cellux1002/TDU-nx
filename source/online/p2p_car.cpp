@@ -1707,9 +1707,22 @@ void P2PCarSender::forwardInput( PhysicsVehicle &vehicle,
         service.sendLightSignals( lightSignals );
     }
 
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (gp+0x2efc0 / gp+0x38c78 == 5 replay
-                        // server and recorder copies, FUN_00851b70 /
-                        // FUN_00852170)
+    ReplayServerManager &replayServer = service.getReplayServer();
+    if ( replayServer.isStreaming() ) {
+        // FUN_0086b170 + FUN_0086b650
+        P2PCarStateBlock streamState;
+        streamState.buildFromPhysics( vehicle );
+        uint8_t streamBuffer[P2PMailbox::kCapacity];
+        edStore streamMessage;
+        streamMessage.bindExternalBuffer( streamBuffer,
+                                          sizeof( streamBuffer ) );
+        streamMessage.updateCRC( edNetRPC::RRetimePhysicVariable() );
+        streamMessage.writeByte( uint8_t( argument ) );
+        streamMessage.writeInteger( int32_t( service.getNetTimeMs() ) );
+        streamMessage.writeByte( flags );
+        streamState.write( streamMessage );
+        replayServer.copyUnreliable( streamMessage );
+    }
 
     const Matrix4x4f_t world = vehicle.getChassisWorldMatrix();
     if ( service.getSpectatedPlayerIndex() == -1 ) {

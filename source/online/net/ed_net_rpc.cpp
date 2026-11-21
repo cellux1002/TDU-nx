@@ -109,6 +109,60 @@ namespace edNetRPC {
                          "News::newsbuffer({byte,uint,uint,buffer_with_full_"
                          "infos_with_localized_txt_title_param}...)" )
     OTDU_NET_MESSAGE_ID( ENotifyNews, "News::e_notifynews()" )
+
+    OTDU_NET_MESSAGE_ID( RCreateReplayStream,
+                         "coreresquests::r_create_replay_stream(uint "
+                         "user_id_in,string user_name_in,string "
+                         "stream_name_in,object playerdata = NULL)" )
+    OTDU_NET_MESSAGE_ID( ACreateReplayStream,
+                         "coreresquests::a_create_replay_stream(byte errcode, "
+                         "uint stream_id_out)" )
+    OTDU_NET_MESSAGE_ID( ROpenReplayStream,
+                         "coreresquests::r_open_replay_stream(uint "
+                         "user_id_in,string user_name_in,uint "
+                         "stream_id_in,object playerdata = NULL)" )
+    OTDU_NET_MESSAGE_ID( AOpenReplayStream,
+                         "coreresquests::a_open_replay_stream(byte errcode, "
+                         "uint stream_id_out)" )
+    OTDU_NET_MESSAGE_ID( RReliableAppendReplayStream,
+                         "coreresquests::r_reliableappend_replay_stream(uint "
+                         "stream_id_in,object store)" )
+    OTDU_NET_MESSAGE_ID(
+        AReliableAppendReplayStream,
+        "coreresquests::a_reliableappend_replay_stream(byte errcode)" )
+    OTDU_NET_MESSAGE_ID( EUnreliableAppendReplayStream,
+                         "coreresquests::e_unreliableappend_replay_stream(uint "
+                         "stream_id_in,object store)" )
+    OTDU_NET_MESSAGE_ID(
+        RCloseReplayStream,
+        "coreresquests::r_close_replay_stream(uint stream_id_in)" )
+    OTDU_NET_MESSAGE_ID( ACloseReplayStream,
+                         "coreresquests::a_close_replay_stream(byte "
+                         "errcode,uint stream_id_in)" )
+    OTDU_NET_MESSAGE_ID( ROpenViewerStream,
+                         "coreresquests::r_open_viewer_stream(uint "
+                         "user_id_in,string user_name_in,uint stream_id_in)" )
+    OTDU_NET_MESSAGE_ID( AOpenViewerStream,
+                         "coreresquests::a_open_viewer_stream(byte "
+                         "errcode,object streamstate= NULL)" )
+    OTDU_NET_MESSAGE_ID( RGetNextResource,
+                         "coreresquests::r_getnext_resource(uint "
+                         "current_resourceID,string filter_prefix,uint "
+                         "crc_res_type)" )
+    OTDU_NET_MESSAGE_ID( AGetNextResource,
+                         "coreresquests::a_getnext_resource(byte "
+                         "errcode,object orb_resource=NULL)" )
+    OTDU_NET_MESSAGE_ID( Resource,
+                         "coreresquests::resource(string resname,ednetclient "
+                         "owner,uint crc_res_type,uint revision,string "
+                         "displayname)" )
+    OTDU_NET_MESSAGE_ID(
+        EOpenReplayStreamCmd,
+        "CP2GameAction::e_openreplaystream_cmd(uint streamid)" )
+    OTDU_NET_MESSAGE_ID(
+        ECloseReplayStreamCmd,
+        "CP2GameAction::e_closereplaystream_cmd(uint streamid)" )
+    OTDU_NET_MESSAGE_ID( EdNetClientV3, "edNetClient::edNetClientV3()" )
     OTDU_NET_MESSAGE_ID(
         RNotifyUser,
         "coreresquests::r_notify_user(uint user_id_in,edStore object_in)" )

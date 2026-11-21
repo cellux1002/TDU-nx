@@ -15,6 +15,7 @@
 #include "rpc/news_requests.h"
 #include "rpc/debug_requests.h"
 #include "rpc/session_master_requests.h"
+#include "rpc/replay_stream_requests.h"
 #include "rpc/gps_tracker_requests.h"
 #include "service/proxy_service.h"
 
@@ -64,6 +65,9 @@ bool Server::initialize() {
     pGPSTracker = std::make_unique<GPSTrackerService>(
         *this, pProxyService->getActionService() );
     pGPSTracker->registerRequests();
+    pReplayStreams = std::make_unique<ReplayStreamService>(
+        *this, pProxyService->getActionService() );
+    pReplayStreams->registerRequests();
     if ( config.bDebugRPCs ) {
         RegisterDebugRequests( *this, pProxyService->getActionService() );
     }
@@ -100,9 +104,13 @@ void Server::onClientSessionClosed( const ClientSession &session ) {
     if ( pSessionMaster != nullptr ) {
         pSessionMaster->onClientClosed( session );
     }
+    if ( pReplayStreams != nullptr ) {
+        pReplayStreams->onClientClosed( session );
+    }
 }
 
 void Server::terminate() {
+    pReplayStreams.reset();
     pSessionMaster.reset();
     pProxyService.reset();
     socket.close();

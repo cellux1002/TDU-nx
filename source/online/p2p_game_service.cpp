@@ -893,6 +893,12 @@ bool CP2PGameService::onIncomingAction( edNetActionClient::Request &request ) {
     if ( messageID == edNetRPC::ENotifyNews() ) {
         return onNotifyNews( message );
     }
+    if ( messageID == edNetRPC::EOpenReplayStreamCmd() ) {
+        return onOpenReplayStreamCmd( request );
+    }
+    if ( messageID == edNetRPC::ECloseReplayStreamCmd() ) {
+        return onCloseReplayStreamCmd( request );
+    }
     if ( messageID == edNetRPC::RMessage() ) {
         return onChatMessage( message );
     }
@@ -940,6 +946,126 @@ bool CP2PGameService::onIncomingAction( edNetActionClient::Request &request ) {
         "CActionListP2PGame::OnIncomingAction(%s, 0x%04X) unhandled\n",
         request.Sender.toString().c_str(), messageID );
     return false;
+}
+
+// -replay_stream_create <name>: once the local P2P player exists, starts a
+// replay stream like the retail TestDrive::DebugRecordTrace (no callers);
+// -replay_stream_create_after <s> waits that long after the first P2P refresh
+// -replay_stream_close_after <s> closes it again after that many seconds
+static std::string gDebugReplayStreamName;
+static uint32_t gDebugReplayStreamCreateAfterMs = 0u;
+static uint32_t gDebugReplayStreamFirstRefreshMs = 0u;
+static uint32_t gDebugReplayStreamCloseAfterMs = 0u;
+static uint32_t gDebugReplayStreamStartMs = 0u;
+static bool gbDebugReplayStreamStarted = false;
+static bool gbDebugReplayStreamClosed = false;
+static CmdLineArg CmdLineArgReplayStreamCreate( "replay_stream_create",
+                                                []( const char *pArg ) {
+                                                    gDebugReplayStreamName =
+                                                        pArg;
+                                                } );
+static CmdLineArg CmdLineArgReplayStreamCreateAfter(
+    "replay_stream_create_after", []( const char *pArg ) {
+        gDebugReplayStreamCreateAfterMs = uint32_t( atof( pArg ) * 1000.0 );
+    } );
+static CmdLineArg CmdLineArgReplayStreamCloseAfter(
+    "replay_stream_close_after", []( const char *pArg ) {
+        gDebugReplayStreamCloseAfterMs = uint32_t( atof( pArg ) * 1000.0 );
+    } );
+
+void CP2PGameService::tickDebugReplayStream() {
+    if ( gDebugReplayStreamName.empty() || gbDebugReplayStreamClosed ) {
+        return;
+    }
+
+    const uint32_t nowMs = GetTimeMs();
+    if ( gDebugReplayStreamFirstRefreshMs == 0u ) {
+        gDebugReplayStreamFirstRefreshMs = nowMs;
+    }
+    if ( !gbDebugReplayStreamStarted &&
+         nowMs < gDebugReplayStreamFirstRefreshMs +
+                     gDebugReplayStreamCreateAfterMs ) {
+        return;
+    }
+    if ( !gbDebugReplayStreamStarted ) {
+        P2PPlayer *pLocal = getLocalPlayer();
+        if ( pLocal == nullptr || gpOnline->getServices().Replay.IP == 0u ||
+             replayServer.getState() != ReplayServerManager::RSS_Inactive ) {
+            return;
+        }
+        pLocal->serialize();
+        bReplayStreamCreator = true;
+        replayServer.createStream(
+            gpPlayerData->getLoadedSave()->getDriver()->ID,
+            gDebugReplayStreamName.c_str(), &pLocal->getDesc() );
+        gbDebugReplayStreamStarted = true;
+        gDebugReplayStreamStartMs = nowMs;
+        OTDU_LOG_INFO( "Replay stream '%s': create requested\n",
+                       gDebugReplayStreamName.c_str() );
+        return;
+    }
+
+    if ( gDebugReplayStreamCloseAfterMs != 0u &&
+         nowMs > gDebugReplayStreamStartMs + gDebugReplayStreamCloseAfterMs &&
+         replayServer.isStreaming() ) {
+        replayServer.closeStream();
+        bReplayStreamCreator = true;
+        gbDebugReplayStreamClosed = true;
+        OTDU_LOG_INFO( "Replay stream '%s': close requested\n",
+                       gDebugReplayStreamName.c_str() );
+    }
+}
+
+void CP2PGameService::sendReplayStreamCmd( const uint16_t messageID ) {
+    // FUN_00856750 / FUN_008566f0
+    OTDU_LOG_DEBUG( "CP2PGameService replay stream command 0x%04X (stream "
+                    "%08X)\n",
+                    messageID, replayServer.getStreamID() );
+    uint8_t buffer[0x10];
+    edStore message;
+    message.bindExternalBuffer( buffer, sizeof( buffer ) );
+    message.updateCRC( messageID );
+    message.writeInteger( int32_t( replayServer.getStreamID() ) );
+    sendActionToOthers( message );
+}
+
+void CP2PGameService::onReplayStreamOpened( const int32_t ) {
+    // FUN_00852480
+}
+
+void CP2PGameService::onReplayStreamCreated( const int32_t error ) {
+    // FUN_008567e0
+    if ( error == ReplayServerManager::RSE_None ) {
+        sendReplayStreamCmd( edNetRPC::EOpenReplayStreamCmd() );
+    }
+}
+
+void CP2PGameService::onReplayStreamClosed( const int32_t error ) {
+    // FUN_008567b0
+    if ( error == ReplayServerManager::RSE_None && bReplayStreamCreator ) {
+        sendReplayStreamCmd( edNetRPC::ECloseReplayStreamCmd() );
+    }
+}
+
+bool CP2PGameService::onOpenReplayStreamCmd(
+    edNetActionClient::Request &request ) {
+    // FUN_00859d30 (CRC_E_OPENREPLAYSTREAM_CMD)
+    const uint32_t streamID = request.Message.readUInteger();
+    P2PPlayer *pLocal = getLocalPlayer();
+    if ( pLocal != nullptr ) {
+        pLocal->serialize();
+        replayServer.openStream( gpPlayerData->getLoadedSave()->getDriver()->ID,
+                                 pLocal->getDesc(), streamID );
+    }
+    return true;
+}
+
+bool CP2PGameService::onCloseReplayStreamCmd(
+    edNetActionClient::Request &request ) {
+    // FUN_00859d30 (CRC_E_CLOSEREPLAYSTREAM_CMD)
+    request.Message.readUInteger();
+    replayServer.closeStream();
+    return true;
 }
 
 static constexpr uint32_t kNotifyNewsDurationMs = 3000u;
@@ -2267,8 +2393,6 @@ bool CP2PGameService::sendToPeer( const edNetAddress &destination,
     if ( !destination.isValid() ) {
         return false;
     }
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (FUN_008521f0 replay recorder for
-                        // reliable sends)
     if ( !bReliable ) {
         return pTransport->sendUnreliable( destination, message );
     }
@@ -2699,6 +2823,7 @@ bool CP2PGameService::sendActionToPlayer( const int32_t index,
         return false;
     }
     pPlayer->getNetStats().addSentBytes( message.getWrittenSize() );
+    replayServer.copyReliable( message );
     return sendToPeer( pPlayer->getAddress(), message, true, intervalMs,
                        retries );
 }
@@ -3213,6 +3338,8 @@ CP2PGameService::CP2PGameService()
       spotDensityMaxGames( 0 ),
       spotDensityNumSpots( 0 ),
       newsPopup(),
+      replayServer(),
+      bReplayStreamCreator( false ),
       numTrackUsers( 0 ),
       trackUsers(),
       pSessionChallengeName{},
@@ -3259,6 +3386,9 @@ bool CP2PGameService::init() {
     for ( int32_t i = 0; i < kMaxPlayers; i++ ) {
         players[i].bindService( this, i );
     }
+
+    replayServer.reset();
+    replayServer.setListener( this );
 
     bRefreshEnabled = true;
     keepAliveTolerance = gNetConfig.getInt( "P2P_TIMEOUT" );
@@ -3376,7 +3506,9 @@ void CP2PGameService::refresh() {
         return;
     }
 
-    OTDU_UNIMPLEMENTED; //  TODO: ONLINE (HUD flag timer, replay server)
+    OTDU_UNIMPLEMENTED; //  TODO: ONLINE (HUD flag timer)
+    replayServer.refresh();
+    tickDebugReplayStream();
     refreshTrackerPolls();
     refreshCheckKick();
     OTDU_UNIMPLEMENTED; // TODO: ONLINE (speed sampler FUN_008550a0)
@@ -3842,8 +3974,10 @@ void CP2PGameService::clearCurrentSession() {
     }
 
     resetSession();
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (CReplayServerManager stream close,
-                        // Phase 4)
+    if ( bReplayStreamCreator && replayServer.isStreaming() &&
+         replayServer.getStreamID() != 0u ) {
+        replayServer.closeStream();
+    }
 }
 
 void CP2PGameService::resetSession() {

@@ -85,6 +85,7 @@
 #include "game/cinviewer/gm_cin_viewer.h"
 #include "game/boat_tour/gm_boat_tour.h"
 #include "game/jail/gm_jail.h"
+#include "game/online_replay/gm_online_replay.h"
 #include "game/demo/gm_intro_demo.h"
 #include "game/demo/gm_outro_demo.h"
 #include "game/map/gm_map.h"
@@ -623,6 +624,11 @@ void TestDriveGameInstance::mainLoop() {
             pGameModeAlloc = TestDrive::AllocAligned( sizeof( GMBoatTour ),
                                                       alignof( GMBoatTour ) );
             pGVar6 = new ( pGameModeAlloc ) GMBoatTour();
+            break;
+        case GM_OnlineReplay:
+            pGameModeAlloc = TestDrive::AllocAligned(
+                sizeof( GMOnlineReplay ), alignof( GMOnlineReplay ) );
+            pGVar6 = new ( pGameModeAlloc ) GMOnlineReplay();
             break;
         case GM_Jail:
             pGameModeAlloc =

@@ -50,6 +50,7 @@ struct ClientSession;
 class Database;
 class SessionMasterService;
 class GPSTrackerService;
+class ReplayStreamService;
 
 class Server {
 public:
@@ -82,5 +83,6 @@ private:
     std::unique_ptr<ProxyService> pProxyService;
     std::unique_ptr<SessionMasterService> pSessionMaster;
     std::unique_ptr<GPSTrackerService> pGPSTracker;
+    std::unique_ptr<ReplayStreamService> pReplayStreams;
     std::chrono::steady_clock::time_point startTime;
 };

@@ -339,6 +339,7 @@ public:
     inline int32_t getTestedScore() const { return testedScore; }
     inline void setTestedScore( const int32_t score ) { testedScore = score; }
     inline int32_t getClubChallengeKind() const { return clubChallengeKind; }
+    inline int32_t getSelectedPadIndex() const { return selectedPadIndex; }
     inline void setClubChallengeKind( const int32_t value ) {
         clubChallengeKind = value;
     }

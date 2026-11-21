@@ -22,6 +22,8 @@
 #include "online/net/ed_net_gps_tracker.h"
 #include "online/net/ed_net_ebay.h"
 #include "online/net/ed_net_news.h"
+#include "online/net/ed_net_replay_stream.h"
+#include "rpc/replay_stream_requests.h"
 #include "rpc/news_requests.h"
 #include "online/net/ed_net_friends.h"
 
@@ -53,6 +55,8 @@ static bool gbChallenge = false;
 static bool gbFriends = false;
 static bool gbEbay = false;
 static bool gbNews = false;
+static bool gbReplayStream = false;
+static std::string gReplayStreamHost;
 static int64_t gNewsClubTarget = -1;
 static std::string gNewsExpectBroadcast;
 static int64_t gEbayBuyFrom = -1;
@@ -70,6 +74,7 @@ static float gBotsCenter[3] = { 3432.8f, 373.66f, 18929.5f };
 static int32_t gBotsCarID = 1012;
 static float gBotsRateHz = 20.0f;
 static uint32_t gBotsDurationS = 120u;
+static std::string gBotsReplayStream;
 static int32_t gBotsRelayMode = 1;
 // Multiplies the circle radii (12 + 4 * (i % 8) m).
 static float gBotsSpread = 1.0f;
@@ -159,6 +164,25 @@ static CmdLineArg CmdLineArgNewsExpectBroadcast( "news_expect_broadcast",
 // "ProbeClub", kicked; the server needs -debug_rpcs)
 static CmdLineArg CmdLineArgNewsClub( "news_club", []( const char *pArg ) {
     gNewsClubTarget = atoll( pArg );
+} );
+
+// -bots_replay_stream <name>: bot 1 creates that replay stream once playing
+// and sends CP2GameAction::e_openreplaystream_cmd to its peers
+static CmdLineArg CmdLineArgBotsReplayStream( "bots_replay_stream",
+                                              []( const char *pArg ) {
+                                                  gBotsReplayStream = pArg;
+                                              } );
+
+// -replay_stream_host <name>: creates that stream and keeps it open for
+// -bots_duration seconds (TDU TV viewer tests)
+static CmdLineArg CmdLineArgReplayStreamHost( "replay_stream_host",
+                                              []( const char *pArg ) {
+                                                  gReplayStreamHost = pArg;
+                                              } );
+
+// -replay_stream: coreresquests::*_replay_stream + TDU TV resources
+static CmdLineArg CmdLineArgReplayStream( "replay_stream", []( const char * ) {
+    gbReplayStream = true;
 } );
 
 // -ebay: Database:: eBay listings (the server needs -car_table)
@@ -1817,6 +1841,7 @@ namespace P2PBots {
         int32_t CarID = 0;
         uint64_t PlayingSinceMs = 0ull;
         bool bFriendRequestSent = false;
+        bool bReplayStreamRequested = false;
     };
 
     static void
@@ -2049,6 +2074,13 @@ namespace P2PBots {
         } else if ( id ==
                     edNetRPC::MessageID( OpenTDURPC::kFriendsChangedEvent ) ) {
             OTDU_LOG_ALWAYS( "[bot %d] friends list changed\n", bot.ID );
+        } else if ( id == edNetRPC::EOpenReplayStreamCmd() ||
+                    id == edNetRPC::ECloseReplayStreamCmd() ) {
+            const uint32_t streamID = message.readUInteger();
+            OTDU_LOG_ALWAYS(
+                "[bot %d] %s replay stream %08X from %s\n", bot.ID,
+                ( id == edNetRPC::EOpenReplayStreamCmd() ) ? "open" : "close",
+                streamID, request.Sender.toString().c_str() );
         } else if ( id == edNetRPC::RRoundTripUpdate() ) {
             // CP2PGameService::onRoundTripRequest (FUN_00859d30)
             const float receiveTime = float( GetTimeMs() ) * 0.001f;
@@ -2268,6 +2300,49 @@ namespace P2PBots {
         }
         if ( bot.State != S_Playing ) {
             return;
+        }
+
+        if ( bot.ID == 0 && !gBotsReplayStream.empty() &&
+             !bot.bReplayStreamRequested && !bot.Peers.empty() &&
+             nowMs > bot.PlayingSinceMs + 5000ull ) {
+            // TestDrive::DebugRecordTrace + CP2PGameService listener
+            // 0x8567e0 played by a bot
+            bot.bReplayStreamRequested = true;
+            edStore create;
+            edNetReplayStream::WriteCreate(
+                create, bot.Client.ProfileID, bot.Client.Nick.c_str(),
+                gBotsReplayStream.c_str(), nullptr );
+            Bot *pBot = &bot;
+            bot.Client.Actions.callAction(
+                bot.Client.Proxy.getCoreAddress(), create,
+                [pBot]( const edNetActionClient::Reply &reply ) {
+                    if ( reply.Result != edNetActionClient::CR_Success ||
+                         reply.pReply == nullptr ||
+                         reply.pReply->readByte() ==
+                             edNetReplayStream::kErrorFailed ) {
+                        OTDU_LOG_ALWAYS( "[bot %d] replay stream create "
+                                         "FAILED\n",
+                                         pBot->ID );
+                        return;
+                    }
+                    const uint32_t streamID = reply.pReply->readUInteger();
+                    OTDU_LOG_ALWAYS( "[bot %d] replay stream %08X created, "
+                                     "sending e_openreplaystream_cmd to %zu "
+                                     "peer(s)\n",
+                                     pBot->ID, streamID, pBot->Peers.size() );
+                    for ( const Peer &peer : pBot->Peers ) {
+                        uint8_t buffer[0x10];
+                        edStore command;
+                        command.bindExternalBuffer( buffer, sizeof( buffer ) );
+                        command.updateCRC( edNetRPC::EOpenReplayStreamCmd() );
+                        command.writeInteger( int32_t( streamID ) );
+                        pBot->Client.Actions.callAction(
+                            peer.Address, command,
+                            []( const edNetActionClient::Reply & ) {},
+                            GetTimeMs() );
+                    }
+                },
+                GetTimeMs() );
         }
 
         if ( nowMs > bot.LastKeepAliveMs + kKeepAliveMs ) {
@@ -3549,6 +3624,209 @@ namespace NewsProbe {
     }
 } // namespace NewsProbe
 
+namespace ReplayStreamProbe {
+    using namespace edNetReplayStream;
+    using FreeRidePair::Check;
+
+    struct IDReply {
+        bool bReplied = false;
+        uint8_t Error = kErrorFailed;
+        uint32_t StreamID = 0u;
+    };
+
+    static IDReply CallID( Probe &probe, edStore &request, const uint16_t id ) {
+        IDReply reply;
+        EbayProbe::Result result;
+        if ( EbayProbe::Call( probe, request, id, result ) ) {
+            reply.bReplied = true;
+            reply.Error = result.Reply.readByte();
+            reply.StreamID = result.Reply.readUInteger();
+        }
+        return reply;
+    }
+
+    static bool GetNext( Probe &probe, Resource &outResource ) {
+        edStore request;
+        WriteGetNextResource( request, 0u, kTDUTVPrefix, kTDUTVResourceType );
+        EbayProbe::Result result;
+        if ( !EbayProbe::Call( probe, request, edNetRPC::AGetNextResource(),
+                               result ) ||
+             result.Reply.readByte() == kErrorFailed ) {
+            return false;
+        }
+        return outResource.parse( result.Reply );
+    }
+
+    static int32_t ReliableAppend( Probe &probe,
+                                   const uint32_t streamID,
+                                   const uint16_t messageID ) {
+        edStore message;
+        message.updateCRC( messageID );
+        message.writeInteger( 1234 );
+        edStore request;
+        WriteReliableAppend( request, streamID, message );
+        EbayProbe::Result result;
+        if ( !EbayProbe::Call( probe, request,
+                               edNetRPC::AReliableAppendReplayStream(),
+                               result ) ) {
+            return -1;
+        }
+        return int32_t( result.Reply.readByte() );
+    }
+
+    static void UnreliableAppend( Probe &probe, const uint32_t streamID ) {
+        edStore message;
+        message.updateCRC( edNetRPC::RMinimalUpdate() );
+        message.writeInteger( 42 );
+        edStore request;
+        WriteUnreliableAppend( request, streamID, message );
+        probe.Actions.callActionUnreliable( probe.Proxy.getCoreAddress(),
+                                            request );
+    }
+
+    static bool RunHost( const edNetAddress &serverAddress,
+                         const std::string &name ) {
+        Probe host;
+        host.Nick = "ReplayHost";
+        if ( !FreeRidePair::Login( host, serverAddress ) ) {
+            return false;
+        }
+        edStore create;
+        WriteCreate( create, host.ProfileID, host.Nick.c_str(), name.c_str(),
+                     nullptr );
+        const IDReply created =
+            CallID( host, create, edNetRPC::ACreateReplayStream() );
+        if ( created.Error != kErrorOK ) {
+            return false;
+        }
+        OTDU_LOG_ALWAYS( "[replay stream host] '%s' = stream %08X, held %u "
+                         "s\n",
+                         name.c_str(), created.StreamID, gBotsDurationS );
+        const uint64_t endMs = GetTimeMs() + uint64_t( gBotsDurationS ) * 1000u;
+        while ( GetTimeMs() < endMs ) {
+            host.pumpOnce();
+            std::this_thread::sleep_for( std::chrono::milliseconds( 1 ) );
+        }
+        return true;
+    }
+
+    static bool Run( const edNetAddress &serverAddress ) {
+        Probe a;
+        Probe b;
+        const uint32_t suffix = uint32_t( time( nullptr ) ) % 100000u;
+        a.Nick = "ReplayA" + std::to_string( suffix );
+        b.Nick = "ReplayB" + std::to_string( suffix );
+        if ( !FreeRidePair::Login( a, serverAddress ) ||
+             !FreeRidePair::Login( b, serverAddress ) ) {
+            return false;
+        }
+
+        bool bSuccess = true;
+        const std::string name = "PROBE " + std::to_string( suffix );
+        edStore create;
+        WriteCreate( create, a.ProfileID, a.Nick.c_str(), name.c_str(),
+                     nullptr );
+        const IDReply created =
+            CallID( a, create, edNetRPC::ACreateReplayStream() );
+        bSuccess &= Check( created.bReplied && created.Error == kErrorOK &&
+                               created.StreamID != 0u,
+                           "create a stream (errcode 1 + id)" );
+        edStore createAgain;
+        WriteCreate( createAgain, a.ProfileID, a.Nick.c_str(), name.c_str(),
+                     nullptr );
+        bSuccess &= Check(
+            CallID( a, createAgain, edNetRPC::ACreateReplayStream() ).Error ==
+                kErrorFailed,
+            "the same stream twice is refused" );
+
+        Resource resource;
+        bSuccess &= Check( GetNext( b, resource ) &&
+                               resource.Name == kTDUTVPrefix + name &&
+                               resource.Type == kTDUTVResourceType &&
+                               resource.getStreamID() == created.StreamID,
+                           "TDUTV_ resource listed, its CRC id = stream id" );
+
+        edStore playerData;
+        playerData.updateCRC( edNetRPC::MessageID( "probe player desc" ) );
+        playerData.writeInteger( int32_t( b.ProfileID ) );
+        edStore open;
+        WriteOpen( open, b.ProfileID, b.Nick.c_str(), created.StreamID,
+                   playerData );
+        const IDReply opened = CallID( b, open, edNetRPC::AOpenReplayStream() );
+        bSuccess &= Check( opened.Error == kErrorOK &&
+                               opened.StreamID == created.StreamID,
+                           "B opens the stream" );
+
+        bSuccess &=
+            Check( ReliableAppend( a, created.StreamID,
+                                   edNetRPC::EPlayerHonking() ) == kErrorOK &&
+                       ReliableAppend( b, created.StreamID,
+                                       edNetRPC::EPlayerLights() ) == kErrorOK,
+                   "reliable appends from A and B" );
+        bSuccess &=
+            Check( ReliableAppend( a, created.StreamID + 1u,
+                                   edNetRPC::EPlayerHonking() ) == kErrorFailed,
+                   "append to an unknown stream refused" );
+        UnreliableAppend( a, created.StreamID );
+        UnreliableAppend( b, created.StreamID );
+
+        edStore viewer;
+        WriteOpenViewer( viewer, b.ProfileID, b.Nick.c_str(),
+                         resource.getStreamID() );
+        EbayProbe::Result viewed;
+        bool bViewed = EbayProbe::Call(
+                           b, viewer, edNetRPC::AOpenViewerStream(), viewed ) &&
+                       viewed.Reply.readByte() == kErrorOK;
+        uint8_t stateBuffer[0x100] = {};
+        edStore state;
+        state.bindExternalBuffer( stateBuffer, sizeof( stateBuffer ) );
+        state.clear();
+        uint32_t numMembers = 0u;
+        uint32_t numAppends = 0u;
+        if ( bViewed && viewed.Reply.popObjectNoAlloc( state ) &&
+             state.compareStreamCRC( edNetRPC::MessageID(
+                 ReplayStreamService::kStreamStateSignature ) ) == 0 ) {
+            state.readUInteger();
+            numMembers = state.readUInteger();
+            numAppends = state.readUInteger();
+        }
+        bSuccess &= Check( bViewed && numMembers == 2u && numAppends >= 2u,
+                           "viewer opens it (2 members, appends counted)" );
+        OTDU_LOG_ALWAYS( "[replay stream] %u append(s) stored (2 reliable + "
+                         "2 unreliable sent)\n",
+                         numAppends );
+
+        edStore viewUnknown;
+        WriteOpenViewer( viewUnknown, b.ProfileID, b.Nick.c_str(), 0x1234u );
+        EbayProbe::Result unknown;
+        bSuccess &=
+            Check( EbayProbe::Call( b, viewUnknown,
+                                    edNetRPC::AOpenViewerStream(), unknown ) &&
+                       unknown.Reply.readByte() == kErrorFailed,
+                   "viewer of an unknown stream refused" );
+
+        edStore close;
+        WriteClose( close, created.StreamID );
+        const IDReply closed =
+            CallID( a, close, edNetRPC::ACloseReplayStream() );
+        bSuccess &= Check( closed.Error == kErrorOK &&
+                               closed.StreamID == created.StreamID,
+                           "the creator closes the stream" );
+        Resource after;
+        bSuccess &= Check( !GetNext( b, after ) ||
+                               after.getStreamID() != created.StreamID,
+                           "closed stream no longer listed" );
+        edStore reopen;
+        WriteOpen( reopen, b.ProfileID, b.Nick.c_str(), created.StreamID,
+                   playerData );
+        bSuccess &=
+            Check( CallID( b, reopen, edNetRPC::AOpenReplayStream() ).Error ==
+                       kErrorFailed,
+                   "a closed stream cannot be opened" );
+        return bSuccess;
+    }
+} // namespace ReplayStreamProbe
+
 int main( int argc, char *argv[] ) {
     GetArgParserRegister().parseCmdLineArgs( (const char **)argv, argc );
     if ( !gCRCSignatures.empty() ) {
@@ -3590,6 +3868,17 @@ int main( int argc, char *argv[] ) {
     }
     if ( gbEbay ) {
         const bool bSuccess = EbayProbe::Run( serverAddress );
+        OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
+        return bSuccess ? 0 : 1;
+    }
+    if ( !gReplayStreamHost.empty() ) {
+        const bool bSuccess =
+            ReplayStreamProbe::RunHost( serverAddress, gReplayStreamHost );
+        OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
+        return bSuccess ? 0 : 1;
+    }
+    if ( gbReplayStream ) {
+        const bool bSuccess = ReplayStreamProbe::Run( serverAddress );
         OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
         return bSuccess ? 0 : 1;
     }

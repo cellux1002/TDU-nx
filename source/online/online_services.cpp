@@ -590,6 +590,81 @@ void CarDealerFilterStatus::reset() {
     }
 }
 
+bool OnlineServices::sendGetNextResource(
+    std::shared_ptr<ResourceRequestStatus> pStatus,
+    const uint32_t currentResourceID,
+    const char *pPrefix,
+    const uint16_t resourceType ) {
+    // FUN_875b90
+    *pStatus = ResourceRequestStatus();
+    if ( Core.IP == 0u ) {
+        pStatus->bDone = true;
+        return false;
+    }
+
+    edStore message;
+    edNetReplayStream::WriteGetNextResource( message, currentResourceID,
+                                             pPrefix, resourceType );
+    gpCP2PGameService->getActionClient().callAction(
+        Core, message,
+        [pStatus]( const edNetActionClient::Reply &reply ) {
+            pStatus->bDone = true;
+            pStatus->bSuccess = false;
+            if ( reply.Result != edNetActionClient::CR_Success ||
+                 reply.pReply == nullptr ||
+                 reply.pReply->getStreamCRC() !=
+                     edNetRPC::AGetNextResource() ) {
+                return;
+            }
+            reply.pReply->readByte();
+            pStatus->bSuccess = pStatus->Resource.parse( *reply.pReply );
+        },
+        GetTickCountMs(), 500, 2 );
+    return true;
+}
+
+bool OnlineServices::sendOpenViewerStream(
+    std::shared_ptr<ViewerStreamStatus> pStatus,
+    const uint32_t userID,
+    const char *pUserName,
+    const uint32_t streamID ) {
+    // FUN_008723a0
+    *pStatus = ViewerStreamStatus();
+    if ( Replay.IP == 0u ) {
+        pStatus->bDone = true;
+        return false;
+    }
+
+    edStore message;
+    edNetReplayStream::WriteOpenViewer( message, userID, pUserName, streamID );
+    gpCP2PGameService->getActionClient().callAction(
+        Replay, message,
+        [pStatus]( const edNetActionClient::Reply &reply ) {
+            // FUN_872330
+            pStatus->bDone = true;
+            pStatus->bSuccess = false;
+            if ( reply.Result != edNetActionClient::CR_Success ||
+                 reply.pReply == nullptr ||
+                 reply.pReply->getStreamCRC() !=
+                     edNetRPC::AOpenViewerStream() ||
+                 reply.pReply->readByte() == edNetReplayStream::kErrorFailed ) {
+                return;
+            }
+            uint8_t buffer[edNetSocket::kMaxDatagramSize] = {};
+            edStore state;
+            state.bindExternalBuffer( buffer, sizeof( buffer ) );
+            state.clear();
+            if ( reply.pReply->popObjectNoAlloc( state ) ) {
+                pStatus->StreamState.assign( state.getBuffer(),
+                                             state.getBuffer() +
+                                                 state.getWrittenSize() );
+            }
+            pStatus->bSuccess = true;
+        },
+        GetTickCountMs() );
+    return true;
+}
+
 bool OnlineServices::sendCarDealerFilterCars( const uint64_t spotHashcode,
                                               const int32_t *pCarIDs ) {
     // FUN_00877c70
@@ -617,7 +692,7 @@ bool OnlineServices::sendCarDealerFilterCars( const uint64_t spotHashcode,
 
 void OnlineServices::onCarDealerFilterReply(
     const edNetActionClient::Reply &reply ) {
-    // 0x873280
+    // FUN_873280
     carDealerFilter.bDone = true;
     carDealerFilter.bSuccess = false;
     if ( reply.Result == edNetActionClient::CR_Success &&

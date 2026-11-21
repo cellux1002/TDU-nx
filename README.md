@@ -95,7 +95,7 @@ Progress is tracked on a game mode basis:
 | 22| Club|**In Progress**|
 | 23| Lobby|**Done**|
 | 24| Login|**Done**|
-| 25| OnlineReplay|**In Progress**|
+| 25| OnlineReplay|**Done**|
 | 26| Intro|**Done**|
 | 27| OutroDemo|**Done**|
 | 28| BoatTour|**Done**|

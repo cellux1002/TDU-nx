@@ -5,6 +5,7 @@
 
 #include <memory>
 #include "online/net/ed_net_rpc.h"
+#include "online/net/ed_net_replay_stream.h"
 #include "online/net/ed_net_socket.h"
 #include "online/ranking_request.h"
 
@@ -66,6 +67,18 @@ struct SavegameRequest {
     inline bool isDone() const { return bDone; }
     void onActionComplete( const edNetActionClient::Reply &reply,
                            const uint16_t replyCRC );
+};
+
+struct ResourceRequestStatus {
+    bool bDone = false;    // +0x4
+    bool bSuccess = false; // +0x5
+    edNetReplayStream::Resource Resource;
+};
+
+struct ViewerStreamStatus {
+    bool bDone = false;    // +0x4
+    bool bSuccess = false; // +0x5
+    std::vector<uint8_t> StreamState;
 };
 
 // Online services handlers
@@ -132,6 +145,14 @@ public:
     inline bool isRankingServerAvailable() const { return Ranking.IP != 0u; }
     bool sendFriendsGetIDs( const std::vector<uint64_t> &xuids );
     // Returns true when the request went out
+    bool sendGetNextResource( std::shared_ptr<ResourceRequestStatus> pStatus,
+                              const uint32_t currentResourceID,
+                              const char *pPrefix,
+                              const uint16_t resourceType );
+    bool sendOpenViewerStream( std::shared_ptr<ViewerStreamStatus> pStatus,
+                               const uint32_t userID,
+                               const char *pUserName,
+                               const uint32_t streamID );
     bool sendCarDealerFilterCars( const uint64_t spotHashcode,
                                   const int32_t *pCarIDs );
     void sendCarDealerBuy( const int32_t carID, const uint64_t spotHashcode );

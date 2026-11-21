@@ -60,6 +60,25 @@ namespace edNetRPC {
     uint16_t ENotifyNews();
     uint16_t RNotifyUser();
 
+    // Replay streams ("TDU TV")
+    uint16_t RCreateReplayStream();
+    uint16_t ACreateReplayStream();
+    uint16_t ROpenReplayStream();
+    uint16_t AOpenReplayStream();
+    uint16_t RReliableAppendReplayStream();
+    uint16_t AReliableAppendReplayStream();
+    uint16_t EUnreliableAppendReplayStream();
+    uint16_t RCloseReplayStream();
+    uint16_t ACloseReplayStream();
+    uint16_t ROpenViewerStream();
+    uint16_t AOpenViewerStream();
+    uint16_t RGetNextResource();
+    uint16_t AGetNextResource();
+    uint16_t Resource();
+    uint16_t EOpenReplayStreamCmd();
+    uint16_t ECloseReplayStreamCmd();
+    uint16_t EdNetClientV3();
+
     // edNetResourceORB (PTS/PUS storage handlers): file transfer
     uint16_t ROpenFile();
     uint16_t AOpenFile();
