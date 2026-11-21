@@ -43,6 +43,9 @@ public:
     void addExpense( const int32_t price,
                      const int32_t statCounter,
                      const bool bCharge );
+    void addIncome( const int32_t amount,
+                    const int32_t statCounter,
+                    const bool bPending );
     void startMoneyAnimation();
 
     uint64_t getCurrentHouse() const;

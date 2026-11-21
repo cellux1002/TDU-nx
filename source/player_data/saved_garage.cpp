@@ -94,6 +94,16 @@ void Garage::clear( const bool bClearCars ) {
     currentCar = 0u;
 }
 
+GarageSlot *Garage::findEbaySlot( const uint32_t ebayID ) {
+    // FUN_0088eaf0
+    for ( int32_t i = 0; i <= kNumSavedCarSlots; i++ ) {
+        if ( pCars[i].ebayID == ebayID ) {
+            return &pCars[i];
+        }
+    }
+    return nullptr;
+}
+
 void Garage::refreshNumCars() {
     // FUN_0088eb30
     numCars = 0;

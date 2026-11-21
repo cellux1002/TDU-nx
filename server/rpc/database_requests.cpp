@@ -58,16 +58,7 @@ namespace {
         const uint32_t serverTime = uint32_t( time( nullptr ) );
         WriteLoginReply( call, true, serverTime );
 
-        // Identity record (parsed by FUN_008850c0, no CRC header):
-        // u32 user id, string nickname, u32 team id, u64 team spot hash.
-        edStore record;
-        record.writeInteger( int32_t( account.ID ) );
-        record.writeString( account.Nick.substr( 0, 31 ).c_str() );
-        record.writeInteger( 0 );
-        record.writeULongLong( 0ull );
-        call.NetBuffer.assign( record.getBuffer(),
-                               record.getBuffer() + record.getWrittenSize() );
-        call.bUseNetBuffer = true;
+        AttachIdentityRecord( call, account );
 
         OTDU_LOG_INFO( "r_login_pc: '%s' logged in to the game server "
                        "(account %u, country %u)\n",
@@ -176,6 +167,19 @@ namespace {
         return true;
     }
 } // namespace
+
+void AttachIdentityRecord( RPCCall &call, const Account &account ) {
+    // Parsed by FUN_008850c0, no CRC header: u32 user id, string nickname,
+    // u32 team id, u64 team spot hash
+    edStore record;
+    record.writeInteger( int32_t( account.ID ) );
+    record.writeString( account.Nick.substr( 0, 31 ).c_str() );
+    record.writeInteger( 0 );
+    record.writeULongLong( 0ull );
+    call.NetBuffer.assign( record.getBuffer(),
+                           record.getBuffer() + record.getWrittenSize() );
+    call.bUseNetBuffer = true;
+}
 
 void RegisterDatabaseRequests( Server &server, ActionService &actions ) {
     actions.registerRPC(

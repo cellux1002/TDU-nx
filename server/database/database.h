@@ -1,5 +1,7 @@
 #pragma once
 
+#include "online/net/ed_net_ebay.h"
+
 #include <string>
 #include <vector>
 
@@ -59,6 +61,42 @@ struct FriendEntry {
 };
 
 // SQLite storage of the server's persistent state (accounts for now).
+// Car data stored with a listing (edNetCarTable), for the eBay filters
+struct EbayCarMeta {
+    uint64_t BrandHash = 0ull;
+    bool bBike = false;
+    std::string Group;
+    std::string Name;
+    int32_t Level = 1;
+};
+
+struct EbayListing {
+    uint32_t BidID = 0u;
+    uint32_t Seller = 0u;
+    std::string SellerNick;
+    uint32_t Buyer = 0u;
+    std::string BuyerNick;
+    uint32_t ConfigID = 0u;
+    edNetEbay::CarInfo Car;
+    uint32_t Price = 0u;
+    int64_t CreatedAt = 0;
+    int64_t SoldAt = 0;
+    // edNetEbay::eCheckStatus
+    uint8_t State = edNetEbay::CS_Listed;
+};
+
+struct EbayFilter {
+    enum eList : uint8_t {
+        L_Offers,    // every listed car
+        L_Purchases, // cars UserID bought
+        L_Sales,     // cars UserID listed (for sale or sold)
+    };
+
+    eList List = L_Offers;
+    uint32_t UserID = 0u;
+    edNetEbay::Query Query;
+};
+
 class Database {
 public:
     Database();
@@ -85,6 +123,25 @@ public:
     std::vector<FriendEntry> getFriends( const uint32_t id,
                                          const uint32_t maxCount );
     std::vector<FriendEntry> getFriendRequestsTo( const uint32_t id );
+
+    // Returns the new listing id, 0 on failure
+    uint32_t addEbayListing( const uint32_t seller,
+                             const uint32_t configID,
+                             const edNetEbay::CarInfo &car,
+                             const uint32_t price,
+                             const uint32_t lifeSeconds,
+                             const EbayCarMeta &meta );
+    bool cancelEbayListing( const uint32_t seller, const uint32_t bidID );
+    // Sells a listed car once: false when it is gone, expired or the buyer's
+    bool buyEbayListing( const uint32_t buyer,
+                         const uint32_t bidID,
+                         EbayListing &outListing );
+    // edNetEbay::eCheckStatus of a seller's listing (cancelled when unknown)
+    uint8_t getEbayListingStatus( const uint32_t seller, const uint32_t bidID );
+    uint32_t countEbayListings( const EbayFilter &filter );
+    std::vector<EbayListing> queryEbayListings( const EbayFilter &filter,
+                                                const uint32_t start,
+                                                const uint32_t count );
 
     // Keeps the best score per (spot, user); returns true when it improved.
     bool submitSoloScore( const SoloScore &score, const bool bLowerIsBetter );
@@ -137,4 +194,5 @@ private:
 private:
     bool execute( const char *pSQL );
     bool migrate();
+    void expireEbayListings();
 };

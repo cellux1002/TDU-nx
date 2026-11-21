@@ -223,7 +223,24 @@ void Driver::addExpense( const int32_t price,
         CounterIndex( 0xf0c0 ) + statCounter, price );
     if ( bCharge ) {
         setPendingMoneyOperation( getPendingMoneyOperation() - price );
+        return;
     }
+    setMoneyAndNotify( int32_t( getMoney() ) - price );
+}
+
+void Driver::addIncome( const int32_t amount,
+                        const int32_t statCounter,
+                        const bool bPending ) {
+    // FUN_00893c30
+    if ( statCounter >= 0 && statCounter < 0x11 ) {
+        gpPlayerData->getLoadedSave()->getExtraChallenges()->addCounter(
+            CounterIndex( 0xf07c ) + statCounter, amount );
+    }
+    if ( bPending ) {
+        setPendingMoneyOperation( getPendingMoneyOperation() + amount );
+        return;
+    }
+    setMoneyAndNotify( int32_t( getMoney() ) + amount );
 }
 
 void Driver::startMoneyAnimation() {

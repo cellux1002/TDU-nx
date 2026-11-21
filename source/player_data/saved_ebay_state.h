@@ -15,6 +15,20 @@ public:
     ~EbayOffer();
 
     void clear();
+    void set( const uint32_t id,
+              const uint32_t extraID,
+              const uint32_t ownerID,
+              const char *pOwner,
+              const uint32_t carID,
+              const uint32_t price,
+              const uint16_t date,
+              const int32_t paintID,
+              const int32_t rimID,
+              const int32_t interiorID,
+              const uint64_t packHashcode,
+              const int32_t deluxePaintType,
+              const ColorRGBA ( &colors )[4],
+              const float odometer );
 
 public:
     uint32_t ID;

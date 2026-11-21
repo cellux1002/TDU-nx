@@ -1,6 +1,8 @@
 #include "shared.h"
 #include "gm_shop.h"
 
+#include "online/lobby_network_service.h"
+
 #include "tdu_instance.h"
 
 #include "core/format.h"
@@ -325,11 +327,19 @@ bool GMShop::isMenuIdle( FlashPlayer *pPlayer ) const {
              pPlayer->getClipPlayer( clips.pIdleRequiredClip, &requiredClip ) );
 }
 
+class ShopDatabaseListener : public IDatabaseListener {
+public:
+    void
+    onActionComplete( const uint16_t, const uint8_t, const int32_t ) override {}
+    void onRequestFailed( const int32_t ) override {}
+};
+static ShopDatabaseListener gShopDatabaseListener;
+
 void GMShop::reset() {
     // FUN_00724f90
     GameModeScene::reset();
 
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (lobby network listener)
+    gLobbyNetworkService.setDatabaseListener( &gShopDatabaseListener );
 
     SpotMap *pSpot = gpScenaric->getSpotList().getWorldSpotChecked(
         gpScenaric->getCurrentSpotIndex() );
@@ -604,7 +614,7 @@ void GMShop::pause() {
 
     pShopLogic->pause();
 
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (lobby network listener)
+    gLobbyNetworkService.setDatabaseListener( nullptr );
 }
 
 void GMShop::destroy() {

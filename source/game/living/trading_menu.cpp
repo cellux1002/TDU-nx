@@ -13,6 +13,8 @@
 #include "flash/modal_message_box.h"
 #include "flash/implementation/flash_player.h"
 #include "flash/implementation/flash_sprite.h"
+#include "online/gs_online.h"
+#include "online/net/ed_net_rpc.h"
 #include "game/cinematic/mng_cinematics.h"
 #include "game/freeride/mng_photo_mode.h"
 #include "game/mng_hud.h"
@@ -38,6 +40,9 @@ static constexpr uint64_t kAllLabelHashcode = 0x37abe82;
 static constexpr uint64_t kNoBikeTradeRewardHashcode = 0x5f2d20;
 static constexpr uint64_t kSellFailedHashcode = 0x5c438c;
 static constexpr uint64_t kBuyFailedHashcode = 0x5abcec;
+static constexpr uint64_t kBuyRefusedHashcode = 0x5ae3fc;
+// r_ebaysell duration argument [? seconds]
+static constexpr uint32_t kEbaySellDuration = 0x5460;
 static constexpr uint64_t kPhotoCardMissingHashcode = 0x55d704;
 
 static constexpr const char *kBuyTablePath =
@@ -63,24 +68,6 @@ static inline uint32_t ReadFlashUint( FlashPlayer *pPlayer,
     char value[32] = {};
     pPlayer->getVariableAsString( pVarName, value );
     return uint32_t( StringToFloat( value ) );
-}
-
-static int32_t SendEbaySell() {
-    // FUN_00884ec0
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
-    return -1;
-}
-
-static int32_t SendEbayBuy() {
-    // FUN_00883ef0
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
-    return -1;
-}
-
-static int32_t SendEbayQueryCount( EbayQuery * /*pQuery*/ ) {
-    // FUN_00884440
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
-    return -1;
 }
 
 static int32_t GetNumNetDownloads() {
@@ -109,6 +96,8 @@ TradingMenu::TradingMenu()
       scene(),
       pLiving( nullptr ),
       bOpen( false ),
+      numPurchases( 0 ),
+      numSales( 0 ),
       carCountRequestID( 0 ),
       bikeCountRequestID( 0 ),
       numCarOffers( 0 ),
@@ -132,8 +121,7 @@ TradingMenu::~TradingMenu() {}
 
 void TradingMenu::setupTables() {
     // FUN_00765fd0
-    // TODO: ONLINE (registers the menu as gLobbyNetworkService packet
-    // listener)
+    gLobbyNetworkService.setDatabaseListener( this );
 
     carOffersList.setQuery( &queries[0] );
     bikeOffersList.setQuery( &queries[0] );
@@ -174,7 +162,9 @@ void TradingMenu::tick( const float deltaTime ) {
          !gSavegameManager.isDwordDiffFromPendingSaveCount() ) {
         bSavingBeforeSell = false;
 
-        sellRequestID = SendEbaySell();
+        sellRequestID = gpOnline->sendEbaySell(
+            GetSave()->getDriver()->ID, uint32_t( sellPrice ),
+            kEbaySellDuration, uint16_t( sellSlotIndex ) );
         if ( sellRequestID == -1 ) {
             sellRequestID = 0;
             unlockSellCar();
@@ -189,7 +179,8 @@ void TradingMenu::tick( const float deltaTime ) {
          !gSavegameManager.isDwordDiffFromPendingSaveCount() ) {
         bSavingBeforeBuy = false;
 
-        buyRequestID = SendEbayBuy();
+        buyRequestID = gpOnline->sendEbayBuy(
+            GetSave()->getDriver()->ID, buyOfferID, uint16_t( buyGarageSlot ) );
         if ( buyRequestID != -1 ) {
             pFlashPlayer->setVariableValue( "/:connect_ok", 0 );
             return;
@@ -206,7 +197,7 @@ void TradingMenu::tick( const float deltaTime ) {
 
 void TradingMenu::detachObservers() {
     // FUN_00765f80
-    // TODO: ONLINE (unregisters the gLobbyNetworkService packet listener)
+    gLobbyNetworkService.setDatabaseListener( nullptr );
     offerPanel.detach();
     previewCarPanel.detach();
 }
@@ -296,6 +287,61 @@ bool TradingMenu::playCinematic( const eCinematic cinematic ) {
                                 kCinematicHeightOffset );
     pActiveCinematic = pCinematic;
     return true;
+}
+
+void TradingMenu::onActionComplete( const uint16_t replyID,
+                                    const uint8_t status,
+                                    const int32_t requestID ) {
+    // FUN_00766c80
+    if ( replyID == edNetRPC::AEbayQueryCount() ) {
+        if ( requestID == carCountRequestID ) {
+            numCarOffers = GetEbayList()->NumOffers;
+            onUpdate( 0u );
+        } else if ( requestID == bikeCountRequestID ) {
+            numBikeOffers = GetEbayList()->NumOffers;
+            onUpdate( 0u );
+        }
+    } else if ( replyID == edNetRPC::AEbaySell() ) {
+        pFlashPlayer->setVariableValue( "/:connect_ok", 1 );
+        if ( status != 1u ) {
+            pFlashPlayer->setVariableValue(
+                "/:error_msg",
+                gpDatabase->getStringByHashcode( 11, kSellFailedHashcode ) );
+        } else {
+            pFlashPlayer->setVariableValueNonLinked( "/:error_msg", "" );
+        }
+        pFlashPlayer->setVariableValue( "/:error_trading",
+                                        ( status != 1u ) ? 1 : 0 );
+    } else if ( replyID == edNetRPC::AEbayBuy() ) {
+        pFlashPlayer->setVariableValue( "/:connect_ok", 1 );
+        if ( status == 1u ) {
+            pFlashPlayer->setVariableValueNonLinked( "/:error_msg", "" );
+            pFlashPlayer->setVariableValue( "/:error_trading", 0 );
+        } else {
+            Driver *pDriver = GetSave()->getDriver();
+            pDriver->setMoneyAndNotify( buyPrice +
+                                        int32_t( pDriver->getMoney() ) );
+            pFlashPlayer->setVariableValue(
+                "/:error_msg",
+                gpDatabase->getStringByHashcode( 11, kBuyRefusedHashcode ) );
+            pFlashPlayer->setVariableValue( "/:error_trading", 1 );
+        }
+
+        buyRequestID = 0;
+        if ( tradeMode == ETM_BuyCars ) {
+            carOffersList.requestData( true, true );
+        } else if ( tradeMode == ETM_BuyBikes ) {
+            bikeOffersList.requestData( true, true );
+        }
+        gpOnline->sendDriverData( GetSave()->getDriver()->ID );
+    }
+
+    if ( replyID == edNetRPC::AEbayHistoBuyQueryCount() ) {
+        numPurchases = GetEbayList()->NumOffers;
+    }
+    if ( replyID == edNetRPC::AEbayHistoSellQueryCount() ) {
+        numSales = GetEbayList()->NumOffers;
+    }
 }
 
 void TradingMenu::onRequestFailed( const int32_t requestID ) {
@@ -654,7 +700,7 @@ void TradingMenu::refreshHelp() {
         query.Group[0] = '\0';
         query.bWantBikes = !bBuyCars;
 
-        const int32_t requestID = SendEbayQueryCount( &query );
+        const int32_t requestID = gpOnline->sendEbayQueryCount( query );
         if ( bBuyCars ) {
             carCountRequestID = requestID;
         } else {
@@ -811,7 +857,7 @@ void TradingMenu::removeOffer() {
     const EbayOffer &offer =
         GetEbayList()->getOffer( salesList.getSelectedIndex() );
     if ( offer.ExtraID != 0xffffffffu ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_00883f80 cancel sale)
+        gpOnline->sendEbayRemoveSell( offer.ExtraID );
     }
 
     if ( pActiveList != nullptr ) {

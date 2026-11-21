@@ -1,6 +1,8 @@
 #include "shared.h"
 #include "shop_logic.h"
 
+#include "online/gs_online.h"
+
 #include "config/gs_config.h"
 #include "database/gs_database.h"
 #include "debug/mng_debug_hud.h"
@@ -56,6 +58,9 @@
 #include "tdu_instance.h"
 #include "game/scene_interior.h"
 #include "game/scenaric/entity/entity_cinematic.h"
+
+// DAT_010e752c
+static bool gbOnlineStockPending = false;
 
 static constexpr int32_t kNumCheatCars = 8;
 static constexpr int32_t kCheatCarID = 1;
@@ -147,6 +152,14 @@ static const char *GetColorName( const int32_t carID, int32_t paintIndex ) {
 static SpotMap *GetCurrentSpot() {
     return gpScenaric->getSpotList().getWorldSpotChecked(
         gpScenaric->getCurrentSpotIndex() );
+}
+
+static void ReportOnlineDealerPurchase( const int32_t carID ) {
+    // FUN_0089bac0
+    SpotMap *pSpot = GetCurrentSpot();
+    if ( pSpot != nullptr ) {
+        gpOnline->getServices().sendCarDealerBuy( carID, pSpot->Hashcode );
+    }
 }
 
 static SavedCarReserve *GetClassicCarStock() {
@@ -258,7 +271,7 @@ void ShopLogicDealer::GarageWatcher::onUpdate( uint32_t param ) {
     }
 
     pDealer->newCarSlot = pGarage->findFreeSlot( 0ull );
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_0089bac0 shop stock update)
+    ReportOnlineDealerPurchase( pShop->getSelectedCarID() );
 
     const SceneCarPark::Entry &entry =
         pShop->getScene().getCarPark().getEntry( pShop->getSelectedSlot() );
@@ -338,7 +351,11 @@ bool ShopLogicDealer::fillCarList( int32_t *pOutCarIDs ) {
         return true;
     }
 
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (online shop stock request)
+    // FUN_0089baf0
+    if ( pSpot != nullptr && gpOnline->getServices().CarDealer.IP != 0u ) {
+        gbOnlineStockPending = gpOnline->getServices().sendCarDealerFilterCars(
+            pSpot->Hashcode, pOutCarIDs );
+    }
 
     bClassicCarStock = false;
     for ( int32_t i = 0; i < kNumCarSlots; i++ ) {
@@ -355,8 +372,22 @@ bool ShopLogicDealer::fillCarList( int32_t *pOutCarIDs ) {
 }
 
 bool ShopLogicDealer::isReady( int32_t *pCarIDs ) {
-    // FUN_007215a0
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (online shop stock)
+    // FUN_007215a0 + FUN_0089b970
+    if ( !gbOnlineStockPending ) {
+        return true;
+    }
+
+    const CarDealerFilterStatus &status =
+        gpOnline->getServices().getCarDealerFilter();
+    if ( !status.bComplete ) {
+        return false;
+    }
+    if ( status.bSuccess ) {
+        for ( int32_t i = 0; i < CarDealerFilterStatus::kNumCars; i++ ) {
+            pCarIDs[i] = status.CarIDs[i];
+        }
+    }
+    gbOnlineStockPending = false;
     return true;
 }
 
@@ -1115,8 +1146,7 @@ void ShopLogicDealer::evaluatePurchase() {
         }
 
         newCarSlot = pGarage->findFreeSlot( 0ull );
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_0089bac0 shop stock
-                                 // update)
+        ReportOnlineDealerPurchase( pOwner->getSelectedCarID() );
         gpScenaric->getIntroTutorial().onCarBought();
 
         const SceneCarPark::Entry &entry =

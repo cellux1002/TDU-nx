@@ -4,6 +4,8 @@
 #include "service/action_service.h"
 #include "rpc/core_requests.h"
 #include "rpc/database_requests.h"
+#include "rpc/ebay_requests.h"
+#include "rpc/car_dealer_requests.h"
 #include "rpc/resource_orb_requests.h"
 #include "rpc/ranking_requests.h"
 #include "rpc/check_requests.h"
@@ -49,6 +51,8 @@ bool Server::initialize() {
     RegisterIdentityRequests( *this, pProxyService->getActionService() );
     RegisterFriendsRequests( *this, pProxyService->getActionService() );
     RegisterDatabaseRequests( *this, pProxyService->getActionService() );
+    RegisterEbayRequests( *this, pProxyService->getActionService() );
+    RegisterCarDealerRequests( *this, pProxyService->getActionService() );
     RegisterResourceORBRequests( *this, pProxyService->getActionService() );
     RegisterRankingRequests( *this, pProxyService->getActionService() );
     RegisterCheckRequests( *this, pProxyService->getActionService() );

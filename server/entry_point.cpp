@@ -71,6 +71,16 @@ static CmdLineArg
         gServerConfig.CheckReferencePath = pArg;
     } );
 
+static CmdLineArg CmdLineArgCarTable( "car_table", []( const char *pArg ) {
+    gServerConfig.CarTablePath = pArg;
+} );
+
+static CmdLineArg CmdLineArgEbayListingLife( "ebay_listing_life",
+                                             []( const char *pArg ) {
+                                                 gServerConfig.EbayListingLife =
+                                                     uint32_t( atoi( pArg ) );
+                                             } );
+
 static CmdLineArg CmdLineArgRelay( "relay", []( const char *pArg ) {
     gServerConfig.RelayMode = atoi( pArg );
 } );

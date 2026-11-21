@@ -1,6 +1,8 @@
 #include "shared.h"
 #include "saved_ebay_state.h"
 
+#include "database/gs_database.h"
+
 EbayOffer::EbayOffer()
     : Notifiable(),
       ID( 0xffffffffu ),
@@ -55,6 +57,63 @@ void EbayOffer::clear() {
     pOwnerName[0] = '\0';
     pLastBidderName[0] = '\0';
     Car.clear();
+}
+
+void EbayOffer::set( const uint32_t id,
+                     const uint32_t extraID,
+                     const uint32_t ownerID,
+                     const char *pOwner,
+                     const uint32_t carID,
+                     const uint32_t price,
+                     const uint16_t date,
+                     const int32_t paintID,
+                     const int32_t rimID,
+                     const int32_t interiorID,
+                     const uint64_t packHashcode,
+                     const int32_t deluxePaintType,
+                     const ColorRGBA ( &colors )[4],
+                     const float odometer ) {
+    // FUN_00894480
+    clear();
+
+    ID = id;
+    ExtraID = extraID;
+    OwnerID = ownerID;
+    strncpy( pOwnerName, pOwner, sizeof( pOwnerName ) );
+    Price = price;
+    CarID = carID;
+    RimID = rimID;
+    PaintID = paintID;
+    PackHashcode = packHashcode;
+    Date = date;
+    InteriorID = interiorID;
+    DeluxePaintType = deluxePaintType;
+    PaintDeluxeMain = colors[0];
+    PaintDeluxeSec = colors[1];
+    PaintDeluxeLogo = colors[2];
+    PaintDeluxeSec2 = colors[3];
+    Odometer = odometer;
+    LastBid = 0u;
+    NumBids = 0u;
+    LastBidderID = 0u;
+    pLastBidderName[0] = '\0';
+    YourLastBid = 0;
+
+    Car.setup( carID, paintID, rimID, interiorID, 0u );
+    Car.setPaintColors( ePaintType( DeluxePaintType ), PaintDeluxeMain,
+                        PaintDeluxeSec, &PaintDeluxeLogo, &PaintDeluxeSec2 );
+    Car.odometerKms += Odometer;
+
+    DBEntryAftermarketPack *pPack =
+        ( PackHashcode != 0ull )
+            ? gpDatabase->getAftermarketPack( PackHashcode )
+            : nullptr;
+    if ( pPack != nullptr ) {
+        Car.setPack( pPack );
+    } else {
+        Car.packHashcode = 0xffffffffffffffffull;
+    }
+    notify( 0u );
 }
 
 EbayList::EbayList()

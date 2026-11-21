@@ -47,4 +47,9 @@ namespace AssetExtractor {
     bool BuildSpotTable( const char *pOutputPath );
     // True when the spot table exists and matches the current format version
     bool IsSpotTableBuilt( const char *pOutputPath );
+
+    // Car data for the server's eBay filters (online/net/ed_net_car_table.h),
+    // read from the retail databases
+    bool BuildCarTable( const char *pOutputPath );
+    bool IsCarTableBuilt( const char *pOutputPath );
 } // namespace AssetExtractor

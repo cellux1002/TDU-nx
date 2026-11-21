@@ -5,7 +5,16 @@
 #include "core/ed_store.h"
 #include "core/time.h"
 #include "ed_net_gamespy_manager.h"
+#include "online/net/ed_net_ebay.h"
 #include "online/net/ed_net_rpc.h"
+#include "database/gs_database.h"
+#include "flash/mng_flash_localize.h"
+#include "flash/modal_message_box.h"
+#include "game/gm_base.h"
+#include "player_data/saved_mailbox.h"
+#include "player_data/saved_ebay_state.h"
+#include "game/living/flash_list_ebay.h"
+#include "player_data/saved_news.h"
 #include "gs_cd_key.h"
 #include "lobby_network_service.h"
 #include "p2p_game_service.h"
@@ -61,6 +70,13 @@ static CmdLineArg CmdLineArgP2PConnect( "p2p_connect", []( const char *pArg ) {
         ( separator == std::string::npos ) ? "" : arg.substr( separator + 1 );
     gDebugConnectState = DCS_Pending;
 } );
+
+static constexpr uint32_t kIdentityNetBufferMode = 5u;
+static constexpr uint32_t kEbaySellNetBufferMode = 3u;
+static constexpr uint32_t kEbayNetBufferMode = 0u;
+static constexpr uint64_t kEbayCarSoldHashcode = 0x5eb0a4;
+static constexpr uint64_t kEbayExpiredMailHashcode = 0x5bf184;
+static constexpr uint64_t kEbayExpiredMailTitleHashcode = 0x33c55f2;
 
 static void TickDebugConnect() {
     switch ( gDebugConnectState ) {
@@ -256,6 +272,8 @@ GSOnline::GSOnline()
       teamSpotHash( 0ull ),
       serverTime( 0u ),
       identityBuffer(),
+      ebayCheckTimeMs( 0u ),
+      ebayCheckCursor( 0u ),
       bORBFromIni( false ),
       bXBLModeSecure( false ),
       bNewsReaderOpen( false ),
@@ -346,9 +364,10 @@ void GSOnline::tick( float totalTime, float deltaTime ) {
     services.refresh();
 
     if ( bLoggedIn ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (news refresh FUN_0087c9c0,
-                                 // eBay check FUN_0087c5c0, custom challenge
-                                 // check FUN_0087be70)
+        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (news refresh FUN_0087c9c0)
+        tickEbayCheck();
+        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (custom challenge check
+                                 // FUN_0087be70)
         refreshUserMap();
     }
 }
@@ -559,8 +578,6 @@ bool GSOnline::connectGameServer( const int32_t param ) {
     return true;
 }
 
-static constexpr uint32_t kIdentityNetBufferMode = 5u;
-
 static uint32_t CountryCodeToCountryIndex( const uint32_t countryCode ) {
     // FUN_008797c0
     struct CountryIndex {
@@ -747,15 +764,23 @@ void GSOnline::onLoginComplete( const edNetActionClient::Reply &reply ) {
         return;
     }
 
+    fetchIdentityBuffer( reply, kIdentityNetBufferMode );
+}
+
+void GSOnline::fetchIdentityBuffer( const edNetActionClient::Reply &reply,
+                                    const uint32_t mode ) {
     identityBuffer.assign( reply.BufferSize, 0u );
     gpCP2PGameService->getNetBufferClient().getNetBuffer(
         services.UserDatabase, reply.BufferID, identityBuffer.data(),
         reply.BufferSize,
-        [this]( const bool bSuccess ) { onIdentityDownloaded( bSuccess ); },
+        [this, mode]( const bool bSuccess ) {
+            onIdentityDownloaded( bSuccess, mode );
+        },
         uint64_t( MonotonicToMs( GetTimeMonotonic() ) ) );
 }
 
-void GSOnline::onIdentityDownloaded( const bool bSuccess ) {
+void GSOnline::onIdentityDownloaded( const bool bSuccess,
+                                     const uint32_t mode ) {
     // FUN_008853e0
     if ( bSuccess ) {
         edStore stream;
@@ -763,7 +788,7 @@ void GSOnline::onIdentityDownloaded( const bool bSuccess ) {
                                    uint32_t( identityBuffer.size() ) );
         // The record has no CRC header: read from offset 0.
         stream.seek( 0 );
-        parseLoginIdentity( stream );
+        parseLoginIdentity( stream, mode );
 
         bLoggedIn = true;
         services.sendDiscovery();
@@ -771,14 +796,16 @@ void GSOnline::onIdentityDownloaded( const bool bSuccess ) {
         OTDU_LOG_WARN( "in edNetServiceNetBufferGarage::OnTransferComplete "
                        "transfer failed\n" );
         gpPlayerData->getLoadedSave()->getGarage()->notify( 0u );
-        bLoggedIn = false;
+        if ( mode == kIdentityNetBufferMode ) {
+            bLoggedIn = false;
+        }
     }
 
     bLoginAnswered = true;
     gpPlayerData->requestSave( 2 );
 }
 
-void GSOnline::parseLoginIdentity( edStore &stream ) {
+void GSOnline::parseLoginIdentity( edStore &stream, const uint32_t mode ) {
     // FUN_008850c0
     const uint32_t newUserID = stream.readUInteger();
     char nickname[Driver::kNicknameLength + 1] = {};
@@ -806,7 +833,7 @@ void GSOnline::parseLoginIdentity( edStore &stream ) {
 
     Garage *pGarage = gpPlayerData->getLoadedSave()->getGarage();
     pGarage->refreshNumCars();
-    pGarage->notify( kIdentityNetBufferMode );
+    pGarage->notify( mode );
 
     OTDU_LOG_INFO( "Logged in to the game server as '%s' (user %u)\n", nickname,
                    newUserID );
@@ -904,6 +931,632 @@ void GSOnline::onNewGameComplete( const edNetActionClient::Reply &reply ) {
     gpPlayerData->getLoadedSave()->getDriver()->bNewGamePending = false;
     if ( gpPlayerData->isSaveEnabled() && gbSaveAllowed ) {
         gpPlayerData->flushSaveRequest();
+    }
+}
+
+int32_t GSOnline::callDatabase( const edStore &request,
+                                DatabaseReplyHandler_t &&onReply ) {
+    std::shared_ptr<int32_t> pRequestID = std::make_shared<int32_t>( -1 );
+    *pRequestID = int32_t( gpCP2PGameService->getActionClient().callAction(
+        services.UserDatabase, request,
+        [pRequestID, onReply = std::move( onReply )](
+            const edNetActionClient::Reply &reply ) {
+            // FUN_008854a0
+            if ( reply.Result != edNetActionClient::CR_Success ||
+                 reply.pReply == nullptr ) {
+                IDatabaseListener *pListener =
+                    gLobbyNetworkService.getDatabaseListener();
+                if ( pListener != nullptr ) {
+                    pListener->onRequestFailed( *pRequestID );
+                }
+                return;
+            }
+            onReply( reply, *pRequestID );
+        },
+        uint64_t( MonotonicToMs( GetTimeMonotonic() ) ) ) );
+    return *pRequestID;
+}
+
+void GSOnline::notifyDatabaseListener( const uint16_t replyID,
+                                       const uint8_t status,
+                                       const int32_t requestID ) {
+    IDatabaseListener *pListener = gLobbyNetworkService.getDatabaseListener();
+    if ( pListener != nullptr ) {
+        pListener->onActionComplete( replyID, status, requestID );
+    }
+}
+
+int32_t GSOnline::sendEbaySell( const uint32_t driverID,
+                                const uint32_t price,
+                                const uint32_t duration,
+                                const uint16_t garageSlot ) {
+    // FUN_00884ec0
+    if ( driverID == 0xffffffffu ) {
+        return -1;
+    }
+
+    const int32_t slotIndex =
+        ( garageSlot > Garage::kNumSavedCarSlots ) ? 0 : int32_t( garageSlot );
+    const GarageSlot &slot =
+        gpPlayerData->getLoadedSave()->getGarage()->pCars[slotIndex];
+
+    edNetEbay::SoldCar car;
+    car.ConfigID = slot.getCarConfigID();
+    car.Car.PaintIndex = uint8_t( slot.paintIndex );
+    car.Car.RimID = uint8_t( slot.rimID );
+    car.Car.InteriorID = uint8_t( slot.interiorID );
+    car.Car.PackHashcode = slot.packHashcode;
+    car.Car.PaintType = uint8_t( slot.paintType );
+    const ColorRGBA colors[4] = { slot.deluxeMainColor, slot.deluxeSecondColor,
+                                  slot.deluxeLogoColor,
+                                  slot.deluxeSecondColor2 };
+    for ( int32_t i = 0; i < 4; i++ ) {
+        car.Car.Colors[i][0] = colors[i].R;
+        car.Car.Colors[i][1] = colors[i].G;
+        car.Car.Colors[i][2] = colors[i].B;
+    }
+    car.Car.Odometer = slot.odometerKms;
+
+    edStore request;
+    request.updateCRC( edNetRPC::REbaySell() );
+    request.writeInteger( int32_t( driverID ) );
+    request.writeInteger( int32_t( price ) );
+    request.writeInteger( int32_t( duration ) );
+    request.writeUShort( garageSlot );
+    car.write( request );
+    return callDatabase( request, [this]( const edNetActionClient::Reply &reply,
+                                          const int32_t requestID ) {
+        if ( reply.pReply->getStreamCRC() == edNetRPC::AEbaySell() ) {
+            onEbaySellComplete( *reply.pReply, reply, requestID );
+        }
+    } );
+}
+
+void GSOnline::onEbaySellComplete( edStore &reply,
+                                   const edNetActionClient::Reply &action,
+                                   const int32_t requestID ) {
+    // FUN_008854a0 (CRC_A_EBAYSELL)
+    const uint8_t status = reply.readByte();
+    if ( status != 0u ) {
+        const uint16_t garageSlot = reply.readUShort();
+        const uint32_t bidID = reply.readUInteger();
+        const int32_t slotIndex = ( garageSlot > Garage::kNumSavedCarSlots )
+                                      ? 0
+                                      : int32_t( garageSlot );
+        GarageSlot &slot =
+            gpPlayerData->getLoadedSave()->getGarage()->pCars[slotIndex];
+        slot.ebayID = bidID;
+        if ( slot.state != CarDesc::eState::CDS_PutOnEbay ) {
+            slot.state = CarDesc::eState::CDS_PutOnEbay;
+            slot.notify( 0u );
+        }
+        OTDU_LOG_INFO( "CRC_A_EBAYSELL OK (slot %u, listing %u)\n", garageSlot,
+                       bidID );
+
+        fetchIdentityBuffer( action, kEbaySellNetBufferMode );
+        gpPlayerData->requestSave( 1 );
+    } else {
+        OTDU_LOG_WARN( "CRC_A_EBAYSELL FAILED\n" );
+    }
+    notifyDatabaseListener( edNetRPC::AEbaySell(), status, requestID );
+}
+
+int32_t GSOnline::sendEbayRemoveSell( const uint32_t bidID ) {
+    // FUN_00883f80
+    const uint32_t driverID = gpPlayerData->getLoadedSave()->getDriver()->ID;
+    if ( driverID == 0xffffffffu ) {
+        return -1;
+    }
+
+    edStore request;
+    request.updateCRC( edNetRPC::REbayRemoveSell() );
+    request.writeInteger( int32_t( driverID ) );
+    request.writeInteger( int32_t( bidID ) );
+    return callDatabase( request, [this]( const edNetActionClient::Reply &reply,
+                                          const int32_t requestID ) {
+        if ( reply.pReply->getStreamCRC() == edNetRPC::AEbayRemoveSell() ) {
+            onEbayRemoveSellComplete( *reply.pReply, reply, requestID );
+        }
+    } );
+}
+
+void GSOnline::onEbayRemoveSellComplete( edStore &reply,
+                                         const edNetActionClient::Reply &action,
+                                         const int32_t requestID ) {
+    // FUN_008854a0 (CRC_A_EBAYREMOVESELL)
+    const uint8_t status = reply.readByte();
+    if ( status != 0u ) {
+        const uint32_t bidID = reply.readUInteger();
+        GarageSlot *pSlot =
+            ( bidID != 0u )
+                ? gpPlayerData->getLoadedSave()->getGarage()->findEbaySlot(
+                      bidID )
+                : nullptr;
+        if ( pSlot != nullptr ) {
+            if ( pSlot->state != CarDesc::eState::CDS_None ) {
+                pSlot->state = CarDesc::eState::CDS_None;
+                pSlot->notify( 0u );
+            }
+            pSlot->ebayID = 0u;
+        }
+        OTDU_LOG_INFO( "CRC_A_EBAYREMOVESELL OK (listing %u)\n", bidID );
+        fetchIdentityBuffer( action, kEbayNetBufferMode );
+    } else {
+        OTDU_LOG_WARN( "CRC_A_EBAYREMOVESELL FAILED\n" );
+    }
+    notifyDatabaseListener( edNetRPC::AEbayRemoveSell(), status, requestID );
+}
+
+int32_t GSOnline::sendDriverData( const uint32_t driverID ) {
+    // FUN_00884b90
+    edStore request;
+    request.updateCRC( edNetRPC::RDriverData() );
+    request.writeInteger( int32_t( driverID ) );
+    return callDatabase( request, [this]( const edNetActionClient::Reply &reply,
+                                          const int32_t requestID ) {
+        if ( reply.pReply->getStreamCRC() == edNetRPC::ADriverData() ) {
+            notifyDatabaseListener( edNetRPC::ADriverData(),
+                                    reply.pReply->readByte(), requestID );
+        }
+    } );
+}
+
+static edNetEbay::Query ToWireQuery( EbayQuery &query ) {
+    // FUN_00884350 (head) + FUN_004166b0
+    if ( query.isAnyBrand() ) {
+        query.field_0x08 = 0xffffffffffffffffull;
+    } else {
+        query.field_0x08 =
+            gpDatabase->getGameDB().Databases[6].getHashcodeForPointer(
+                query.Brand.pAsRawPointer );
+    }
+
+    edNetEbay::Query wire;
+    wire.BrandHash = query.field_0x08;
+    wire.ModelCarID = query.ModelCarID;
+    wire.MaxPrice = query.MaxPrice;
+    wire.MinLevel = query.MinLevel;
+    wire.Sort = uint8_t( query.Sort );
+    wire.bReverse = query.bReverse;
+    wire.bWantBikes = query.bWantBikes;
+    wire.Group = query.Group;
+    OTDU_LOG_DEBUG( "SendEbayQuery sort %d, brandId %llu, modelId %d, "
+                    "max_price %d, want_bikes %s, reverse %d, group %s\n",
+                    query.Sort, (unsigned long long)wire.BrandHash,
+                    wire.ModelCarID, wire.MaxPrice,
+                    wire.bWantBikes ? "true" : "false",
+                    int32_t( wire.bReverse ), wire.Group.c_str() );
+    return wire;
+}
+
+int32_t GSOnline::sendEbayQueryCount( EbayQuery &query ) {
+    // FUN_00884440
+    edStore request;
+    request.updateCRC( edNetRPC::REbayQueryCount2Group() );
+    ToWireQuery( query ).write( request );
+    return callDatabase( request, [this]( const edNetActionClient::Reply &reply,
+                                          const int32_t requestID ) {
+        if ( reply.pReply->getStreamCRC() == edNetRPC::AEbayQueryCount() ) {
+            onEbayCountComplete( *reply.pReply, edNetRPC::AEbayQueryCount(),
+                                 requestID );
+        }
+    } );
+}
+
+int32_t GSOnline::sendEbayQuery( EbayQuery &query,
+                                 const int32_t first,
+                                 const int32_t last ) {
+    // FUN_00884350
+    edStore request;
+    request.updateCRC( edNetRPC::REbayQuery2Group() );
+    ToWireQuery( query ).write( request );
+    request.writeInteger( first );
+    request.writeInteger( last );
+    return callDatabase( request, [this]( const edNetActionClient::Reply &reply,
+                                          const int32_t requestID ) {
+        if ( reply.pReply->getStreamCRC() == edNetRPC::AEbayQuery() ) {
+            onEbayListComplete( *reply.pReply, edNetRPC::AEbayQuery(),
+                                requestID );
+        }
+    } );
+}
+
+int32_t GSOnline::sendEbayHistoryCount( const bool bSales,
+                                        const uint32_t driverID,
+                                        EbayQuery &query ) {
+    // FUN_008840f0 (sales) / FUN_00884290 (purchases)
+    if ( driverID == 0xffffffffu ) {
+        return -1;
+    }
+
+    const uint16_t replyID = bSales ? edNetRPC::AEbayHistoSellQueryCount()
+                                    : edNetRPC::AEbayHistoBuyQueryCount();
+    edStore request;
+    request.updateCRC( bSales ? edNetRPC::REbayHistoSellQueryCountGroup()
+                              : edNetRPC::REbayHistoBuyQueryCountGroup() );
+    request.writeInteger( int32_t( driverID ) );
+    ToWireQuery( query ).write( request );
+    return callDatabase(
+        request, [this, replyID]( const edNetActionClient::Reply &reply,
+                                  const int32_t requestID ) {
+            if ( reply.pReply->getStreamCRC() == replyID ) {
+                onEbayCountComplete( *reply.pReply, replyID, requestID );
+            }
+        } );
+}
+
+int32_t GSOnline::sendEbayHistory( const bool bSales,
+                                   const uint32_t driverID,
+                                   EbayQuery &query,
+                                   const int32_t first,
+                                   const int32_t last ) {
+    // FUN_00884020 (sales) / FUN_008841b0 (purchases)
+    if ( driverID == 0xffffffffu ) {
+        return -1;
+    }
+
+    const uint16_t replyID = bSales ? edNetRPC::AEbayHistoSellQuery()
+                                    : edNetRPC::AEbayHistoBuyQuery();
+    edStore request;
+    request.updateCRC( bSales ? edNetRPC::REbayHistoSellQueryGroup()
+                              : edNetRPC::REbayHistoBuyQueryGroup() );
+    request.writeInteger( int32_t( driverID ) );
+    ToWireQuery( query ).write( request );
+    request.writeInteger( first );
+    request.writeInteger( last );
+    return callDatabase(
+        request, [this, replyID]( const edNetActionClient::Reply &reply,
+                                  const int32_t requestID ) {
+            if ( reply.pReply->getStreamCRC() == replyID ) {
+                onEbayListComplete( *reply.pReply, replyID, requestID );
+            }
+        } );
+}
+
+void GSOnline::onEbayCountComplete( edStore &reply,
+                                    const uint16_t replyID,
+                                    const int32_t requestID ) {
+    // FUN_008854a0
+    const uint8_t status = reply.readByte();
+    EbayList *pList = gpPlayerData->getLoadedSave()->getEbayList();
+    pList->NumOffers = reply.readInteger();
+    pList->notify( 1u );
+    OTDU_LOG_DEBUG( "CRC_A_EBAYQUERYCOUNT nb offer %d\n", pList->NumOffers );
+    notifyDatabaseListener( replyID, status, requestID );
+}
+
+void GSOnline::onEbayListComplete( edStore &reply,
+                                   const uint16_t replyID,
+                                   const int32_t requestID ) {
+    // FUN_008854a0 (CRC_A_EBAYQUERY)
+    const uint8_t status = reply.readByte();
+    if ( status == 1u ) {
+        const bool bOffers = replyID == edNetRPC::AEbayQuery();
+        const bool bSales = replyID == edNetRPC::AEbayHistoSellQuery();
+        uint32_t first = reply.readUInteger();
+        if ( first == 0xffffffffu ) {
+            first = 0u;
+        }
+        reply.readUInteger();
+
+        EbayList *pList = gpPlayerData->getLoadedSave()->getEbayList();
+        const int32_t numOffers = pList->NumOffers;
+        pList->clear( true );
+
+        int32_t index = int32_t( first );
+        while ( reply.isWithinBounds() ) {
+            EbayOffer &offer = pList->getOffer( index );
+            edNetEbay::CarInfo car;
+            uint32_t id = 0u;
+            uint32_t extraID = 0u;
+            uint32_t ownerID = 0u;
+            uint32_t price = 0u;
+            uint16_t carModel = 0u;
+            uint16_t date = 0u;
+            std::string name;
+            if ( bOffers ) {
+                edNetEbay::Offer entry;
+                entry.read( reply );
+                id = entry.BidID;
+                ownerID = entry.OwnerID;
+                price = entry.Price;
+                carModel = entry.CarModel;
+                name = entry.OwnerName;
+                car = entry.Car;
+            } else {
+                edNetEbay::HistoryEntry entry;
+                entry.read( reply, bSales );
+                id = entry.ID;
+                extraID = bSales ? entry.OpenBidID : 0u;
+                price = entry.Price;
+                carModel = entry.CarModel;
+                date = entry.Date;
+                name = entry.Name;
+                car = entry.Car;
+            }
+            if ( reply.getStatus() != 0 ) {
+                break;
+            }
+
+            // The alpha bytes are cleared before each entry
+            ColorRGBA colors[4];
+            for ( int32_t i = 0; i < 4; i++ ) {
+                colors[i] = ColorRGBA( car.Colors[i][0], car.Colors[i][1],
+                                       car.Colors[i][2], 0 );
+            }
+            auto toIndex = []( const uint8_t value ) {
+                return ( value == 0xffu ) ? -1 : int32_t( value );
+            };
+            offer.set( id, extraID, ownerID, name.c_str(), carModel, price,
+                       date, toIndex( car.PaintIndex ), toIndex( car.RimID ),
+                       toIndex( car.InteriorID ), car.PackHashcode,
+                       int32_t( car.PaintType ), colors, car.Odometer );
+            index++;
+        }
+
+        // FUN_0088f9c0
+        pList->NumOffers = numOffers;
+        pList->FirstOfferIndex = int32_t( first );
+        pList->LastOfferIndex = index - 1;
+        pList->notify( 2u );
+    }
+    notifyDatabaseListener( replyID, status, requestID );
+}
+
+int32_t GSOnline::sendEbayBuy( const uint32_t driverID,
+                               const uint32_t bidID,
+                               const uint16_t garageSlot ) {
+    // FUN_00883ef0
+    if ( driverID == 0xffffffffu ) {
+        return -1;
+    }
+
+    edStore request;
+    request.updateCRC( edNetRPC::REbayBuy() );
+    request.writeInteger( int32_t( driverID ) );
+    request.writeInteger( int32_t( bidID ) );
+    request.writeUShort( garageSlot );
+    return callDatabase( request, [this]( const edNetActionClient::Reply &reply,
+                                          const int32_t requestID ) {
+        if ( reply.pReply->getStreamCRC() == edNetRPC::AEbayBuy() ) {
+            onEbayBuyComplete( *reply.pReply, reply, requestID );
+        }
+    } );
+}
+
+void GSOnline::onEbayBuyComplete( edStore &reply,
+                                  const edNetActionClient::Reply &action,
+                                  const int32_t requestID ) {
+    // FUN_008854a0 (CRC_A_EBAYBUY)
+    const uint8_t status = reply.readByte();
+    if ( status == 0u ) {
+        OTDU_LOG_WARN( "CRC_A_EBAYBUY FAILED\n" );
+        notifyDatabaseListener( edNetRPC::AEbayBuy(), status, requestID );
+        return;
+    }
+
+    const uint16_t garageSlot = reply.readUShort();
+    const uint32_t paidPrice = reply.readUInteger();
+    edNetEbay::SoldCar car;
+    car.read( reply );
+    OTDU_LOG_INFO( "CRC_A_EBAYBUY OK (car %u, slot %u, price %u)\n",
+                   car.ConfigID, garageSlot, paidPrice );
+
+    PlayerSave *pSave = gpPlayerData->getPlayerSave();
+    Garage *pGarage = pSave->getGarage();
+    int32_t slotIndex =
+        ( garageSlot == 0xffffu || garageSlot > Garage::kNumSavedCarSlots )
+            ? -1
+            : int32_t( garageSlot );
+    if ( slotIndex == -1 || pGarage->pCars[slotIndex].isValid() ) {
+        slotIndex = pGarage->findFreeSlot( 0ull );
+    }
+
+    if ( slotIndex != -1 ) {
+        GarageSlot &slot = pGarage->pCars[slotIndex];
+        auto toIndex = []( const uint8_t value ) {
+            return ( value == 0xffu ) ? -1 : int32_t( value );
+        };
+        slot.setup( car.ConfigID, toIndex( car.Car.PaintIndex ),
+                    toIndex( car.Car.RimID ), toIndex( car.Car.InteriorID ),
+                    pSave->allocateCarUniqueID() );
+        DBEntryAftermarketPack *pPack =
+            gpDatabase->getAftermarketPack( car.Car.PackHashcode );
+        if ( pPack != nullptr ) {
+            slot.setPack( pPack );
+        } else {
+            slot.packHashcode = 0xffffffffffffffffull;
+        }
+        ColorRGBA colors[4];
+        for ( int32_t i = 0; i < 4; i++ ) {
+            colors[i] = ColorRGBA( car.Car.Colors[i][0], car.Car.Colors[i][1],
+                                   car.Car.Colors[i][2], 0 );
+        }
+        slot.setPaintColors( ePaintType( car.Car.PaintType ), colors[0],
+                             colors[1], &colors[2], &colors[3] );
+        slot.odometerKms += car.Car.Odometer;
+
+        Driver *pDriver = pSave->getDriver();
+        pDriver->setMoneyAndNotify( int32_t( pDriver->getMoney() ) +
+                                    int32_t( paidPrice ) );
+        DBEntryCarPhysicsData *pEntry =
+            gpDatabase->getCarDBEntry( car.ConfigID );
+        const bool bBike = pEntry != nullptr && gpDatabase->isBike( pEntry );
+        pDriver->addExpense( int32_t( paidPrice ), bBike ? 3 : 2, false );
+        pGarage->refreshNumCars();
+
+        fetchIdentityBuffer( action, kEbayNetBufferMode );
+
+        pSave->getExtraChallenges()->countCarTransaction( car.ConfigID, true,
+                                                          true );
+        AchievementsData *pAchievements = pSave->getAchievements();
+        pAchievements->countETradeTransaction();
+        pAchievements->notify( 7u, false );
+    }
+    notifyDatabaseListener( edNetRPC::AEbayBuy(), status, requestID );
+}
+
+void GSOnline::tickEbayCheck() {
+    // FUN_0087c5c0
+    if ( services.UserDatabase.IP == 0u ) {
+        return;
+    }
+
+    const uint32_t nowMs = uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
+    if ( nowMs <= ebayCheckTimeMs ) {
+        return;
+    }
+    sendEbayCheck( gpPlayerData->getLoadedSave()->getDriver()->ID );
+    ebayCheckTimeMs = nowMs + uint32_t( gNetConfig.getInt( "GR_DELAY_EBAY" ) );
+}
+
+int32_t GSOnline::sendEbayCheck( const uint32_t driverID ) {
+    // FUN_00885180
+    Garage *pGarage = gpPlayerData->getLoadedSave()->getGarage();
+    uint32_t bidIDs[edNetEbay::kMaxCheckIDs];
+    uint32_t numIDs = 0u;
+    const uint32_t start = ebayCheckCursor;
+    auto collect = [&]( const uint32_t first, const uint32_t end ) {
+        for ( uint32_t i = first; i < end; i++ ) {
+            const GarageSlot &slot = pGarage->pCars[i];
+            if ( slot.state == CarDesc::eState::CDS_PutOnEbay &&
+                 numIDs < edNetEbay::kMaxCheckIDs ) {
+                bidIDs[numIDs++] = slot.ebayID;
+                ebayCheckCursor = i;
+            }
+        }
+    };
+    collect( start, Garage::kNumSavedCarSlots );
+    collect( 0u, start );
+    if ( numIDs == 0u ) {
+        return -2;
+    }
+    ebayCheckCursor = ( ebayCheckCursor + 1u < Garage::kNumSavedCarSlots )
+                          ? ebayCheckCursor + 1u
+                          : 0u;
+
+    edStore request;
+    request.updateCRC( edNetRPC::REbayCheck() );
+    request.writeInteger( int32_t( driverID ) );
+    for ( uint32_t i = 0; i < numIDs; i++ ) {
+        request.writeInteger( int32_t( bidIDs[i] ) );
+    }
+    return callDatabase( request, [this]( const edNetActionClient::Reply &reply,
+                                          const int32_t ) {
+        if ( reply.pReply->getStreamCRC() == edNetRPC::AEbayCheck() ) {
+            onEbayCheckComplete( *reply.pReply );
+        }
+    } );
+}
+
+static void PostEbayExpiredMail( const GarageSlot &slot ) {
+    // FUN_0040be10
+    char body[0x108] = {};
+    if ( gpMngFlashLocalize != nullptr && slot.getConfig() != nullptr ) {
+        gpMngFlashLocalize->setSysVar( "CAR_NAME",
+                                       slot.getConfig()->FullName.c_str() );
+        gpMngFlashLocalize->makeSentence(
+            body, sizeof( body ),
+            gpDatabase->getStringByHashcode( 0xb, kEbayExpiredMailHashcode ) );
+        gpMngFlashLocalize->clearAllSysVar();
+    }
+
+    const time_t nowSeconds = time( nullptr );
+    const struct tm *pNow = localtime( &nowSeconds );
+
+    MailMessage message;
+    message.Language = GetMailLanguageCode( gpPlayerData->getLanguage() );
+    message.Kind = 1;
+    message.Category = 1;
+    if ( pNow != nullptr ) {
+        message.Date = PackSaveDate( uint32_t( pNow->tm_year + 1900 ),
+                                     uint32_t( pNow->tm_mon + 1 ),
+                                     uint32_t( pNow->tm_mday ) );
+    }
+    const char *pTitle =
+        gpDatabase->getStringByHashcode( 0, kEbayExpiredMailTitleHashcode );
+    strncpy( message.Title, ( pTitle != nullptr ) ? pTitle : "",
+             MailMessage::kTitleLength - 1u );
+    strncpy( message.Body, body, MailMessage::kBodyLength - 1u );
+    gpPlayerData->getLoadedSave()->getMailbox()->post( message );
+}
+
+static void OnEbayCarSold( GarageSlot &slot ) {
+    // FUN_008854a0 (CRC_A_EBAY_CHECK)
+    IPlayerData *pSave = gpPlayerData->getLoadedSave();
+    const uint32_t configID = slot.getCarConfigID();
+    DBEntryCarPhysicsData *pEntry = gpDatabase->getCarDBEntry( configID );
+    const bool bBike = pEntry != nullptr && gpDatabase->isBike( pEntry );
+
+    pSave->getDriver()->addIncome( slot.price, bBike ? 3 : 2, false );
+    pSave->getExtraChallenges()->countCarTransaction( configID, false, true );
+    slot.CarDesc::clear();
+    slot.ebayID = 0u;
+
+    Garage *pGarage = pSave->getGarage();
+    pGarage->refreshNumCars();
+    pGarage->notify( 0u );
+
+    AchievementsData *pAchievements = pSave->getAchievements();
+    pAchievements->countETradeTransaction();
+    pAchievements->notify( 7u, false );
+
+    if ( gpActiveGameMode != nullptr &&
+         gpActiveGameMode->getCurrentGameMode() == GM_Garage ) {
+        OTDU_UNIMPLEMENTED_ONCE; // TODO: GMGarage prompt callback
+        TestDrive::DisplayModalPrompt(
+            false, kEbayCarSoldHashcode, 0xb, nullptr, nullptr, nullptr, 0,
+            nullptr, true, false, MPT_Warning, gpFlashMessageBox );
+    }
+    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (10 s ticker message)
+}
+
+void GSOnline::onEbayCheckComplete( edStore &reply ) {
+    // FUN_008854a0 (CRC_A_EBAY_CHECK)
+    if ( reply.readByte() == 0u ) {
+        return;
+    }
+
+    Garage *pGarage = gpPlayerData->getLoadedSave()->getGarage();
+    while ( reply.isWithinBounds() ) {
+        const uint32_t bidID = reply.readUInteger();
+        const uint8_t status = reply.readByte();
+        if ( reply.getStatus() != 0 ) {
+            return;
+        }
+
+        GarageSlot *pSlot = pGarage->findEbaySlot( bidID );
+        if ( pSlot == nullptr ) {
+            continue;
+        }
+
+        switch ( status ) {
+        case edNetEbay::CS_Sold:
+            OTDU_LOG_INFO( "eBay: listing %u sold for %d\n", bidID,
+                           pSlot->price );
+            OnEbayCarSold( *pSlot );
+            break;
+        case edNetEbay::CS_Expired:
+            OTDU_LOG_INFO( "eBay: listing %u expired\n", bidID );
+            if ( pSlot->state != CarDesc::eState::CDS_None ) {
+                pSlot->state = CarDesc::eState::CDS_None;
+                pSlot->notify( 0u );
+            }
+            pSlot->ebayID = 0u;
+            PostEbayExpiredMail( *pSlot );
+            break;
+        case edNetEbay::CS_Cancelled:
+            OTDU_LOG_INFO( "eBay: listing %u cancelled\n", bidID );
+            if ( pSlot->state == CarDesc::eState::CDS_PutOnEbay &&
+                 pSlot->getConfig() != nullptr ) {
+                pSlot->state = CarDesc::eState::CDS_None;
+                pSlot->notify( 0u );
+            }
+            pSlot->ebayID = 0u;
+            break;
+        default:
+            break;
+        }
     }
 }
 

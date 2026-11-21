@@ -103,8 +103,8 @@ void MngFlashCounter::setValue( float param_2, bool param_3, bool param_4 ) {
         FormatMoneyString( local_40, iVar2 );
     }
 
-    pFlashPlayer->setVariableValue( valueString.c_str(), local_40 );
-    pFlashPlayer->setVariableValue( "/:NameTemp", local_40 );
+    pFlashPlayer->setVariableValueNonLinked( valueString.c_str(), local_40 );
+    pFlashPlayer->setVariableValueNonLinked( "/:NameTemp", local_40 );
 
     if ( fVar2 == value ) {
         if ( !bDisableRepeat ) {
@@ -247,7 +247,7 @@ void MngFlashCounter::onActivation( FlashPlayer *param_2 ) {
     }
 
     pFlashPlayer->getVariableAsString( valueString.c_str(), local_c0 );
-    pFlashPlayer->setVariableValue( "/:NameTemp", local_c0 );
+    pFlashPlayer->setVariableValueNonLinked( "/:NameTemp", local_c0 );
 
     float fVar9 = StringToFloat( local_c0 );
     value = fVar9;
@@ -327,6 +327,6 @@ void MngFlashCounter::onSaveValue( FlashPlayer *param_2 ) {
         FormatMoneyString( local_40, (int)fVar2 );
     }
 
-    param_2->setVariableValue( valueString.c_str(), local_40 );
-    param_2->setVariableValue( "/:NameTemp", local_40 );
+    param_2->setVariableValueNonLinked( valueString.c_str(), local_40 );
+    param_2->setVariableValueNonLinked( "/:NameTemp", local_40 );
 }

@@ -17,7 +17,8 @@
 CLobbyNetworkService gLobbyNetworkService;
 
 CLobbyNetworkService::CLobbyNetworkService()
-    : bInitialized( false ),
+    : pDatabaseListener( nullptr ),
+      bInitialized( false ),
       joinState( JS_None ),
       bServicesActive( false ),
       bP2PInit( false ) {}

@@ -1,6 +1,7 @@
 file( GLOB OTDU_EXTRACTOR_CORE_SRC "${OTDU_BASE_FOLDER}/tools/asset_extractor/asset_extractor.cpp"
                                    "${OTDU_BASE_FOLDER}/tools/asset_extractor/asset_extractor.h"
                                    "${OTDU_BASE_FOLDER}/tools/asset_extractor/far_impostor_baker.cpp"
+                                   "${OTDU_BASE_FOLDER}/tools/asset_extractor/car_table_builder.cpp"
                                    "${OTDU_SRC_FOLDER}/filesystem/bank_writer.cpp"
                                    "${OTDU_SRC_FOLDER}/filesystem/virtual_file_system.cpp"
                                    "${OTDU_SRC_FOLDER}/filesystem/file_path_register.cpp"

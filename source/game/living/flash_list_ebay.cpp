@@ -1,6 +1,9 @@
 #include "shared.h"
 #include "flash_list_ebay.h"
 
+#include "online/gs_online.h"
+#include "online/net/ed_net_config.h"
+
 #include "core/format.h"
 #include "database/gs_database.h"
 #include "flash/entities/flash_panel.h"
@@ -20,9 +23,9 @@ static constexpr float kMillisecondsToSeconds = 0.001f; // FLOAT_00f4167c
 static constexpr float kUpgradeLevelToPercent = 5.0f;   // DAT_00f41750
 
 // Line state strings (database 0).
-static constexpr uint64_t kSoldOutLineHashcode = 0x38b1232;
-static constexpr uint64_t kOfferOpenHashcode = 0x36dc632;
-static constexpr uint64_t kOfferClosedHashcode = 0x381ea72;
+static constexpr uint64_t kLoadingLineHashcode = 0x38b1232;
+static constexpr uint64_t kOfferSoldHashcode = 0x36dc632;
+static constexpr uint64_t kOfferForSaleHashcode = 0x381ea72;
 
 static inline EbayList *GetEbayList() {
     return gpPlayerData->getLoadedSave()->getEbayList();
@@ -41,14 +44,12 @@ static inline const char *GetCarGroupName( DBEntryCarPhysicsData *pEntry ) {
 }
 
 static float GetQueryRetryDelay() {
-    // gLobbyNetworkService + 0xd980
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
-    return 0.0f;
+    return gNetConfig.getFloat( "EBAY_KEYDELAY_DT" );
 }
 
 static float GetQueryRefreshDelay() {
-    OTDU_UNIMPLEMENTED_ONCE;           // TODO: ONLINE
-    const float refreshDelayMs = 0.0f; // gLobbyNetworkService + 0xd94c
+    const float refreshDelayMs =
+        float( gNetConfig.getInt( "EBAY_REFRESH_DT" ) );
     return refreshDelayMs * kMillisecondsToSeconds;
 }
 
@@ -215,7 +216,7 @@ void FlashListEBayOffers::requestData( const bool bForce, const bool bClear ) {
     lastRequestedLine = selectedLine;
     if ( pQuery != nullptr ) {
         pQuery->bWantBikes = bBikes;
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (SendEbayQueryCount)
+        gpOnline->sendEbayQueryCount( *pQuery );
         refreshTimer = GetQueryRefreshDelay();
     }
 }
@@ -250,8 +251,7 @@ void FlashListEBayOffers::tick( float deltaTime, float totalTime ) {
 
                 if ( pQuery != nullptr ) {
                     pQuery->bWantBikes = bBikes;
-                    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
-                                             // (SendEbayQueryCount)
+                    gpOnline->sendEbayQueryCount( *pQuery );
                     refreshTimer = GetQueryRefreshDelay();
                 }
             }
@@ -348,7 +348,7 @@ void FlashListEBayOffers::update( const int32_t listIndex,
         showLineValidity( lineIndex, "disabled", false );
         setLineField(
             lineIndex, "name",
-            gpDatabase->getStringByHashcode( 0, kSoldOutLineHashcode ) );
+            gpDatabase->getStringByHashcode( 0, kLoadingLineHashcode ) );
         setLineField( lineIndex, "type", "" );
         setLineFieldNonLinked( lineIndex, "price", "" );
         return;
@@ -427,9 +427,7 @@ void FlashListEBayOffers::onCountReceived() {
         std::min( numOffers - 1, selectedLine + kOfferWindowHalfSize );
     if ( pQuery != nullptr ) {
         pQuery->bWantBikes = bBikes;
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_00884350 offers query)
-        (void)windowStart;
-        (void)windowEnd;
+        gpOnline->sendEbayQuery( *pQuery, windowStart, windowEnd );
     }
 }
 
@@ -493,12 +491,7 @@ void FlashListEBayHistory::requestData( const bool bForce, const bool bClear ) {
     lastRequestedLine = selectedLine;
     if ( pQuery != nullptr ) {
         pQuery->bWantBikes = bBikes;
-        if ( !bPurchases ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_008840f0 sales count)
-        } else {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_00884290 purchases
-                                     // count)
-        }
+        gpOnline->sendEbayHistoryCount( !bPurchases, GetDriver()->ID, *pQuery );
         refreshTimer = GetQueryRefreshDelay();
     }
 }
@@ -531,13 +524,8 @@ void FlashListEBayHistory::tick( float deltaTime, float totalTime ) {
 
                 if ( pQuery != nullptr ) {
                     pQuery->bWantBikes = bBikes;
-                    if ( !bPurchases ) {
-                        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_008840f0
-                                                 // sales count)
-                    } else {
-                        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_00884290
-                                                 // purchases count)
-                    }
+                    gpOnline->sendEbayHistoryCount( !bPurchases,
+                                                    GetDriver()->ID, *pQuery );
                     refreshTimer = GetQueryRefreshDelay();
                 }
             }
@@ -624,7 +612,7 @@ void FlashListEBayHistory::update( const int32_t listIndex,
         showLineValidity( lineIndex, "disabled", false );
         setLineField(
             lineIndex, "name",
-            gpDatabase->getStringByHashcode( 0, kSoldOutLineHashcode ) );
+            gpDatabase->getStringByHashcode( 0, kLoadingLineHashcode ) );
         setLineField( lineIndex, "price", "" );
         setLineFieldNonLinked( lineIndex, "date", "" );
         setLineFieldNonLinked( lineIndex, "type", "" );
@@ -655,8 +643,8 @@ void FlashListEBayHistory::update( const int32_t listIndex,
     }
 
     const uint64_t statusHashcode = ( offer.ExtraID == 0xffffffffu )
-                                        ? kOfferOpenHashcode
-                                        : kOfferClosedHashcode;
+                                        ? kOfferSoldHashcode
+                                        : kOfferForSaleHashcode;
     setLineFieldNonLinked(
         lineIndex, "status",
         gpDatabase->getStringByHashcode( 0, statusHashcode ) );
@@ -718,13 +706,8 @@ void FlashListEBayHistory::onCountReceived() {
     const int32_t windowEnd =
         std::min( numOffers, selectedLine + kOfferWindowHalfSize );
     pQuery->bWantBikes = bBikes;
-    if ( bPurchases ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_008841b0 purchases query)
-    } else {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_00884020 sales query)
-    }
-    (void)windowStart;
-    (void)windowEnd;
+    gpOnline->sendEbayHistory( !bPurchases, GetDriver()->ID, *pQuery,
+                               windowStart, windowEnd );
 }
 
 void FlashListEBayHistory::onDataUpdate( const uint32_t param ) {
@@ -938,8 +921,7 @@ void FlashListEBayGarage::tick( float deltaTime, float totalTime ) {
 
     refreshTimer -= deltaTime;
     if ( refreshTimer < 0.0f ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_00884b90 with the
-                                 // driver ID)
+        gpOnline->sendDriverData( GetDriver()->ID );
         refreshTimer = GetQueryRefreshDelay();
     }
 }

@@ -28,6 +28,31 @@ namespace edNetRPC {
     uint16_t ALogin();
     uint16_t RNewGame();
 
+    // Database (USERDATABASE handler): eBay. Only the _group request variants
+    // are sent; each reply keeps the retail non-group name.
+    uint16_t REbayQueryCount2Group();
+    uint16_t AEbayQueryCount();
+    uint16_t REbayQuery2Group();
+    uint16_t AEbayQuery();
+    uint16_t REbayHistoBuyQueryCountGroup();
+    uint16_t AEbayHistoBuyQueryCount();
+    uint16_t REbayHistoBuyQueryGroup();
+    uint16_t AEbayHistoBuyQuery();
+    uint16_t REbayHistoSellQueryCountGroup();
+    uint16_t AEbayHistoSellQueryCount();
+    uint16_t REbayHistoSellQueryGroup();
+    uint16_t AEbayHistoSellQuery();
+    uint16_t REbaySell();
+    uint16_t AEbaySell();
+    uint16_t REbayRemoveSell();
+    uint16_t AEbayRemoveSell();
+    uint16_t REbayBuy();
+    uint16_t AEbayBuy();
+    uint16_t REbayCheck();
+    uint16_t AEbayCheck();
+    uint16_t RDriverData();
+    uint16_t ADriverData();
+
     // edNetResourceORB (PTS/PUS storage handlers): file transfer
     uint16_t ROpenFile();
     uint16_t AOpenFile();
@@ -142,6 +167,11 @@ namespace edNetRPC {
     uint16_t SessionMasterBlackList();
     uint16_t CreateOrJoinExtraInfosEx();
     uint16_t GameSessionExtraInfos();
+
+    // Actors (CARDEALER service)
+    uint16_t RCarDealerFilterCars();
+    uint16_t ACarDealerFilterCars();
+    uint16_t RCarDealerBuy();
 
     // Friends (TEAM service)
     uint16_t RFriendsGetIDs();

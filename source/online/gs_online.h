@@ -16,6 +16,7 @@ namespace TestDrive {
 class Driver;
 class edStore;
 class MngLobby;
+struct EbayQuery;
 
 // Database/Leaderboards.ini row
 struct LeaderboardChallenge {
@@ -162,6 +163,27 @@ public:
     bool isORBConfigured() const;
 
     int32_t sendNewGame( const uint32_t newGameUserID );
+    // Database:: eBay requests; return the request id, -1 on failure
+    int32_t sendEbaySell( const uint32_t driverID,
+                          const uint32_t price,
+                          const uint32_t duration,
+                          const uint16_t garageSlot );
+    int32_t sendEbayRemoveSell( const uint32_t bidID );
+    int32_t sendDriverData( const uint32_t driverID );
+    int32_t sendEbayQueryCount( EbayQuery &query );
+    int32_t
+    sendEbayQuery( EbayQuery &query, const int32_t first, const int32_t last );
+    int32_t sendEbayHistoryCount( const bool bSales,
+                                  const uint32_t driverID,
+                                  EbayQuery &query );
+    int32_t sendEbayHistory( const bool bSales,
+                             const uint32_t driverID,
+                             EbayQuery &query,
+                             const int32_t first,
+                             const int32_t last );
+    int32_t sendEbayBuy( const uint32_t driverID,
+                         const uint32_t bidID,
+                         const uint16_t garageSlot );
     void uploadUserStatistics();
     void addChallengeLeaderboard( const eChallengeLeaderboard kind,
                                   const uint64_t spotHashcode,
@@ -213,6 +235,8 @@ private:
     uint64_t teamSpotHash;                      // +0x7b8
     uint32_t serverTime;
     std::vector<uint8_t> identityBuffer;
+    uint32_t ebayCheckTimeMs; // +0xbd9c
+    uint32_t ebayCheckCursor; // +0xbda0
     bool bORBFromIni;
 
     bool bXBLModeSecure;
@@ -226,8 +250,36 @@ private:
     bool sendLogin( const uint8_t param );
     void onLoginComplete( const edNetActionClient::Reply &reply );
     void onNewGameComplete( const edNetActionClient::Reply &reply );
-    void onIdentityDownloaded( const bool bSuccess );
-    void parseLoginIdentity( edStore &stream );
+    void fetchIdentityBuffer( const edNetActionClient::Reply &reply,
+                              const uint32_t mode );
+    void onIdentityDownloaded( const bool bSuccess, const uint32_t mode );
+    void parseLoginIdentity( edStore &stream, const uint32_t mode );
+
+    using DatabaseReplyHandler_t = std::function<void(
+        const edNetActionClient::Reply &reply, const int32_t requestID )>;
+    int32_t callDatabase( const edStore &request,
+                          DatabaseReplyHandler_t &&onReply );
+    void notifyDatabaseListener( const uint16_t replyID,
+                                 const uint8_t status,
+                                 const int32_t requestID );
+    void tickEbayCheck();
+    int32_t sendEbayCheck( const uint32_t driverID );
+    void onEbaySellComplete( edStore &reply,
+                             const edNetActionClient::Reply &action,
+                             const int32_t requestID );
+    void onEbayRemoveSellComplete( edStore &reply,
+                                   const edNetActionClient::Reply &action,
+                                   const int32_t requestID );
+    void onEbayCheckComplete( edStore &reply );
+    void onEbayCountComplete( edStore &reply,
+                              const uint16_t replyID,
+                              const int32_t requestID );
+    void onEbayListComplete( edStore &reply,
+                             const uint16_t replyID,
+                             const int32_t requestID );
+    void onEbayBuyComplete( edStore &reply,
+                            const edNetActionClient::Reply &action,
+                            const int32_t requestID );
     void refreshUserMap();
 };
 

@@ -5,6 +5,7 @@
 #include "audio/implementation/ed_audio_object.h"
 #include "audio/implementation/ed_audio_stream_entry.h"
 #include "config/gs_config.h"
+#include "game/living/gm_living.h"
 #include "game/game_mechanism.h"
 #include "game/gm_scene.h"
 #include "game/mng_hud.h"
@@ -323,8 +324,12 @@ const char *FlashSounds::ResolveGameModeMusicKey() {
     case GM_Garage:
         return "GARAGE";
     case GM_Living:
-        // TODO: "ETRADE"
-        return "LIVING";
+        if ( gpActiveGMScene == nullptr ) {
+            return nullptr;
+        }
+        return static_cast<GMLiving *>( gpActiveGMScene )->isTradingMenuOpen()
+                   ? "ETRADE"
+                   : "LIVING";
     case GM_Goodies:
         return "GOODIES";
     case GM_DriveIn:

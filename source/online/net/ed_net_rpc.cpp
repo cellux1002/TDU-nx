@@ -46,6 +46,60 @@ namespace edNetRPC {
     OTDU_NET_MESSAGE_ID( ALogin, "Database::a_login(byte,uint,uint)" )
     OTDU_NET_MESSAGE_ID( RNewGame, "Database::r_newgame(uint)" )
 
+    OTDU_NET_MESSAGE_ID( RCarDealerFilterCars,
+                         "Actors::r_cardealer_filtercars(int* id_car)" )
+    OTDU_NET_MESSAGE_ID( ACarDealerFilterCars,
+                         "Actors::a_cardealer_filtercars(int* id_car)" )
+    OTDU_NET_MESSAGE_ID( RCarDealerBuy, "Actors::r_cardealer_buy(int id_car)" )
+
+    OTDU_NET_MESSAGE_ID( REbayQueryCount2Group,
+                         "Database::r_ebayquerycount2(uint,uint)_group" )
+    OTDU_NET_MESSAGE_ID( AEbayQueryCount, "Database::a_ebayquerycount(byte)" )
+    OTDU_NET_MESSAGE_ID( REbayQuery2Group,
+                         "Database::r_ebayquery2(uint,uint,uint,uint)_"
+                         "packhcode_deluxe_odometer_deluxesec2_group" )
+    OTDU_NET_MESSAGE_ID( AEbayQuery,
+                         "Database::a_ebayquery(uint,uint,uint,uint)_"
+                         "packhcode_deluxe_odometer_deluxesec2" )
+    OTDU_NET_MESSAGE_ID( REbayHistoBuyQueryCountGroup,
+                         "Database::r_ebayhistobuyquerycount(uint,uint)_group" )
+    OTDU_NET_MESSAGE_ID( AEbayHistoBuyQueryCount,
+                         "Database::a_ebayhistobuyquerycount(uint,uint)" )
+    OTDU_NET_MESSAGE_ID(
+        REbayHistoBuyQueryGroup,
+        "Database::r_ebayhistobuyquery(uint,uint)_deluxe_group" )
+    OTDU_NET_MESSAGE_ID( AEbayHistoBuyQuery,
+                         "Database::a_ebayhistobuyquery(uint,uint)_deluxe" )
+    OTDU_NET_MESSAGE_ID(
+        REbayHistoSellQueryCountGroup,
+        "Database::r_ebayhistosellquerycount(uint,uint)_group" )
+    OTDU_NET_MESSAGE_ID( AEbayHistoSellQueryCount,
+                         "Database::a_ebayhistosellquerycount(uint,uint)" )
+    OTDU_NET_MESSAGE_ID(
+        REbayHistoSellQueryGroup,
+        "Database::r_ebayhistosellquery(uint,uint)_deluxe_group" )
+    OTDU_NET_MESSAGE_ID( AEbayHistoSellQuery,
+                         "Database::a_ebayhistosellquery(uint,uint)_deluxe" )
+    OTDU_NET_MESSAGE_ID( REbaySell,
+                         "Database::r_ebaysell(uint,uint,uint)_packhcode_"
+                         "deluxe_odometer_deluxesec2" )
+    OTDU_NET_MESSAGE_ID( AEbaySell,
+                         "Database::a_ebaysell(byte,uint)_packhcode_deluxe_"
+                         "odometer_deluxesec2" )
+    OTDU_NET_MESSAGE_ID( REbayRemoveSell, "Database::r_ebayremovesell(uint)" )
+    OTDU_NET_MESSAGE_ID( AEbayRemoveSell,
+                         "Database::a_ebayremovesell(byte,uint)" )
+    OTDU_NET_MESSAGE_ID( REbayBuy,
+                         "Database::r_ebaybuy(uint,uint,uint,uint)_packhcode_"
+                         "deluxe_odometer_deluxesec2" )
+    OTDU_NET_MESSAGE_ID( AEbayBuy,
+                         "Database::a_ebaybuy(uint,uint,uint,uint)whithCarInfo_"
+                         "packhcode_deluxe_odometer_deluxesec2" )
+    OTDU_NET_MESSAGE_ID( REbayCheck, "Database::r_ebay_check()" )
+    OTDU_NET_MESSAGE_ID( AEbayCheck, "Database::a_ebay_check()" )
+    OTDU_NET_MESSAGE_ID( RDriverData, "Database::r_driverdata(uint)" )
+    OTDU_NET_MESSAGE_ID( ADriverData, "Database::a_driverdata(uint)" )
+
     OTDU_NET_MESSAGE_ID(
         ROpenFile,
         "ednetresourceorb::r_open_file(byte facility,uint user_id,string "

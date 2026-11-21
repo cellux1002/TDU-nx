@@ -22,6 +22,7 @@ class GMLiving : public GameModeWorldBase {
 public:
     inline FlashPlayer *getFlashPlayer() const { return pFlashPlayer; }
     inline SceneLiving &getSceneLiving() { return sceneLiving; }
+    inline bool isTradingMenuOpen() const { return tradingMenu.isOpen(); }
     inline void setSceneResumeAllowed( const bool bAllowed ) {
         bSceneResumeAllowed = bAllowed;
     }

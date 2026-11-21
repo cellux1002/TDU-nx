@@ -45,6 +45,7 @@ public:
     void deserialize( edStore &stream );
     void serialize( edStore &stream ) const;
     void refreshNumCars();
+    GarageSlot *findEbaySlot( const uint32_t ebayID );
     GarageSlot *getCarAtIndex( int32_t index,
                                const uint64_t houseHashcode,
                                const bool bIncludeInvalid );

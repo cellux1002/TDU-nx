@@ -20,6 +20,7 @@
 #include "online/net/ed_net_resource_orb.h"
 #include "online/net/ed_net_session_master.h"
 #include "online/net/ed_net_gps_tracker.h"
+#include "online/net/ed_net_ebay.h"
 #include "online/net/ed_net_friends.h"
 
 #include <algorithm>
@@ -48,6 +49,9 @@ static bool gbFreeRidePair = false;
 static bool gbGPSTracker = false;
 static bool gbChallenge = false;
 static bool gbFriends = false;
+static bool gbEbay = false;
+static int64_t gEbayBuyFrom = -1;
+static int64_t gEbayListCar = -1;
 static bool gbBotsFriendAccept = false;
 // Packed avatar desc dumped by the client (-p2p_dump_avatar)
 static std::vector<uint8_t> gBotsAvatarDesc;
@@ -134,6 +138,21 @@ static CmdLineArg CmdLineArgFreeRidePair( "freeride_pair",
 static CmdLineArg CmdLineArgChallenge( "challenge", []( const char *pArg ) {
     gbChallenge = true;
 } );
+// -ebay: Database:: eBay listings (the server needs -car_table)
+static CmdLineArg CmdLineArgEbay( "ebay",
+                                  []( const char * ) { gbEbay = true; } );
+
+// -ebay_list <car id>: lists that car (price 5000) as "EbaySeller"
+static CmdLineArg CmdLineArgEbayList( "ebay_list", []( const char *pArg ) {
+    gEbayListCar = atoll( pArg );
+} );
+
+// -ebay_buy_from <user id>: buys the first car that user lists (60 s)
+static CmdLineArg CmdLineArgEbayBuyFrom( "ebay_buy_from",
+                                         []( const char *pArg ) {
+                                             gEbayBuyFrom = atoll( pArg );
+                                         } );
+
 static CmdLineArg CmdLineArgFriends( "friends", []( const char *pArg ) {
     gbFriends = true;
 } );
@@ -2665,6 +2684,502 @@ namespace FriendsProbe {
     }
 } // namespace FriendsProbe
 
+// Database:: eBay (sell, lists, buy, check, cancel, histories, expiry)
+namespace EbayProbe {
+    using namespace edNetEbay;
+    using FreeRidePair::Check;
+
+    // Cars of the retail car table (asset extractor)
+    static constexpr uint32_t kCobra427 = 102u;              // AC, class G
+    static constexpr uint32_t kCobra289 = 101u;              // AC, class G
+    static constexpr uint32_t kDucati999 = 1500u;            // bike, class mA
+    static constexpr uint64_t kACBrand = 55338337ull;        // Manufacturer_ID
+    static constexpr uint64_t kCobra289Pack2 = 437954035ull; // level 3
+
+    struct Result {
+        bool bReplied = false;
+        uint32_t BufferID = 0u;
+        std::vector<uint8_t> Storage;
+        edStore Reply;
+    };
+
+    static bool Call( Probe &probe,
+                      edStore &request,
+                      const uint16_t replyID,
+                      Result &outResult ) {
+        bool bReplied = false;
+        probe.Actions.callAction(
+            probe.Proxy.getCoreAddress(), request,
+            [&]( const edNetActionClient::Reply &reply ) {
+                bReplied = true;
+                if ( reply.Result == edNetActionClient::CR_Success &&
+                     reply.pReply != nullptr ) {
+                    const uint8_t *pData = reply.pReply->getBuffer();
+                    outResult.Storage.assign(
+                        pData, pData + reply.pReply->getWrittenSize() );
+                    outResult.BufferID = reply.BufferID;
+                }
+            },
+            GetTimeMs(), 1500, 7 );
+        if ( !probe.pumpUntil( "eBay call", [&]() { return bReplied; } ) ||
+             outResult.Storage.empty() ) {
+            return false;
+        }
+        outResult.Reply.bindExternalBuffer(
+            outResult.Storage.data(), uint32_t( outResult.Storage.size() ) );
+        outResult.bReplied = true;
+        return outResult.Reply.getStreamCRC() == replyID;
+    }
+
+    static SoldCar MakeCar( const uint32_t configID, const uint64_t pack ) {
+        SoldCar car;
+        car.ConfigID = configID;
+        car.Car.PaintIndex = 2;
+        car.Car.RimID = 1;
+        car.Car.InteriorID = 0xff;
+        car.Car.PackHashcode = pack;
+        car.Car.PaintType = 3;
+        car.Car.Colors[0][0] = 200;
+        car.Car.Colors[3][2] = 17;
+        car.Car.Odometer = 1234.5f;
+        return car;
+    }
+
+    // Returns the listing id (0 = refused)
+    static uint32_t Sell( Probe &probe,
+                          const uint32_t driverID,
+                          const SoldCar &car,
+                          const uint32_t price,
+                          const uint32_t life,
+                          uint32_t *pOutBufferID = nullptr ) {
+        edStore request;
+        request.updateCRC( edNetRPC::REbaySell() );
+        request.writeInteger( int32_t( driverID ) );
+        request.writeInteger( int32_t( price ) );
+        request.writeInteger( int32_t( life ) );
+        request.writeUShort( 3 );
+        car.write( request );
+        Result result;
+        if ( !Call( probe, request, edNetRPC::AEbaySell(), result ) ||
+             result.Reply.readByte() != 1 ) {
+            return 0u;
+        }
+        const uint16_t slot = result.Reply.readUShort();
+        const uint32_t bidID = result.Reply.readUInteger();
+        if ( pOutBufferID != nullptr ) {
+            *pOutBufferID = result.BufferID;
+        }
+        return slot == 3 ? bidID : 0u;
+    }
+
+    static int32_t
+    Count( Probe &probe, const Query &query, const int32_t historyKind = 0 ) {
+        edStore request;
+        uint16_t replyID = edNetRPC::AEbayQueryCount();
+        if ( historyKind == 0 ) {
+            request.updateCRC( edNetRPC::REbayQueryCount2Group() );
+        } else {
+            const bool bSales = historyKind == 2;
+            request.updateCRC( bSales
+                                   ? edNetRPC::REbayHistoSellQueryCountGroup()
+                                   : edNetRPC::REbayHistoBuyQueryCountGroup() );
+            replyID = bSales ? edNetRPC::AEbayHistoSellQueryCount()
+                             : edNetRPC::AEbayHistoBuyQueryCount();
+            request.writeInteger( int32_t( probe.ProfileID ) );
+        }
+        query.write( request );
+        Result result;
+        if ( !Call( probe, request, replyID, result ) ||
+             result.Reply.readByte() != 1 ) {
+            return -1;
+        }
+        return result.Reply.readInteger();
+    }
+
+    static bool Offers( Probe &probe,
+                        const Query &query,
+                        const uint32_t start,
+                        const uint32_t last,
+                        uint32_t &outFirst,
+                        std::vector<Offer> &outOffers ) {
+        edStore request;
+        request.updateCRC( edNetRPC::REbayQuery2Group() );
+        query.write( request );
+        request.writeInteger( int32_t( start ) );
+        request.writeInteger( int32_t( last ) );
+        Result result;
+        if ( !Call( probe, request, edNetRPC::AEbayQuery(), result ) ||
+             !ReadListHeader( result.Reply, outFirst ) ) {
+            return false;
+        }
+        outOffers.clear();
+        while ( result.Reply.isWithinBounds() ) {
+            Offer offer;
+            offer.read( result.Reply );
+            outOffers.push_back( offer );
+        }
+        return result.Reply.getStatus() == 0;
+    }
+
+    static bool History( Probe &probe,
+                         const bool bSales,
+                         const Query &query,
+                         std::vector<HistoryEntry> &outEntries ) {
+        edStore request;
+        request.updateCRC( bSales ? edNetRPC::REbayHistoSellQueryGroup()
+                                  : edNetRPC::REbayHistoBuyQueryGroup() );
+        request.writeInteger( int32_t( probe.ProfileID ) );
+        query.write( request );
+        request.writeInteger( 0 );
+        request.writeInteger( int32_t( kMaxListEntries - 1u ) );
+        Result result;
+        uint32_t first = 0u;
+        if ( !Call( probe, request,
+                    bSales ? edNetRPC::AEbayHistoSellQuery()
+                           : edNetRPC::AEbayHistoBuyQuery(),
+                    result ) ||
+             !ReadListHeader( result.Reply, first ) ) {
+            return false;
+        }
+        outEntries.clear();
+        while ( result.Reply.isWithinBounds() ) {
+            HistoryEntry entry;
+            entry.read( result.Reply, bSales );
+            outEntries.push_back( entry );
+        }
+        return result.Reply.getStatus() == 0;
+    }
+
+    // Returns true when bought; outCar / outPrice from the reply
+    static bool Buy( Probe &probe,
+                     const uint32_t bidID,
+                     SoldCar &outCar,
+                     uint32_t &outPrice ) {
+        edStore request;
+        request.updateCRC( edNetRPC::REbayBuy() );
+        request.writeInteger( int32_t( probe.ProfileID ) );
+        request.writeInteger( int32_t( bidID ) );
+        request.writeUShort( 7 );
+        Result result;
+        if ( !Call( probe, request, edNetRPC::AEbayBuy(), result ) ||
+             result.Reply.readByte() != 1 ) {
+            return false;
+        }
+        const uint16_t slot = result.Reply.readUShort();
+        outPrice = result.Reply.readUInteger();
+        outCar.read( result.Reply );
+        return slot == 7 && result.Reply.getStatus() == 0;
+    }
+
+    static bool Remove( Probe &probe, const uint32_t bidID ) {
+        edStore request;
+        request.updateCRC( edNetRPC::REbayRemoveSell() );
+        request.writeInteger( int32_t( probe.ProfileID ) );
+        request.writeInteger( int32_t( bidID ) );
+        Result result;
+        return Call( probe, request, edNetRPC::AEbayRemoveSell(), result ) &&
+               result.Reply.readByte() == 1 &&
+               result.Reply.readUInteger() == bidID;
+    }
+
+    static std::vector<int32_t> CheckIDs( Probe &probe,
+                                          const std::vector<uint32_t> &ids ) {
+        edStore request;
+        request.updateCRC( edNetRPC::REbayCheck() );
+        request.writeInteger( int32_t( probe.ProfileID ) );
+        for ( const uint32_t id : ids ) {
+            request.writeInteger( int32_t( id ) );
+        }
+        Result result;
+        std::vector<int32_t> statuses;
+        if ( !Call( probe, request, edNetRPC::AEbayCheck(), result ) ||
+             result.Reply.readByte() != 1 ) {
+            return statuses;
+        }
+        for ( const uint32_t id : ids ) {
+            if ( result.Reply.readUInteger() != id ) {
+                statuses.clear();
+                return statuses;
+            }
+            statuses.push_back( result.Reply.readByte() );
+        }
+        return statuses;
+    }
+
+    static bool SameCar( const SoldCar &a, const SoldCar &b ) {
+        return a.ConfigID == b.ConfigID &&
+               a.Car.PaintIndex == b.Car.PaintIndex &&
+               a.Car.RimID == b.Car.RimID &&
+               a.Car.InteriorID == b.Car.InteriorID &&
+               a.Car.PackHashcode == b.Car.PackHashcode &&
+               a.Car.PaintType == b.Car.PaintType &&
+               memcmp( a.Car.Colors, b.Car.Colors, sizeof( a.Car.Colors ) ) ==
+                   0 &&
+               a.Car.Odometer == b.Car.Odometer;
+    }
+
+    static bool Run( const edNetAddress &serverAddress ) {
+        Probe seller;
+        Probe buyer;
+        Probe other;
+        const uint32_t suffix = uint32_t( time( nullptr ) ) % 100000u;
+        seller.Nick = "EbayS" + std::to_string( suffix );
+        buyer.Nick = "EbayB" + std::to_string( suffix );
+        other.Nick = "EbayC" + std::to_string( suffix );
+        if ( !FreeRidePair::Login( seller, serverAddress ) ||
+             !FreeRidePair::Login( buyer, serverAddress ) ||
+             !FreeRidePair::Login( other, serverAddress ) ) {
+            return false;
+        }
+
+        bool bSuccess = true;
+        // The server may hold listings from earlier runs: counts are deltas
+        Query cars;
+        Query bikes;
+        bikes.bWantBikes = true;
+        const int32_t baseCars = Count( buyer, cars );
+        const int32_t baseBikes = Count( buyer, bikes );
+        Query acCars;
+        acCars.BrandHash = kACBrand;
+        const int32_t baseAC = Count( buyer, acCars );
+        Query acClassG = acCars;
+        acClassG.Group = "G";
+        Query acClassA = acCars;
+        acClassA.Group = "A";
+        const int32_t baseACG = Count( buyer, acClassG );
+        const int32_t baseACA = Count( buyer, acClassA );
+        bSuccess &= Check( baseCars >= 0 && baseBikes >= 0 && baseAC >= 0 &&
+                               baseACG >= 0 && baseACA >= 0,
+                           "querycount2 answers" );
+
+        uint32_t bufferID = 0u;
+        const SoldCar cobra427 = MakeCar( kCobra427, 0ull );
+        const uint32_t bid427 = Sell( seller, seller.ProfileID, cobra427,
+                                      50000u, 21600u, &bufferID );
+        bSuccess &= Check( bid427 != 0u && bufferID != 0u,
+                           "sell a car (listing id + identity net buffer)" );
+        const uint32_t bidBike =
+            Sell( seller, seller.ProfileID, MakeCar( kDucati999, 0ull ), 20000u,
+                  21600u );
+        const uint32_t bid289 =
+            Sell( seller, seller.ProfileID,
+                  MakeCar( kCobra289, kCobra289Pack2 ), 90000u, 21600u );
+        bSuccess &= Check( bidBike != 0u && bid289 != 0u && bid289 != bid427 &&
+                               bidBike != bid427,
+                           "sell a bike and an upgraded car" );
+        bSuccess &=
+            Check( Sell( buyer, seller.ProfileID, cobra427, 1u, 21600u ) == 0u,
+                   "selling for another driver is refused" );
+
+        bSuccess &= Check( Count( buyer, cars ) == baseCars + 2 &&
+                               Count( buyer, bikes ) == baseBikes + 1,
+                           "counts split cars and bikes" );
+        bSuccess &=
+            Check( Count( buyer, acCars ) == baseAC + 2, "brand filter" );
+
+        bSuccess &= Check( Count( buyer, acClassG ) == baseACG + 2 &&
+                               Count( buyer, acClassA ) == baseACA,
+                           "class filter" );
+        Query query = acCars;
+        query.ModelCarID = int32_t( kCobra289 );
+        const int32_t num289 = Count( buyer, query );
+        query.MinLevel = 3;
+        bSuccess &= Check( num289 >= 1 && Count( buyer, query ) >= 1 &&
+                               Count( buyer, query ) <= num289,
+                           "model + min level filters" );
+        query.ModelCarID = int32_t( kCobra427 );
+        bSuccess &=
+            Check( Count( buyer, query ) == 0, "a stock car is below level 3" );
+        query = acCars;
+        query.MaxPrice = 49999;
+        const int32_t below = Count( buyer, query );
+        query.MaxPrice = 50000;
+        bSuccess &=
+            Check( Count( buyer, query ) == below + 1, "max price filter" );
+
+        query = acCars;
+        query.ModelCarID = int32_t( kCobra427 );
+        query.Sort = S_Price;
+        query.bReverse = true;
+        std::vector<Offer> offers;
+        uint32_t first = 0u;
+        bSuccess &= Check( Offers( buyer, query, 0, 127, first, offers ) &&
+                               !offers.empty() && first == 0u,
+                           "query2 answers" );
+        bool bSorted = true;
+        const Offer *pOwn = nullptr;
+        for ( size_t i = 0; i < offers.size(); i++ ) {
+            bSorted &= i == 0 || offers[i - 1].Price >= offers[i].Price;
+            if ( offers[i].BidID == bid427 ) {
+                pOwn = &offers[i];
+            }
+        }
+        bSuccess &= Check( bSorted, "reverse price sort" );
+        bSuccess &=
+            Check( pOwn != nullptr && pOwn->OwnerID == seller.ProfileID &&
+                       pOwn->OwnerName == seller.Nick &&
+                       pOwn->CarModel == kCobra427 && pOwn->Price == 50000u &&
+                       pOwn->Car.Odometer == cobra427.Car.Odometer &&
+                       pOwn->Car.Colors[3][2] == 17,
+                   "offer fields (owner, model, price, car)" );
+        if ( offers.size() >= 2u ) {
+            std::vector<Offer> page;
+            bSuccess &= Check( Offers( buyer, query, 1, 1, first, page ) &&
+                                   first == 1u && page.size() == 1u &&
+                                   page[0].BidID == offers[1].BidID,
+                               "paging (start 1, count 1)" );
+        }
+
+        SoldCar bought;
+        uint32_t paid = 0u;
+        bSuccess &= Check( Buy( buyer, bid427, bought, paid ) &&
+                               paid == 50000u && SameCar( bought, cobra427 ),
+                           "buy: price and car in the reply" );
+        bSuccess &= Check( !Buy( other, bid427, bought, paid ),
+                           "a second buyer is refused" );
+        bSuccess &= Check( !Buy( seller, bidBike, bought, paid ),
+                           "buying one's own listing is refused" );
+        bSuccess &= Check( Count( buyer, cars ) == baseCars + 1,
+                           "a sold car leaves the offers" );
+
+        const std::vector<int32_t> statuses =
+            CheckIDs( seller, { bid427, bidBike, bid289, 0x7ffffff0u } );
+        bSuccess &=
+            Check( statuses.size() == 4u && statuses[0] == CS_Sold &&
+                       statuses[1] == CS_Listed && statuses[2] == CS_Listed &&
+                       statuses[3] == CS_Cancelled,
+                   "r_ebay_check: sold, listed, listed, unknown" );
+        bSuccess &=
+            Check( !Remove( buyer, bid289 ), "only the seller can cancel" );
+        bSuccess &= Check( Remove( seller, bid289 ), "cancel a listing" );
+        const std::vector<int32_t> cancelled = CheckIDs( seller, { bid289 } );
+        bSuccess &=
+            Check( cancelled.size() == 1u && cancelled[0] == CS_Cancelled,
+                   "r_ebay_check: cancelled" );
+        bSuccess &= Check( !Remove( seller, bid289 ),
+                           "a cancelled listing cannot be cancelled again" );
+
+        std::vector<HistoryEntry> history;
+        bSuccess &=
+            Check( Count( buyer, cars, 1 ) == 1 &&
+                       History( buyer, false, cars, history ) &&
+                       history.size() == 1u && history[0].ID == bid427 &&
+                       history[0].Name == seller.Nick &&
+                       history[0].Price == 50000u && history[0].Date != 0u,
+                   "purchases history" );
+        bSuccess &= Check(
+            Count( seller, cars, 2 ) == 1 &&
+                History( seller, true, cars, history ) &&
+                history.size() == 1u && history[0].ID == bid427 &&
+                history[0].OpenBidID == ~0u && history[0].Name == buyer.Nick,
+            "sales history: sold car (cancelled one left out)" );
+        bSuccess &=
+            Check( History( seller, true, bikes, history ) &&
+                       history.size() == 1u && history[0].OpenBidID == bidBike,
+                   "sales history: bike still for sale" );
+
+        const uint32_t bidShort = Sell( seller, seller.ProfileID,
+                                        MakeCar( kCobra427, 0ull ), 1u, 1u );
+        std::this_thread::sleep_for( std::chrono::milliseconds( 2100 ) );
+        const std::vector<int32_t> expired = CheckIDs( seller, { bidShort } );
+        bSuccess &= Check( bidShort != 0u && expired.size() == 1u &&
+                               expired[0] == CS_Expired,
+                           "a listing expires (life 1 s)" );
+        bSuccess &= Check( !Buy( buyer, bidShort, bought, paid ),
+                           "an expired listing cannot be bought" );
+
+        edStore driverData;
+        driverData.updateCRC( edNetRPC::RDriverData() );
+        driverData.writeInteger( int32_t( buyer.ProfileID ) );
+        Result result;
+        bSuccess &=
+            Check( Call( buyer, driverData, edNetRPC::ADriverData(), result ) &&
+                       result.Reply.readByte() == 1,
+                   "r_driverdata" );
+
+        edStore filter;
+        filter.updateCRC( edNetRPC::RCarDealerFilterCars() );
+        filter.writeULongLong( 0x1234ull );
+        filter.writeInteger( int32_t( kCobra427 ) );
+        filter.writeInteger( int32_t( kCobra289 ) );
+        Result filterResult;
+        bool bEcho = Call( buyer, filter, edNetRPC::ACarDealerFilterCars(),
+                           filterResult );
+        for ( const uint32_t carID : { kCobra427, kCobra289 } ) {
+            bEcho = bEcho && filterResult.Reply.readUInteger() == carID;
+            filterResult.Reply.readUInteger();
+            filterResult.Reply.readInteger();
+        }
+        bSuccess &= Check( bEcho && !filterResult.Reply.isWithinBounds(),
+                           "r_cardealer_filtercars echoes the stock" );
+        edStore dealerBuy;
+        dealerBuy.updateCRC( edNetRPC::RCarDealerBuy() );
+        dealerBuy.writeInteger( int32_t( kCobra427 ) );
+        dealerBuy.writeULongLong( 0x1234ull );
+        Result buyResult;
+        bSuccess &= Check(
+            Call( buyer, dealerBuy, edNetRPC::RCarDealerBuy(), buyResult ),
+            "r_cardealer_buy answers" );
+
+        // Later runs start from this run's counts
+        Remove( seller, bidBike );
+        return bSuccess;
+    }
+
+    static bool RunBuyer( const edNetAddress &serverAddress,
+                          const uint32_t sellerID ) {
+        Probe buyer;
+        buyer.Nick = "EbayBuyer";
+        if ( !FreeRidePair::Login( buyer, serverAddress ) ) {
+            return false;
+        }
+
+        const uint64_t deadline = GetTimeMs() + 60000ull;
+        while ( GetTimeMs() < deadline ) {
+            for ( const bool bBikes : { false, true } ) {
+                Query query;
+                query.bWantBikes = bBikes;
+                std::vector<Offer> offers;
+                uint32_t first = 0u;
+                if ( !Offers( buyer, query, 0, kMaxListEntries - 1u, first,
+                              offers ) ) {
+                    continue;
+                }
+                for ( const Offer &offer : offers ) {
+                    if ( offer.OwnerID != sellerID ) {
+                        continue;
+                    }
+                    SoldCar car;
+                    uint32_t paid = 0u;
+                    const bool bBought = Buy( buyer, offer.BidID, car, paid );
+                    OTDU_LOG_ALWAYS( "[ebay buyer] listing %u (car %u) from "
+                                     "user %u: %s for %u\n",
+                                     offer.BidID, offer.CarModel, sellerID,
+                                     bBought ? "bought" : "refused", paid );
+                    return bBought;
+                }
+            }
+            std::this_thread::sleep_for( std::chrono::milliseconds( 1000 ) );
+        }
+        OTDU_LOG_ALWAYS( "[ebay buyer] no listing from user %u\n", sellerID );
+        return false;
+    }
+
+    static bool RunSeller( const edNetAddress &serverAddress,
+                           const uint32_t carID ) {
+        Probe seller;
+        seller.Nick = "EbaySeller";
+        if ( !FreeRidePair::Login( seller, serverAddress ) ) {
+            return false;
+        }
+        const uint32_t bidID = Sell( seller, seller.ProfileID,
+                                     MakeCar( carID, 0ull ), 5000u, 21600u );
+        OTDU_LOG_ALWAYS( "[ebay seller] user %u listed car %u: listing %u\n",
+                         seller.ProfileID, carID, bidID );
+        return bidID != 0u;
+    }
+} // namespace EbayProbe
+
 int main( int argc, char *argv[] ) {
     GetArgParserRegister().parseCmdLineArgs( (const char **)argv, argc );
     if ( !gCRCSignatures.empty() ) {
@@ -2689,6 +3204,23 @@ int main( int argc, char *argv[] ) {
 
     if ( gbGPSTracker ) {
         const bool bSuccess = GPSTrackerProbe::Run( serverAddress );
+        OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
+        return bSuccess ? 0 : 1;
+    }
+    if ( gEbayListCar >= 0 ) {
+        const bool bSuccess =
+            EbayProbe::RunSeller( serverAddress, uint32_t( gEbayListCar ) );
+        OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
+        return bSuccess ? 0 : 1;
+    }
+    if ( gEbayBuyFrom >= 0 ) {
+        const bool bSuccess =
+            EbayProbe::RunBuyer( serverAddress, uint32_t( gEbayBuyFrom ) );
+        OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
+        return bSuccess ? 0 : 1;
+    }
+    if ( gbEbay ) {
+        const bool bSuccess = EbayProbe::Run( serverAddress );
         OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
         return bSuccess ? 0 : 1;
     }

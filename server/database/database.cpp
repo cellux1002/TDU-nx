@@ -6,6 +6,7 @@
 #include <sqlite3.h>
 
 #include <algorithm>
+#include <cstring>
 
 namespace {
     // RAII wrapper around a prepared statement.
@@ -138,7 +139,38 @@ bool Database::migrate() {
                     "  to_user INTEGER NOT NULL,"
                     "  created_at INTEGER NOT NULL DEFAULT (strftime('%s')),"
                     "  PRIMARY KEY (from_user, to_user)"
-                    ");" );
+                    ");" ) &&
+           // state = edNetEbay::eCheckStatus; bid ids start at 1 (0 = none
+           // and ~0 = pending on the client)
+           execute( "CREATE TABLE IF NOT EXISTS ebay_listings ("
+                    "  bid_id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                    "  seller INTEGER NOT NULL,"
+                    "  buyer INTEGER NOT NULL DEFAULT 0,"
+                    "  config_id INTEGER NOT NULL,"
+                    "  paint INTEGER NOT NULL,"
+                    "  rim INTEGER NOT NULL,"
+                    "  interior INTEGER NOT NULL,"
+                    "  pack INTEGER NOT NULL,"
+                    "  paint_type INTEGER NOT NULL,"
+                    "  colors BLOB NOT NULL,"
+                    "  odometer REAL NOT NULL,"
+                    "  price INTEGER NOT NULL,"
+                    "  created_at INTEGER NOT NULL DEFAULT (strftime('%s')),"
+                    "  expires_at INTEGER NOT NULL,"
+                    "  sold_at INTEGER NOT NULL DEFAULT 0,"
+                    "  state INTEGER NOT NULL DEFAULT 1,"
+                    "  brand INTEGER NOT NULL DEFAULT 0,"
+                    "  is_bike INTEGER NOT NULL DEFAULT 0,"
+                    "  grp TEXT NOT NULL DEFAULT '',"
+                    "  name TEXT NOT NULL DEFAULT '',"
+                    "  level INTEGER NOT NULL DEFAULT 1"
+                    ");" ) &&
+           execute( "CREATE INDEX IF NOT EXISTS ebay_listings_state ON "
+                    "ebay_listings (state);" ) &&
+           execute( "CREATE INDEX IF NOT EXISTS ebay_listings_seller ON "
+                    "ebay_listings (seller);" ) &&
+           execute( "CREATE INDEX IF NOT EXISTS ebay_listings_buyer ON "
+                    "ebay_listings (buyer);" );
 }
 
 bool Database::findAccountByNick( const std::string &nick,
@@ -634,4 +666,276 @@ std::vector<FriendEntry> Database::getFriendRequestsTo( const uint32_t id ) {
         requests.push_back( entry );
     }
     return requests;
+}
+
+namespace {
+    constexpr const char *kEbayListingColumns =
+        "SELECT l.bid_id, l.seller, COALESCE(s.nick, ''), l.buyer, "
+        "COALESCE(b.nick, ''), l.config_id, l.paint, l.rim, l.interior, "
+        "l.pack, l.paint_type, l.colors, l.odometer, l.price, l.created_at, "
+        "l.sold_at, l.state FROM ebay_listings l LEFT JOIN accounts s ON "
+        "s.id = l.seller LEFT JOIN accounts b ON b.id = l.buyer";
+
+    void ReadEbayListing( const Statement &statement,
+                          EbayListing &outListing ) {
+        sqlite3_stmt *pStatement = statement.get();
+        outListing.BidID = uint32_t( sqlite3_column_int64( pStatement, 0 ) );
+        outListing.Seller = uint32_t( sqlite3_column_int64( pStatement, 1 ) );
+        outListing.SellerNick = statement.columnText( 2 );
+        outListing.Buyer = uint32_t( sqlite3_column_int64( pStatement, 3 ) );
+        outListing.BuyerNick = statement.columnText( 4 );
+        outListing.ConfigID = uint32_t( sqlite3_column_int64( pStatement, 5 ) );
+        edNetEbay::CarInfo &car = outListing.Car;
+        car.PaintIndex = uint8_t( sqlite3_column_int( pStatement, 6 ) );
+        car.RimID = uint8_t( sqlite3_column_int( pStatement, 7 ) );
+        car.InteriorID = uint8_t( sqlite3_column_int( pStatement, 8 ) );
+        car.PackHashcode = uint64_t( sqlite3_column_int64( pStatement, 9 ) );
+        car.PaintType = uint8_t( sqlite3_column_int( pStatement, 10 ) );
+        const void *pColors = sqlite3_column_blob( pStatement, 11 );
+        if ( pColors != nullptr &&
+             sqlite3_column_bytes( pStatement, 11 ) == sizeof( car.Colors ) ) {
+            memcpy( car.Colors, pColors, sizeof( car.Colors ) );
+        }
+        car.Odometer = float( sqlite3_column_double( pStatement, 12 ) );
+        outListing.Price = uint32_t( sqlite3_column_int64( pStatement, 13 ) );
+        outListing.CreatedAt = sqlite3_column_int64( pStatement, 14 );
+        outListing.SoldAt = sqlite3_column_int64( pStatement, 15 );
+        outListing.State = uint8_t( sqlite3_column_int( pStatement, 16 ) );
+    }
+
+    // WHERE clause of an eBay list, with its bound values
+    struct EbayFilterSQL {
+        std::string Where;
+        std::vector<int64_t> Integers;
+        std::string Group;
+        int32_t GroupIndex = 0;
+
+        explicit EbayFilterSQL( const EbayFilter &filter ) {
+            switch ( filter.List ) {
+            case EbayFilter::L_Offers:
+                Where = " WHERE l.state = 1";
+                break;
+            case EbayFilter::L_Purchases:
+                Where = " WHERE l.state = 0 AND l.buyer = ?";
+                Integers.push_back( int64_t( filter.UserID ) );
+                break;
+            case EbayFilter::L_Sales:
+                Where = " WHERE l.state IN (0, 1) AND l.seller = ?";
+                Integers.push_back( int64_t( filter.UserID ) );
+                break;
+            }
+
+            const edNetEbay::Query &query = filter.Query;
+            Where += " AND l.is_bike = ?";
+            Integers.push_back( query.bWantBikes ? 1 : 0 );
+            if ( query.BrandHash != ~0ull ) {
+                Where += " AND l.brand = ?";
+                Integers.push_back( int64_t( query.BrandHash ) );
+            }
+            if ( query.ModelCarID != -1 ) {
+                Where += " AND l.config_id = ?";
+                Integers.push_back( query.ModelCarID );
+            }
+            if ( query.MaxPrice != -1 ) {
+                Where += " AND l.price <= ?";
+                Integers.push_back( query.MaxPrice );
+            }
+            if ( query.MinLevel != -1 ) {
+                Where += " AND l.level >= ?";
+                Integers.push_back( query.MinLevel );
+            }
+            if ( !query.Group.empty() ) {
+                Where += " AND l.grp = ?";
+                Group = query.Group;
+                GroupIndex = int32_t( Integers.size() ) + 1;
+            }
+        }
+
+        void bind( Statement &statement ) const {
+            for ( size_t i = 0; i < Integers.size(); i++ ) {
+                statement.bind( int32_t( i ) + 1, Integers[i] );
+            }
+            if ( GroupIndex != 0 ) {
+                statement.bind( GroupIndex, Group );
+            }
+        }
+    };
+
+    std::string GetEbayOrder( const EbayFilter &filter ) {
+        const char *pColumn = "l.name";
+        switch ( filter.Query.Sort ) {
+        case edNetEbay::S_Price:
+            pColumn = "l.price";
+            break;
+        case edNetEbay::S_Date:
+            pColumn = ( filter.List == EbayFilter::L_Purchases )
+                          ? "l.sold_at"
+                          : "l.created_at";
+            break;
+        case edNetEbay::S_Group:
+            pColumn = "l.grp";
+            break;
+        case edNetEbay::S_Status:
+            pColumn = "l.state";
+            break;
+        default:
+            break;
+        }
+        const char *pDirection = filter.Query.bReverse ? " DESC" : " ASC";
+        return std::string( " ORDER BY " ) + pColumn + pDirection +
+               ", l.bid_id" + pDirection;
+    }
+} // namespace
+
+void Database::expireEbayListings() {
+    execute( "UPDATE ebay_listings SET state = 2 WHERE state = 1 AND "
+             "expires_at <= strftime('%s');" );
+}
+
+uint32_t Database::addEbayListing( const uint32_t seller,
+                                   const uint32_t configID,
+                                   const edNetEbay::CarInfo &car,
+                                   const uint32_t price,
+                                   const uint32_t lifeSeconds,
+                                   const EbayCarMeta &meta ) {
+    Statement statement(
+        pDatabase,
+        "INSERT INTO ebay_listings (seller, config_id, paint, rim, interior, "
+        "pack, paint_type, colors, odometer, price, expires_at, brand, "
+        "is_bike, grp, name, level) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, "
+        "?9, ?10, strftime('%s') + ?11, ?12, ?13, ?14, ?15, ?16);" );
+    if ( !statement.isValid() ) {
+        return 0u;
+    }
+    statement.bind( 1, int64_t( seller ) );
+    statement.bind( 2, int64_t( configID ) );
+    statement.bind( 3, int64_t( car.PaintIndex ) );
+    statement.bind( 4, int64_t( car.RimID ) );
+    statement.bind( 5, int64_t( car.InteriorID ) );
+    statement.bind( 6, int64_t( car.PackHashcode ) );
+    statement.bind( 7, int64_t( car.PaintType ) );
+    sqlite3_bind_blob( statement.get(), 8, car.Colors, sizeof( car.Colors ),
+                       SQLITE_TRANSIENT );
+    sqlite3_bind_double( statement.get(), 9, double( car.Odometer ) );
+    statement.bind( 10, int64_t( price ) );
+    statement.bind( 11, int64_t( lifeSeconds ) );
+    statement.bind( 12, int64_t( meta.BrandHash ) );
+    statement.bind( 13, int64_t( meta.bBike ? 1 : 0 ) );
+    statement.bind( 14, meta.Group );
+    statement.bind( 15, meta.Name );
+    statement.bind( 16, int64_t( meta.Level ) );
+    if ( sqlite3_step( statement.get() ) != SQLITE_DONE ) {
+        return 0u;
+    }
+    return uint32_t( sqlite3_last_insert_rowid( pDatabase ) );
+}
+
+bool Database::cancelEbayListing( const uint32_t seller,
+                                  const uint32_t bidID ) {
+    expireEbayListings();
+    Statement statement( pDatabase,
+                         "UPDATE ebay_listings SET state = 3 WHERE bid_id = "
+                         "?1 AND seller = ?2 AND state = 1;" );
+    if ( !statement.isValid() ) {
+        return false;
+    }
+    statement.bind( 1, int64_t( bidID ) );
+    statement.bind( 2, int64_t( seller ) );
+    return sqlite3_step( statement.get() ) == SQLITE_DONE &&
+           sqlite3_changes( pDatabase ) == 1;
+}
+
+bool Database::buyEbayListing( const uint32_t buyer,
+                               const uint32_t bidID,
+                               EbayListing &outListing ) {
+    expireEbayListings();
+    {
+        Statement statement(
+            pDatabase,
+            "UPDATE ebay_listings SET state = 0, buyer = ?1, sold_at = "
+            "strftime('%s') WHERE bid_id = ?2 AND state = 1 AND seller <> "
+            "?1;" );
+        if ( !statement.isValid() ) {
+            return false;
+        }
+        statement.bind( 1, int64_t( buyer ) );
+        statement.bind( 2, int64_t( bidID ) );
+        if ( sqlite3_step( statement.get() ) != SQLITE_DONE ||
+             sqlite3_changes( pDatabase ) != 1 ) {
+            return false;
+        }
+    }
+
+    Statement statement( pDatabase, ( std::string( kEbayListingColumns ) +
+                                      " WHERE l.bid_id = ?1;" )
+                                        .c_str() );
+    if ( !statement.isValid() ) {
+        return false;
+    }
+    statement.bind( 1, int64_t( bidID ) );
+    if ( sqlite3_step( statement.get() ) != SQLITE_ROW ) {
+        return false;
+    }
+    ReadEbayListing( statement, outListing );
+    return true;
+}
+
+uint8_t Database::getEbayListingStatus( const uint32_t seller,
+                                        const uint32_t bidID ) {
+    expireEbayListings();
+    Statement statement( pDatabase,
+                         "SELECT state FROM ebay_listings WHERE bid_id = ?1 "
+                         "AND seller = ?2;" );
+    if ( !statement.isValid() ) {
+        return edNetEbay::CS_Cancelled;
+    }
+    statement.bind( 1, int64_t( bidID ) );
+    statement.bind( 2, int64_t( seller ) );
+    if ( sqlite3_step( statement.get() ) != SQLITE_ROW ) {
+        return edNetEbay::CS_Cancelled;
+    }
+    return uint8_t( sqlite3_column_int( statement.get(), 0 ) );
+}
+
+uint32_t Database::countEbayListings( const EbayFilter &filter ) {
+    expireEbayListings();
+    const EbayFilterSQL sql( filter );
+    Statement statement(
+        pDatabase,
+        ( "SELECT COUNT(*) FROM ebay_listings l" + sql.Where + ";" ).c_str() );
+    if ( !statement.isValid() ) {
+        return 0u;
+    }
+    sql.bind( statement );
+    if ( sqlite3_step( statement.get() ) != SQLITE_ROW ) {
+        return 0u;
+    }
+    return uint32_t( sqlite3_column_int64( statement.get(), 0 ) );
+}
+
+std::vector<EbayListing> Database::queryEbayListings( const EbayFilter &filter,
+                                                      const uint32_t start,
+                                                      const uint32_t count ) {
+    std::vector<EbayListing> listings;
+    expireEbayListings();
+    const EbayFilterSQL sql( filter );
+    const int32_t limitIndex =
+        int32_t( sql.Integers.size() ) + ( sql.GroupIndex != 0 ? 1 : 0 ) + 1;
+    const std::string query = kEbayListingColumns + sql.Where +
+                              GetEbayOrder( filter ) + " LIMIT ?" +
+                              std::to_string( limitIndex ) + " OFFSET ?" +
+                              std::to_string( limitIndex + 1 ) + ";";
+    Statement statement( pDatabase, query.c_str() );
+    if ( !statement.isValid() ) {
+        return listings;
+    }
+    sql.bind( statement );
+    statement.bind( limitIndex, int64_t( count ) );
+    statement.bind( limitIndex + 1, int64_t( start ) );
+    while ( sqlite3_step( statement.get() ) == SQLITE_ROW ) {
+        EbayListing listing;
+        ReadEbayListing( statement, listing );
+        listings.push_back( listing );
+    }
+    return listings;
 }

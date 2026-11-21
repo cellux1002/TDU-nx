@@ -2,6 +2,17 @@
 
 #include "online/p2p_game_service.h"
 
+// Told about every Database (USERDATABASE) reply by FUN_008854a0
+class IDatabaseListener {
+public:
+    virtual ~IDatabaseListener() {}
+
+    virtual void onActionComplete( const uint16_t replyID,
+                                   const uint8_t status,
+                                   const int32_t requestID ) = 0;
+    virtual void onRequestFailed( const int32_t requestID ) = 0;
+};
+
 class CLobbyNetworkService {
 public:
     // clobby::r_declare_event events
@@ -40,12 +51,19 @@ public:
 
     inline bool areServicesActive() const { return bServicesActive; }
     inline int32_t getJoinState() const { return joinState; }
+    inline IDatabaseListener *getDatabaseListener() const {
+        return pDatabaseListener;
+    }
+    inline void setDatabaseListener( IDatabaseListener *pListener ) {
+        pDatabaseListener = pListener;
+    }
 
 private:
-    bool bInitialized;    // +0x8258
-    int32_t joinState;    // +0x825c
-    bool bServicesActive; // +0x85cc
-    bool bP2PInit;        // +0x85cd
+    IDatabaseListener *pDatabaseListener; // +0x8
+    bool bInitialized;                    // +0x8258
+    int32_t joinState;                    // +0x825c
+    bool bServicesActive;                 // +0x85cc
+    bool bP2PInit;                        // +0x85cd
 };
 
 extern CLobbyNetworkService gLobbyNetworkService;

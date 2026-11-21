@@ -6,6 +6,7 @@
 #include "flash/entities/flash_panel.h"
 #include "game/scenaric/gs_scenaric.h"
 #include "game/vehicle/car_desc.h"
+#include "online/lobby_network_service.h"
 
 #include "flash_list_ebay.h"
 #include "scene_trading.h"
@@ -23,7 +24,8 @@ struct Material;
 // House e-trade (eBay) menu
 class TradingMenu : public Notifier,
                     public CinematicPlayer,
-                    public IEbayListOwner {
+                    public IEbayListOwner,
+                    public IDatabaseListener {
 public:
     enum eCinematic : int32_t {
         TMC_Intro = 0,     // C_INTRO
@@ -75,7 +77,10 @@ public:
     void detachOfferPanel() override;
 
     bool playCinematic( const eCinematic cinematic );
-    void onRequestFailed( const int32_t requestID );
+    void onActionComplete( const uint16_t replyID,
+                           const uint8_t status,
+                           const int32_t requestID ) override;
+    void onRequestFailed( const int32_t requestID ) override;
 
 private:
     struct DownloadPager {
@@ -142,6 +147,8 @@ private:
     SceneTrading scene;
     GMLiving *pLiving;
     bool bOpen;
+    int32_t numPurchases; // +0xb5ac
+    int32_t numSales;     // +0xb5b0
     int32_t carCountRequestID;
     int32_t bikeCountRequestID;
     int32_t numCarOffers;

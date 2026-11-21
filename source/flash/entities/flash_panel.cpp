@@ -12,6 +12,7 @@
 #include "game/vehicle/car_desc.h"
 #include "online/gs_online.h"
 #include "online/p2p_car.h"
+#include "online/net/ed_net_config.h"
 #include "online/p2p_game_service.h"
 #include "player_data/driver.h"
 #include "player_data/gs_playerdata.h"
@@ -20,8 +21,6 @@
 #include "player_data/saved_garage.h"
 #include "player_data/saved_mailbox.h"
 
-static bool gbEtradeAvailable =
-    false; // DAT_014d5af2 // TODO: ONLINE: MOVE ME TO ONLINE
 FlashPanelOnline *gpFlashPanelOnline = nullptr; // DAT_010e7ee8
 
 static char gFreeMessage[0x80] = "ERROR"; // s_ERROR_00fab990
@@ -116,7 +115,9 @@ void FlashPanelOnline::tick() {
 
     pMovie->setVariableValue(
         "/:state_Etrade",
-        ( gpPlayerData->isOnline() && gbEtradeAvailable ) ? "1" : "0" );
+        ( gpPlayerData->isOnline() && gNetConfig.getInt( "EBAY_ACTIVE" ) != 0 )
+            ? "1"
+            : "0" );
     pMovie->setVariableValue( "/:state_FamilySettings", 1 );
 }
 

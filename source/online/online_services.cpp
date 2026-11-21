@@ -579,6 +579,79 @@ void FriendIDsStatus::reset() {
     bSuccess = false;
 }
 
+void CarDealerFilterStatus::reset() {
+    bDone = false;
+    bSuccess = false;
+    bComplete = false;
+    for ( int32_t i = 0; i < kNumCars; i++ ) {
+        CarIDs[i] = -1;
+        Values[i] = 0u;
+        Extras[i] = 0;
+    }
+}
+
+bool OnlineServices::sendCarDealerFilterCars( const uint64_t spotHashcode,
+                                              const int32_t *pCarIDs ) {
+    // FUN_00877c70
+    carDealerFilter.reset();
+    if ( CarDealer.IP == 0u ) {
+        return false;
+    }
+
+    edStore message;
+    message.updateCRC( edNetRPC::RCarDealerFilterCars() );
+    message.writeULongLong( spotHashcode );
+    for ( int32_t i = 0; i < CarDealerFilterStatus::kNumCars; i++ ) {
+        if ( pCarIDs[i] != -1 ) {
+            message.writeInteger( pCarIDs[i] );
+        }
+    }
+    gpCP2PGameService->getActionClient().callAction(
+        CarDealer, message,
+        [this]( const edNetActionClient::Reply &reply ) {
+            onCarDealerFilterReply( reply );
+        },
+        GetTickCountMs(), 500, 2 );
+    return true;
+}
+
+void OnlineServices::onCarDealerFilterReply(
+    const edNetActionClient::Reply &reply ) {
+    // 0x873280
+    carDealerFilter.bDone = true;
+    carDealerFilter.bSuccess = false;
+    if ( reply.Result == edNetActionClient::CR_Success &&
+         reply.pReply != nullptr &&
+         reply.pReply->getStreamCRC() == edNetRPC::ACarDealerFilterCars() ) {
+        edStore &stream = *reply.pReply;
+        for ( int32_t i = 0;
+              i < CarDealerFilterStatus::kNumCars && stream.isWithinBounds();
+              i++ ) {
+            carDealerFilter.CarIDs[i] = stream.readInteger();
+            carDealerFilter.Values[i] = stream.readUInteger();
+            carDealerFilter.Extras[i] = stream.readInteger();
+        }
+        carDealerFilter.bSuccess = stream.getStatus() == 0;
+    }
+    carDealerFilter.bComplete = true;
+}
+
+void OnlineServices::sendCarDealerBuy( const int32_t carID,
+                                       const uint64_t spotHashcode ) {
+    // FUN_00877ba0: the reply is ignored
+    if ( CarDealer.IP == 0u ) {
+        return;
+    }
+
+    edStore message;
+    message.updateCRC( edNetRPC::RCarDealerBuy() );
+    message.writeInteger( carID );
+    message.writeULongLong( spotHashcode );
+    gpCP2PGameService->getActionClient().callAction(
+        CarDealer, message, []( const edNetActionClient::Reply & ) {},
+        GetTickCountMs(), 500, 2 );
+}
+
 bool OnlineServices::sendFriendsGetIDs( const std::vector<uint64_t> &xuids ) {
     // FUN_00873840
     friendIDs.reset();

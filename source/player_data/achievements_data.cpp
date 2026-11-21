@@ -118,6 +118,12 @@ uint32_t AchievementsData::getNumETradeTransactions() const {
     return TestDriveTEAReadDword( pNumETradeTransactions );
 }
 
+void AchievementsData::countETradeTransaction() {
+    // FUN_00416780
+    TestDriveTEAWriteDword( pNumETradeTransactions,
+                            getNumETradeTransactions() + 1u );
+}
+
 int32_t AchievementsData::getTotalRoadLength() {
     // FUN_0089d240
     if ( totalRoadLength < 0 && gpAI != nullptr ) {

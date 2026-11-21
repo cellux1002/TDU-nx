@@ -122,8 +122,9 @@ int main( int argc, char *argv[] ) {
     const bool bFarImpostorsBuilt =
         AssetExtractor::BuildFarImpostors( gpOutputPath );
     const bool bSpotTableBuilt = AssetExtractor::BuildSpotTable( gpOutputPath );
+    const bool bCarTableBuilt = AssetExtractor::BuildCarTable( gpOutputPath );
     return ( result.bSuccess && bMoviesBuilt && bFarImpostorsBuilt &&
-             bSpotTableBuilt )
+             bSpotTableBuilt && bCarTableBuilt )
                ? 0
                : 1;
 }
