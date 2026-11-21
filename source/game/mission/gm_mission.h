@@ -135,12 +135,13 @@ public:
     void onPauseMenuRequested( bool bOpened ) override;
     void onMenuPauseExit( bool bRestoreState ) override;
 
-private:
     bool isSoloEvent();
-    void quitMission();
-    void exitMission();
     void pauseOnlineRace();
     void resumeOnlineRace();
+
+private:
+    void quitMission();
+    void exitMission();
     bool attachOffroadWarningSample();
     void startRestartFade();
 

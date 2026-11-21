@@ -559,6 +559,7 @@ public:
     void setNetClock( const uint32_t serverTimeSeconds );
     void getSessionTimeOfDay( TimeOfDay &outTime ) const;
     void startProxy( const edNetAddress &orbAddress );
+    void stopProxy();
     bool sendPlayerState();
     bool hasGameMaster();
     bool callGameMaster( const edStore &message,

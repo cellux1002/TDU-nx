@@ -5,6 +5,7 @@
 #include "core/format.h"
 #include "database/gs_database.h"
 #include "database/port_strings.h"
+#include "flash/entities/flash_panel.h"
 #include "flash/gs_flash.h"
 #include "flash/implementation/flash_player.h"
 #include "flash/implementation/ed_flash.h"
@@ -879,7 +880,9 @@ void MngOptions::onLanguageChanged( const bool bSkipFade ) {
 
         activeLocale = eLocale::L_Unknown;
 
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+        if ( gpFlashPanelOnline != nullptr ) {
+            gpFlashPanelOnline->onUpdate( 0u );
+        }
         break;
     }
     case 6: {

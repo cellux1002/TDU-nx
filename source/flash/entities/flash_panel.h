@@ -29,6 +29,8 @@ public:
     void tick() override;
 };
 
+extern FlashPanelOnline *gpFlashPanelOnline;
+
 // Player money / coupons.
 class FlashPanelMoney : public FlashPanel {
 public:

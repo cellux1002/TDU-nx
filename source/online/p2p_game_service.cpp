@@ -3306,6 +3306,11 @@ void CP2PGameService::startProxy( const edNetAddress &orbAddress ) {
     proxy.start( socket, orbAddress, pProxyHostInterface, GetTickCountMs() );
 }
 
+void CP2PGameService::stopProxy() {
+    // FUN_0062cfe0
+    proxy.stop();
+}
+
 void CP2PGameService::pollSocket() {
     // FUN_0062d020
     if ( !socket.isOpen() ) {

@@ -17,13 +17,18 @@
 #include "flash/implementation/flash_sprite.h"
 #include "game/gm_base.h"
 #include "game/gs_tutorial.h"
+#include "game/freeride/gm_freeride.h"
 #include "game/login/gm_login.h"
+#include "game/mission/gm_mission.h"
 #include "game/scenaric/gs_scenaric.h"
 #include "game/vehicle/car_state.h"
 #include "game/vehicle/gs_car_display.h"
 #include "gs_timer.h"
 #include "input/input_device.h"
+#include "online/ed_net_gamespy_manager.h"
+#include "online/gs_online.h"
 #include "online/mng_chat.h"
+#include "online/p2p_game_service.h"
 #include "physics/vehicle/physics_vehicle.h"
 #include "player_data/achievements_data.h"
 #include "player_data/driver.h"
@@ -440,10 +445,15 @@ void GSPCOptions::openMainMenu( bool bInGameOverlay ) {
     bool bFreezeGame = true;
     if ( gpActiveGameMode != nullptr &&
          gpActiveGameMode->getCurrentGameMode() == GM_Mission ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: GameLogic
+        GMMission *pMission = static_cast<GMMission *>( gpActiveGameMode );
+        bFreezeGame = pMission->isSoloEvent();
+        if ( !bFreezeGame ) {
+            bWasGameAlreadyPaused |= pMission->isPauseMenuActive();
+            pMission->pauseOnlineRace();
+        }
     } else if ( gpActiveGameMode != nullptr &&
                 gpActiveGameMode->getCurrentGameMode() == GM_FreeRide ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+        GMFreeride::PauseOnlineSession();
     }
 
     if ( !bWasGameAlreadyPaused ) {
@@ -515,7 +525,7 @@ void GSPCOptions::closeMainMenu() {
     if ( gpTestDriveInstance != nullptr &&
          gpTestDriveInstance->getActiveGameMode() != GM_Login ) {
         if ( pendingMenuAction == MA_QuitToDesktop ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: PLAYERDATA
+            gpPlayerData->requestSave( 1 );
             exitCountdown = 10;
             pendingMenuAction = MA_QuitToDesktop;
             return;
@@ -543,10 +553,14 @@ void GSPCOptions::closeMainMenu() {
         bool bRestoreGameSpeed = true;
         if ( gpActiveGameMode != nullptr &&
              gpActiveGameMode->getCurrentGameMode() == GM_Mission ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: GameLogic
+            GMMission *pMission = static_cast<GMMission *>( gpActiveGameMode );
+            if ( !pMission->isSoloEvent() ) {
+                pMission->resumeOnlineRace();
+                bRestoreGameSpeed = false;
+            }
         } else if ( gpActiveGameMode != nullptr &&
                     gpActiveGameMode->getCurrentGameMode() == GM_FreeRide ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+            GMFreeride::ResumeOnlineSession();
         }
 
         if ( bRestoreGameSpeed ) {
@@ -1044,7 +1058,14 @@ void GSPCOptions::beginProfileChange() {
     pFlashPlayer->showFrame( "default", "/profile", false );
     hideOptionsRoot();
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+    gpCP2PGameService->stopProxy();
+    if ( gpEdNetGamespyManager->getState() ==
+             edNetGamespyManager::S_Connected &&
+         gpEdNetGamespyManager->getGPState() ==
+             edNetGamespyManager::GPS_LoggedIn ) {
+        gOnline.getLobbySessionClient().leave();
+        gpEdNetGamespyManager->resetConnect();
+    }
 
     field23_0x35 = true;
     bCloseRequested = true;

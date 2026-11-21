@@ -52,6 +52,9 @@ public:
     void onPauseMenuRequested( bool bOpened ) override;
     void onMenuPauseExit( bool bRestoreState ) override;
 
+    static void PauseOnlineSession();
+    static void ResumeOnlineSession();
+
     bool enterSpot( struct SpotMap *pSpot );
     bool enterExtraChallenge( EntityExtraChallenge *pChallenge );
     inline bool isNextIntroActive() const { return nextIntro.bIsActive; }

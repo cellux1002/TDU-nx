@@ -2110,8 +2110,7 @@ bool GMFreeride::onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
 void GMFreeride::onPauseMenuRequested( bool bOpened ) {
     // FUN_007934f0
     GameModeWorld::onPauseMenuRequested( bOpened );
-
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE
+    PauseOnlineSession();
 }
 
 void GMFreeride::onMenuPauseExit( bool bRestoreState ) {
@@ -2119,8 +2118,28 @@ void GMFreeride::onMenuPauseExit( bool bRestoreState ) {
     GameModeWorld::onMenuPauseExit( bRestoreState );
 
     bResumedFromPauseMenu = true;
+    ResumeOnlineSession();
+}
 
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE
+void GMFreeride::PauseOnlineSession() {
+    // FUN_007933f0
+    P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
+    if ( pLocal == nullptr ) {
+        return;
+    }
+    pLocal->setPaused( true );
+    gpCP2PGameService->sendPlayerState();
+}
+
+void GMFreeride::ResumeOnlineSession() {
+    // FUN_00793380
+    P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
+    if ( pLocal == nullptr ) {
+        return;
+    }
+    pLocal->setPaused( false );
+    gpCP2PGameService->sendPlayerState();
+    gpPhysics->requestPhantomModeOnNetVehicles( 2, 2.0f );
 }
 
 #ifdef OTDU_USE_IMGUI
