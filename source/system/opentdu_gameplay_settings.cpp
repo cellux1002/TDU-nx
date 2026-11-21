@@ -44,7 +44,6 @@ static void OnRestartPromptAnswer( ePopupAnswer answer, void *, int32_t ) {
     }
 }
 
-
 std::vector<OptionsTab>
 OpenTDUGameplaySettings::buildTabs( FlashPlayer *pPlayer ) {
     std::vector<OptionsTab> tabs( 1 );
