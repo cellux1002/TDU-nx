@@ -1,7 +1,10 @@
 #pragma once
 
 #include "online/net/ed_net_action.h"
+#include "online/net/ed_net_friends.h"
 #include "online/net/ed_net_session_master.h"
+
+class P2PPlayer;
 
 class edNetGamespyManager {
 public:
@@ -95,6 +98,14 @@ public:
         return joinedSession;
     }
     inline uint32_t getHostedGameID() const { return hostedGameID; }
+    inline bool areFriendIDsSynced() const { return bFriendIDsSynced; }
+    inline void setFriendIDsSynced( const bool bValue ) {
+        bFriendIDsSynced = bValue;
+    }
+    // GP::GetBuddyCount FUN_00634a10 / GP::GetBuddy FUN_006349a0
+    inline const std::vector<edNetFriends::Friend> &getBuddies() const {
+        return buddies;
+    }
 
 public:
     edNetGamespyManager();
@@ -116,6 +127,8 @@ public:
 
     void denyFriendRequest();
     void acceptFriendRequest();
+    void addFriend( P2PPlayer *pPlayer );
+    bool isBuddy( const uint32_t profileID ) const;
 
     bool createSessionMultiChallenge( const edNetSessionTDU &desc );
     bool
@@ -159,10 +172,22 @@ private:
     edNetSessionTDU joinedSession;
     std::vector<edNetSessionMaster::SearchReply::Row> sessionResults;
 
+    std::vector<edNetFriends::Friend> buddies; // GP +0x4c
+    bool bFriendIDsSynced;                     // +0xf87
+    uint32_t friendRequestProfileID;           // +0xf98
+    char friendRequestNick[0x80];              // +0xf9c
+    char friendRequestText[0x80];              // +0x101c
+
 private:
     bool startConnect();
     void tickSessionHeartbeat();
     void onIdentityReply( const edNetActionClient::Reply &reply );
+
+    void sendBuddyRequest( const uint32_t profileID );
+    void answerBuddyRequest( const bool bAccept );
+    void requestBuddyList();
+    void onBuddyRequest( const uint32_t fromProfileID );
+    void onFriendsListed();
 };
 
 extern edNetGamespyManager *gpEdNetGamespyManager;

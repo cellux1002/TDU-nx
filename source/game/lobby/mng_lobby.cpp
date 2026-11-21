@@ -575,7 +575,7 @@ bool MngLobby::handleMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
         return true;
     }
     if ( *pMessage == kMsgFriendRequest ) {
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (frre FUN_00756e80 -> FUN_008683b0)
+        listPlayer.addSelectedPlayerAsFriend( *this );
         return true;
     }
 
@@ -1468,6 +1468,16 @@ void LobbyListPlayer::kickSelectedPlayer( MngLobby &lobby ) {
     CP2PGameService::LobbyEventParams params;
     params.Values[0] = uint32_t( pPlayer->getSlotIndex() );
     gLobbyNetworkService.declareEvent( CLobbyNetworkService::LE_Kick, params );
+}
+
+void LobbyListPlayer::addSelectedPlayerAsFriend( MngLobby &lobby ) {
+    // FUN_00756e80
+    FlashPlayer *pFlashPlayer = lobby.getFlashPlayer();
+    const int32_t row =
+        ( pFlashPlayer != nullptr )
+            ? pFlashPlayer->getVariableAsInt( "/:index_player" ) - 1
+            : -1;
+    gpEdNetGamespyManager->addFriend( getPlayerAtRow( row ) );
 }
 
 P2PPlayer *LobbyListPlayer::getPlayerAtRow( const int32_t row ) const {

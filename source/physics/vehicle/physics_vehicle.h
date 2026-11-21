@@ -409,7 +409,12 @@ public:
         postponedAngularVelocity = velocity;
         bPostponedAngularVelocity = true;
     }
-    bool hasBeenReset() const { return bRollLimitRestoreRequest; }
+    // FUN_0085cb70 reads +0xd31 in the same frame as the reset (retail ticks
+    // CAR_STATE then Online, and clears it on the next physics step). OTDU:
+    // physics steps on its own thread, so the P2P refresh gets a latch.
+    bool consumeResetForNetwork() {
+        return bResetPendingForNetwork.exchange( false );
+    }
     bool isAnyWheelOnSurface( const uint32_t surface ) const {
         for ( int32_t i = 0; i < vehicle.NumWheels; i++ ) {
             if ( wheelSurface[i] == surface ) {
@@ -466,7 +471,10 @@ public:
                                float heightFactor ) const;
     bool updatePhantomAlpha( float dt, bool bForceOpaque, float &outAlpha );
     void setBackOnTrackPlaced( bool bPlaced ) { bBackOnTrackPlaced = bPlaced; }
-    void requestRollLimitRestore() { bRollLimitRestoreRequest = true; }
+    void requestRollLimitRestore() {
+        bRollLimitRestoreRequest = true;
+        bResetPendingForNetwork = true;
+    }
     bool requestCollisionInertia();
     float getCollisionInertiaScale() const;
     bool isRollLimitActive() const {
@@ -920,7 +928,8 @@ private:
     bool bDeferredChassisPoseActivate = false;
     JPH::RMat44 deferredChassisPose = JPH::RMat44::sIdentity();
 
-    bool bRollLimitRestoreRequest = false;          // +0xd31
+    bool bRollLimitRestoreRequest = false; // +0xd31
+    std::atomic<bool> bResetPendingForNetwork{ false };
     bool bBackOnTrackPlaced = false;                // +0xd32
     JPH::Ref<JPH::Constraint> pRollLimitConstraint; // +0x3f1c
     uint8_t postponedPause = 0;                     // +0x8da: 1 pause, 2 resume

@@ -18,6 +18,7 @@ static constexpr uint32_t kVulkanClipInfosSize = 6 * 4 * sizeof( float );
 static constexpr uint32_t kVulkanShaderSpecsUBOSize = 15 * sizeof( uint32_t );
 
 static constexpr uint32_t kVulkanNumAllocsPerFrame = 4096;
+static constexpr uint32_t kVulkanNumPerDrawAllocsPerFrame = 16384;
 static constexpr uint32_t kNumFramesUnusedBeforeSetDestroyed =
     32; // Num of frames before a descriptor set is considered unused and can
         // be released
@@ -198,7 +199,8 @@ void ResourceBinder::initializeAllocators( VkDevice device,
             constantBlockAllocator[j][i].create(
                 device, allocator,
                 kShaderConstantBlocks[j].NumVectors * 4 * sizeof( float ),
-                kVulkanNumAllocsPerFrame,
+                bStorage ? kVulkanNumPerDrawAllocsPerFrame
+                         : kVulkanNumAllocsPerFrame,
                 bStorage ? 4 * sizeof( float ) : uboAlignment,
                 bStorage ? VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
                          : VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT );

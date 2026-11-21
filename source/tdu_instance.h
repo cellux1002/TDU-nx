@@ -19,6 +19,8 @@ namespace TestDrive {
     const char *GetVersion();
     const char *GetVersionID();
     bool IsBetaVersion();
+    // OTDU_ADDITION: quits, then relaunches with the same command line
+    void RequestRestart();
 } // namespace TestDrive
 
 class TestDriveGameInstance {

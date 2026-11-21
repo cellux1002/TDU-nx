@@ -1,6 +1,8 @@
 #include "shared.h"
 #include "flash_ranking_table.h"
 
+#include <algorithm>
+
 #include "database/gs_database.h"
 #include "flash/mng_flash.h"
 #include "flash/implementation/flash_player.h"
@@ -722,6 +724,13 @@ void FlashRankingTable::refetchFiltered( const bool bFriends ) {
             edNetRanking::GlobalUsersRequest request;
             request.Type = pagination.type;
             request.UserIDs.push_back( GetLocalDriver()->ID );
+            const FriendIDsStatus &friends =
+                gpOnline->getServices().getFriendIDs();
+            const uint32_t numIDs = std::min<uint32_t>(
+                friends.Count + 1u, FriendIDsStatus::kMaxEntries );
+            for ( uint32_t i = 1; i < numIDs; i++ ) {
+                request.UserIDs.push_back( friends.Entries[i - 1].UserID );
+            }
             bSent = gpOnline->getServices().sendRankingReadGlobalByUsers(
                 *pPage, request );
         }

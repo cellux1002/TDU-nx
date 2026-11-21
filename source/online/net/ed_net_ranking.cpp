@@ -208,7 +208,7 @@ namespace edNetRanking {
         out.updateCRC( edNetRPC::RankingRReadGlobalUsers() );
         out.writeByte( Type );
         const int32_t count =
-            int32_t( std::min<size_t>( UserIDs.size(), kMaxRows ) );
+            int32_t( std::min<size_t>( UserIDs.size(), kMaxUserIDs ) );
         out.writeInteger( count );
         for ( int32_t i = 0; i < count; i++ ) {
             out.writeInteger( int32_t( UserIDs[size_t( i )] ) );
@@ -218,7 +218,7 @@ namespace edNetRanking {
     bool GlobalUsersRequest::parse( edStore &in ) {
         Type = in.readByte();
         const int32_t count = in.readInteger();
-        if ( in.getStatus() != 0 || count < 0 || count > kMaxRows ) {
+        if ( in.getStatus() != 0 || count < 0 || count > kMaxUserIDs ) {
             return false;
         }
         UserIDs.resize( size_t( count ) );

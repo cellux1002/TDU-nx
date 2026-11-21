@@ -46,6 +46,19 @@ void ProxyService::closeOtherSessionsOf( const ClientSession &current ) {
     }
 }
 
+ClientSession *ProxyService::findSessionByAccount( const uint32_t accountID ) {
+    if ( accountID == 0u ) {
+        return nullptr;
+    }
+    for ( auto &entry : sessions ) {
+        if ( entry.second->AccountID == accountID &&
+             entry.second->bConnected ) {
+            return entry.second.get();
+        }
+    }
+    return nullptr;
+}
+
 ClientSession *ProxyService::findSession( const edNetAddress &address ) {
     auto it = sessions.find( GetSessionKey( address ) );
     return ( it != sessions.end() ) ? it->second.get() : nullptr;

@@ -23,6 +23,8 @@ struct ClientSession {
     std::string Version;
     // Set by OpenTDU::Identity::r_login (0 = not logged in).
     uint32_t AccountID = 0u;
+    // Service endpoint the client logged in through (server pushes).
+    edNetAddress CoreEndpoint;
 
     // Relay forwarding budget and counters.
     double RelayTokens = 0.0;
@@ -54,6 +56,7 @@ public:
     inline ActionService &getActionService() { return *pActionService; }
 
     ClientSession *findSession( const edNetAddress &address );
+    ClientSession *findSessionByAccount( const uint32_t accountID );
     // Drops every other connection logged in on this account (the client
     // restarted or reconnected from elsewhere).
     void closeOtherSessionsOf( const ClientSession &current );

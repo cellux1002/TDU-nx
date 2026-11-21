@@ -1,6 +1,8 @@
 #include "shared.h"
 #include "session_master_requests.h"
 
+#include <algorithm>
+
 #include "online/net/ed_net_spot_table.h"
 
 #include "service/action_service.h"
@@ -327,6 +329,15 @@ bool SessionMasterService::onCreateOrJoinFreeRide( RPCCall &call ) {
         call.Session, request.Session.ID,
         request.bHasExtraInfos ? request.ExtraInfos.LocalUserID : 0u );
     const uint64_t now = server.getTimeMs();
+    if ( request.bHasExtraInfos ) {
+        const uint32_t numFriends = uint32_t(
+            std::count_if( std::begin( request.ExtraInfos.FriendIDs ),
+                           std::end( request.ExtraInfos.FriendIDs ),
+                           []( const uint32_t id ) { return id != 0u; } ) );
+        OTDU_LOG_DEBUG( "r_createorjoin_freeride_ex from user %u: %u friend "
+                        "id(s)\n",
+                        requesterID, numFriends );
+    }
 
     auto previous = lastAnswers.find( requesterID );
     if ( previous != lastAnswers.end() &&

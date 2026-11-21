@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+
 #include <cstdint>
 
 #include "game/mng_base.h"
@@ -88,7 +90,16 @@ private:
     float Counter;
     bool bDrivingModeEnabled;
 
+    // OTDU: the menu movie has 8 player rows (+ the "menu" row). Above 8
+    // session players the rows list the local player and the 7 nearest.
+    static constexpr int32_t kNumMenuPlayerRows = 8;
+    std::array<int32_t, kNumMenuPlayerRows> menuRowPlayers;
+    int32_t numMenuRowPlayers;
+    int32_t menuRowsSessionCount;
+
 private:
+    int32_t findMenuPlayer( const int32_t menuSlot ) const;
+    void refreshMenuRows();
     void updateInput();
     bool canOpenMap();
     void toggleWindows( bool bPlayAnim );

@@ -72,9 +72,11 @@ static uint64_t GetTickCountMs() {
 }
 
 int32_t gMaxVisiblePlayers = kP2PMaxPlayers;
+bool gbMaxVisiblePlayersFromCmdLine = false;
 static CmdLineArg
     CmdLineArgMaxVisiblePlayers( "max_visible_players", []( const char *pArg ) {
         gMaxVisiblePlayers = std::clamp( atoi( pArg ), 0, kP2PMaxPlayers );
+        gbMaxVisiblePlayersFromCmdLine = true;
     } );
 
 #ifdef OTDU_DEVBUILD
@@ -121,6 +123,38 @@ static uint64_t gDebugP2PMapDeadlineMs = 0ull;
 static CmdLineArg
     CmdLineArgP2PMapAfter( "p2p_map_after", []( const char *pArg ) {
         gDebugP2PMapAfterMs = uint32_t( atof( pArg ) * 1000.0 );
+    } );
+
+// -p2p_dump_avatar <file>: write the local driver's packed avatar desc
+// (AvatarConfiguration::serializePacked) once, for netprobe -bots_avatar
+static std::string gDebugAvatarDumpPath;
+static CmdLineArg CmdLineArgP2PDumpAvatar( "p2p_dump_avatar",
+                                           []( const char *pArg ) {
+                                               gDebugAvatarDumpPath = pArg;
+                                           } );
+
+static void DumpDebugAvatarDesc( edStore &avatarDesc ) {
+    if ( gDebugAvatarDumpPath.empty() ) {
+        return;
+    }
+    FILE *pFile = fopen( gDebugAvatarDumpPath.c_str(), "wb" );
+    if ( pFile != nullptr ) {
+        fwrite( avatarDesc.getBuffer(), 1, avatarDesc.getWrittenSize(), pFile );
+        fclose( pFile );
+        OTDU_LOG_ALWAYS( "[P2P debug] avatar desc (%u bytes) written to %s\n",
+                         avatarDesc.getWrittenSize(),
+                         gDebugAvatarDumpPath.c_str() );
+    }
+    gDebugAvatarDumpPath.clear();
+}
+
+// -p2p_friend_after <s>: send a friend request (FUN_008683b0) to the first
+// remote player that many seconds after the session holds two players
+static uint32_t gDebugP2PFriendAfterMs = 0u;
+static uint64_t gDebugP2PFriendDeadlineMs = 0ull;
+static CmdLineArg
+    CmdLineArgP2PFriendAfter( "p2p_friend_after", []( const char *pArg ) {
+        gDebugP2PFriendAfterMs = uint32_t( atof( pArg ) * 1000.0 );
     } );
 
 // -p2p_race <IGE name> [-p2p_race_after <s>]: once the free ride session holds
@@ -454,6 +488,9 @@ void P2PPlayer::serialize() {
             gpAvatar->readAvatarConfig( pDriver, avatarConfig );
             avatarConfig.serializePacked( car.avatarDesc );
             desc.writeObject( car.avatarDesc );
+#ifdef OTDU_DEVBUILD
+            DumpDebugAvatarDesc( car.avatarDesc );
+#endif
         }
     } else {
         desc.writeUShort( uint16_t( car.dbCarID ) );
@@ -2382,7 +2419,12 @@ bool CP2PGameService::sendTrackUsersRequest( const Eigen::Vector4f &position ) {
     request.Y = position.y();
     request.Z = position.z();
     request.FilterSubcat = gMapPlayerFilterMask;
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE
+    const FriendIDsStatus &friends = gpOnline->getServices().getFriendIDs();
+    for ( uint32_t i = 0; i < friends.Count; i++ ) {
+        if ( friends.Entries[i].UserID != 0u ) {
+            request.FriendIDs.push_back( friends.Entries[i].UserID );
+        }
+    }
     edStore message;
     request.write( message );
     return sendToGPSTracker( message );
@@ -2959,6 +3001,27 @@ void CP2PGameService::tickDebugSession() {
         }
     }
 
+    if ( gDebugP2PFriendAfterMs != 0u && sessionPlayerCount > 1 ) {
+        const uint64_t now = GetTickCountMs();
+        if ( gDebugP2PFriendDeadlineMs == 0ull ) {
+            gDebugP2PFriendDeadlineMs = now + gDebugP2PFriendAfterMs;
+        } else if ( now >= gDebugP2PFriendDeadlineMs ) {
+            gDebugP2PFriendAfterMs = 0u;
+            for ( P2PPlayer &player : players ) {
+                if ( player.isActive() && !player.isLocal() ) {
+                    OTDU_LOG_ALWAYS( "[P2P debug] friend request to %s "
+                                     "(profile %u, already buddy %d)\n",
+                                     player.getName(),
+                                     player.getGamespyProfileID(),
+                                     gpEdNetGamespyManager->isBuddy(
+                                         player.getGamespyProfileID() ) );
+                    gpEdNetGamespyManager->addFriend( &player );
+                    break;
+                }
+            }
+        }
+    }
+
     if ( gDebugLobbySpot[0] != '\0' && gpActiveGM != nullptr &&
          gpTestDriveInstance != nullptr &&
          gpTestDriveInstance->getActiveGameMode() == GM_FreeRide &&
@@ -3289,6 +3352,49 @@ void CP2PGameService::refresh() {
             gDebugP2PCarStateReceived.exchange( 0u ), numTagsDrawn,
             numTrackUsers, densityMapNumPlayers, spotDensityNumSpots,
             spotDensityMaxGames );
+        int32_t numRemoteCars = 0;
+        int32_t numRemoteDrivers = 0;
+        for ( P2PPlayer &player : players ) {
+            CarState *pCar = player.getCarState();
+            if ( !player.isActive() || player.isLocal() || pCar == nullptr ) {
+                continue;
+            }
+            numRemoteCars++;
+            numRemoteDrivers += ( pCar->getDriver() != nullptr ) ? 1 : 0;
+        }
+        static uint32_t sSlotDumpCounter = 0u;
+        if ( ( sSlotDumpCounter++ % 10u ) == 0u ) {
+            // CarState::owner = retail DrivingType; remote players are "player"
+            // + simulation "net"
+            static constexpr const char *kOwnerNames[] = { "player", "opponent",
+                                                           "traffic", "bot" };
+            static constexpr const char *kSimulationNames[] = { "net", "local",
+                                                                "none" };
+            std::string slots;
+            CarState *pCarStates = gpCarState->getCarStates();
+            for ( int32_t i = 0; i < int32_t( AiPool::kFirstCarStateSlot );
+                  i++ ) {
+                if ( !gpCarState->isCarStateUsed( i ) ) {
+                    continue;
+                }
+                char entry[48];
+                snprintf(
+                    entry, sizeof( entry ), " %d:%s/%s/%d", i,
+                    kOwnerNames[int32_t( pCarStates[i].getOwner() ) & 3],
+                    kSimulationNames[std::min(
+                        int32_t( pCarStates[i].getSimulationType() ), 2 )],
+                    pCarStates[i].getCarID() );
+                slots += entry;
+            }
+            OTDU_LOG_ALWAYS( "[P2P trace] CarState slots 0..%u in use:%s\n",
+                             AiPool::kFirstCarStateSlot - 1u, slots.c_str() );
+        }
+        const AvatarManager &avatars = gpScenaric->getAvatarManager();
+        OTDU_LOG_ALWAYS( "[P2P trace] remote cars %d, with driver %d, avatars "
+                         "%d/%d slots\n",
+                         numRemoteCars, numRemoteDrivers,
+                         avatars.countAllocatedAvatars(),
+                         avatars.getNumAvatarSlots() );
         P2PPlayer *pTraceLocal = getLocalPlayer();
         if ( pTraceLocal != nullptr && gpAI != nullptr &&
              gpAI->getAIPool() != nullptr ) {
@@ -3367,7 +3473,7 @@ void CP2PGameService::refresh() {
     CarState *pLocalCar =
         ( pLocal != nullptr ) ? pLocal->getCarState() : nullptr;
     if ( pLocalCar != nullptr && pLocalCar->getPhysicsVehicle() != nullptr &&
-         pLocalCar->getPhysicsVehicle()->hasBeenReset() ) {
+         pLocalCar->getPhysicsVehicle()->consumeResetForNetwork() ) {
         sendPosToOthers( false );
     }
 

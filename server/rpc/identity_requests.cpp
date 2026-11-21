@@ -87,6 +87,7 @@ namespace {
 
         database.touchAccountLogin( account.ID );
         call.Session.AccountID = account.ID;
+        call.Session.CoreEndpoint = call.Endpoint;
         server.getProxyService().closeOtherSessionsOf( call.Session );
         OTDU_LOG_INFO( "Identity: '%s' logged in (account %u, session %08X)\n",
                        account.Nick.c_str(), account.ID,

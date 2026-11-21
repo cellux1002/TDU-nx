@@ -9,6 +9,7 @@
 #include "rpc/check_requests.h"
 #include "database/database.h"
 #include "rpc/identity_requests.h"
+#include "rpc/friends_requests.h"
 #include "rpc/debug_requests.h"
 #include "rpc/session_master_requests.h"
 #include "rpc/gps_tracker_requests.h"
@@ -46,6 +47,7 @@ bool Server::initialize() {
     pProxyService = std::make_unique<ProxyService>( *this );
     RegisterCoreRequests( *this, pProxyService->getActionService() );
     RegisterIdentityRequests( *this, pProxyService->getActionService() );
+    RegisterFriendsRequests( *this, pProxyService->getActionService() );
     RegisterDatabaseRequests( *this, pProxyService->getActionService() );
     RegisterResourceORBRequests( *this, pProxyService->getActionService() );
     RegisterRankingRequests( *this, pProxyService->getActionService() );

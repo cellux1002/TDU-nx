@@ -761,4 +761,28 @@
         <ru>КАЛИБР. ОКРАСКА</ru>
         <po>KALIBROWANY LAKIER</po>
     </ACTION>
+    <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000603">
+        <us>MAX VISIBLE PLAYERS</us>
+        <fr>JOUEURS VISIBLES MAX</fr>
+        <it>MAX GIOCATORI VISIBILI</it>
+        <ge>MAX. SICHTBARE SPIELER</ge>
+        <sp>MÁX. JUGADORES VISIBLES</sp>
+        <ja>最大表示プレイヤー数</ja>
+        <ko>최대 표시 플레이어</ko>
+        <ch>最大可見玩家數</ch>
+        <ru>МАКС. ВИДИМЫХ ИГРОКОВ</ru>
+        <po>MAKS. WIDOCZNYCH GRACZY</po>
+    </ACTION>
+    <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000605">
+        <us>The game must restart to apply this setting. Restart now?</us>
+        <fr>Le jeu doit redémarrer pour appliquer ce réglage. Redémarrer maintenant ?</fr>
+        <it>Il gioco deve essere riavviato per applicare questa impostazione. Riavviare ora?</it>
+        <ge>Das Spiel muss neu gestartet werden, um diese Einstellung zu übernehmen. Jetzt neu starten?</ge>
+        <sp>El juego debe reiniciarse para aplicar este ajuste. ¿Reiniciar ahora?</sp>
+        <ja>この設定を適用するにはゲームの再起動が必要です。今すぐ再起動しますか？</ja>
+        <ko>이 설정을 적용하려면 게임을 다시 시작해야 합니다. 지금 다시 시작하시겠습니까?</ko>
+        <ch>必須重新啟動遊戲才能套用此設定。要立即重新啟動嗎？</ch>
+        <ru>Для применения этой настройки нужно перезапустить игру. Перезапустить сейчас?</ru>
+        <po>Aby zastosować to ustawienie, gra musi zostać uruchomiona ponownie. Uruchomić ponownie teraz?</po>
+    </ACTION>
 </CONTENTDESC>

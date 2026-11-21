@@ -225,6 +225,7 @@ public:
     inline void setLobbyScore( const uint32_t value ) { lobbyScore = value; }
     inline void setICERank( const uint64_t value ) { iceRank = value; }
     inline uint64_t getICERank() const { return iceRank; }
+    inline uint32_t getGamespyProfileID() const { return gamespyProfileID; }
     inline void setGamespyProfileID( const uint32_t value ) {
         gamespyProfileID = value;
     }

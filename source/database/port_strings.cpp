@@ -84,6 +84,9 @@ static constexpr PortStringDesc kPortStrings[PS_Count] = {
     {2026000517ull, "WALK MODE"                                             },
     {2026000601ull, "WALK IN INTERIORS"                                     },
     {2026000602ull, "CALIBRATED CUSTOM PAINT"                               },
+    {2026000603ull, "MAX VISIBLE PLAYERS"                                   },
+    {2026000605ull,
+     "The game must restart to apply this setting. Restart now?"            },
 };
 
 const char *GetPortString( const ePortString id ) {

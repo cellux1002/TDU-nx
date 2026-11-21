@@ -35,6 +35,7 @@ struct LobbyListPlayer {
     void sortByLobbyScore();
     int32_t findRow( const int32_t slot ) const;
     void kickSelectedPlayer( MngLobby &lobby );
+    void addSelectedPlayerAsFriend( MngLobby &lobby );
     void showPlayerInfo( MngLobby &lobby );
     void toggleIgnoreSelectedPlayer( MngLobby &lobby );
 

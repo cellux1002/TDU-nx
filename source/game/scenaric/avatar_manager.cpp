@@ -348,3 +348,11 @@ void AvatarManager::destroyAvatarInstance( EntityAvatar *pAvatar ) {
     pAvatar->deinstanciate();
     delete pAvatar;
 }
+
+int32_t AvatarManager::countAllocatedAvatars() const {
+    int32_t count = 0;
+    for ( const PlayerAvatar &avatar : playerAvatars ) {
+        count += ( avatar.pAvatar != nullptr ) ? 1 : 0;
+    }
+    return count;
+}

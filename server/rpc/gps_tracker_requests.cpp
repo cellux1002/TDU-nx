@@ -98,6 +98,7 @@ bool GPSTrackerService::onTrackUsers( RPCCall &call ) {
         candidates.size(),
         std::min<uint32_t>( request.NumUsers, kMaxTrackUsers ) );
     TrackUsersReply reply;
+    uint32_t numFriendsListed = 0u;
     for ( size_t i = 0; i < numUsers; i++ ) {
         const UpdateUserEvent &infos = candidates[i].pPresence->Infos;
         TrackUser user;
@@ -119,8 +120,13 @@ bool GPSTrackerService::onTrackUsers( RPCCall &call ) {
             std::find( request.FriendIDs.begin(), request.FriendIDs.end(),
                        infos.UserID ) != request.FriendIDs.end();
         user.bSameClub = request.TeamID != 0u && infos.TeamID == request.TeamID;
+        numFriendsListed += user.bFriend ? 1u : 0u;
         reply.Users.push_back( user );
     }
+    OTDU_LOG_DEBUG( "r_track_users from user %u: %zu friend id(s), %zu "
+                    "user(s) listed, %u friend(s)\n",
+                    request.UserID, request.FriendIDs.size(),
+                    reply.Users.size(), numFriendsListed );
 
     edStore message;
     reply.write( message );

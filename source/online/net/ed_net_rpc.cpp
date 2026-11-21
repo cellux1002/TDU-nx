@@ -293,6 +293,12 @@ namespace edNetRPC {
         "gamertag_in, int nat_type, ULONGLONG xuid, short client_type, float "
         "coord_x_in, float coord_z_in, int level_in, int car_type_in, uint "
         "game_id_in, edU64 car_cat)" )
+    OTDU_NET_MESSAGE_ID( RFriendsGetIDs,
+                         "coreresquests::r_friends_getids(uint nb_friends, "
+                         "XUID *friends_xuids)" )
+    OTDU_NET_MESSAGE_ID( AFriendsGetIDs,
+                         "coreresquests::a_friends_getids(uint nb_friends, "
+                         "unsigned int *friends_ids)" )
     OTDU_NET_MESSAGE_ID(
         RTrackUsers,
         "gpstracker::r_track_users(short client type, uint userID,uint "

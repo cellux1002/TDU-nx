@@ -172,7 +172,8 @@ MngOpenTDUOptions::MngOpenTDUOptions()
       bVideoPageRequested( false ),
       bDirectVideoPage( false ),
       bPageHidden( false ),
-      bControlsPage( false ) {}
+      bControlsPage( false ),
+      bMessageBoxFocus( false ) {}
 
 MngOpenTDUOptions::~MngOpenTDUOptions() {
     pMovie = nullptr;
@@ -229,6 +230,7 @@ bool MngOpenTDUOptions::bind() {
     categoryCursor = 0;
     bBackLatched = false;
     bPageHidden = false;
+    bMessageBoxFocus = false;
     return true;
 }
 
@@ -257,16 +259,20 @@ bool MngOpenTDUOptions::setMovieActive( const bool bActive ) {
     // the first one)
     gpFlash->setMovieDrawnOnTop( kGeneralMovieName, bActive );
 
-    // Flash primitives are bucketed by material and depth tested, so GENERAL's
-    // cursor cannot be raised over the whole page: OPENTDU draws its own (its
-    // last root instance) while it is up
+    setMouseOnPage( bActive );
+    return bPageFound;
+}
+
+// Flash primitives are bucketed by material and depth tested, so GENERAL's
+// cursor cannot be raised over the whole page: OPENTDU draws its own (its last
+// root instance) while it has the mouse
+void MngOpenTDUOptions::setMouseOnPage( const bool bOnPage ) {
     SetClipVisible( pMovie, kMouseClip, false );
     if ( FlashPlayer *pGeneral =
              gpFlash->getFlashPlayer( kGeneralMovieName ) ) {
-        SetClipVisible( pGeneral, kMouseClip, !bActive );
-        gpFlash->getMouse()->setPlayer( bActive ? pMovie : pGeneral );
+        SetClipVisible( pGeneral, kMouseClip, !bOnPage );
+        gpFlash->getMouse()->setPlayer( bOnPage ? pMovie : pGeneral );
     }
-    return bPageFound;
 }
 
 void MngOpenTDUOptions::setOptionsPageVisible( const bool bVisible ) {
@@ -317,6 +323,7 @@ void MngOpenTDUOptions::close() {
 
 void MngOpenTDUOptions::finishClose() {
     state = OS_Closed;
+    bMessageBoxFocus = false;
     bVideoPageRequested = false;
     bDirectVideoPage = false;
     settingsPage.close();
@@ -495,6 +502,19 @@ void MngOpenTDUOptions::tick( float totalTime, float deltaTime ) {
         tickOptionsEntry();
         break;
     case OS_Open: {
+        // A message box over the page (GENERAL) takes the input until it closes
+        const bool bMessageBoxOpen = gpFlashMessageBox != nullptr &&
+                                     gpFlashMessageBox->getDisplayState() !=
+                                         ModalMessageBox::MMBDS_Closed;
+        if ( bMessageBoxOpen != bMessageBoxFocus ) {
+            bMessageBoxFocus = bMessageBoxOpen;
+            setMouseOnPage( !bMessageBoxOpen );
+        }
+        if ( bMessageBoxOpen ) {
+            bBackLatched = true;
+            break;
+        }
+
         gpFlash->grantMovieInput( kMovieName );
         // Closed by the movie (the help bar's BACK)
         if ( pMovie->isClipAtLabel( kMenusClip, "default" ) ) {

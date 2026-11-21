@@ -4,6 +4,7 @@
 #include "core/ed_store.h"
 #include "core/time.h"
 #include "database/gs_database.h"
+#include "online/net/ed_net_friends.h"
 #include "online/net/ed_net_gps_tracker.h"
 #include "online/net/ed_net_config.h"
 #include "ed_net_gamespy_manager.h"
@@ -12,6 +13,8 @@
 #include "system/gs_pc_options.h"
 #include "gs_online.h"
 #include "p2p_game_service.h"
+
+#include <algorithm>
 #include "player_data/driver.h"
 #include "player_data/gs_playerdata.h"
 #include "player_data/player_data_interface.h"
@@ -569,6 +572,52 @@ bool OnlineServices::sendRankingReadGlobalByUsers(
     // FUN_008774f0
     return sendRankingRequest( result, "RankingReadGlobalByUsers", request,
                                edNetRPC::RankingAReadGlobal() );
+}
+
+void FriendIDsStatus::reset() {
+    bDone = false;
+    bSuccess = false;
+}
+
+bool OnlineServices::sendFriendsGetIDs( const std::vector<uint64_t> &xuids ) {
+    // FUN_00873840
+    friendIDs.reset();
+    if ( Team.IP == 0u ) {
+        return false;
+    }
+
+    edNetFriends::FriendIDsRequest request;
+    request.XUIDs = xuids;
+    edStore message;
+    request.write( message );
+    gpCP2PGameService->getActionClient().callAction(
+        Team, message,
+        [this]( const edNetActionClient::Reply &reply ) {
+            onFriendIDsReply( reply );
+        },
+        GetTickCountMs() );
+    return true;
+}
+
+void OnlineServices::onFriendIDsReply( const edNetActionClient::Reply &reply ) {
+    // FUN_00873670
+    friendIDs.bDone = true;
+    friendIDs.bSuccess = false;
+    if ( reply.Result == edNetActionClient::CR_Success &&
+         reply.pReply != nullptr ) {
+        edNetFriends::FriendIDsReply ids;
+        const bool bParsed = ids.parse( *reply.pReply );
+        friendIDs.Count = uint32_t( std::min<size_t>(
+            ids.Entries.size(), FriendIDsStatus::kMaxEntries ) );
+        for ( uint32_t i = 0; i < friendIDs.Count; i++ ) {
+            friendIDs.Entries[i].UserID = ids.Entries[i].UserID;
+            friendIDs.Entries[i].XUID = ids.Entries[i].XUID;
+        }
+        friendIDs.bSuccess = bParsed;
+        OTDU_LOG_DEBUG( "a_friends_getids: %u friend(s)%s\n", friendIDs.Count,
+                        bParsed ? "" : " (malformed)" );
+    }
+    gpEdNetGamespyManager->setFriendIDsSynced( true );
 }
 
 bool OnlineServices::sendSavegameRequest(

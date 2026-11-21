@@ -763,6 +763,21 @@ void GSPCOptions::handlePendingPopupAnswer() {
     }
 }
 
+// OTDU_ADDITION: quits as accepting the "return to Windows" prompt does (case 1
+// above): the menu closes, then the exit waits for the pending saves
+void GSPCOptions::requestQuitToDesktop() {
+    if ( !bMainMenuOpened || gpTestDriveInstance == nullptr ||
+         gpTestDriveInstance->getActiveGameMode() == GM_Login ) {
+        TestDrive::RequestGameExit();
+        return;
+    }
+
+    settlePoliceFine();
+    field23_0x35 = true;
+    bCloseRequested = true;
+    pendingMenuAction = MA_QuitToDesktop;
+}
+
 void GSPCOptions::hideProfileSelection() {
     // FUN_007c3560
     FlashClip clip;

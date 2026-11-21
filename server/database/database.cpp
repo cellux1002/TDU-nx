@@ -5,6 +5,8 @@
 
 #include <sqlite3.h>
 
+#include <algorithm>
+
 namespace {
     // RAII wrapper around a prepared statement.
     class Statement {
@@ -123,6 +125,19 @@ bool Database::migrate() {
                     "  cdkey_hash TEXT NOT NULL DEFAULT '',"
                     "  created_at INTEGER NOT NULL DEFAULT (strftime('%s')),"
                     "  last_login_at INTEGER"
+                    ");" ) &&
+           // user_a < user_b
+           execute( "CREATE TABLE IF NOT EXISTS friendships ("
+                    "  user_a INTEGER NOT NULL,"
+                    "  user_b INTEGER NOT NULL,"
+                    "  created_at INTEGER NOT NULL DEFAULT (strftime('%s')),"
+                    "  PRIMARY KEY (user_a, user_b)"
+                    ");" ) &&
+           execute( "CREATE TABLE IF NOT EXISTS friend_requests ("
+                    "  from_user INTEGER NOT NULL,"
+                    "  to_user INTEGER NOT NULL,"
+                    "  created_at INTEGER NOT NULL DEFAULT (strftime('%s')),"
+                    "  PRIMARY KEY (from_user, to_user)"
                     ");" );
 }
 
@@ -515,4 +530,108 @@ bool Database::CheckPassword( const Account &account,
                               const std::string &password ) {
     return HashPassword( password, account.PasswordSalt ) ==
            account.PasswordHash;
+}
+
+bool Database::areFriends( const uint32_t a, const uint32_t b ) {
+    Statement statement( pDatabase, "SELECT 1 FROM friendships WHERE "
+                                    "user_a = ?1 AND user_b = ?2;" );
+    if ( !statement.isValid() ) {
+        return false;
+    }
+    statement.bind( 1, int64_t( std::min( a, b ) ) );
+    statement.bind( 2, int64_t( std::max( a, b ) ) );
+    return sqlite3_step( statement.get() ) == SQLITE_ROW;
+}
+
+bool Database::hasFriendRequest( const uint32_t from, const uint32_t to ) {
+    Statement statement( pDatabase, "SELECT 1 FROM friend_requests WHERE "
+                                    "from_user = ?1 AND to_user = ?2;" );
+    if ( !statement.isValid() ) {
+        return false;
+    }
+    statement.bind( 1, int64_t( from ) );
+    statement.bind( 2, int64_t( to ) );
+    return sqlite3_step( statement.get() ) == SQLITE_ROW;
+}
+
+bool Database::addFriendRequest( const uint32_t from, const uint32_t to ) {
+    Statement statement( pDatabase,
+                         "INSERT OR IGNORE INTO friend_requests (from_user, "
+                         "to_user) VALUES (?1, ?2);" );
+    if ( !statement.isValid() ) {
+        return false;
+    }
+    statement.bind( 1, int64_t( from ) );
+    statement.bind( 2, int64_t( to ) );
+    return sqlite3_step( statement.get() ) == SQLITE_DONE;
+}
+
+bool Database::removeFriendRequest( const uint32_t from, const uint32_t to ) {
+    Statement statement( pDatabase, "DELETE FROM friend_requests WHERE "
+                                    "from_user = ?1 AND to_user = ?2;" );
+    if ( !statement.isValid() ) {
+        return false;
+    }
+    statement.bind( 1, int64_t( from ) );
+    statement.bind( 2, int64_t( to ) );
+    return sqlite3_step( statement.get() ) == SQLITE_DONE;
+}
+
+bool Database::addFriendship( const uint32_t a, const uint32_t b ) {
+    Statement statement( pDatabase,
+                         "INSERT OR IGNORE INTO friendships (user_a, user_b) "
+                         "VALUES (?1, ?2);" );
+    if ( !statement.isValid() ) {
+        return false;
+    }
+    statement.bind( 1, int64_t( std::min( a, b ) ) );
+    statement.bind( 2, int64_t( std::max( a, b ) ) );
+    if ( sqlite3_step( statement.get() ) != SQLITE_DONE ) {
+        return false;
+    }
+    removeFriendRequest( a, b );
+    removeFriendRequest( b, a );
+    return true;
+}
+
+std::vector<FriendEntry> Database::getFriends( const uint32_t id,
+                                               const uint32_t maxCount ) {
+    std::vector<FriendEntry> friends;
+    Statement statement(
+        pDatabase,
+        "SELECT a.id, a.nick FROM friendships f JOIN accounts a ON a.id = "
+        "(CASE WHEN f.user_a = ?1 THEN f.user_b ELSE f.user_a END) WHERE "
+        "f.user_a = ?1 OR f.user_b = ?1 ORDER BY f.created_at, a.id LIMIT "
+        "?2;" );
+    if ( !statement.isValid() ) {
+        return friends;
+    }
+    statement.bind( 1, int64_t( id ) );
+    statement.bind( 2, int64_t( maxCount ) );
+    while ( sqlite3_step( statement.get() ) == SQLITE_ROW ) {
+        FriendEntry entry;
+        entry.UserID = uint32_t( sqlite3_column_int64( statement.get(), 0 ) );
+        entry.Nick = statement.columnText( 1 );
+        friends.push_back( entry );
+    }
+    return friends;
+}
+
+std::vector<FriendEntry> Database::getFriendRequestsTo( const uint32_t id ) {
+    std::vector<FriendEntry> requests;
+    Statement statement( pDatabase,
+                         "SELECT a.id, a.nick FROM friend_requests r JOIN "
+                         "accounts a ON a.id = r.from_user WHERE r.to_user = "
+                         "?1 ORDER BY r.created_at;" );
+    if ( !statement.isValid() ) {
+        return requests;
+    }
+    statement.bind( 1, int64_t( id ) );
+    while ( sqlite3_step( statement.get() ) == SQLITE_ROW ) {
+        FriendEntry entry;
+        entry.UserID = uint32_t( sqlite3_column_int64( statement.get(), 0 ) );
+        entry.Nick = statement.columnText( 1 );
+        requests.push_back( entry );
+    }
+    return requests;
 }

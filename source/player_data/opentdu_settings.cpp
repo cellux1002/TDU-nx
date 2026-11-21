@@ -6,6 +6,7 @@
 #include "game/vehicle/vehicle_base.h"
 #include "input/input_templates.h"
 #include "gs_timer.h"
+#include "online/p2p_limits.h"
 #include "player_data/user_profile.h"
 #include "render/ed_render.h"
 #include "render/gs_render.h"
@@ -16,7 +17,11 @@
 
 #include "config/gs_config.h"
 
+#include <algorithm>
+
 static constexpr const char *kSettingsFilename = "OpenTDU.ini";
+
+static int32_t gProfileMaxVisiblePlayers = kP2PMaxPlayers;
 
 // Profile value kept while -maxfps overrides it, so saving does not persist the
 // command line value
@@ -32,9 +37,12 @@ static constexpr const char *kDisplayModeNames[int32_t(
 static constexpr const char *kDrawDistanceNames[DD_Count] = { "Low", "Default",
                                                               "High", "Ultra" };
 
-static bool GetSettingsPath( std::filesystem::path &outPath ) {
-    const std::string &profileName =
-        gUserProfileRegister.getActiveProfileName();
+static bool GetSettingsPath( std::filesystem::path &outPath,
+                             const char *pProfileName = nullptr ) {
+    const std::string profileName =
+        ( pProfileName != nullptr && pProfileName[0] != '\0' )
+            ? std::string( pProfileName )
+            : gUserProfileRegister.getActiveProfileName();
     if ( gpFile == nullptr || profileName.empty() ) {
         return false;
     }
@@ -86,6 +94,9 @@ static void ApplySetting( const std::string &key, const std::string &value ) {
                        value.c_str() );
     } else if ( StringCmpI( key.c_str(), "CalibratedCustomPaint" ) == 0 ) {
         VehicleBase::bCalibratedDeluxePaint = atoi( value.c_str() ) != 0;
+    } else if ( StringCmpI( key.c_str(), "MaxVisiblePlayers" ) == 0 ) {
+        gProfileMaxVisiblePlayers =
+            std::clamp( atoi( value.c_str() ), 0, kP2PMaxPlayers );
     } else if ( StringCmpI( key.c_str(), "AlwaysWalkInInteriors" ) == 0 ) {
         FirstPersonMode::bAlwaysWalk = atoi( value.c_str() ) != 0;
     } else if ( StringCmpI( key.c_str(), "SoftHighlights" ) == 0 ) {
@@ -123,6 +134,7 @@ namespace OpenTDUSettings {
         SetDrawDistance( DD_Default );
         VehicleBase::bCalibratedDeluxePaint = false;
         FirstPersonMode::bAlwaysWalk = false;
+        gProfileMaxVisiblePlayers = kP2PMaxPlayers;
         InputTemplates::ResetSettings();
         gbHDROutput = false;
         gHDRPaperWhiteNits = kDefaultHDRPaperWhiteNits;
@@ -236,6 +248,40 @@ namespace OpenTDUSettings {
         stream << "AlwaysWalkInInteriors = "
                << ( FirstPersonMode::bAlwaysWalk ? 1 : 0 ) << "\n";
 
+        stream << "[Online]\n";
+        stream << "MaxVisiblePlayers = " << gProfileMaxVisiblePlayers << "\n";
+
         InputTemplates::WriteSettings( stream );
+    }
+
+    void LoadBootSettings( const char *pProfileName ) {
+        std::filesystem::path settingsPath;
+        if ( !GetSettingsPath( settingsPath, pProfileName ) ) {
+            return;
+        }
+        std::ifstream stream( settingsPath );
+        std::string line;
+        while ( stream.is_open() && std::getline( stream, line ) ) {
+            const size_t equals = line.find( '=' );
+            if ( equals != std::string::npos &&
+                 StringCmpI( Trim( line.substr( 0, equals ) ).c_str(),
+                             "MaxVisiblePlayers" ) == 0 ) {
+                gProfileMaxVisiblePlayers = std::clamp(
+                    atoi( Trim( line.substr( equals + 1 ) ).c_str() ), 0,
+                    kP2PMaxPlayers );
+            }
+        }
+        if ( !gbMaxVisiblePlayersFromCmdLine ) {
+            gMaxVisiblePlayers = gProfileMaxVisiblePlayers;
+        }
+        OTDU_LOG_INFO( "Max visible players: %d (%s)\n", gMaxVisiblePlayers,
+                       gbMaxVisiblePlayersFromCmdLine ? "command line"
+                                                      : "profile" );
+    }
+
+    int32_t GetMaxVisiblePlayers() { return gProfileMaxVisiblePlayers; }
+
+    void SetMaxVisiblePlayers( const int32_t value ) {
+        gProfileMaxVisiblePlayers = std::clamp( value, 0, kP2PMaxPlayers );
     }
 } // namespace OpenTDUSettings

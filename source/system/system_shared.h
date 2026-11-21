@@ -41,11 +41,16 @@ extern int32_t gNCmdShow;
 #include <semaphore.h>
 #include <stdlib.h>
 #include <sys/file.h>
+#include <spawn.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include <vector>
+
+extern char **environ;
 
 #if defined( OTDU_MACOS )
 #include <CoreFoundation/CoreFoundation.h>
+#include <mach-o/dyld.h>
 #include <sys/sysctl.h>
 
 #undef kInvalidID
@@ -75,10 +80,40 @@ namespace TestDrive {
         GetCurrentDirectoryA( static_cast<DWORD>( size ), pBuffer );
     }
 
+    inline HANDLE gRunLockMutex = nullptr;
+
     inline bool IsAlreadyRunning() {
-        CreateMutexA( (LPSECURITY_ATTRIBUTES)0x0, 0, "TestDriveUnlimited" );
+        gRunLockMutex =
+            CreateMutexA( (LPSECURITY_ATTRIBUTES)0x0, 0, "TestDriveUnlimited" );
         HRESULT mutexCreationResult = GetLastError();
         return ( mutexCreationResult == ERROR_ALREADY_EXISTS );
+    }
+
+    // OTDU_ADDITION (restart): the relaunched process must take the lock
+    inline void ReleaseRunLock() {
+        if ( gRunLockMutex != nullptr ) {
+            CloseHandle( gRunLockMutex );
+            gRunLockMutex = nullptr;
+        }
+    }
+
+    inline bool RelaunchProcess( const char **, const int32_t ) {
+        char executablePath[MAX_PATH] = {};
+        if ( GetModuleFileNameA( nullptr, executablePath, MAX_PATH ) == 0 ) {
+            return false;
+        }
+        STARTUPINFOA startupInfo = {};
+        startupInfo.cb = sizeof( startupInfo );
+        PROCESS_INFORMATION processInfo = {};
+        std::string commandLine = GetCommandLineA();
+        if ( !CreateProcessA( executablePath, commandLine.data(), nullptr,
+                              nullptr, FALSE, 0, nullptr, nullptr, &startupInfo,
+                              &processInfo ) ) {
+            return false;
+        }
+        CloseHandle( processInfo.hThread );
+        CloseHandle( processInfo.hProcess );
+        return true;
     }
 
     inline uint64_t GetAvailableVirtualMemory() {
@@ -126,14 +161,57 @@ namespace TestDrive {
         getcwd( pBuffer, size );
     }
 
+    inline int gRunLockFile = -1;
+
     inline bool IsAlreadyRunning() {
         int pid_file = open( "/tmp/opentdu.pid", O_CREAT | O_RDWR, 0666 );
+        gRunLockFile = pid_file;
         int rc = flock( pid_file, LOCK_EX | LOCK_NB );
         if ( rc ) {
             return ( EWOULDBLOCK == errno );
         }
 
         return false;
+    }
+
+    // OTDU_ADDITION (restart): the relaunched process must take the lock (a
+    // spawned child would otherwise inherit the locked descriptor)
+    inline void ReleaseRunLock() {
+        if ( gRunLockFile != -1 ) {
+            flock( gRunLockFile, LOCK_UN );
+            close( gRunLockFile );
+            gRunLockFile = -1;
+        }
+    }
+
+    inline bool RelaunchProcess( const char **pArgs, const int32_t argCount ) {
+#if defined( OTDU_IOS )
+        return false;
+#else
+        char executablePath[PATH_MAX] = {};
+#if defined( OTDU_MACOS )
+        uint32_t pathSize = sizeof( executablePath );
+        if ( _NSGetExecutablePath( executablePath, &pathSize ) != 0 ) {
+            return false;
+        }
+#else
+        const ssize_t length = readlink( "/proc/self/exe", executablePath,
+                                         sizeof( executablePath ) - 1 );
+        if ( length <= 0 ) {
+            return false;
+        }
+        executablePath[length] = '\0';
+#endif
+        std::vector<char *> args;
+        args.push_back( executablePath );
+        for ( int32_t i = 1; i < argCount; i++ ) {
+            args.push_back( const_cast<char *>( pArgs[i] ) );
+        }
+        args.push_back( nullptr );
+        pid_t pid = 0;
+        return posix_spawn( &pid, executablePath, nullptr, nullptr, args.data(),
+                            environ ) == 0;
+#endif
     }
 
     inline uint64_t GetAvailableVirtualMemory() {

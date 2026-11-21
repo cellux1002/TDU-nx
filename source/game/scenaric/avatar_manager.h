@@ -41,6 +41,8 @@ public:
     inline void setFullUpdate( const bool bEnabled ) {
         bIsFullUpdate = bEnabled;
     }
+    inline int32_t getNumAvatarSlots() const { return numAvatarSlots; }
+    int32_t countAllocatedAvatars() const;
 
 private:
     static constexpr int32_t kRetailMaxAvatars = 9;

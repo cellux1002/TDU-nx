@@ -138,6 +138,9 @@ namespace edNetRanking {
 
     // r_read_stats_global_users(byte,int,array)
     struct GlobalUsersRequest {
+        // Local user + up to 99 friends (FUN_0077b210)
+        static constexpr int32_t kMaxUserIDs = 100;
+
         uint8_t Type = GT_MultiRace;
         std::vector<uint32_t> UserIDs;
 

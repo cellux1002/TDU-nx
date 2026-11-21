@@ -81,6 +81,8 @@ enum ePortString : uint32_t {
     // OpenTDU game settings
     PS_AlwaysWalkInInteriors,
     PS_CalibratedCustomPaint,
+    PS_MaxVisiblePlayers,
+    PS_RestartRequiredPrompt,
 
     PS_Count
 };

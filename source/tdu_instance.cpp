@@ -117,6 +117,7 @@ TestDriveGameInstance *gpTestDriveInstance = nullptr;
 // TODO: Where does it belong?
 bool gbLoadingInProgress = false;
 bool gbRequestedExit = false;
+static bool gbRestartRequested = false;
 static bool gbResetServicesOnLogin = false; // BOOL_016a2c1d
 // TODO: Where does it belong?
 
@@ -431,6 +432,13 @@ int32_t TestDrive::InitAndRun( const char **pCmdLineArgs,
         if ( bCheckSuccessful ) {
             gameInstance.mainLoop();
             gameInstance.terminate();
+            if ( gbRestartRequested ) {
+                TestDrive::ReleaseRunLock();
+                if ( !TestDrive::RelaunchProcess( gpCmdLineArgs,
+                                                  gCmdLineArgCount ) ) {
+                    OTDU_LOG_ERROR( "Failed to restart the game\n" );
+                }
+            }
             return 0;
         }
     }
@@ -445,6 +453,15 @@ const char *TestDrive::GetVersion() { return "OpenTDU " OTDU_VERSION_ID; }
 const char *TestDrive::GetVersionID() { return OTDU_VERSION_ID; }
 
 bool TestDrive::IsBetaVersion() { return false; }
+
+void TestDrive::RequestRestart() {
+    gbRestartRequested = true;
+    if ( gpPCOptions != nullptr ) {
+        gpPCOptions->requestQuitToDesktop();
+    } else {
+        TestDrive::RequestGameExit();
+    }
+}
 
 TestDriveGameInstance::TestDriveGameInstance( const char **argv,
                                               const int32_t argc )
@@ -886,6 +903,8 @@ bool TestDriveGameInstance::initializeBaseServices() {
     OTDU_INIT_SERVICE( registerService<GSTimer>() );
     OTDU_INIT_SERVICE( registerService<GSConfig>() );
     OTDU_INIT_SERVICE( registerService<GSPlayerData>() );
+    // Ppool sizes must be known before GSRender / GSCarDisplay allocate
+    OpenTDUSettings::LoadBootSettings( gProfileOverride );
     OTDU_INIT_SERVICE( registerService<GSWeather>() );
     OTDU_INIT_SERVICE( registerService<GSRender>( gpRender ) );
     OTDU_INIT_SERVICE( registerService<GSProfile>() );

@@ -20,6 +20,7 @@
 #include "online/net/ed_net_resource_orb.h"
 #include "online/net/ed_net_session_master.h"
 #include "online/net/ed_net_gps_tracker.h"
+#include "online/net/ed_net_friends.h"
 
 #include <algorithm>
 #include <chrono>
@@ -46,6 +47,11 @@ static bool gbP2PLoopback = false;
 static bool gbFreeRidePair = false;
 static bool gbGPSTracker = false;
 static bool gbChallenge = false;
+static bool gbFriends = false;
+static bool gbBotsFriendAccept = false;
+// Packed avatar desc dumped by the client (-p2p_dump_avatar)
+static std::vector<uint8_t> gBotsAvatarDesc;
+static uint32_t gBotsFriendRequestTarget = 0u;
 static int32_t gRelayPairMode = -1;
 // The server runs with -relay 1: it sends no e_request_nat_forward.
 static bool gbServerRelaysAll = false;
@@ -128,6 +134,30 @@ static CmdLineArg CmdLineArgFreeRidePair( "freeride_pair",
 static CmdLineArg CmdLineArgChallenge( "challenge", []( const char *pArg ) {
     gbChallenge = true;
 } );
+static CmdLineArg CmdLineArgFriends( "friends", []( const char *pArg ) {
+    gbFriends = true;
+} );
+static CmdLineArg CmdLineArgBotsAvatar( "bots_avatar", []( const char *pArg ) {
+    FILE *pFile = fopen( pArg, "rb" );
+    if ( pFile == nullptr ) {
+        OTDU_LOG_ALWAYS( "Cannot open avatar desc %s\n", pArg );
+        return;
+    }
+    uint8_t buffer[0x200];
+    const size_t size = fread( buffer, 1, sizeof( buffer ), pFile );
+    fclose( pFile );
+    gBotsAvatarDesc.assign( buffer, buffer + size );
+} );
+// Bots answer every friend request with "accept"
+static CmdLineArg CmdLineArgBotsFriendAccept( "bots_friend_accept",
+                                              []( const char *pArg ) {
+                                                  gbBotsFriendAccept = true;
+                                              } );
+// The last bot asks that profile id to be its friend, 15 s after joining
+static CmdLineArg
+    CmdLineArgBotsFriendRequest( "bots_friend_request", []( const char *pArg ) {
+        gBotsFriendRequestTarget = uint32_t( strtoul( pArg, nullptr, 10 ) );
+    } );
 static CmdLineArg CmdLineArgGPSTracker( "gps_tracker", []( const char *pArg ) {
     gbGPSTracker = true;
 } );
@@ -1743,7 +1773,25 @@ namespace P2PBots {
         uint64_t SentCarStates = 0ull;
         uint64_t ReceivedActions = 0ull;
         int32_t CarID = 0;
+        uint64_t PlayingSinceMs = 0ull;
+        bool bFriendRequestSent = false;
     };
+
+    static void
+    SendFriendsCall( Bot &bot, edStore &request, const char *pWhat ) {
+        const int32_t id = bot.ID;
+        bot.Client.Actions.callAction(
+            bot.Client.Proxy.getCoreAddress(), request,
+            [id, pWhat]( const edNetActionClient::Reply &reply ) {
+                const int32_t error =
+                    ( reply.Result == edNetActionClient::CR_Success &&
+                      reply.pReply != nullptr )
+                        ? reply.pReply->readByte()
+                        : -1;
+                OTDU_LOG_ALWAYS( "[bot %d] %s -> %d\n", id, pWhat, error );
+            },
+            GetTimeMs(), 1500, 7 );
+    }
 
     static void WriteExtendedInfo( Bot &bot, edStore &out ) {
         // ExtendedInfoGamespy::serialize (FUN_008528e0)
@@ -1834,8 +1882,8 @@ namespace P2PBots {
         out.writeUShort( address.Port );
         out.writeByte( 1 );
         out.writeByte( kFlagDisplayed );
-        out.writeInteger( 0 );
-        out.writeInteger( 0 );
+        out.writeInteger( 0 );                               // lobby score
+        out.writeInteger( int32_t( bot.Client.ProfileID ) ); // +0x24c0
 
         uint8_t extBuffer[0x40];
         edStore ext;
@@ -1852,7 +1900,15 @@ namespace P2PBots {
             out.writeByte( 0x80 );
         }
         out.writeULongLong( 0ull );
-        out.writeByte( 0 );
+        if ( gBotsAvatarDesc.empty() ) {
+            out.writeByte( 0 );
+        } else {
+            out.writeByte( 1 );
+            edStore avatar;
+            avatar.bindExternalBuffer( gBotsAvatarDesc.data(),
+                                       uint32_t( gBotsAvatarDesc.size() ) );
+            out.writeObject( avatar );
+        }
         out.writeByte( 0 );
 
         float position[3];
@@ -1935,6 +1991,39 @@ namespace P2PBots {
             const uint8_t *pData = message.getBuffer();
             bot.Client.Inbox.emplace_back( pData,
                                            pData + message.getWrittenSize() );
+        } else if ( id ==
+                    edNetRPC::MessageID( OpenTDURPC::kFriendRequestEvent ) ) {
+            const uint32_t fromID = message.readUInteger();
+            OTDU_LOG_ALWAYS( "[bot %d] friend request from profile %u\n",
+                             bot.ID, fromID );
+            if ( gbBotsFriendAccept ) {
+                edStore answer;
+                answer.updateCRC(
+                    edNetRPC::MessageID( OpenTDURPC::kFriendsAnswer ) );
+                answer.writeInteger( int32_t( fromID ) );
+                answer.writeByte( 1 );
+                SendFriendsCall( bot, answer, "accept" );
+            }
+        } else if ( id ==
+                    edNetRPC::MessageID( OpenTDURPC::kFriendsChangedEvent ) ) {
+            OTDU_LOG_ALWAYS( "[bot %d] friends list changed\n", bot.ID );
+        } else if ( id == edNetRPC::RRoundTripUpdate() ) {
+            // CP2PGameService::onRoundTripRequest (FUN_00859d30)
+            const float receiveTime = float( GetTimeMs() ) * 0.001f;
+            message.readByte();
+            const uint8_t requestID = message.readByte();
+            if ( bot.LocalIndex == -1 ) {
+                return true;
+            }
+            uint8_t buffer[0x20];
+            edStore reply;
+            reply.bindExternalBuffer( buffer, sizeof( buffer ) );
+            reply.updateCRC( edNetRPC::ARoundTripUpdate() );
+            reply.writeByte( uint8_t( bot.LocalIndex ) );
+            reply.writeByte( requestID );
+            reply.writeFloat( receiveTime );
+            reply.writeFloat( float( GetTimeMs() ) * 0.001f );
+            bot.Client.Actions.callActionUnreliable( request.Sender, reply );
         } else if ( id == edNetRPC::EIncomingPlayer() ) {
             if ( message.readUInteger() != bot.GameID ) {
                 return true;
@@ -2153,6 +2242,20 @@ namespace P2PBots {
             }
         }
 
+        if ( bot.PlayingSinceMs == 0ull ) {
+            bot.PlayingSinceMs = nowMs;
+        }
+        if ( gBotsFriendRequestTarget != 0u && bot.ID == gNumBots - 1 &&
+             !bot.bFriendRequestSent &&
+             nowMs > bot.PlayingSinceMs + 15000ull ) {
+            bot.bFriendRequestSent = true;
+            edStore request;
+            request.updateCRC(
+                edNetRPC::MessageID( OpenTDURPC::kFriendsRequest ) );
+            request.writeInteger( int32_t( gBotsFriendRequestTarget ) );
+            SendFriendsCall( bot, request, "friend request" );
+        }
+
         if ( nowMs > bot.LastUpdateUserMs + kUpdateUserMs ) {
             // e_update_user: position for the GPS tracker (map icons)
             bot.LastUpdateUserMs = nowMs;
@@ -2364,6 +2467,204 @@ namespace RelayPair {
     }
 } // namespace RelayPair
 
+// OpenTDU::Friends + coreresquests::r_friends_getids
+namespace FriendsProbe {
+    using namespace edNetFriends;
+
+    struct CallResult {
+        bool bReplied = false;
+        std::vector<uint8_t> Reply;
+    };
+
+    static bool Call( Probe &probe,
+                      edStore &request,
+                      const char *pStepName,
+                      edStore &outReply,
+                      std::vector<uint8_t> &storage ) {
+        CallResult result;
+        probe.Actions.callAction(
+            probe.Proxy.getCoreAddress(), request,
+            [&]( const edNetActionClient::Reply &reply ) {
+                result.bReplied = true;
+                if ( reply.Result == edNetActionClient::CR_Success &&
+                     reply.pReply != nullptr ) {
+                    const uint8_t *pData = reply.pReply->getBuffer();
+                    result.Reply.assign(
+                        pData, pData + reply.pReply->getWrittenSize() );
+                }
+            },
+            GetTimeMs(), 1500, 7 );
+        if ( !probe.pumpUntil( pStepName, [&]() { return result.bReplied; } ) ||
+             result.Reply.empty() ) {
+            return false;
+        }
+        storage = result.Reply;
+        outReply.bindExternalBuffer( storage.data(),
+                                     uint32_t( storage.size() ) );
+        return true;
+    }
+
+    static int32_t Ask( Probe &probe, const uint32_t targetID ) {
+        edStore request;
+        request.updateCRC( edNetRPC::MessageID( OpenTDURPC::kFriendsRequest ) );
+        request.writeInteger( int32_t( targetID ) );
+        edStore reply;
+        std::vector<uint8_t> storage;
+        if ( !Call( probe, request, "r_request", reply, storage ) ||
+             reply.getStreamCRC() !=
+                 edNetRPC::MessageID( OpenTDURPC::kFriendsRequestReply ) ) {
+            return -1;
+        }
+        return reply.readByte();
+    }
+
+    static int32_t
+    Answer( Probe &probe, const uint32_t fromID, const bool bAccept ) {
+        edStore request;
+        request.updateCRC( edNetRPC::MessageID( OpenTDURPC::kFriendsAnswer ) );
+        request.writeInteger( int32_t( fromID ) );
+        request.writeByte( bAccept ? 1 : 0 );
+        edStore reply;
+        std::vector<uint8_t> storage;
+        if ( !Call( probe, request, "r_answer", reply, storage ) ||
+             reply.getStreamCRC() !=
+                 edNetRPC::MessageID( OpenTDURPC::kFriendsAnswerReply ) ) {
+            return -1;
+        }
+        return reply.readByte();
+    }
+
+    static bool List( Probe &probe, ListReply &outList ) {
+        edStore request;
+        request.updateCRC( edNetRPC::MessageID( OpenTDURPC::kFriendsList ) );
+        edStore reply;
+        std::vector<uint8_t> storage;
+        return Call( probe, request, "r_list", reply, storage ) &&
+               outList.parse( reply );
+    }
+
+    // Counts the queued pushes with that id (and that sender, for e_request)
+    static uint32_t CountInbox( Probe &probe,
+                                const char *pSignature,
+                                const int64_t fromID = -1 ) {
+        const uint64_t until = GetTimeMs() + 300ull;
+        while ( GetTimeMs() < until ) {
+            probe.pumpOnce();
+            std::this_thread::sleep_for( std::chrono::milliseconds( 1 ) );
+        }
+        uint32_t count = 0u;
+        for ( std::vector<uint8_t> &payload : probe.Inbox ) {
+            edStore message;
+            message.bindExternalBuffer( payload.data(),
+                                        uint32_t( payload.size() ) );
+            if ( message.getStreamCRC() != edNetRPC::MessageID( pSignature ) ) {
+                continue;
+            }
+            if ( fromID >= 0 && message.readUInteger() != uint32_t( fromID ) ) {
+                continue;
+            }
+            count++;
+        }
+        return count;
+    }
+
+    static bool Run( const edNetAddress &serverAddress ) {
+        using FreeRidePair::Check;
+        Probe a;
+        Probe b;
+        Probe c;
+        const uint32_t suffix = uint32_t( time( nullptr ) ) % 100000u;
+        a.Nick = "FriendA" + std::to_string( suffix );
+        b.Nick = "FriendB" + std::to_string( suffix );
+        c.Nick = "FriendC" + std::to_string( suffix );
+        if ( !FreeRidePair::Login( a, serverAddress ) ||
+             !FreeRidePair::Login( b, serverAddress ) ||
+             !FreeRidePair::Login( c, serverAddress ) ) {
+            return false;
+        }
+
+        bool bSuccess = true;
+        ListReply list;
+        bSuccess &= Check( List( a, list ) && list.Friends.empty(),
+                           "new account has no friends" );
+
+        bSuccess &= Check( Ask( a, b.ProfileID ) == RE_Sent, "A asks B" );
+        bSuccess &= Check(
+            CountInbox( b, OpenTDURPC::kFriendRequestEvent, a.ProfileID ) == 1u,
+            "B gets e_request from A" );
+        bSuccess &=
+            Check( Answer( b, a.ProfileID, false ) == RE_Sent, "B denies A" );
+        bSuccess &= Check( Answer( b, a.ProfileID, true ) == RE_UnknownUser,
+                           "answering a denied request fails" );
+
+        b.Inbox.clear();
+        bSuccess &= Check( Ask( a, b.ProfileID ) == RE_Sent, "A asks B again" );
+        bSuccess &= Check( Ask( a, b.ProfileID ) == RE_Sent,
+                           "A asks B a third time (still pending)" );
+        bSuccess &= Check(
+            CountInbox( b, OpenTDURPC::kFriendRequestEvent, a.ProfileID ) == 2u,
+            "every ask is pushed again" );
+        a.Inbox.clear();
+        b.Inbox.clear();
+        bSuccess &= Check( Answer( b, a.ProfileID, true ) == RE_Accepted,
+                           "B accepts A" );
+        bSuccess &=
+            Check( CountInbox( a, OpenTDURPC::kFriendsChangedEvent ) == 1u &&
+                       CountInbox( b, OpenTDURPC::kFriendsChangedEvent ) == 1u,
+                   "both get e_changed" );
+        bSuccess &= Check( List( a, list ) && list.Friends.size() == 1u &&
+                               list.Friends[0].ProfileID == b.ProfileID &&
+                               list.Friends[0].Nick == b.Nick,
+                           "A lists B" );
+        bSuccess &= Check( List( b, list ) && list.Friends.size() == 1u &&
+                               list.Friends[0].ProfileID == a.ProfileID,
+                           "B lists A" );
+
+        bSuccess &= Check( Ask( b, a.ProfileID ) == RE_AlreadyFriends,
+                           "already friends" );
+        bSuccess &= Check( Ask( a, a.ProfileID ) == RE_Self, "self" );
+        bSuccess &=
+            Check( Ask( a, 0x7ffffff0u ) == RE_UnknownUser, "unknown user" );
+
+        bSuccess &= Check( Ask( c, a.ProfileID ) == RE_Sent, "C asks A" );
+        bSuccess &= Check( Ask( a, c.ProfileID ) == RE_Accepted,
+                           "A asking C back accepts at once" );
+        bSuccess &= Check( List( a, list ) && list.Friends.size() == 2u,
+                           "A lists B and C" );
+        bSuccess &=
+            Check( List( c, list ) && list.Friends.size() == 1u, "C lists A" );
+
+        FriendIDsRequest idsRequest;
+        idsRequest.XUIDs = { b.ProfileID, 0x7ffffff0u, c.ProfileID };
+        edStore request;
+        idsRequest.write( request );
+        edStore reply;
+        std::vector<uint8_t> storage;
+        FriendIDsReply ids;
+        const bool bParsed =
+            Call( a, request, "r_friends_getids", reply, storage ) &&
+            ids.parse( reply );
+        bSuccess &= Check( bParsed && ids.Entries.size() == 2u &&
+                               ids.Entries[0].UserID == b.ProfileID &&
+                               ids.Entries[0].XUID == b.ProfileID &&
+                               ids.Entries[1].UserID == c.ProfileID,
+                           "a_friends_getids maps B and C, drops the "
+                           "non-friend" );
+
+        FriendIDsRequest emptyRequest;
+        edStore request2;
+        emptyRequest.write( request2 );
+        edStore reply2;
+        std::vector<uint8_t> storage2;
+        FriendIDsReply emptyIDs;
+        bSuccess &= Check(
+            Call( b, request2, "r_friends_getids (empty)", reply2, storage2 ) &&
+                emptyIDs.parse( reply2 ) && emptyIDs.Entries.empty(),
+            "empty r_friends_getids" );
+        return bSuccess;
+    }
+} // namespace FriendsProbe
+
 int main( int argc, char *argv[] ) {
     GetArgParserRegister().parseCmdLineArgs( (const char **)argv, argc );
     if ( !gCRCSignatures.empty() ) {
@@ -2388,6 +2689,11 @@ int main( int argc, char *argv[] ) {
 
     if ( gbGPSTracker ) {
         const bool bSuccess = GPSTrackerProbe::Run( serverAddress );
+        OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
+        return bSuccess ? 0 : 1;
+    }
+    if ( gbFriends ) {
+        const bool bSuccess = FriendsProbe::Run( serverAddress );
         OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
         return bSuccess ? 0 : 1;
     }

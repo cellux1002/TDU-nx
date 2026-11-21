@@ -12,6 +12,7 @@ private:
     struct Settings {
         bool bAlwaysWalk = false;
         bool bCalibratedCustomPaint = false;
+        int32_t MaxVisiblePlayers = 0;
 
         bool operator==( const Settings &other ) const;
     };

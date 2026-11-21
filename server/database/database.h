@@ -52,6 +52,12 @@ struct RatingFilter {
     int32_t Level = 0;
 };
 
+// One friend or pending friend request (OpenTDU::Friends)
+struct FriendEntry {
+    uint32_t UserID = 0u;
+    std::string Nick;
+};
+
 // SQLite storage of the server's persistent state (accounts for now).
 class Database {
 public:
@@ -69,6 +75,16 @@ public:
                         const std::string &cdKey,
                         Account &outAccount );
     void touchAccountLogin( const uint32_t id );
+
+    bool areFriends( const uint32_t a, const uint32_t b );
+    bool hasFriendRequest( const uint32_t from, const uint32_t to );
+    bool addFriendRequest( const uint32_t from, const uint32_t to );
+    bool removeFriendRequest( const uint32_t from, const uint32_t to );
+    // Also drops the pending requests between the two accounts.
+    bool addFriendship( const uint32_t a, const uint32_t b );
+    std::vector<FriendEntry> getFriends( const uint32_t id,
+                                         const uint32_t maxCount );
+    std::vector<FriendEntry> getFriendRequestsTo( const uint32_t id );
 
     // Keeps the best score per (spot, user); returns true when it improved.
     bool submitSoloScore( const SoloScore &score, const bool bLowerIsBetter );

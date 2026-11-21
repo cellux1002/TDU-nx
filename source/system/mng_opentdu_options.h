@@ -47,6 +47,7 @@ private:
 
     bool setMovieActive( const bool bActive );
     void setOptionsPageVisible( const bool bVisible );
+    void setMouseOnPage( const bool bOnPage );
 
 private:
     FlashPlayer *pMovie;
@@ -66,6 +67,7 @@ private:
     uint8_t bDirectVideoPage : 1;
     uint8_t bPageHidden : 1;
     uint8_t bControlsPage : 1;
+    uint8_t bMessageBoxFocus : 1;
 };
 
 extern MngOpenTDUOptions *gpOpenTDUOptions;

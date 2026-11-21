@@ -76,6 +76,7 @@ public:
 
     bool onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) override;
     void openMainMenu( bool bInGameOverlay );
+    void requestQuitToDesktop();
     void closeMainMenu();
 
     void onMainMenuChoice( eMainMenuOption choice );

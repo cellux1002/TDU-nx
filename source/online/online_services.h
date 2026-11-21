@@ -23,6 +23,22 @@ struct GetRPCHandlersRequest {
 
 struct PlayerSaveDescriptor;
 
+// CSysMessageMgr friend ids status (+0x8150, reply FUN_00873670)
+struct FriendIDsStatus {
+    struct Entry {
+        uint32_t UserID = 0u; // +0x10
+        uint64_t XUID = 0ull; // +0x18
+    };
+    static constexpr uint32_t kMaxEntries = 100;
+
+    bool bDone = false;    // +0x4
+    bool bSuccess = false; // +0x5
+    uint32_t Count = 0u;   // +0xc
+    Entry Entries[kMaxEntries];
+
+    void reset();
+};
+
 // CSysMessageMgr Savegame request status (vtables 0xf1c3f4 / 0xf1c40c)
 struct SavegameRequest {
     bool bDone = false;     // +0x4
@@ -99,6 +115,8 @@ public:
         RankingGlobalResult &result,
         const edNetRanking::GlobalUsersRequest &request );
     inline bool isRankingServerAvailable() const { return Ranking.IP != 0u; }
+    bool sendFriendsGetIDs( const std::vector<uint64_t> &xuids );
+    inline const FriendIDsStatus &getFriendIDs() const { return friendIDs; }
 
 public:
     edNetAddress Core;
@@ -132,11 +150,13 @@ private:
     uint32_t lastUserMapTick;        // +0x72d0
     uint32_t lastSuccessTick;        // +0x72d8
     uint32_t discoveryStartTick;     // DAT_010c4a2c
+    FriendIDsStatus friendIDs;       // +0x8150
     std::unique_ptr<edNetResourceORB> pResourceORB;
     uint8_t netConfigBuffer[0x1000];
 
 private:
     void onNetConfigDownloaded( const bool bSuccess );
+    void onFriendIDsReply( const edNetActionClient::Reply &reply );
     bool sendGetRPCHandlersEx( const uint32_t userID,
                                const uint32_t sessionID );
     template <typename Request_t>

@@ -3815,6 +3815,9 @@ void PhysicsVehicle::OnStep(
     if ( bIsBike ) {
         updateBikeRollLimit( chassis );
     }
+    // FUN_00837cd0 tail (0x83968f): cleared for cars too, not only in the
+    // bike roll limit branch
+    bRollLimitRestoreRequest = false;
 
     updateChrono( dt );
     updateOdometer( dt );

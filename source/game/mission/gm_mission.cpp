@@ -39,6 +39,7 @@
 #include "flash/modal_message_box.h"
 #include "game/scenaric/local_player.h"
 #include "online/game_session_online.h"
+#include "online/ed_net_gamespy_manager.h"
 #include "online/p2p_game_service.h"
 #include "physics/gs_physics.h"
 #include "physics/replay.h"
@@ -86,6 +87,7 @@ static constexpr FlashMessage kMsgUnknownRewa = FlashMessage( "rewa" );
 static constexpr FlashMessage kMsgUnknownVgcd = FlashMessage( "vgcd" );
 static constexpr FlashMessage kMsgUnknownPlgc = FlashMessage( "plgc" );
 static constexpr FlashMessage kMsgUnknownPlre = FlashMessage( "plre" );
+static constexpr FlashMessage kMsgFriendRequest = FlashMessage( "frre" );
 
 static void SetConfigPCChallengeState( const int32_t state ) {
     uint32_t levelIndex = 0;
@@ -806,8 +808,27 @@ bool GMMission::onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
         return false;
     }
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE ("frre", "sppr", "spne") and
-                             // race data ("lead", "your")
+    if ( *pMessage == kMsgFriendRequest ) {
+        int32_t row = pPlayer->getVariableAsInt( "/:num_player" );
+        GameParticipant *pParticipant = pGameMech->getScoreRankingHead();
+        if ( pParticipant == nullptr ) {
+            return true;
+        }
+        while ( --row > 0 ) {
+            pParticipant = pParticipant->getSessionParams().pRankNextPlayer;
+            if ( pParticipant == nullptr ) {
+                return true;
+            }
+        }
+        const int32_t index =
+            pGameMech->getGameSession()->getParticipantIndex( pParticipant );
+        gpEdNetGamespyManager->addFriend(
+            gpCP2PGameService->getPlayer( index ) );
+        return true;
+    }
+
+    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE ("sppr", "spne") and race data
+                             // ("lead", "your")
     return GameModeWorld::onMessage( pMessage, pPlayer );
 }
 

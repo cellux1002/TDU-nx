@@ -5,25 +5,45 @@
 #include "flash/implementation/flash_player.h"
 #include "game/first_person_mode.h"
 #include "game/vehicle/vehicle_base.h"
+#include "flash/modal_message_box.h"
+#include "online/p2p_limits.h"
 #include "player_data/opentdu_settings.h"
+#include "tdu_instance.h"
+
+#include <iterator>
+#include <string>
 
 bool OpenTDUGameplaySettings::Settings::operator==(
     const Settings &other ) const {
     return bAlwaysWalk == other.bAlwaysWalk &&
-           bCalibratedCustomPaint == other.bCalibratedCustomPaint;
+           bCalibratedCustomPaint == other.bCalibratedCustomPaint &&
+           MaxVisiblePlayers == other.MaxVisiblePlayers;
 }
 
 OpenTDUGameplaySettings::Settings OpenTDUGameplaySettings::CaptureSettings() {
     Settings settings;
     settings.bAlwaysWalk = FirstPersonMode::bAlwaysWalk;
     settings.bCalibratedCustomPaint = VehicleBase::bCalibratedDeluxePaint;
+    settings.MaxVisiblePlayers = OpenTDUSettings::GetMaxVisiblePlayers();
     return settings;
 }
 
 void OpenTDUGameplaySettings::RestoreSettings( const Settings &settings ) {
     FirstPersonMode::bAlwaysWalk = settings.bAlwaysWalk;
     VehicleBase::bCalibratedDeluxePaint = settings.bCalibratedCustomPaint;
+    OpenTDUSettings::SetMaxVisiblePlayers( settings.MaxVisiblePlayers );
 }
+
+// 0 = retail pools (about 10 cars)
+static constexpr int32_t kMaxVisiblePlayersChoices[] = { 0, 16, 24,
+                                                         kP2PMaxPlayers };
+
+static void OnRestartPromptAnswer( ePopupAnswer answer, void *, int32_t ) {
+    if ( answer == ePopupAnswer::PA_Accept ) {
+        TestDrive::RequestRestart();
+    }
+}
+
 
 std::vector<OptionsTab>
 OpenTDUGameplaySettings::buildTabs( FlashPlayer *pPlayer ) {
@@ -56,6 +76,35 @@ OpenTDUGameplaySettings::buildTabs( FlashPlayer *pPlayer ) {
     };
     tab.Rows.push_back( row );
 
+    row = OptionsRow();
+    row.Type = eOptionsRowType::ORT_Arrows;
+    row.GetLabel = []() {
+        return std::string( GetPortString( PS_MaxVisiblePlayers ) );
+    };
+    row.GetValue = []() {
+        const int32_t value = OpenTDUSettings::GetMaxVisiblePlayers();
+        return ( value == 0 ) ? std::string( GetPortString( PS_Default ) )
+                              : std::to_string( value );
+    };
+    row.Step = []( int32_t direction ) {
+        constexpr int32_t kNumChoices =
+            int32_t( std::size( kMaxVisiblePlayersChoices ) );
+        const int32_t current = OpenTDUSettings::GetMaxVisiblePlayers();
+        int32_t index = 0;
+        for ( int32_t i = 0; i < kNumChoices; i++ ) {
+            if ( kMaxVisiblePlayersChoices[i] <= current ) {
+                index = i;
+            }
+        }
+        index =
+            ( index + ( direction < 0 ? kNumChoices - 1 : 1 ) ) % kNumChoices;
+        OpenTDUSettings::SetMaxVisiblePlayers(
+            kMaxVisiblePlayersChoices[index] );
+    };
+    // -max_visible_players wins over the profile value
+    row.IsEnabled = []() { return !gbMaxVisiblePlayersFromCmdLine; };
+    tab.Rows.push_back( row );
+
     return tabs;
 }
 
@@ -71,6 +120,16 @@ void OpenTDUGameplaySettings::confirm() {
         return;
     }
     OpenTDUSettings::Save();
+
+    // The pools are sized at boot
+    if ( !gbMaxVisiblePlayersFromCmdLine &&
+         OpenTDUSettings::GetMaxVisiblePlayers() != gMaxVisiblePlayers ) {
+        TestDrive::DisplayModalPrompt(
+            true, GetPortStringHashcode( PS_RestartRequiredPrompt ), 0,
+            OnRestartPromptAnswer, nullptr, nullptr, 0,
+            GetPortString( PS_RestartRequiredPrompt ), true, false, MPT_Warning,
+            gpFlashMessageBox );
+    }
 }
 
 void OpenTDUGameplaySettings::cancel() { RestoreSettings( openedSettings ); }

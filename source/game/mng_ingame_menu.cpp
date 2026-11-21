@@ -1,7 +1,9 @@
 #include "shared.h"
 #include "mng_ingame_menu.h"
 
+#include "core/arg_parser.h"
 #include "gm_base.h"
+#include "tdu_instance.h"
 #include "gm_world.h"
 #include "mng_hud.h"
 #include "gs_timer.h"
@@ -31,9 +33,14 @@
 #include "game/scenaric/local_player.h"
 #include "game/vehicle/car_state.h"
 #include "database/gs_database.h"
+#include "online/ed_net_gamespy_manager.h"
 #include "online/p2p_game_service.h"
 #include "database/db_car_physics_data.h"
 #include "physics/vehicle/physics_vehicle.h"
+
+#include <algorithm>
+#include <limits>
+#include <vector>
 
 MngInGameMenu *gpMngInGameMenu = nullptr; // DAT_010e803c
 
@@ -102,6 +109,9 @@ static eInGameMenu FindMenuByName( const char *pMenuName ) {
 MngInGameMenu::MngInGameMenu() : Manager() {
     // FUN_006b6860
     CurrentPlayer = -1;
+    menuRowPlayers.fill( -1 );
+    numMenuRowPlayers = 0;
+    menuRowsSessionCount = 0;
     CurrentAskingLockPlayer = -1;
     CurrentAskingToIsolate = -1;
     gpMngInGameMenu = this;
@@ -127,10 +137,61 @@ MngInGameMenu::MngInGameMenu() : Manager() {
 
 MngInGameMenu::~MngInGameMenu() { gpMngInGameMenu = nullptr; }
 
-void MngInGameMenu::tick( float, float ) {
+#ifdef OTDU_DEVBUILD
+// -players_menu_after <s>: open the in-game players menu that many seconds
+// into free ride with another player, and log the rows it draws once
+static float gDebugPlayersMenuAfterS = 0.0f;
+static float gDebugPlayersMenuElapsedS = 0.0f;
+static bool gbDebugPlayersMenuLogRows = false;
+static CmdLineArg CmdLineArgPlayersMenuAfter( "players_menu_after",
+                                              []( const char *pArg ) {
+                                                  gDebugPlayersMenuAfterS =
+                                                      float( atof( pArg ) );
+                                              } );
+
+// -debug_restart_after <s>: TestDrive::RequestRestart that many seconds into
+// free ride (once: the relaunched process inherits OTDU_DEBUG_RESTARTED)
+static float gDebugRestartAfterS = 0.0f;
+static float gDebugRestartElapsedS = 0.0f;
+static CmdLineArg CmdLineArgDebugRestartAfter( "debug_restart_after",
+                                               []( const char *pArg ) {
+                                                   gDebugRestartAfterS =
+                                                       float( atof( pArg ) );
+                                               } );
+#endif
+
+void MngInGameMenu::tick( float deltaTime, float ) {
     // FUN_006b7e90
     pFlashVariable =
         ( gpMngHud != nullptr ) ? gpMngHud->getHudPlayer() : nullptr;
+
+#ifdef OTDU_DEVBUILD
+    if ( gDebugRestartAfterS > 0.0f ) {
+        gDebugRestartElapsedS += deltaTime;
+        if ( gDebugRestartElapsedS >= gDebugRestartAfterS ) {
+            gDebugRestartAfterS = 0.0f;
+            if ( getenv( "OTDU_DEBUG_RESTARTED" ) == nullptr ) {
+                setenv( "OTDU_DEBUG_RESTARTED", "1", 1 );
+                OTDU_LOG_ALWAYS( "[debug] restart requested\n" );
+                TestDrive::RequestRestart();
+            } else {
+                OTDU_LOG_ALWAYS( "[debug] restarted process running\n" );
+            }
+        }
+    }
+    if ( gDebugPlayersMenuAfterS > 0.0f &&
+         gpCP2PGameService->getSessionPlayerCount() > 1 ) {
+        gDebugPlayersMenuElapsedS += deltaTime;
+        if ( gDebugPlayersMenuElapsedS >= gDebugPlayersMenuAfterS &&
+             changeMenu( IGM_Players ) && OpenedMenu == IGM_Players ) {
+            OTDU_LOG_ALWAYS( "[P2P debug] players menu opened (%d session "
+                             "players)\n",
+                             gpCP2PGameService->getSessionPlayerCount() );
+            gDebugPlayersMenuAfterS = 0.0f;
+            gbDebugPlayersMenuLogRows = true;
+        }
+    }
+#endif
 
     updateInput();
 
@@ -349,6 +410,74 @@ static int32_t FindSessionPlayer( const int32_t menuSlot ) {
     return -1;
 }
 
+int32_t MngInGameMenu::findMenuPlayer( const int32_t menuSlot ) const {
+    if ( numMenuRowPlayers == 0 ) {
+        return FindSessionPlayer( menuSlot );
+    }
+    return ( menuSlot >= 1 && menuSlot <= numMenuRowPlayers )
+               ? menuRowPlayers[menuSlot - 1]
+               : -1;
+}
+
+void MngInGameMenu::refreshMenuRows() {
+    int32_t numActive = 0;
+    for ( int32_t i = 0; i < gpCP2PGameService->getMaxPlayers(); i++ ) {
+        P2PPlayer *pPlayer = gpCP2PGameService->getPlayer( i );
+        numActive += ( pPlayer != nullptr && pPlayer->isActive() ) ? 1 : 0;
+    }
+    if ( numActive <= kNumMenuPlayerRows ) {
+        numMenuRowPlayers = 0;
+        menuRowsSessionCount = numActive;
+        return;
+    }
+
+    // Ranked again only when the session changes, so the rows don't move
+    // under the cursor
+    bool bStale = numMenuRowPlayers == 0 || menuRowsSessionCount != numActive;
+    for ( int32_t row = 0; row < numMenuRowPlayers && !bStale; row++ ) {
+        P2PPlayer *pPlayer =
+            gpCP2PGameService->getPlayer( menuRowPlayers[row] );
+        bStale = pPlayer == nullptr || !pPlayer->isActive();
+    }
+    if ( !bStale ) {
+        return;
+    }
+
+    const int32_t localIndex = gpCP2PGameService->getLocalPlayerIndex();
+    const CarState *pLocalCar = gpScenaric->getLocalPlayer().getCarState();
+    std::vector<std::pair<float, int32_t>> ranked;
+    for ( int32_t i = 0; i < gpCP2PGameService->getMaxPlayers(); i++ ) {
+        P2PPlayer *pPlayer = gpCP2PGameService->getPlayer( i );
+        if ( pPlayer == nullptr || !pPlayer->isActive() || i == localIndex ) {
+            continue;
+        }
+        const CarState *pCar = pPlayer->getCarState();
+        float distanceSq = std::numeric_limits<float>::max();
+        if ( pCar != nullptr && pLocalCar != nullptr ) {
+            const Eigen::Vector3f delta =
+                pCar->getBody()->WorldMatrix.block<1, 3>( 3, 0 ).transpose() -
+                pLocalCar->getBody()
+                    ->WorldMatrix.block<1, 3>( 3, 0 )
+                    .transpose();
+            distanceSq = delta.squaredNorm();
+        }
+        ranked.emplace_back( distanceSq, i );
+    }
+    std::sort( ranked.begin(), ranked.end() );
+
+    numMenuRowPlayers = 0;
+    if ( localIndex != -1 ) {
+        menuRowPlayers[numMenuRowPlayers++] = localIndex;
+    }
+    for ( const auto &entry : ranked ) {
+        if ( numMenuRowPlayers == kNumMenuPlayerRows ) {
+            break;
+        }
+        menuRowPlayers[numMenuRowPlayers++] = entry.second;
+    }
+    menuRowsSessionCount = numActive;
+}
+
 static inline void
 SetLinkedOrBlank( FlashPlayer *pPlayer, const char *pVarName, char *pValue ) {
     if ( pValue == nullptr ) {
@@ -392,12 +521,14 @@ void MngInGameMenu::updatePlayersMenu( FlashPlayer *pPlayer ) {
         snprintf( pVarName, sizeof( pVarName ), "/HUD/menu_ig/player_%02d", i );
         pPlayer->showFrame( "empty", pVarName, false );
     }
+    refreshMenuRows();
     const int32_t numSessionPlayers =
-        gpCP2PGameService->getSessionPlayerCount();
+        ( numMenuRowPlayers != 0 ) ? numMenuRowPlayers
+                                   : gpCP2PGameService->getSessionPlayerCount();
     pPlayer->setVariableValue( "/:NbPlayers", numSessionPlayers );
 
     CurrentPlayer =
-        FindSessionPlayer( pPlayer->getVariableAsInt( "/:NumPlayer" ) );
+        findMenuPlayer( pPlayer->getVariableAsInt( "/:NumPlayer" ) );
 
     const std::array<char *, kNumCommonStrings> &commonStrings =
         gpDatabase->getCommonDB().CommonStrings;
@@ -423,11 +554,7 @@ void MngInGameMenu::updatePlayersMenu( FlashPlayer *pPlayer ) {
                                int32_t( localIndex == CurrentPlayer ) );
 
     int32_t menuSlot = 1;
-    for ( int32_t i = 0; i < gpCP2PGameService->getMaxPlayers(); i++ ) {
-        P2PPlayer *pSessionPlayer = gpCP2PGameService->getPlayer( i );
-        if ( pSessionPlayer == nullptr || !pSessionPlayer->isActive() ) {
-            continue;
-        }
+    const auto drawRow = [&]( const int32_t i, P2PPlayer *pSessionPlayer ) {
         snprintf( pVarName, sizeof( pVarName ), "/:player_name%01d", menuSlot );
         pPlayer->setVariableValueNonLinked( pVarName,
                                             pSessionPlayer->getName() );
@@ -444,8 +571,38 @@ void MngInGameMenu::updatePlayersMenu( FlashPlayer *pPlayer ) {
                   menuSlot );
         pPlayer->showFrame( pFrame, pVarName, false );
         menuSlot++;
+    };
+    if ( numMenuRowPlayers != 0 ) {
+        for ( int32_t row = 0; row < numMenuRowPlayers; row++ ) {
+            drawRow( menuRowPlayers[row],
+                     gpCP2PGameService->getPlayer( menuRowPlayers[row] ) );
+        }
+    } else {
+        for ( int32_t i = 0; i < gpCP2PGameService->getMaxPlayers(); i++ ) {
+            P2PPlayer *pSessionPlayer = gpCP2PGameService->getPlayer( i );
+            if ( pSessionPlayer != nullptr && pSessionPlayer->isActive() ) {
+                drawRow( i, pSessionPlayer );
+            }
+        }
     }
 
+#ifdef OTDU_DEVBUILD
+    if ( gbDebugPlayersMenuLogRows ) {
+        gbDebugPlayersMenuLogRows = false;
+        char rowName[64] = {};
+        for ( int32_t row = 1; row <= numSessionPlayers; row++ ) {
+            snprintf( pVarName, sizeof( pVarName ), "/:player_name%01d", row );
+            pPlayer->getVariableAsString( pVarName, rowName );
+            const int32_t index = findMenuPlayer( row );
+            OTDU_LOG_ALWAYS( "[P2P debug] players menu row %d: '%s' (slot "
+                             "%d)\n",
+                             row, rowName, index );
+        }
+        OTDU_LOG_ALWAYS( "[P2P debug] players menu: NbPlayers %d, menu row "
+                         "%d\n",
+                         numSessionPlayers, numSessionPlayers + 1 );
+    }
+#endif
     snprintf( pVarName, sizeof( pVarName ), "/HUD/menu_ig/player_%02d",
               numSessionPlayers + 1 );
     pPlayer->showFrame( "menu", pVarName, false );
@@ -556,22 +713,20 @@ bool MngInGameMenu::onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
         return true;
 
     case FlashMessage( "frre" ): { // friend request to the selected player
-        CurrentPlayer = ( pPlayer != nullptr )
-                            ? FindSessionPlayer(
-                                  pPlayer->getVariableAsInt( "/:NumPlayer" ) )
-                            : -1;
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE/P2P (FUN_008683b0)
-        if ( gpFlash != nullptr && gpFlash->getFlashSound() != nullptr ) {
-            gpFlash->getFlashSound()->playFrontEndSound( "wrong", 0, false );
-        }
+        CurrentPlayer =
+            ( pPlayer != nullptr )
+                ? findMenuPlayer( pPlayer->getVariableAsInt( "/:NumPlayer" ) )
+                : -1;
+        gpEdNetGamespyManager->addFriend(
+            gpCP2PGameService->getPlayer( CurrentPlayer ) );
         return true;
     }
 
     case FlashMessage( "lopl" ): { // lock the session with the selected player
-        CurrentPlayer = ( pPlayer != nullptr )
-                            ? FindSessionPlayer(
-                                  pPlayer->getVariableAsInt( "/:NumPlayer" ) )
-                            : -1;
+        CurrentPlayer =
+            ( pPlayer != nullptr )
+                ? findMenuPlayer( pPlayer->getVariableAsInt( "/:NumPlayer" ) )
+                : -1;
         P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
         if ( pLocal == nullptr || !IsSessionPlayerActive( CurrentPlayer ) ||
              pbAskingToLockWith[CurrentPlayer] ) {
@@ -595,8 +750,7 @@ bool MngInGameMenu::onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
     case FlashMessage( "igpl" ): { // ignore the selected player
         const int32_t playerIndex =
             ( pPlayer != nullptr )
-                ? FindSessionPlayer(
-                      pPlayer->getVariableAsInt( "/:NumPlayer" ) )
+                ? findMenuPlayer( pPlayer->getVariableAsInt( "/:NumPlayer" ) )
                 : -1;
         if ( gpCP2PGameService->getLocalPlayer() == nullptr ) {
             return true;

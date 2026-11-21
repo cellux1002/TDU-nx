@@ -143,6 +143,10 @@ namespace edNetRPC {
     uint16_t CreateOrJoinExtraInfosEx();
     uint16_t GameSessionExtraInfos();
 
+    // Friends (TEAM service)
+    uint16_t RFriendsGetIDs();
+    uint16_t AFriendsGetIDs();
+
     // UserMap / GPSTracker
     uint16_t EUpdateUser();
     uint16_t RTrackUsers();

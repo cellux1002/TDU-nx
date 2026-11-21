@@ -865,7 +865,12 @@ void CP2PFreeRideMgr::buildExtraInfos() {
     extraInfos.TeamID = pDriver->TeamID;
     extraInfos.FilterSubcat = gMapPlayerFilterMask;
 
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (FriendIDs)
+    const FriendIDsStatus &friends = gpOnline->getServices().getFriendIDs();
+    for ( uint32_t i = 0; i < edNetCreateOrJoinExtraInfos::kNumFriendIDs;
+          i++ ) {
+        extraInfos.FriendIDs[i] =
+            ( i < friends.Count ) ? friends.Entries[i].UserID : 0u;
+    }
 }
 
 bool CP2PFreeRideMgr::onSessionMasterAction( const edNetAddress &sender,
