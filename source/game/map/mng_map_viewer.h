@@ -90,6 +90,7 @@ public:
 
     void setSpot( const SpotMap *pNewSpot, FlashPlayer *pPlayer );
     inline const SpotMap *getSpot() const { return pSpot; }
+    inline const SpotMap *getSelectedSpot() const { return pSelectedSpot; }
     // As the "chch" message (kMsgChooseChallenge) does
     inline void chooseSpot( const SpotMap *pChosen ) {
         pSelectedSpot = pChosen;

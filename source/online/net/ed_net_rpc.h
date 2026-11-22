@@ -79,6 +79,41 @@ namespace edNetRPC {
     uint16_t ECloseReplayStreamCmd();
     uint16_t EdNetClientV3();
 
+    // TEAM service (clubs) + News::r_createnews
+    uint16_t RFriendsTeams();
+    uint16_t AFriendsTeams();
+    uint16_t RTeamMemberEnum();
+    uint16_t ATeamMemberEnum();
+    uint16_t RTeamMemberDetails();
+    uint16_t ATeamMemberDetails();
+    uint16_t RTeamMemberUpdate();
+    uint16_t ATeamMemberUpdate();
+    uint16_t RTeamMemberDelete();
+    uint16_t ATeamMemberDelete();
+    uint16_t RTeamMemberAdd();
+    uint16_t ATeamMemberAdd();
+    uint16_t RTeamDetails();
+    uint16_t ATeamDetails();
+    uint16_t RTeamUpdate();
+    uint16_t ATeamUpdate();
+    uint16_t RTeamDelete();
+    uint16_t ATeamDelete();
+    uint16_t RTeamAdd();
+    uint16_t ATeamAdd();
+    uint16_t RTeamExist();
+    uint16_t ATeamExist();
+    uint16_t RCreateNews();
+    uint16_t ACreateNews();
+
+    // GMClub P2P club session actions (DAT_014d5c38..DAT_014d5c44)
+    uint16_t EAvatarConfig();
+    uint16_t EMemberState();
+    uint16_t EMemberStateError();
+    uint16_t EExcludeMember();
+    uint16_t EDeleteClub();
+    uint16_t ENamePresident();
+    uint16_t ENameVicePresident();
+
     // edNetResourceORB (PTS/PUS storage handlers): file transfer
     uint16_t ROpenFile();
     uint16_t AOpenFile();
@@ -138,6 +173,8 @@ namespace edNetRPC {
     uint16_t RMinimalUpdate();
     uint16_t EIamTheNewGameMaster();
     uint16_t RRoundTripUpdate();
+    uint16_t RP2PProbe();
+    uint16_t AP2PProbe();
     uint16_t ARoundTripUpdate();
     uint16_t EGameObjectDico();
     uint16_t RCheckThisPlayer();
@@ -157,6 +194,13 @@ namespace edNetRPC {
     uint16_t RDelete();
     uint16_t ChallengeSearchFilter();
     uint16_t EInterClubInfo();
+    uint16_t RJoinInterClub();
+    uint16_t AJoinInterClub();
+    uint16_t RCreateInterClub();
+    uint16_t ACreateInterClub();
+    uint16_t RFindJoinInterClub();
+    uint16_t AFindJoinInterClub();
+    uint16_t RInterClubInfo();
     uint16_t ACheckThisPlayer();
 
     // CP2PFreeRideMgr (peer to peer)

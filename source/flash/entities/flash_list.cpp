@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "flash_list.h"
 
+#include "flash/implementation/ed_flash.h"
 #include "flash/implementation/flash_player.h"
 #include "flash/implementation/flash_sprite.h"
 #include "flash/gs_flash.h"
@@ -47,6 +48,39 @@ void FlashList::showLineSubClipFrame( const int32_t lineIndex,
     pMovie->showFrame( pFrame, clipPath, false );
 }
 
+void FlashList::setLineSubClipVisible( const int32_t lineIndex,
+                                       const char *pSubClip,
+                                       const bool bVisible ) {
+    // FUN_0071ca00
+    char clipPath[0x80];
+    snprintf( clipPath, sizeof( clipPath ), "%s/line%d/%s", movieName.c_str(),
+              lineIndex + 1, pSubClip );
+
+    FlashClip clip;
+    if ( !pMovie->getClipPlayer( clipPath, &clip ) ) {
+        return;
+    }
+
+    ScopedMutexLock lock = gpFlash->scopedLock();
+    gpPreviousActiveFlashResource = gpActiveFlashResource;
+    uint32_t &flags = clip.pSprite->getDisplayList()->getFlagsRW();
+    if ( bVisible ) {
+        flags |= 1;
+    } else {
+        flags &= ~1u;
+    }
+}
+
+void FlashList::playLineSubClip( const int32_t lineIndex,
+                                 const char *pSubClip,
+                                 const int32_t frame ) {
+    // FUN_0071cb80
+    char path[128];
+    snprintf( path, sizeof( path ), "%s/line%d/%s", movieName.c_str(),
+              lineIndex + 1, pSubClip );
+    pMovie->goToFrameAndPlay( frame, path, false );
+}
+
 void FlashList::setLineField( const int32_t lineIndex,
                               const char *pField,
                               const char *pValue ) {
@@ -89,6 +123,7 @@ int32_t FlashList::getListLength() const {
 }
 
 void FlashList::setPlayer( FlashPlayer *param_1, const char *pMovieName ) {
+    // FUN_0071c900
     pMovie = param_1;
     movieName = pMovieName;
 }

@@ -59,7 +59,7 @@ namespace {
         const uint32_t serverTime = uint32_t( time( nullptr ) );
         WriteLoginReply( call, true, serverTime );
 
-        AttachIdentityRecord( call, account );
+        AttachIdentityRecord( server, call, account );
         SendLoginNewsBroadcasts( server, call.Session );
 
         OTDU_LOG_INFO( "r_login_pc: '%s' logged in to the game server "
@@ -170,14 +170,22 @@ namespace {
     }
 } // namespace
 
-void AttachIdentityRecord( RPCCall &call, const Account &account ) {
+void AttachIdentityRecord( Server &server,
+                           RPCCall &call,
+                           const Account &account ) {
     // Parsed by FUN_008850c0, no CRC header: u32 user id, string nickname,
     // u32 team id, u64 team spot hash
+    edNetTeam::TeamMemberDetails member;
+    edNetTeam::TeamDetails team;
+    const bool bInTeam =
+        server.getDatabase().findTeamMember( account.ID, member ) &&
+        server.getDatabase().findTeam( member.TeamID, team );
+
     edStore record;
     record.writeInteger( int32_t( account.ID ) );
     record.writeString( account.Nick.substr( 0, 31 ).c_str() );
-    record.writeInteger( 0 );
-    record.writeULongLong( 0ull );
+    record.writeInteger( bInTeam ? int32_t( team.TeamID ) : 0 );
+    record.writeULongLong( bInTeam ? team.SpotHashcode : 0ull );
     call.NetBuffer.assign( record.getBuffer(),
                            record.getBuffer() + record.getWrittenSize() );
     call.bUseNetBuffer = true;

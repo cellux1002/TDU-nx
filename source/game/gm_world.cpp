@@ -102,7 +102,7 @@ static bool gbCarHotReloadCooldownElapsed = true; // DAT_00fab8dc
 
 static constexpr float kIgnitionAccelThreshold = 0.1f;
 
-static void PlaceLocalPlayerDriver( CarState *pCarState, const bool bAsync ) {
+void PlaceLocalPlayerDriver( CarState *pCarState, const bool bAsync ) {
     VehicleBaseResources *pResource = pCarState->getResource();
     if ( pResource == nullptr || !pResource->bDriveResource ) {
         return;
@@ -132,7 +132,7 @@ static void PlaceLocalPlayerDriver( CarState *pCarState, const bool bAsync ) {
     }
 }
 
-static void ReleaseLocalPlayerDriver( CarState *pCarState ) {
+void ReleaseLocalPlayerDriver( CarState *pCarState ) {
     EntityDriver *pDriver = pCarState->getDriver();
     if ( pDriver == nullptr ) {
         return;

@@ -4,13 +4,18 @@
 #include "core/ed_store.h"
 #include "core/time.h"
 #include "database/gs_database.h"
+#include "flash/mng_flash_localize.h"
 #include "game/gm_base.h"
+#include "game/vehicle/car_desc.h"
 #include "gs_timer.h"
+#include "online/p2p_game_service.h"
 #include "tdu_instance.h"
 
 static constexpr uint32_t kRestockInterval = 1800000u; // 30 mins
 static constexpr float kRestockSeedScale = 100.0f;     // DAT_00f41708
 static constexpr float kRandomToUnit = 2.3283064e-10f; // DAT_00f418e4
+static constexpr uint64_t kReservedCarInStockHashcode = 0x53b424ull;
+static constexpr uint32_t kReservedCarPopupDurationMs = 10000u;
 
 static uint32_t GetTickCountMs() {
     return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
@@ -278,7 +283,24 @@ bool SavedCarReserve::isAvailable( const uint32_t carID ) const {
 
 void SavedCarReserve::notifyReservedCarInStock( const uint32_t carID ) {
     // FUN_0088fc40
-    (void)carID;
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (posts a localized "reserved car in
-                        // stock" message through gpCP2PGameService)
+    if ( gpMngFlashLocalize == nullptr || gpCP2PGameService == nullptr ) {
+        return;
+    }
+
+    if ( gpDatabase->getCarDBEntry( int32_t( carID ) ) == nullptr ) {
+        return;
+    }
+
+    const CarConfig *pCarConfig = gpDatabase->getCarConfig( int32_t( carID ) );
+    char model[64];
+    strncpy( model,
+             ( pCarConfig != nullptr ) ? pCarConfig->FullName.c_str() : "",
+             sizeof( model ) );
+
+    gpMngFlashLocalize->setSysVar( "BRAND", "" );
+    gpMngFlashLocalize->setSysVar( "MODEL", model );
+    gpCP2PGameService->getNewsPopup().push(
+        P2PNewsPopup::PK_Normal, kReservedCarPopupDurationMs,
+        gpDatabase->getStringByHashcode( 0xb, kReservedCarInStockHashcode ) );
+    gpMngFlashLocalize->clearAllSysVar();
 }

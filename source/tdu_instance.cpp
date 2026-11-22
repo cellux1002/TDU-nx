@@ -21,7 +21,6 @@
 #include "debug/gs_profile.h"
 #ifdef OTDU_USE_IMGUI
 #include "debug/gs_imgui.h"
-#include "debug/debug_entity.h"
 #endif
 #include "filesystem/gs_boot_datas.h"
 #include "filesystem/gs_dirty_disk.h"
@@ -92,6 +91,7 @@
 #include "game/login/gm_login.h"
 #include "game/garage/gm_garage.h"
 #include "game/aftermarket/gm_aftermarket.h"
+#include "game/club/gm_club.h"
 #include "game/estates/gm_estates.h"
 #include "game/goodies/gm_goodies.h"
 #include "game/living/gm_living.h"
@@ -591,6 +591,11 @@ void TestDriveGameInstance::mainLoop() {
             pGameModeAlloc = TestDrive::AllocAligned( sizeof( GMEstates ),
                                                       alignof( GMEstates ) );
             pGVar6 = new ( pGameModeAlloc ) GMEstates();
+            break;
+        case GM_Club:
+            pGameModeAlloc =
+                TestDrive::AllocAligned( sizeof( GMClub ), alignof( GMClub ) );
+            pGVar6 = new ( pGameModeAlloc ) GMClub();
             break;
         case GM_Login:
             if ( gbResetServicesOnLogin ) {

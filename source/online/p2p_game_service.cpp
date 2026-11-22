@@ -251,6 +251,7 @@ P2PPlayer::P2PPlayer()
       bNatNegotiated( false ),
       level( 0 ),
       probeAnswerCount( 0u ),
+      lastProbeTick( 0u ),
       flags( 0 ),
       natType( 1 ),
       pNickname{},
@@ -765,6 +766,8 @@ void P2PPlayer::activate( const edNetAddress &peerAddress,
     address = peerAddress;
     lastReceiveTick = uint32_t( GetTickCountMs() ) + 3000u;
     bIgnored = false;
+    probeAnswerCount = 0u;
+    lastProbeTick = 0u;
     netStats.OwnerIndex = slotIndex;
     netStats.reset();
     for ( int32_t i = 0; i < kNumPeers; i++ ) {
@@ -913,6 +916,12 @@ bool CP2PGameService::onIncomingAction( edNetActionClient::Request &request ) {
     }
     if ( messageID == edNetRPC::ARoundTripUpdate() ) {
         return onRoundTripAnswer( message, senderIndex );
+    }
+    if ( messageID == edNetRPC::RP2PProbe() ) {
+        return onP2PProbeRequest( message, senderIndex );
+    }
+    if ( messageID == edNetRPC::AP2PProbe() ) {
+        return onP2PProbeAnswer( message, senderIndex );
     }
     if ( messageID == edNetRPC::EGameObjectDico() ) {
         return onGameObjectDico( message, senderIndex );
@@ -1133,6 +1142,15 @@ bool CP2PGameService::onCheckMessage( edStore &message,
     }
 
     return messageID == edNetRPC::CheckENoAnswer();
+}
+
+void CP2PGameService::resetSpeedSamples() {
+    // FUN_00853340
+    speedSampleCarID = 0;
+    for ( float &peak : speedSamplePeaks ) {
+        peak = 0.0f;
+    }
+    bSpeedSamplesReady = false;
 }
 
 void CP2PGameService::onCheckPhysAndPack( const int32_t userID,
@@ -2704,8 +2722,51 @@ void CP2PGameService::sendUpdateFreeRide() {
         std::copy( pGroup->BBox, pGroup->BBox + 4, session.BBox );
     }
 
+    fillSessionExtraInfos( session, getFreeRideMaxPlayers() );
+
+    OTDU_LOG_DEBUG( "at %.3f Sending UpdateGameMasterFreeRideSession() gameID "
+                    "%u (%s) players %d...\n",
+                    GetTimeMs() / 1000.0, gameID, session.Version,
+                    getSessionPlayerCount() );
+    edStore message;
+    request.write( message );
+    sendToGameMaster( message );
+}
+
+void CP2PGameService::sendUpdateClubSession() {
+    // FUN_0085d4ec (inlined in refresh)
+    const Driver *pDriver = gpPlayerData->getLoadedSave()->getDriver();
+    edNetSessionMaster::UpdateFreeRideRequest request;
+    edNetSessionFreeRide &session = request.Session;
+    strncpy( session.Protocol, kFreeRideProtocolName,
+             edNetSessionFreeRide::kStringLength );
+    snprintf( session.Version, sizeof( session.Version ), "CLUB_%u %s",
+              pDriver->TeamID, gpOnline->getFreeRideVersion() );
+    session.ID = uint64_t( GetLocalUserID() );
+    session.GameID = gameID;
+    session.NumPlayers = uint8_t( getSessionPlayerCount() );
+    session.MaxPlayers = uint8_t( kClubSessionMaxPlayers );
+    session.Level = 0u;
+    session.BBox[0] = kClubSessionBBoxMin;
+    session.BBox[1] = kClubSessionBBoxMin;
+    session.BBox[2] = kClubSessionBBoxMax;
+    session.BBox[3] = kClubSessionBBoxMax;
+    fillSessionExtraInfos( session, kClubSessionMaxPlayers );
+
+    OTDU_LOG_DEBUG( "at %.3f Sending UpdateGameMasterClubSession() gameID %u "
+                    "(%s) players %d...\n",
+                    GetTimeMs() / 1000.0, gameID, session.Version,
+                    getSessionPlayerCount() );
+    edStore message;
+    request.write( message );
+    sendToGameMaster( message );
+}
+
+void CP2PGameService::fillSessionExtraInfos( edNetSessionFreeRide &session,
+                                             const int32_t maxPlayers ) {
+    // FUN_0085cb70 / FUN_0085d4ec (inlined)
     edNetGameSessionExtraInfos extra;
-    for ( int32_t i = 0; i < getFreeRideMaxPlayers(); i++ ) {
+    for ( int32_t i = 0; i < maxPlayers; i++ ) {
         P2PPlayer *pPlayer = getPlayer( i );
         if ( !pPlayer->isActive() ) {
             continue;
@@ -2729,14 +2790,6 @@ void CP2PGameService::sendUpdateFreeRide() {
     edNetGamespyKeys keys;
     BuildLocalGamespyKeys( keys );
     session.setKeys( keys );
-
-    OTDU_LOG_DEBUG( "at %.3f Sending UpdateGameMasterFreeRideSession() gameID "
-                    "%u (%s) players %d...\n",
-                    GetTimeMs() / 1000.0, gameID, session.Version,
-                    getSessionPlayerCount() );
-    edStore message;
-    request.write( message );
-    sendToGameMaster( message );
 }
 
 int32_t CP2PGameService::sendUnreliableToOthers( const edStore &message ) {
@@ -3296,6 +3349,7 @@ CP2PGameService::CP2PGameService()
       directTransport( actionClient ),
       pTransport( &directTransport ),
       bRefreshEnabled( false ),
+      bClubSessionActive( false ),
       bGhostingDisabled( true ),
       sessionMode( SM_None ),
       bIsLobbying( false ),
@@ -3502,6 +3556,15 @@ void CP2PGameService::pollSocket() {
 void CP2PGameService::refresh() {
     // FUN_0085cb70
     newsPopup.tick();
+#ifdef OTDU_DEVBUILD
+    if ( !gDebugAvatarDumpPath.empty() && gpPlayerData != nullptr &&
+         gpPlayerData->getLoadedSave() != nullptr ) {
+        // The saved avatar, without waiting for a seated driver
+        edStore avatarDesc;
+        TestDrive::GetSavedAvatarConfiguration()->serializePacked( avatarDesc );
+        DumpDebugAvatarDesc( avatarDesc );
+    }
+#endif
     if ( !socket.isOpen() ) {
         return;
     }
@@ -3667,8 +3730,8 @@ void CP2PGameService::refresh() {
              gameState == GS_Ready ) {
             if ( FreeRideMgr.isActive() ) {
                 sendUpdateFreeRide();
-            } else {
-                OTDU_UNIMPLEMENTED; // TODO: ONLINE (club session update)
+            } else if ( bClubSessionActive ) {
+                sendUpdateClubSession();
             }
         }
     }
@@ -3738,7 +3801,10 @@ void CP2PGameService::refresh() {
             }
         }
     }
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (#19 viewpoint, #20 probe)
+    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (#19 viewpoint)
+    if ( bProbeInProgress ) {
+        tickProbe();
+    }
     if ( FreeRideMgr.isActive() ) {
         FreeRideMgr.refresh();
     }
@@ -4216,6 +4282,104 @@ bool CP2PGameService::onRoundTripAnswer( edStore &message,
     pLocal->getNetStats().onRoundTripAnswer(
         index, requestID, remoteReceiveTime, remoteSendTime );
     return true;
+}
+
+bool CP2PGameService::onP2PProbeRequest( edStore &message,
+                                         const int32_t senderIndex ) {
+    // FUN_00859d30 (r_p2pprobe)
+    const int32_t index = message.readByte();
+    if ( index != senderIndex ) {
+        OTDU_LOG_DEBUG( "[client %d] CRC_R_P2P_PROBE inconsistency (packet "
+                        "says %d)\n",
+                        senderIndex, index );
+        return true;
+    }
+    uint8_t buffer[0x20];
+    edStore answer;
+    answer.bindExternalBuffer( buffer, sizeof( buffer ) );
+    answer.updateCRC( edNetRPC::AP2PProbe() );
+    answer.writeByte( uint8_t( localPlayerIndex ) );
+    answer.writeByte( uint8_t( getSessionPlayerCount() ) );
+    sendUnreliableToPlayer( senderIndex, answer );
+    return true;
+}
+
+bool CP2PGameService::onP2PProbeAnswer( edStore &message,
+                                        const int32_t senderIndex ) {
+    // FUN_00859d30 (a_p2pprobe)
+    const int32_t index = message.readByte();
+    message.readByte();
+    if ( index != senderIndex ) {
+        OTDU_LOG_DEBUG( "[client %d] CRC_A_P2P_PROBE inconsistency (packet "
+                        "says %d)\n",
+                        senderIndex, index );
+        return true;
+    }
+    if ( senderIndex == localPlayerIndex ) {
+        return true;
+    }
+    P2PPlayer *pPlayer = getPlayer( senderIndex );
+    OTDU_LOG_DEBUG(
+        "CRC_A_P2P_PROBE at %.3f [%s,client %d]\n", getNetTimeMs() / 1000.0,
+        ( pPlayer != nullptr ) ? pPlayer->getName() : "", senderIndex );
+    if ( pPlayer == nullptr || !bProbeInProgress ) {
+        return true;
+    }
+    pPlayer->addProbeAnswer();
+    if ( countProbedPlayers() + 1 >= getSessionPlayerCount() ) {
+        OTDU_LOG_DEBUG( "** [PROBE IS OK]**\n" );
+        bProbeInProgress = false;
+    }
+    return true;
+}
+
+int32_t CP2PGameService::countProbedPlayers() {
+    // FUN_00852b00
+    int32_t count = 0;
+    for ( int32_t i = 0; i < getMaxPlayers(); i++ ) {
+        P2PPlayer *pPlayer = getPlayer( i );
+        if ( i != localPlayerIndex && pPlayer != nullptr &&
+             pPlayer->isActive() && pPlayer->getProbeAnswerCount() > 0u ) {
+            count++;
+        }
+    }
+    return count;
+}
+
+void CP2PGameService::tickProbe() {
+    // FUN_00853c70
+    static constexpr uint32_t kProbeIntervalMs = 500u;
+    const uint32_t now = uint32_t( GetTickCountMs() );
+    if ( now >= probeStartTick +
+                    uint32_t( gNetConfig.getInt( "P2P_PROBETIMEOUT" ) ) ) {
+        bProbeInProgress = false;
+        if ( countProbedPlayers() + 1 < getSessionPlayerCount() ) {
+            OTDU_LOG_DEBUG( "** [PROBE FAILED]**\n" );
+            changeSessionMode( SM_None );
+            if ( pSessionListener != nullptr ) {
+                pSessionListener->onSessionLost( gameID, 2 );
+            }
+            return;
+        }
+        OTDU_LOG_DEBUG( "** [PROBE OK]**\n" );
+        return;
+    }
+
+    for ( int32_t i = 0; i < getMaxPlayers(); i++ ) {
+        P2PPlayer *pPlayer = getPlayer( i );
+        if ( pPlayer == nullptr || !pPlayer->isActive() ||
+             i == localPlayerIndex ||
+             now <= pPlayer->getLastProbeTick() + kProbeIntervalMs ) {
+            continue;
+        }
+        uint8_t buffer[0x20];
+        edStore request;
+        request.bindExternalBuffer( buffer, sizeof( buffer ) );
+        request.updateCRC( edNetRPC::RP2PProbe() );
+        request.writeByte( uint8_t( localPlayerIndex ) );
+        sendUnreliableToPlayer( i, request );
+        pPlayer->setLastProbeTick( now );
+    }
 }
 
 void CP2PGameService::resetRanks() {

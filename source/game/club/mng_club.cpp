@@ -1,0 +1,287 @@
+#include "shared.h"
+#include "mng_club.h"
+
+#include "flash/gs_flash.h"
+#include "flash/mng_flash.h"
+#include "game/scenaric/gs_scenaric.h"
+#include "game/scenaric/spots.h"
+#include "game/club/gm_club.h"
+#include "game/lobby/lobby_list_games.h"
+#include "game/lobby/mng_lobby.h"
+#include "game/scenaric/parameters/game_parameter.h"
+#include "database/gs_database.h"
+#include "world/mng_sector_name.h"
+
+static constexpr int32_t kPrefRulesCategory = 0x65;
+
+static constexpr uint64_t kDefaultCarNameHashcode = 0x35ed5fa;
+static constexpr uint64_t kDefaultStringHashcode = 0x8a9087;
+static constexpr uint64_t kAllVehicleTypesHashcode = 0x3782672;
+
+FlashPlayer *MngClubFilter::getPlayer() const {
+    // FUN_004167f0
+    return pOwner->getMovie();
+}
+
+MngClub::MngClub()
+    : Manager(),
+      rankingsFilter(),
+      pOwner( nullptr ),
+      pFlashPlayer( nullptr ),
+      friendsList(),
+      membersList(),
+      memberGamesList(),
+      interGamesList(),
+      pMngFlash( nullptr ),
+      challengeName{},
+      prefsList(),
+      prefParameters(),
+      prefCollisionsSetting(),
+      prefCollisions( 0 ),
+      bGameDetailsEnabled( true ),
+      pSpot( nullptr ),
+      circleScaleX( 0.0f ),
+      circleScaleY( 0.0f ),
+      circleSizeX( 0.0f ),
+      circleSizeY( 0.0f ) {
+    // FUN_007a5690
+    rankingsFilter.pOwner = this;
+    prefsList.setOwner( this );
+    prefParameters.add( &prefCollisionsSetting, MakeParameterID( "colf" ),
+                        0x100, kPrefRulesCategory, 0x5ea1c5, 0, 0, 0xffff );
+    OTDU_UNIMPLEMENTED; // TODO: CLUBS (inter- and intra-club ranking tables
+                        // FUN_00779ca0 = FlashRankingTableOnline, prefs
+                        // parameters list FUN_0071bfc0)
+}
+
+MngClub::~MngClub() {}
+
+void MngClub::reset() {
+    // FUN_007a53f0
+    pFlashPlayer = gpFlash->getFlashPlayer( "CLUB" );
+    if ( pFlashPlayer == nullptr ) {
+        return;
+    }
+
+    friendsList.setOwner( this );
+    membersList.setOwner( this );
+    memberGamesList.setOwner( this );
+    interGamesList.setOwner( this );
+    friendsList.setPlayer( pFlashPlayer, "/ss_menus/club_arrays/friends" );
+    membersList.setPlayer( pFlashPlayer,
+                           "/ss_menus/club_arrays/arrays/members" );
+    memberGamesList.setPlayer( pFlashPlayer, "/ss_menus/club_arrays/games" );
+    interGamesList.setPlayer( pFlashPlayer, "/ss_menus/club_arrays/games" );
+    prefsList.setPlayer( pFlashPlayer, "/ss_menus/prefs/array_para" );
+    prefsList.setWidgetPlayer( pFlashPlayer );
+    OTDU_UNIMPLEMENTED; // TODO: CLUBS (ranking tables cbmb / cbin on
+                        // array_club_inter / array_club_intra (Stats team and
+                        // member requests))
+    if ( pMngFlash != nullptr ) {
+        pMngFlash->addWidget( "frnd", &friendsList );
+        pMngFlash->addWidget( "play", &membersList );
+        pMngFlash->addWidget( "mbga", &memberGamesList );
+        pMngFlash->addWidget( "itcb", &interGamesList );
+        pMngFlash->addWidget( "pref", &prefsList );
+    }
+
+    Spots &spots = gpScenaric->getSpotList();
+    pSpot = spots.getWorldSpotChecked( gpScenaric->getCurrentSpotIndex() );
+}
+
+void MngClub::onMemberGamesLoaded() {
+    // FUN_007a5b70
+    pFlashPlayer->showFrame( "anim_loop", "/ss_menus/club_arrays/games", true );
+    memberGamesList.jumpToLine( 0, 0 );
+    memberGamesList.selectHeaderLine();
+    memberGamesList.resetLines();
+    pFlashPlayer->showFrame( "create_game", "/help", true );
+}
+
+void MngClub::onInterGamesLoaded() {
+    // FUN_007a5b30
+    pFlashPlayer->showFrame( "anim_loop", "/ss_menus/club_arrays/games", true );
+    interGamesList.jumpToLine( 0, 0 );
+    interGamesList.selectHeaderLine();
+    interGamesList.resetLines();
+}
+
+void MngClub::loadSearchPrefs() {
+    // FUN_007a5c30 (inlined)
+    prefCollisionsSetting.setupOptions( 0, 2, prefCollisions,
+                                        kPrefCollisionsOptions );
+}
+
+void MngClub::saveSearchPrefs() {
+    // FUN_007a5130 ("sapr")
+    prefCollisions = int32_t( prefCollisionsSetting.getValue() );
+}
+
+void MngClub::showGameDetails( const ClubGameEntry &game ) {
+    // FUN_007a5ed0
+    if ( !bGameDetailsEnabled ) {
+        return;
+    }
+    pSpot = gpScenaric->getSpotList().getSpotMap( game.SpotHashcode );
+    if ( pFlashPlayer == nullptr || pSpot == nullptr ) {
+        return;
+    }
+
+    // FUN_00743660
+    const char *pDistrict = "Ohau";
+    if ( gpMngSectorName != nullptr ) {
+        pDistrict = gpMngSectorName->getSectorName(
+            Eigen::Vector4f( pSpot->X, pSpot->Y, pSpot->Z, 0.0f ) );
+    }
+    pFlashPlayer->setVariableValueNonLinked( "/:Adress", pDistrict );
+    pFlashPlayer->setVariableValueNonLinked(
+        "/:WhatSpot", ( game.GameType == 1 ) ? "speed_m" : "race_m" );
+
+    char rawHashcode[9] = {};
+    memcpy( rawHashcode, &pSpot->Hashcode, sizeof( pSpot->Hashcode ) );
+    const char *pName =
+        gpDatabase->getStringByHashcode( 7, pSpot->NameHashcode );
+    strncpy( challengeName, ( pName != nullptr ) ? pName : rawHashcode,
+             sizeof( challengeName ) );
+    challengeName[sizeof( challengeName ) - 1] = '\0';
+    pFlashPlayer->setVariableValue( "/:ChallengeName", challengeName );
+
+    for ( uint32_t i = 0; i < uint32_t( ClubGameEntry::kMaxPlayers ); i++ ) {
+        char path[64];
+        snprintf( path, sizeof( path ),
+                  "/ss_menus/datas/cb_members/members/:member%d", i + 1 );
+        pFlashPlayer->setVariableValueNonLinked(
+            path, ( i < game.NumPlayers ) ? game.PlayerNames[i] : "" );
+    }
+
+    circleScaleY = 0.0f;
+    circleScaleX = 0.0f;
+    MngSpotPicture &spotPicture = pOwner->getSpotPicture();
+    spotPicture.setTarget( pFlashPlayer, "/ss_menus/datas/pict" );
+    spotPicture.showSpot( pSpot );
+    pOwner->setShowSpotCircle( true );
+    showCarCard( game.Session );
+}
+
+void MngClub::showCarCard( const edNetSessionTDU &session ) {
+    // FUN_007a5800
+    FlashClip group1;
+    FlashClip group2;
+    if ( !pFlashPlayer->getClipPlayer( "ss_menus/datas/car_cart/group_1",
+                                       &group1 ) ||
+         !pFlashPlayer->getClipPlayer( "ss_menus/datas/car_cart/group_2",
+                                       &group2 ) ) {
+        return;
+    }
+
+    int32_t carState = 0;
+    if ( IsCarAllowedInSession( GetLobbyCurrentCar(), session ) ) {
+        carState = 1;
+    } else if ( FindGarageCarForSession( session ) != -1 ) {
+        carState = 2;
+    }
+    pFlashPlayer->setVariableValue( "/:IsCarOk", carState );
+
+    if ( session.ModelMin == session.ModelMax ) {
+        group1.setProperty( eFlashProperty::FP_Visible, false );
+        group2.setProperty( eFlashProperty::FP_Visible, false );
+        const CarConfig *pCar = gpDatabase->getCarConfig( session.ModelMin );
+        if ( pCar == nullptr ) {
+            pFlashPlayer->setVariableValue(
+                "/:vehicle_restriction",
+                gpDatabase->getStringByHashcode( 0, kDefaultCarNameHashcode ) );
+            return;
+        }
+        pFlashPlayer->setVariableValueNonLinked( "/:vehicle_restriction",
+                                                 pCar->FullName.c_str() );
+        return;
+    }
+
+    if ( session.BrandMin == session.BrandMax ) {
+        group1.setProperty( eFlashProperty::FP_Visible, false );
+        group2.setProperty( eFlashProperty::FP_Visible, false );
+        const char *pBrandName =
+            gpDatabase->getStringByHashcode( 0, kDefaultStringHashcode );
+        const DBEntryBrand *pBrand = FindBrandByHashcode( session.BrandMin );
+        if ( pBrand != nullptr ) {
+            pBrandName = pBrand->BrandNameID.pAsString;
+        }
+        pFlashPlayer->setVariableValueNonLinked( "/:vehicle_restriction",
+                                                 pBrandName );
+        return;
+    }
+
+    if ( session.CategoryMin == 0 && session.CategoryMax == 0x7fffffff ) {
+        group1.setProperty( eFlashProperty::FP_Visible, false );
+        group2.setProperty( eFlashProperty::FP_Visible, false );
+        const uint64_t typeHashcode =
+            ( session.TypeMin > 0 )
+                ? kGameParameterVehicleTypeOptions[session.TypeMin]
+                : kAllVehicleTypesHashcode;
+        pFlashPlayer->setVariableValueNonLinked(
+            "/:vehicle_restriction",
+            gpDatabase->getStringByHashcode( 0, typeHashcode ) );
+        return;
+    }
+
+    static constexpr const char *kCategoryLabels[9] = {
+        "A", "B", "C", "D", "E", "F", "G", "mA", "mB" };
+    pFlashPlayer->setVariableValueNonLinked( "/:vehicle_restriction", "" );
+    group1.setProperty( eFlashProperty::FP_Visible, true );
+    int32_t categoryMin = session.CategoryMin;
+    int32_t categoryMax = session.CategoryMax;
+    if ( session.TypeMin > 1 ) {
+        categoryMin += 7;
+        categoryMax += 7;
+    }
+    group1.goToLabelAndPlay( kCategoryLabels[categoryMin], false );
+    if ( categoryMin == categoryMax ) {
+        group2.setProperty( eFlashProperty::FP_Visible, false );
+        return;
+    }
+    group2.setProperty( eFlashProperty::FP_Visible, true );
+    group2.goToLabelAndPlay( kCategoryLabels[categoryMax], false );
+}
+
+void MngClub::updateSpotCircle() {
+    // FUN_007a5c80
+    if ( circleScaleY == 0.0f || circleScaleX == 0.0f ) {
+        circleScaleX = 156.0f; // DAT_00f41fb0
+        circleScaleY = 128.0f; // DAT_00f4176c
+        circleSizeX = 32.0f;   // DAT_00f41ae8
+        circleSizeY = 32.0f;
+    }
+
+    FlashClip circle;
+    if ( !pFlashPlayer->getClipPlayer( "/ss_menus/datas/spot_location/circle",
+                                       &circle ) ) {
+        return;
+    }
+    const float x = pSpot->X * circleScaleX * 1.4796402e-05f - // DAT_00f418ec
+                    circleSizeX * 0.5f;
+    const float y = pSpot->Z * circleScaleY * 1.8084491e-05f - // DAT_00f418e8
+                    circleSizeY * 0.5f;
+    circle.setProperty( eFlashProperty::FP_X, x );
+    circle.setProperty( eFlashProperty::FP_Y, y );
+}
+
+void MngClub::pause() {
+    // FUN_007a5da0
+    OTDU_UNIMPLEMENTED; // TODO: ONLINE (country flag draw callbacks
+                        // FUN_00781630 / FUN_00781610)
+    if ( pMngFlash == nullptr ) {
+        return;
+    }
+    OTDU_UNIMPLEMENTED; // TODO: CLUBS (remove pref / cbin / cbmb)
+    pMngFlash->removeWidget( &prefsList );
+    pMngFlash->removeWidget( &interGamesList );
+    pMngFlash->removeWidget( &memberGamesList );
+    pMngFlash->removeWidget( &membersList );
+    pMngFlash->removeWidget( &friendsList );
+}
+
+void MngClub::terminate() {
+    // FUN_007a5d80
+    OTDU_UNIMPLEMENTED; // TODO: CLUBS (country flag draw callbacks
+                        // FUN_00781630 / FUN_00781610)
+}

@@ -173,21 +173,62 @@ void SavedNewsList::serialize( edStore &stream ) {
     }
 }
 
+int32_t SavedNewsList::findNews( const uint32_t id ) const {
+    // FUN_0088e6a0
+    for ( int32_t i = 0; i < kNumNews; i++ ) {
+        if ( News[i].Kind != 0u && News[i].ID == id ) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+int32_t SavedNewsList::findTeamInvite( const uint32_t id ) const {
+    // FUN_0088e630
+    for ( int32_t i = 0; i < kNumTeamInvites; i++ ) {
+        if ( TeamInvites[i].Kind != 0u && TeamInvites[i].ID == id ) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void SavedNewsList::removeNews( const int32_t index ) {
+    // FUN_0088f3d0
+    for ( int32_t j = index; j < kNumNews - 1; j++ ) {
+        News[j] = News[j + 1];
+    }
+
+    if ( NumNews > 0u ) {
+        NumNews--;
+    }
+
+    News[( NumNews < uint32_t( kNumNews ) ) ? NumNews : 0u].clear();
+    notify( 0u );
+}
+
+void SavedNewsList::removeTeamInvite( const int32_t index ) {
+    // FUN_0088f220
+    for ( int32_t j = index; j < kNumTeamInvites - 1; j++ ) {
+        TeamInvites[j] = TeamInvites[j + 1];
+    }
+
+    if ( NumTeamInvites > 0u ) {
+        NumTeamInvites--;
+    }
+
+    TeamInvites[( NumTeamInvites < uint32_t( kNumTeamInvites ) )
+                    ? NumTeamInvites
+                    : 0u]
+        .clear();
+    notify( 0u );
+}
+
 void SavedNewsList::removeExpiredEntries( const uint16_t currentDate ) {
     // FUN_0088f4e0
     for ( int32_t i = 0; i < kNumNews; ) {
         if ( News[i].Kind != 0u && News[i].ExpiryDate <= currentDate ) {
-            // FUN_0088f3d0
-            for ( int32_t j = i; j < kNumNews - 1; j++ ) {
-                News[j] = News[j + 1];
-            }
-
-            if ( NumNews > 0u ) {
-                NumNews--;
-            }
-
-            News[( NumNews < uint32_t( kNumNews ) ) ? NumNews : 0u].clear();
-            notify( 0u );
+            removeNews( i );
             continue;
         }
 
@@ -197,25 +238,21 @@ void SavedNewsList::removeExpiredEntries( const uint16_t currentDate ) {
     for ( int32_t i = 0; i < kNumTeamInvites; ) {
         if ( TeamInvites[i].Kind != 0u &&
              TeamInvites[i].ExpiryDate <= currentDate ) {
-            // FUN_0088f220
-            for ( int32_t j = i; j < kNumTeamInvites - 1; j++ ) {
-                TeamInvites[j] = TeamInvites[j + 1];
-            }
-
-            if ( NumTeamInvites > 0u ) {
-                NumTeamInvites--;
-            }
-
-            TeamInvites[( NumTeamInvites < uint32_t( kNumTeamInvites ) )
-                            ? NumTeamInvites
-                            : 0u]
-                .clear();
-            notify( 0u );
+            removeTeamInvite( i );
             continue;
         }
 
         i++;
     }
+}
+
+void SavedNewsList::addNews( const NewsEntry &news ) {
+    // FUN_0088f480
+    if ( NumNews < uint32_t( kNumNews ) ) {
+        News[NumNews] = news;
+        NumNews++;
+    }
+    notify( 0u );
 }
 
 void SavedNewsList::addTeamInvite( const NewsEntry &invite ) {

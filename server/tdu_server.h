@@ -32,9 +32,13 @@ struct ServerConfig {
     std::vector<std::string> NewsBroadcasts;
     // eBay listing life in seconds (0 = the duration the client sends)
     uint32_t EbayListingLife = 0u;
+    // Members per club: the member list is one 0x578 nested object on the
+    // client, ~20 records fit (-club_member_cap)
+    uint32_t TeamMemberCap = 20u;
     // P2P relay (netconfig P2P_RELAY_MODE): 0 = off (retail direct P2P),
     // 1 = all peer traffic through the server, 2 = only unreachable pairs.
-    int32_t RelayMode = 0;
+    // Default 1: the probe bots relay (-relay 0 for retail direct P2P).
+    int32_t RelayMode = 1;
     // Forwarded bytes per second per client (excess frames are dropped).
     uint32_t RelayRateLimit = 128u * 1024u;
     // Clients whose build number ("OpenTDU vX.Y.<build> <hash>") is below this
@@ -66,6 +70,15 @@ public:
     inline Database &getDatabase() { return *pDatabase; }
     inline const edNetAddress &getPublicAddress() const {
         return publicAddress;
+    }
+    // OTDU: the TEAM service gets its own (virtual) endpoint so its RPC ids
+    // can be told from the colliding Database ones. Port 1 is never a client
+    // port; the proxy carries the endpoint in every frame.
+    static constexpr uint16_t kTeamServicePort = 1u;
+    inline edNetAddress getTeamServiceAddress() const {
+        edNetAddress address = publicAddress;
+        address.Port = kTeamServicePort;
+        return address;
     }
 
     // Milliseconds since the server started.

@@ -36,12 +36,23 @@
 void GSConfig::registerGameCommands() {
     registerCommand( "SETPROTOCOLVERSION", [&]( const char *pArg ) {
         // FUN_00984e70
-        TestDrive::CRC::Protocol = TestDriveCRC32( pArg );
+        std::string argStr( pArg );
+        size_t it = 0ull;
+        if ( argStr.find( '"' ) == std::string::npos ) {
+            return;
+        }
+        TestDrive::CRC::Protocol =
+            TestDriveCRC32( ParseString( argStr, it ).c_str() );
     } );
 
     registerCommand( "SETFREERIDEVERSION", [&]( const char *pArg ) {
         // FUN_00984e40
-        gpOnline->setFreeRideVersion( pArg );
+        std::string argStr( pArg );
+        size_t it = 0ull;
+        if ( argStr.find( '"' ) == std::string::npos ) {
+            return;
+        }
+        gpOnline->setFreeRideVersion( ParseString( argStr, it ).c_str() );
     } );
 
     registerCommand( "SETDEFAULTLANGUAGE", [&]( const char *pArg ) {

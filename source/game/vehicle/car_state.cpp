@@ -23,6 +23,7 @@
 #include "ai/ai_road_shape.h"
 #include "ai/ai_config.h"
 #include "gs_timer.h"
+#include "online/p2p_game_service.h"
 #include "player_data/gs_playerdata.h"
 #include "physics/gs_physicsfx.h"
 #include "player_data/saved_road_discovery.h"
@@ -290,7 +291,7 @@ void CarState::computeBackOnTrackPose( const int32_t mode ) {
     if ( pVehicle == nullptr ) {
         return;
     }
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: FUN_00853340 (P2P sync reset)
+    gpCP2PGameService->resetSpeedSamples();
 
     Matrix4x4f_t matrix = body.WorldMatrix;
     const Eigen::Vector4f worldPosition = body.WorldMatrix.row( 3 ).transpose();

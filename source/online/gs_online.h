@@ -43,6 +43,36 @@ private:
     char pUpdateURL[256] = {};
 };
 
+// Club challenge context written by GMClub, read by GMLobby
+// (+0xbd56..+0xbd98)
+struct ClubChallengeContext {
+    static constexpr int32_t kMaxGroupUsers = 4;
+
+    uint16_t GroupClassMask = 0u;                  // +0xbd56
+    bool bClubHost = false;                        // +0xbd58
+    bool bHostSide = false;                        // +0xbd59
+    bool bInterGameCreated = false;                // +0xbd5a
+    uint32_t OpponentClubID = 0u;                  // +0xbd5c
+    char OpponentClubName[16] = {};                // +0xbd60
+    uint32_t HostSideUserIDs[kMaxGroupUsers] = {}; // +0xbd70
+    uint32_t JoinSideUserIDs[kMaxGroupUsers] = {}; // +0xbd80
+    uint32_t TeamLevel = 0u;                       // +0xbd90
+    uint32_t TeamField60 = 0u;                     // +0xbd94
+    uint32_t Group = 0u;                           // +0xbd98
+
+    // FUN_007b2630 (inlined): keeps the team fields and the group
+    void clear() {
+        GroupClassMask = 0u;
+        bClubHost = false;
+        bHostSide = false;
+        bInterGameCreated = false;
+        OpponentClubID = 0u;
+        memset( OpponentClubName, 0, sizeof( OpponentClubName ) );
+        memset( HostSideUserIDs, 0, sizeof( HostSideUserIDs ) );
+        memset( JoinSideUserIDs, 0, sizeof( JoinSideUserIDs ) );
+    }
+};
+
 class GSOnline : public GameSystem {
 public:
     const char *getName() const override { return "Service : Online"; }
@@ -90,6 +120,9 @@ public:
     inline uint32_t getTeamID() const { return teamID; }
     inline uint64_t getTeamSpotHash() const { return teamSpotHash; }
     inline OnlineServices &getServices() { return services; }
+    inline ClubChallengeContext &getClubChallengeContext() {
+        return clubChallengeContext;
+    }
     inline SavegameRequest &getSavegameSave() { return savegameSave; }
     inline SavegameRequest &getSavegameCheck() { return savegameCheck; }
     inline edNetProxyHostInterfaceTDU &getProxyHostInterface() {
@@ -260,8 +293,9 @@ private:
     uint64_t teamSpotHash;     // +0x7b8
     uint32_t serverTime;
     std::vector<uint8_t> identityBuffer;
-    uint32_t ebayCheckTimeMs; // +0xbd9c
-    uint32_t ebayCheckCursor; // +0xbda0
+    ClubChallengeContext clubChallengeContext; // +0xbd56
+    uint32_t ebayCheckTimeMs;                  // +0xbd9c
+    uint32_t ebayCheckCursor;                  // +0xbda0
     bool bORBFromIni;
 
     bool bXBLModeSecure;
@@ -316,6 +350,7 @@ private:
 };
 
 uint32_t GetCountryIndex();
+uint16_t GetTeamInviteExpiryDate();
 
 extern GSOnline gOnline;
 extern GSOnline *gpOnline;

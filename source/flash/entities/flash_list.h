@@ -105,6 +105,12 @@ protected:
     void showLineSubClipFrame( const int32_t lineIndex,
                                const char *pSubClip,
                                const char *pFrame );
+    void setLineSubClipVisible( const int32_t lineIndex,
+                                const char *pSubClip,
+                                const bool bVisible );
+    void playLineSubClip( const int32_t lineIndex,
+                          const char *pSubClip,
+                          const int32_t frame );
     void setLineField( const int32_t lineIndex,
                        const char *pField,
                        const char *pValue );

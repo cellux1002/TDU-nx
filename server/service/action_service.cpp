@@ -25,14 +25,16 @@ uint64_t ActionService::GetSessionKey( const ClientSession &session,
 
 void ActionService::registerRPC( const uint16_t messageID,
                                  const char *pName,
-                                 RPCHandler_t handler ) {
-    auto it = rpcs.find( messageID );
+                                 RPCHandler_t handler,
+                                 const uint16_t servicePort ) {
+    const uint32_t key = ( uint32_t( servicePort ) << 16 ) | messageID;
+    auto it = rpcs.find( key );
     if ( it != rpcs.end() ) {
         OTDU_LOG_ERROR( "RPC id %04X collision: '%s' vs '%s'\n", messageID,
                         it->second.Name.c_str(), pName );
         return;
     }
-    rpcs[messageID] = RPCEntry{ pName, std::move( handler ) };
+    rpcs[key] = RPCEntry{ pName, std::move( handler ) };
 }
 
 void ActionService::registerRPC( const char *pSignature,
@@ -194,7 +196,10 @@ void ActionService::onGetNetBuffer( ClientSession &session,
 
 bool ActionService::dispatchRPC( RPCCall &call ) {
     const uint16_t rpcID = call.Request.getStreamCRC();
-    auto it = rpcs.find( rpcID );
+    auto it = rpcs.find( ( uint32_t( call.Endpoint.Port ) << 16 ) | rpcID );
+    if ( it == rpcs.end() ) {
+        it = rpcs.find( rpcID );
+    }
     if ( it == rpcs.end() ) {
         OTDU_LOG_WARN( "Unimplemented RPC %04X (session %08X)\n", rpcID,
                        call.Session.SessionID );

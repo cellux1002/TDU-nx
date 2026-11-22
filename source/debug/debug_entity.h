@@ -1,9 +1,0 @@
-#pragma once
-
-#ifdef OTDU_USE_IMGUI
-namespace TestDrive {
-    // ImGui debug panel: factory construction smoke-test + a live list of the
-    // active scene's actors. Drawn from TestDriveGameInstance::drawDebugMenu.
-    void DrawEntityDebugPanel();
-} // namespace TestDrive
-#endif

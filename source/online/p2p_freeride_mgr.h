@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+
 #include "online/net/ed_net_session_master.h"
 #include "p2p_limits.h"
 
@@ -77,6 +79,14 @@ public:
         return extraInfos;
     }
 
+    // FUN_00868ba0 (GMClub): the reply goes to onReply (LAB_00868ab0)
+    using CreateOrJoinCallback_t =
+        std::function<void( uint8_t, const edNetSessionFreeRide & )>;
+    bool createOrJoinClub( edNetSessionFreeRide &desc,
+                           const edNetCreateOrJoinExtraInfos &clubExtraInfos,
+                           CreateOrJoinCallback_t onReply );
+    void deleteGMSession( const uint32_t gameID );
+
     bool sendAskLockStateWith( const int32_t index );
     bool sendAnswerLockStateWith( const int32_t index, const bool bAnswer );
     bool sendLockStateWith( const int32_t index );
@@ -102,6 +112,9 @@ private:
     edNetSessionMasterBlackList blackList;  // +0x1150
     uint32_t currentGameID;                 // +0x1ce8
     edNetCreateOrJoinExtraInfos extraInfos; // +0x1cec
+    // Reply callback of the pending r_createorjoin_freeride_ex (client
+    // +0x17e4), empty = the free ride one (FUN_00860b70)
+    CreateOrJoinCallback_t createOrJoinCallback;
 
 private:
     void rebuildGroups();
@@ -148,5 +161,7 @@ private:
                                  const edNetSessionFreeRide &session );
     void onGetSessionInfos( const uint32_t gameID,
                             const edNetSessionFreeRide *pSession );
+
+public:
     bool setHostFromKeys( const edNetSessionFreeRide &session );
 };

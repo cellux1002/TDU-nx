@@ -21,6 +21,9 @@ public:
 
 public:
     inline int32_t getAvatarType() const { return avatarType; }
+    inline void setCineInterface( void *pInterface ) {
+        pCineInterface = pInterface;
+    }
     inline void resetCineAvatarMode() { CineAvatarMode = 0; }
     inline int32_t getCineAvatarMode() const { return CineAvatarMode; }
     inline void setCineAvatarMode( int32_t mode ) { CineAvatarMode = mode; }

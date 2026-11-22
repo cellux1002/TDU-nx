@@ -349,6 +349,26 @@ void AvatarManager::destroyAvatarInstance( EntityAvatar *pAvatar ) {
     delete pAvatar;
 }
 
+void AvatarManager::keepDriverAvatarOnly() {
+    // FUN_007f5870
+    for ( PlayerAvatar &slot : playerAvatars ) {
+        if ( slot.pAvatar != nullptr && slot.pAvatar->getAvatarType() == 1 ) {
+            slot.ReferenceCount = 1;
+        }
+    }
+}
+
+void AvatarManager::releaseOtherAvatars() {
+    // FUN_007f62f0
+    for ( PlayerAvatar &slot : playerAvatars ) {
+        if ( slot.pAvatar == nullptr || slot.pAvatar->getAvatarType() == 1 ) {
+            continue;
+        }
+        destroyAvatarInstance( slot.pAvatar );
+        slot = PlayerAvatar();
+    }
+}
+
 int32_t AvatarManager::countAllocatedAvatars() const {
     int32_t count = 0;
     for ( const PlayerAvatar &avatar : playerAvatars ) {

@@ -509,16 +509,15 @@ void PlayerSave::unStart() {
     ranking.clear();
     mailbox.clear();
     newsList.clear();
-    nextCarUniqueID = 0u;
+    nextCarUniqueID = 1u;
     itemTable.clear();
+    // Retail also zeroes a 48 bytes block at +0x4da58; its only reader is
+    // vtable slot 42 (FUN_00415cf0), which nothing calls.
     avatar.clear();
     roadDiscovery.clear();
     stringTable.clear();
     achievements.reset();
     extraChallenges.clear( true );
-
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: the item table's unmapped tail at
-                             // +0x274..+0x2a0
 }
 
 void PlayerSave::serialize( edStore &stream ) {

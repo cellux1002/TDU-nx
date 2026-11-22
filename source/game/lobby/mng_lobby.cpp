@@ -1,4 +1,5 @@
 #include "shared.h"
+#include "online/net/ed_net_config.h"
 #include "mng_lobby.h"
 
 #include "gm_lobby.h"
@@ -42,8 +43,7 @@ static constexpr int32_t kMinPlayers = 2;
 static constexpr int32_t kMaxRacePlayers = 8; // D11
 static constexpr int32_t kRulesCategory = 0x65;
 // DAT_00f942e8
-static const uint64_t kPrefCollisionsOptions[3] = { 0x36b9b33, 0x3318082,
-                                                    0x3739292 };
+const uint64_t kPrefCollisionsOptions[3] = { 0x36b9b33, 0x3318082, 0x3739292 };
 // MoviePlayer::Flags bit set on the layer 1 movies while the list loads
 static constexpr uint32_t kMovieInputListing = 0x80u;
 
@@ -158,6 +158,9 @@ MngLobby::MngLobby()
       bJoinPending( false ),
       bJoinDone( false ),
       joinTick( 0u ),
+      bInterClubWait( false ),
+      interClubAnswersPending( 0 ),
+      interClubWaitStart( 0u ),
       gamesList(),
       vehicleList(),
       gameDataNotifier( this ) {
@@ -281,9 +284,44 @@ void MngLobby::pause() {
     removeWidget( &gamesList );
 }
 
+void MngLobby::startInterClubHostSession() {
+    // FUN_00754510 (0x7545ec, inlined)
+    bInterClubWait = false;
+    interClubAnswersPending = 0;
+    interClubWaitStart = 0u;
+    P2PPlayer *pClubMaster =
+        gpCP2PGameService->getPlayer( gpCP2PGameService->getGameMasterIndex() );
+    if ( pClubMaster != nullptr ) {
+        pClubMaster->setMaster( false );
+    }
+    gpScenaric->getAvatarManager().releaseOtherAvatars();
+    gpCP2PGameService->setRemoteCarInstallAllowed( true );
+    gpCP2PGameService->setMaxPlayers(
+        gpEdNetGamespyManager->getSessionDesc().MaxPlayers );
+    gpCP2PGameService->changeSessionMode( CP2PGameService::SM_CreateP2P );
+    gpCP2PGameService->setLobbying( true );
+    P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
+    if ( pLocal != nullptr ) {
+        pLocal->setInLobby( true );
+    }
+    gpCP2PGameService->setKeepAliveTolerance(
+        gNetConfig.getInt( "P2P_INITIALTIMEOUT" ) );
+    showHostedSession();
+}
+
 void MngLobby::tick( float deltaTime, float totalTime ) {
     // FUN_00754510
     MngFlash::tick( deltaTime, totalTime );
+
+    if ( bInterClubWait ) {
+        static constexpr uint32_t kInterClubWaitMs = 5000u;
+        if ( interClubAnswersPending > 0 &&
+             CP2PGameService::GetTimeMs() - interClubWaitStart <=
+                 kInterClubWaitMs ) {
+            return;
+        }
+        startInterClubHostSession();
+    }
 
     if ( bJoinDone && joinTick + kJoinResultDelayMs < GetTickCountMs() ) {
         bJoinDone = false;
@@ -911,11 +949,33 @@ void MngLobby::onHostGameResult( const bool bSuccess ) {
     }
 
     if ( gpScenaric->getClubChallengeKind() == 2 ) {
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (inter-club create: r_create_inter
-                            // _club, delayed CreateP2P block)
+        // The group still shares the club session: tell its members to join
+        // the new game (r_find_join_inter_club, host side), then start the P2P
+        // host once they answered (tick)
+        ClubChallengeContext &context = gOnline.getClubChallengeContext();
+        context.bInterGameCreated = true;
+        gpCP2PGameService->setClubSessionActive( false );
+        edStore request;
+        request.updateCRC( edNetRPC::RFindJoinInterClub() );
+        request.writeInteger( int32_t( context.Group ) );
+        request.writeInteger( int32_t( gpCP2PGameService->getGameID() ) );
+        request.writeByte( 1 );
+        // FUN_00752220
+        interClubAnswersPending =
+            gpCP2PGameService->sendActionToOthers( request, -1, 2000u, 1u );
+        OTDU_LOG_DEBUG( "MngLobby::OnHostGameResult() INTER-CLUB: %d valid "
+                        "actions\n",
+                        interClubAnswersPending );
+        bInterClubWait = true;
+        interClubWaitStart = CP2PGameService::GetTimeMs();
         return;
     }
 
+    showHostedSession();
+}
+
+void MngLobby::showHostedSession() {
+    // FUN_00754190 (tail) / FUN_00754510 (0x7546db, inlined)
     pFlashPlayer->setVariableValueNonLinked( "/:ConnectOK", "1" );
     gpAI->setTrafficCategories( false, 0u );
     listPlayer.clear();
@@ -1322,7 +1382,9 @@ void MngLobby::selectFirstSessionCar() {
     }
 }
 
-void MngLobby::swapLocalCar( const CarDesc &car, const bool bOnline ) {
+void SwapLocalCar( FlashPlayer *pFlashPlayer,
+                   const CarDesc &car,
+                   const bool bOnline ) {
     // FUN_007610b0
     Garage *pGarage = gpPlayerData->getLoadedSave()->getGarage();
     if ( pGarage->pCars[Garage::kNumSavedCarSlots].state ==
@@ -1340,7 +1402,7 @@ void MngLobby::swapLocalCar( const CarDesc &car, const bool bOnline ) {
 
     if ( bOnline ) {
         if ( gpCP2PGameService->getLocalPlayer() != nullptr ) {
-            reinstallLocalCar( car );
+            MngLobby::reinstallLocalCar( car );
         }
         return;
     }
@@ -1353,6 +1415,10 @@ void MngLobby::swapLocalCar( const CarDesc &car, const bool bOnline ) {
     }
     UnloadLocalPlayerCar();
     RespawnLocalPlayerCar( transform );
+}
+
+void MngLobby::swapLocalCar( const CarDesc &car, const bool bOnline ) {
+    SwapLocalCar( pFlashPlayer, car, bOnline );
 }
 
 void MngLobby::storeSearchPrefs() {

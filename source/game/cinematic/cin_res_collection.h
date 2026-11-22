@@ -76,6 +76,22 @@ struct CinActorState {
 
 class CinResCollection {
 public:
+    static constexpr int32_t kNumNetworkAvatars = 8;
+
+    // FUN_007e0e20
+    inline EntityAvatar *getNetworkAvatar( const int32_t index ) const {
+        return ( index >= 0 && index < kNumNetworkAvatars )
+                   ? networkAvatars[index]
+                   : nullptr;
+    }
+    inline void setNetworkAvatar( const int32_t index, EntityAvatar *pAvatar ) {
+        if ( index >= 0 && index < kNumNetworkAvatars ) {
+            networkAvatars[index] = pAvatar;
+        }
+    }
+    void seatNetworkAvatar( const int32_t index, EntityAvatar *pAvatar );
+
+public:
     struct CameraShakeState {
         bool bEnabled = false;
         float Amplitude = 0.002f; // DAT_00f41754
@@ -415,6 +431,8 @@ private:
     bool bPlayerAvatarSpawned = false;
     bool bPlayerCarSpawned = false;
     EntityAvatar *pPlayerAvatar = nullptr;
+    // GMClub session members (+0x100, read only by FUN_007e0e20)
+    std::array<EntityAvatar *, kNumNetworkAvatars> networkAvatars{};
     bool bActorsDriveStreaming = true;
     bool bAsyncActorLoad = false;
     bool bAvatarShadowTarget = false;

@@ -4,11 +4,16 @@
 #include "online/net/ed_net_session_master.h"
 
 class CarDesc;
+class FlashPlayer;
 class MngLobby;
 
 bool IsCarAllowedInSession( const CarDesc &car, const edNetSessionTDU &desc );
 const CarDesc &GetLobbyCurrentCar();
 int32_t FindGarageCarForSession( const edNetSessionTDU &desc );
+// FUN_007610b0 (FlashPlayer passed in eax, may be null)
+void SwapLocalCar( FlashPlayer *pFlashPlayer,
+                   const CarDesc &car,
+                   const bool bOnline );
 
 class LobbyListGames : public FlashList {
 public:

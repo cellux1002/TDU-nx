@@ -497,6 +497,29 @@ bool edNetSessionTDU::parse( edStore &in ) {
 
 bool edNetChallengeSearchFilter::matches(
     const edNetSessionTDU &session ) const {
+    if ( Kind == SK_ByID ) {
+        // FUN_00633470: "Id = %u"
+        return session.GameID == GameID;
+    }
+
+    if ( Kind != SK_Challenge ) {
+        // FUN_006335c0: numplayers<maxplayers and RaceMode=3 and Club=<team>
+        // FUN_006332c0: numplayers<maxplayers and RaceMode=2 and
+        // not (Club=<team>) and Clubstatus=0
+        // (both: [and Coll=x])
+        const bool bIntra = Kind == SK_IntraClub;
+        if ( session.NumPlayers >= session.MaxPlayers ||
+             session.RaceMode != ( bIntra ? edNetSessionTDU::RM_IntraClub
+                                          : edNetSessionTDU::RM_InterClub ) ||
+             ( session.ClubID == ClubID ) != bIntra ||
+             ( !bIntra && session.ClubReservation != 0 ) ||
+             ( !bAnyCollisions && session.Collisions != Collisions ) ) {
+            return false;
+        }
+        return strcmp( session.Protocol, Protocol ) == 0 &&
+               strcmp( session.Version, Version ) == 0;
+    }
+
     // FUN_00633780
     if ( session.NumPlayers >= session.MaxPlayers ||
          session.RaceMode != RaceMode || session.bPrivate != bPrivate ||
@@ -524,6 +547,7 @@ bool edNetChallengeSearchFilter::matches(
 
 void edNetChallengeSearchFilter::write( edStore &out ) const {
     out.updateCRC( edNetRPC::ChallengeSearchFilter() );
+    out.writeByte( Kind );
     out.writeByte( RaceMode );
     out.writeByte( bPrivate ? 1u : 0u );
     out.writeString( Password );
@@ -537,12 +561,14 @@ void edNetChallengeSearchFilter::write( edStore &out ) const {
     out.writeInteger( int32_t( ClubID ) );
     out.writeString( Protocol );
     out.writeString( Version );
+    out.writeInteger( int32_t( GameID ) );
 }
 
 bool edNetChallengeSearchFilter::parse( edStore &in ) {
     if ( in.getStreamCRC() != edNetRPC::ChallengeSearchFilter() ) {
         return false;
     }
+    Kind = in.readByte();
     RaceMode = in.readByte();
     bPrivate = in.readByte() != 0u;
     in.readStringNoAlloc( Password, edNetSessionTDU::kPasswordLength );
@@ -556,6 +582,7 @@ bool edNetChallengeSearchFilter::parse( edStore &in ) {
     ClubID = in.readUInteger();
     in.readStringNoAlloc( Protocol, edNetSessionTDU::kStringLength );
     in.readStringNoAlloc( Version, edNetSessionTDU::kStringLength );
+    GameID = in.readUInteger();
     return in.getStatus() == 0;
 }
 
@@ -666,17 +693,20 @@ namespace edNetSessionMaster {
 
     static constexpr uint8_t kUpdateHasRules = 1u << 0;
     static constexpr uint8_t kUpdateHasSpot = 1u << 1;
+    static constexpr uint8_t kUpdateHasClubStatus = 1u << 2;
 
     void UpdateRequest::write( edStore &out ) const {
         out.updateCRC( edNetRPC::RUpdate() );
         out.writeInteger( int32_t( GameID ) );
         out.writeUShort( NumPlayers );
         out.writeInteger( int32_t( GameState ) );
-        if ( !bHasRules && !bHasSpot ) {
+        if ( !bHasRules && !bHasSpot && !bHasClubStatus ) {
             return;
         }
-        out.writeByte( uint8_t( ( bHasRules ? kUpdateHasRules : 0u ) |
-                                ( bHasSpot ? kUpdateHasSpot : 0u ) ) );
+        out.writeByte(
+            uint8_t( ( bHasRules ? kUpdateHasRules : 0u ) |
+                     ( bHasSpot ? kUpdateHasSpot : 0u ) |
+                     ( bHasClubStatus ? kUpdateHasClubStatus : 0u ) ) );
         if ( bHasRules ) {
             out.writeInteger( Collisions );
             out.writeInteger( DrivingAids );
@@ -688,6 +718,9 @@ namespace edNetSessionMaster {
             out.writeULongLong( SpotHashcode );
             out.writeInteger( Theme );
         }
+        if ( bHasClubStatus ) {
+            out.writeInteger( ClubStatus );
+        }
     }
 
     bool UpdateRequest::parse( edStore &in ) {
@@ -697,6 +730,7 @@ namespace edNetSessionMaster {
         const uint8_t blocks = in.isWithinBounds() ? in.readByte() : 0u;
         bHasRules = ( blocks & kUpdateHasRules ) != 0u;
         bHasSpot = ( blocks & kUpdateHasSpot ) != 0u;
+        bHasClubStatus = ( blocks & kUpdateHasClubStatus ) != 0u;
         if ( bHasRules ) {
             Collisions = in.readInteger();
             DrivingAids = in.readInteger();
@@ -707,6 +741,9 @@ namespace edNetSessionMaster {
         if ( bHasSpot ) {
             SpotHashcode = in.readULongLong();
             Theme = in.readInteger();
+        }
+        if ( bHasClubStatus ) {
+            ClubStatus = in.readInteger();
         }
         return in.getStatus() == 0;
     }

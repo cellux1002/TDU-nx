@@ -24,6 +24,9 @@ enum eSpotType : uint8_t {
 };
 
 // GMMap spot data
+struct DBEntryBrand;
+DBEntryBrand *FindBrandByHashcode( const uint64_t hashcode );
+
 struct SpotMap {
     uint64_t Hashcode;
     uint64_t SourceHashcode;

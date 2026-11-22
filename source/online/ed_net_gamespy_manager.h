@@ -131,6 +131,11 @@ public:
     bool isBuddy( const uint32_t profileID ) const;
 
     bool createSessionMultiChallenge( const edNetSessionTDU &desc );
+    bool enumerateSessionsMultiIntraclub( const uint32_t clubID,
+                                          const uint32_t maxResults );
+    bool enumerateSessionsMultiInterclub( const uint32_t clubID,
+                                          const uint32_t maxResults );
+    bool enumerateSessionsMultiByID( const uint32_t gameID );
     bool
     enumerateSessionsMultiChallenge( const edNetChallengeSearchFilter &filter,
                                      const uint32_t maxResults );
@@ -139,6 +144,7 @@ public:
     void deleteSessionMultiChallenge();
     bool reportSessionRules();
     bool reportSessionSpot();
+    void setClubStatus( const int32_t status );
     void updateSessionInfo( const uint16_t numPlayers,
                             const uint32_t gameState );
     bool onSessionMasterAction( edStore &message );

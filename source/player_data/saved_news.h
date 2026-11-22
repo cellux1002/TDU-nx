@@ -30,7 +30,12 @@ public:
     void deserialize( edStore &stream );
     void serialize( edStore &stream );
     void removeExpiredEntries( const uint16_t currentDate );
+    int32_t findNews( const uint32_t id ) const;
+    int32_t findTeamInvite( const uint32_t id ) const;
+    void removeNews( const int32_t index );
+    void removeTeamInvite( const int32_t index );
     void addTeamInvite( const NewsEntry &invite );
+    void addNews( const NewsEntry &news );
 
 public:
     NewsEntry News[kNumNews];

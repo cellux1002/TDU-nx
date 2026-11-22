@@ -29,6 +29,7 @@
 #include "player_data/saved_ranking.h"
 #include "render/gs_render.h"
 #include "render/render_scene.h"
+#include "game/club/gm_club.h"
 #include "game/lobby/gm_lobby.h"
 #include "game/map/gm_map.h"
 #include "game/scenaric/entity/entity_extra_challenge.h"
@@ -2637,8 +2638,8 @@ void MngSpots::onChallengeInfoLoaded( MapSpotRecord *pRecord ) {
         pTracRoad =
             &static_cast<GMLobby *>( gpActiveGameMode )->getTracRoadMap();
     } else if ( gpActiveGameMode->getCurrentGameMode() == GM_Club ) {
-        OTDU_UNIMPLEMENTED; // TODO: GMClub (MngTracRoadMap at +0x10d0c0)
-        return;
+        pTracRoad =
+            &static_cast<GMClub *>( gpActiveGameMode )->getTracRoadMap();
     } else {
         return;
     }

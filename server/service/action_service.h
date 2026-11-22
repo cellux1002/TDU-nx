@@ -38,9 +38,13 @@ public:
     ActionService( Server &server, ProxyService &proxy );
     ~ActionService();
 
+    // servicePort != 0: only for calls sent to that service endpoint (the
+    // 16-bit ids of different retail services collide, e.g. 0xEF1F =
+    // Database::r_login_pc and team_r_teammember_enum)
     void registerRPC( const uint16_t messageID,
                       const char *pName,
-                      RPCHandler_t handler );
+                      RPCHandler_t handler,
+                      const uint16_t servicePort = 0u );
     void registerRPC( const char *pSignature, RPCHandler_t handler );
     bool sendUnreliable( ClientSession &session,
                          const edNetAddress &sourceEndpoint,
@@ -77,7 +81,8 @@ private:
 private:
     Server &server;
     ProxyService &proxy;
-    std::unordered_map<uint16_t, RPCEntry> rpcs;
+    // ( service port << 16 ) | message id; service port 0 = any service
+    std::unordered_map<uint32_t, RPCEntry> rpcs;
     // Keyed by ( session id << 32 ) | reqId. Retail retries resend the same
     // reqId, so a duplicate gets the cached reply instead of re-running the
     // RPC.

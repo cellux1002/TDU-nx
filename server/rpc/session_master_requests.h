@@ -90,6 +90,8 @@ private:
     std::mt19937 random;
 
 private:
+    static bool isSameSessionKind( const edNetSessionFreeRide &session,
+                                   const edNetSessionFreeRide &wanted );
     static uint32_t GetRequesterID( const ClientSession &session,
                                     const uint64_t descID,
                                     const uint32_t extraUserID );

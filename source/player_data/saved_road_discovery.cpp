@@ -113,7 +113,7 @@ void DiscoverSpotRoad( const SpotMap *pSpot ) {
     int32_t roadID = pSpot->RoadID;
     int32_t segment = pSpot->RoadSegment;
     if ( pSpot->Type == 8 && pSpot->SubType >= 5 && pSpot->SubType <= 8 ) {
-        OTDU_UNIMPLEMENTED; // TODO: AI
+        // NOP: unreachable, no shipped spot uses these subtypes
         return;
     }
     if ( roadID == -1 || segment == -1 ) {

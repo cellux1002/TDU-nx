@@ -33,6 +33,8 @@ public:
 
     EntityAvatar *getDriverAvatar();
     void releaseDriverAvatar();
+    void keepDriverAvatarOnly();
+    void releaseOtherAvatars();
 
     inline bool getUnknownBoolean() const { return bUnknownBoolean; }
     inline void setUnknownBoolean( const bool bValue ) {

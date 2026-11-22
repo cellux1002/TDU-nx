@@ -2,6 +2,8 @@
 #include "spots.h"
 
 #include "tdu_instance.h"
+#include "online/gs_online.h"
+#include "online/net/ed_net_config.h"
 
 #include "ai/ai_pool.h"
 #include "ai/ai_road_query.h"
@@ -261,8 +263,11 @@ bool IsSpotHidden( const uint64_t spotHashcode ) {
         }
         break;
     case ST_Club:
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
-        return true;
+        if ( gpOnline->getServices().Team.IP == 0u ||
+             gNetConfig.getInt( "CLUB_ACTIVE" ) == 0 ) {
+            return true;
+        }
+        break;
     case ST_DriveIn:
         OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
         return true;
@@ -334,7 +339,7 @@ uint32_t GetCarGroupIconFlag( const DBEntryCarPhysicsData *pCar ) {
     }
 }
 
-static DBEntryBrand *FindBrandByHashcode( const uint64_t hashcode ) {
+DBEntryBrand *FindBrandByHashcode( const uint64_t hashcode ) {
     // FUN_009a8a90
     const GameDatabase &gameDB = gpDatabase->getGameDB();
     for ( uint32_t i = 0; i < gameDB.pNumItems[6]; i++ ) {
@@ -572,8 +577,8 @@ bool IsSpotIconVisible( const SpotIconInfo &info, const bool bMinimap ) {
             OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
             return false;
         }
-        if ( ( flags & 0x400u ) != 0 ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+        if ( ( flags & 0x400u ) != 0 &&
+             gpOnline->getServices().Team.IP == 0u ) {
             return false;
         }
     } else if ( ( filterMode & 4 ) != 0 ) {

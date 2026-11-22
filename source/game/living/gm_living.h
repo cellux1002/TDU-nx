@@ -2,9 +2,12 @@
 
 #include "game/gm_world.h"
 
+#include <memory>
+
 #include "flash/entities/flash_panel.h"
 #include "game/first_person_mode.h"
 #include "game/mng_logo_display.h"
+#include "online/online_services.h"
 #include "render/mng_reflection.h"
 
 #include "mng_collection.h"
@@ -66,6 +69,9 @@ private:
     void installHouseSpot();
     bool onFirstPersonMessage( const FlashMessage message );
     bool selectLivingMenu( const int32_t menuIndex, const char *pWhereFrom );
+    void onClubAnswer();
+    void tickClubReplies();
+    void onClubMemberAddReply( struct MailMessage &mail );
 #ifdef OTDU_DEVBUILD
     void switchHouse( int32_t spotIndex );
 #endif
@@ -86,4 +92,11 @@ private:
     bool bHouseSpotInstalled;
     bool bRadialMenuOpen;
     int32_t pendingHouseSpotIndex; // -1 = nothing queued
+    std::shared_ptr<TeamRequestStatus> pClubMemberAddRequest;   // +0x11be08
+    bool bClubMemberAddPending;                                 // +0x11be60
+    std::shared_ptr<TeamRequestStatus> pClubTeamDetailsRequest; // +0x11be68
+    bool bClubTeamDetailsPending;                               // +0x11bee8
+    std::shared_ptr<NewsPostStatus> pClubNewsPost;              // +0x11beec
+    int32_t clubMailIndex;                                      // +0x11bf04
+    bool bClubPromptPending;                                    // +0x11bf08
 };

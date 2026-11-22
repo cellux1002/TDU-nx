@@ -579,6 +579,17 @@ void FriendIDsStatus::reset() {
     bSuccess = false;
 }
 
+uint32_t FriendIDsStatus::findUserID( const uint64_t xuid ) const {
+    // FUN_00871880
+    const uint32_t numEntries = std::min( Count, kMaxEntries );
+    for ( uint32_t i = 0; i < numEntries; i++ ) {
+        if ( Entries[i].XUID == xuid ) {
+            return Entries[i].UserID;
+        }
+    }
+    return 0u;
+}
+
 void CarDealerFilterStatus::reset() {
     bDone = false;
     bSuccess = false;
@@ -588,6 +599,252 @@ void CarDealerFilterStatus::reset() {
         Values[i] = 0u;
         Extras[i] = 0;
     }
+}
+
+bool OnlineServices::callTeam( const edStore &request,
+                               std::shared_ptr<TeamRequestStatus> pStatus,
+                               const uint16_t replyID,
+                               const eTeamReplyPayload payload ) {
+    *pStatus = TeamRequestStatus();
+    if ( Team.IP == 0u ) {
+        pStatus->bDone = true;
+        return false;
+    }
+
+    const uint32_t intervalMs =
+        uint32_t( gNetConfig.getFloat( "CLUB_TIMEOUT" ) * 1000.0f );
+    const uint32_t retries =
+        uint32_t( std::max( gNetConfig.getInt( "CLUB_MAXTRETRY" ), 1 ) );
+    gpCP2PGameService->getActionClient().callAction(
+        Team, request,
+        [pStatus, replyID, payload]( const edNetActionClient::Reply &reply ) {
+            // FUN_873940 .. 0x8757f0
+            pStatus->bDone = true;
+            pStatus->bSuccess = false;
+            pStatus->bTimedOut = reply.Result != edNetActionClient::CR_Success;
+            if ( reply.Result != edNetActionClient::CR_Success ||
+                 reply.pReply == nullptr ||
+                 reply.pReply->getStreamCRC() != replyID ) {
+                return;
+            }
+            edStore &stream = *reply.pReply;
+            pStatus->Result = stream.readInteger();
+            switch ( payload ) {
+            case TRP_None:
+                pStatus->bSuccess = pStatus->Result == edNetTeam::kResultOK;
+                break;
+            case TRP_Team:
+                pStatus->bSuccess = pStatus->Result == edNetTeam::kResultOK &&
+                                    pStatus->Team.parse( stream );
+                break;
+            case TRP_Member:
+                pStatus->bSuccess = pStatus->Result == edNetTeam::kResultOK &&
+                                    pStatus->Member.parse( stream );
+                break;
+            case TRP_MemberList:
+                // a_teammember_enum: the int is the member count
+                pStatus->bSuccess = edNetTeam::ParseMemberList(
+                    stream, pStatus->Result, pStatus->Members );
+                break;
+            case TRP_FriendTeams: {
+                const int32_t count = stream.readInteger();
+                pStatus->bSuccess = edNetTeam::ParseFriendTeams(
+                    stream, count, pStatus->FriendTeams );
+                break;
+            }
+            }
+        },
+        GetTickCountMs(), intervalMs, retries );
+    return true;
+}
+
+// FUN_00877e70: date sent with every club news, 500 ms x 2 retries
+static constexpr const char *kCreateNewsDate = "2006-11-20";
+static constexpr uint32_t kCreateNewsIntervalMs = 500u;
+static constexpr uint32_t kCreateNewsRetries = 2u;
+
+static void WriteTeamRequest( edStore &request,
+                              const uint16_t requestID,
+                              const uint32_t userID ) {
+    request.updateCRC( requestID );
+    request.writeInteger( int32_t( userID ) );
+}
+
+bool OnlineServices::sendTeamExist( std::shared_ptr<TeamRequestStatus> pStatus,
+                                    const uint32_t userID,
+                                    const edNetTeam::TeamDetails &team ) {
+    // TeamExist 0x875850
+    edStore request;
+    WriteTeamRequest( request, edNetRPC::RTeamExist(), userID );
+    team.write( request );
+    return callTeam( request, pStatus, edNetRPC::ATeamExist(), TRP_None );
+}
+
+bool OnlineServices::sendTeamAdd( std::shared_ptr<TeamRequestStatus> pStatus,
+                                  const uint32_t userID,
+                                  const edNetTeam::TeamDetails &team ) {
+    // AddTeam 0x8756b0
+    edStore request;
+    WriteTeamRequest( request, edNetRPC::RTeamAdd(), userID );
+    team.write( request );
+    return callTeam( request, pStatus, edNetRPC::ATeamAdd(), TRP_Team );
+}
+
+bool OnlineServices::sendTeamDelete( std::shared_ptr<TeamRequestStatus> pStatus,
+                                     const uint32_t userID,
+                                     const uint32_t teamID ) {
+    // DeleteTeam 0x875520
+    edStore request;
+    WriteTeamRequest( request, edNetRPC::RTeamDelete(), userID );
+    request.writeInteger( int32_t( teamID ) );
+    return callTeam( request, pStatus, edNetRPC::ATeamDelete(), TRP_None );
+}
+
+bool OnlineServices::sendTeamUpdate( std::shared_ptr<TeamRequestStatus> pStatus,
+                                     const uint32_t userID,
+                                     const edNetTeam::TeamDetails &team ) {
+    // UpdateTeam 0x875380
+    edStore request;
+    WriteTeamRequest( request, edNetRPC::RTeamUpdate(), userID );
+    team.write( request );
+    return callTeam( request, pStatus, edNetRPC::ATeamUpdate(), TRP_None );
+}
+
+bool OnlineServices::sendTeamDetails(
+    std::shared_ptr<TeamRequestStatus> pStatus,
+    const uint32_t userID,
+    const uint32_t teamID ) {
+    // FUN_875250
+    edStore request;
+    WriteTeamRequest( request, edNetRPC::RTeamDetails(), userID );
+    request.writeInteger( int32_t( teamID ) );
+    return callTeam( request, pStatus, edNetRPC::ATeamDetails(), TRP_Team );
+}
+
+bool OnlineServices::sendTeamMemberAdd(
+    std::shared_ptr<TeamRequestStatus> pStatus,
+    const uint32_t userID,
+    const edNetTeam::TeamMemberDetails &member ) {
+    // FUN_874cf0
+    edStore request;
+    WriteTeamRequest( request, edNetRPC::RTeamMemberAdd(), userID );
+    member.write( request );
+    return callTeam( request, pStatus, edNetRPC::ATeamMemberAdd(), TRP_Member );
+}
+
+bool OnlineServices::sendTeamMemberDelete(
+    std::shared_ptr<TeamRequestStatus> pStatus,
+    const uint32_t userID,
+    const uint32_t teamID,
+    const uint32_t memberID ) {
+    // FUN_874b50
+    edStore request;
+    WriteTeamRequest( request, edNetRPC::RTeamMemberDelete(), userID );
+    request.writeInteger( int32_t( teamID ) );
+    request.writeInteger( int32_t( memberID ) );
+    return callTeam( request, pStatus, edNetRPC::ATeamMemberDelete(),
+                     TRP_None );
+}
+
+bool OnlineServices::sendTeamMemberUpdate(
+    std::shared_ptr<TeamRequestStatus> pStatus,
+    const uint32_t userID,
+    const edNetTeam::TeamMemberDetails &member ) {
+    // FUN_8749b0
+    edStore request;
+    WriteTeamRequest( request, edNetRPC::RTeamMemberUpdate(), userID );
+    member.write( request );
+    return callTeam( request, pStatus, edNetRPC::ATeamMemberUpdate(),
+                     TRP_None );
+}
+
+bool OnlineServices::sendTeamMemberDetails(
+    std::shared_ptr<TeamRequestStatus> pStatus,
+    const uint32_t userID,
+    const uint32_t memberID ) {
+    // FUN_874880
+    edStore request;
+    WriteTeamRequest( request, edNetRPC::RTeamMemberDetails(), userID );
+    request.writeInteger( int32_t( memberID ) );
+    return callTeam( request, pStatus, edNetRPC::ATeamMemberDetails(),
+                     TRP_Member );
+}
+
+bool OnlineServices::sendTeamMemberEnum(
+    std::shared_ptr<TeamRequestStatus> pStatus,
+    const uint32_t userID,
+    const uint32_t teamID ) {
+    // FUN_8745a0
+    edStore request;
+    WriteTeamRequest( request, edNetRPC::RTeamMemberEnum(), userID );
+    request.writeInteger( int32_t( teamID ) );
+    return callTeam( request, pStatus, edNetRPC::ATeamMemberEnum(),
+                     TRP_MemberList );
+}
+
+bool OnlineServices::sendCreateNews( std::shared_ptr<NewsPostStatus> pStatus,
+                                     const uint32_t targetUser,
+                                     const uint32_t targetTeam,
+                                     const edNetNews::Entry &entry ) {
+    // FUN_00877e70
+    *pStatus = NewsPostStatus();
+    if ( News.IP == 0u ) {
+        return false;
+    }
+
+    edStore request;
+    request.updateCRC( edNetRPC::RCreateNews() );
+    request.writeInteger( int32_t( entry.SenderID ) );
+    request.writeInteger( int32_t( targetUser ) );
+    request.writeInteger( int32_t( targetTeam ) );
+    request.writeString( kCreateNewsDate );
+    entry.Title.write( request, edNetNews::kMaxTitleLength );
+    entry.Text.write( request, edNetNews::kMaxTextLength );
+    request.writeByte( entry.Kind );
+    request.writeByte( entry.SubKind );
+    request.writeString( entry.Line0.c_str() );
+    request.writeString( entry.Line1.c_str() );
+    request.writeULongLong( entry.SpotHashcode );
+    request.writeString( entry.ClubName.c_str() );
+    request.writeString( entry.SenderName.c_str() );
+    request.writeInteger( int32_t( entry.TeamID ) );
+    request.writeInteger( int32_t( entry.TargetID ) );
+
+    gpCP2PGameService->getActionClient().callAction(
+        News, request,
+        [pStatus]( const edNetActionClient::Reply &reply ) {
+            // FUN_873390
+            pStatus->bDone = true;
+            pStatus->bSuccess = false;
+            if ( reply.Result != edNetActionClient::CR_Success ||
+                 reply.pReply == nullptr ||
+                 reply.pReply->getStreamCRC() != edNetRPC::ACreateNews() ) {
+                return;
+            }
+            edStore &stream = *reply.pReply;
+            if ( stream.readByte() != 0u ) {
+                return;
+            }
+            pStatus->NewsID = stream.readUInteger();
+            pStatus->bSuccess = true;
+        },
+        GetTickCountMs(), kCreateNewsIntervalMs, kCreateNewsRetries );
+    return true;
+}
+
+bool OnlineServices::sendFriendsTeams(
+    std::shared_ptr<TeamRequestStatus> pStatus,
+    const uint32_t userID,
+    const std::vector<uint32_t> &friendIDs ) {
+    // FUN_873ae0
+    edStore request;
+    WriteTeamRequest( request, edNetRPC::RFriendsTeams(), userID );
+    request.writeInteger( int32_t( friendIDs.size() ) );
+    for ( const uint32_t friendID : friendIDs ) {
+        request.writeInteger( int32_t( friendID ) );
+    }
+    return callTeam( request, pStatus, edNetRPC::AFriendsTeams(),
+                     TRP_FriendTeams );
 }
 
 bool OnlineServices::sendGetNextResource(

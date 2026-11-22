@@ -87,6 +87,8 @@ static uint32_t GetTickCountMs() {
     return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
 }
 
+static constexpr uint64_t kClubWaitingHashcode = 0x3b863c2;
+
 static inline Driver *GetDriver() {
     return gpPlayerData->getLoadedSave()->getDriver();
 }
@@ -217,7 +219,7 @@ static bool IsSpotRoadUnreachable( const SpotMap *pSpot ) {
     SavedRoadDiscovery *pRoads =
         gpPlayerData->getLoadedSave()->getRoadDiscovery();
     if ( pSpot->Type == 8 && pSpot->SubType > 4 && pSpot->SubType < 9 ) {
-        OTDU_UNIMPLEMENTED; // TODO: FUN_007ddac0 / FUN_007ddaa0
+        // NOP: unreachable, no shipped spot uses these subtypes
         return false;
     }
 
@@ -480,17 +482,60 @@ void GMLobby::reset() {
     pFlashPlayer->setVariableValue( "/:FromClub",
                                     gpScenaric->getClubChallengeKind() );
 
-    if ( gpScenaric->getClubChallengeKind() != 0 ) {
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (club challenge host/join setup)
+    bool bClubHost = false;
+    const int32_t clubKind = gpScenaric->getClubChallengeKind();
+    if ( clubKind == 1 ) {
+        ClubChallengeContext &context = gOnline.getClubChallengeContext();
+        bClubHost =
+            gpCP2PGameService->getLocalPlayer() == nullptr && context.bClubHost;
+        context.bClubHost = false;
+        pFlashPlayer->setVariableValue( "/:InfosLoaded", 1 );
+        pFlashPlayer->setVariableValueNonLinked(
+            "/:ClubNameH",
+            gpPlayerData->getLoadedSave()->getDriver()->ClubName );
+    } else if ( clubKind == 2 ) {
+        ClubChallengeContext &context = gOnline.getClubChallengeContext();
+        bClubHost = context.bClubHost && !context.bInterGameCreated;
+        pFlashPlayer->setVariableValue( "/:InfosLoaded", 1 );
+        const char *pOwnClubName =
+            gpPlayerData->getLoadedSave()->getDriver()->ClubName;
+        if ( context.bHostSide ) {
+            const int32_t mode = gpCP2PGameService->getSessionMode();
+            const bool bBackFromRace =
+                ( mode == CP2PGameService::SM_FromCurrentListKeepCarstate ||
+                  mode == CP2PGameService::SM_FromCurrentList ) &&
+                gpCP2PGameService->getLocalPlayer() != nullptr;
+            pFlashPlayer->setVariableValueNonLinked( "/:ClubNameH",
+                                                     pOwnClubName );
+            pFlashPlayer->setVariableValueNonLinked(
+                "/:ClubNameJ", bBackFromRace ? context.OpponentClubName
+                                             : gpDatabase->getStringByHashcode(
+                                                   0, kClubWaitingHashcode ) );
+        } else {
+            pFlashPlayer->setVariableValueNonLinked( "/:ClubNameH",
+                                                     context.OpponentClubName );
+            pFlashPlayer->setVariableValueNonLinked( "/:ClubNameJ",
+                                                     pOwnClubName );
+        }
     }
-    pFlashPlayer->setVariableValue( "/:AskRanked", 1 );
+    if ( bClubHost ) {
+        pFlashPlayer->showFrame( "host", "/", true );
+        pFlashPlayer->setVariableValueNonLinked( "/:WhatPlayer", "host" );
+        pFlashPlayer->setVariableValueNonLinked( "/:AfterConnect", "lobby" );
+    } else {
+        pFlashPlayer->setVariableValue( "/:AskRanked", 1 );
+    }
 
     const int32_t sessionMode = gpCP2PGameService->getSessionMode();
     const bool bFromRace =
         sessionMode == CP2PGameService::SM_FromCurrentListKeepCarstate ||
         sessionMode == CP2PGameService::SM_FromCurrentList;
-    if ( bFromRace && gpCP2PGameService->getLocalPlayer() != nullptr ) {
-        returnToSession();
+    const bool bClubJoin = clubKind != 0 && !bClubHost;
+    if ( ( bFromRace || bClubJoin ) &&
+         gpCP2PGameService->getLocalPlayer() != nullptr ) {
+        returnToSession( bClubJoin );
+    } else if ( bClubJoin ) {
+        bShowNoSessionPopup = true;
     } else if ( gLobbyNetworkService.getJoinState() ==
                     CLobbyNetworkService::JS_JoinPending ||
                 gLobbyNetworkService.getJoinState() ==
@@ -1184,7 +1229,7 @@ void GMLobby::placeLocalPlayerCar() {
     gpCP2PGameService->sendPosToOthers( true );
 }
 
-void GMLobby::returnToSession() {
+void GMLobby::returnToSession( const bool bClubJoin ) {
     // FUN_00761380 (0x761e63..0x7622c5)
     bReturningToSession = true;
     gpEdNetGamespyManager->updateSessionInfo(
@@ -1202,8 +1247,22 @@ void GMLobby::returnToSession() {
     LobbyListPlayer &listPlayer = mngLobby.getListPlayer();
     listPlayer.clear();
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (club rejoin: SetSpectatorOrPlayer
-                             // OnJoin FUN_00880130, /:IsSpectator)
+    if ( bClubJoin ) {
+        gLobbyNetworkService.setSpectatorOrPlayerOnJoin();
+        int32_t numSlots = 0;
+        for ( int32_t i = 0; i < gpCP2PGameService->getMaxPlayers(); i++ ) {
+            P2PPlayer *pPlayer = gpCP2PGameService->getPlayer( i );
+            if ( pPlayer != nullptr && pPlayer->isActive() ) {
+                listPlayer.Slots[numSlots++] = i;
+            }
+        }
+        if ( !gpCP2PGameService->isLobbying() ) {
+            pFlashPlayer->setVariableValue( "/:IsSpectator", 1 );
+        }
+        listPlayer.sortByLobbyScore();
+        return;
+    }
+
     pFlashPlayer->setVariableValueNonLinked( "/:WhereFrom", "multi" );
     pFlashPlayer->setVariableValueNonLinked( "/:WhereDisco", "multi" );
     stateChange( LS_PlayersView );
@@ -1399,9 +1458,103 @@ void GMLobby::onPlayerRemoved( const int32_t playerIndex ) {
     }
 }
 
-bool GMLobby::onGameModeAction( const int32_t /*senderIndex*/,
+bool GMLobby::onInterClubInfo( const int32_t senderIndex,
+                               edStore &message,
+                               edStore &reply ) {
+    // FUN_007606b0 (gmclub::e_inter_club_info)
+    const uint32_t playerID = message.readUInteger();
+    const uint32_t teamID = message.readUInteger();
+    OTDU_LOG_DEBUG( "GMLobby::OnGameModeAction(CRC_E_INTER_CLUB_INFO) ==> "
+                    "playerID: %u teamID: %u\n",
+                    playerID, teamID );
+    ClubChallengeContext &context = gOnline.getClubChallengeContext();
+    reply.updateCRC( edNetRPC::RInterClubInfo() );
+    if ( !context.bHostSide ) {
+        reply.writeByte( 2 );
+        return true;
+    }
+
+    uint8_t result = 1;
+    if ( teamID == gpPlayerData->getLoadedSave()->getDriver()->TeamID ) {
+        OTDU_LOG_DEBUG( "GMLobby::OnGameModeAction(CRC_E_INTER_CLUB_INFO) ==> "
+                        "member of my club\n" );
+    } else if ( context.OpponentClubID != 0u &&
+                teamID != context.OpponentClubID ) {
+        OTDU_LOG_DEBUG( "GMLobby::OnGameModeAction(CRC_E_INTER_CLUB_INFO) ==> "
+                        "teamId: %u is not the opponent club\n",
+                        teamID );
+        result = 0;
+    } else {
+        int32_t slot = 0;
+        while ( slot < ClubChallengeContext::kMaxGroupUsers &&
+                context.JoinSideUserIDs[slot] != 0u ) {
+            slot++;
+        }
+        if ( slot < ClubChallengeContext::kMaxGroupUsers ) {
+            context.JoinSideUserIDs[slot] = playerID;
+            context.OpponentClubID = teamID;
+            message.readStringNoAlloc( context.OpponentClubName,
+                                       sizeof( context.OpponentClubName ) );
+            pFlashPlayer->setVariableValueNonLinked( "/:ClubNameJ",
+                                                     context.OpponentClubName );
+            OTDU_LOG_DEBUG( "GMLobby::OnGameModeAction(CRC_E_INTER_CLUB_INFO) "
+                            "==> teamName: %s\n",
+                            context.OpponentClubName );
+            gpEdNetGamespyManager->setClubStatus( 1 );
+        } else {
+            OTDU_LOG_DEBUG( "GMLobby::OnGameModeAction(CRC_E_INTER_CLUB_INFO) "
+                            "==> playerID: %u, opponent club full\n",
+                            playerID );
+            result = 0;
+        }
+    }
+
+    if ( result == 0 &&
+         senderIndex != gpCP2PGameService->getLocalPlayerIndex() &&
+         gpCP2PGameService->getPlayer( senderIndex ) != nullptr ) {
+        onPlayerRemoving( senderIndex );
+        gpCP2PGameService->uninstallPlayer( senderIndex );
+        onPlayerRemoved( senderIndex );
+    }
+
+    reply.writeByte( result );
+    for ( const uint32_t userID : context.HostSideUserIDs ) {
+        reply.writeInteger( int32_t( userID ) );
+    }
+    return true;
+}
+
+void GMLobby::onActionAnswer( const int32_t senderIndex,
+                              const uint16_t requestCRC,
+                              const bool bAcked,
+                              edStore *pReply ) {
+    // FUN_0075c2d0
+    if ( !bAcked || senderIndex == -1 || pReply == nullptr ) {
+        if ( requestCRC == edNetRPC::RCreateInterClub() ||
+             requestCRC == edNetRPC::RFindJoinInterClub() ) {
+            mngLobby.onInterClubAnswer();
+        }
+        return;
+    }
+    const uint16_t answerCRC = pReply->getStreamCRC();
+    if ( answerCRC != edNetRPC::ACreateInterClub() &&
+         answerCRC != edNetRPC::AFindJoinInterClub() ) {
+        return;
+    }
+    const uint8_t result = pReply->readByte();
+    P2PPlayer *pSender = gpCP2PGameService->getPlayer( senderIndex );
+    OTDU_LOG_DEBUG( "CLUB : %s RECEIVED ANSWER %s (OK = %d) from %s\n",
+                    GetDriver()->ClubName,
+                    ( answerCRC == edNetRPC::ACreateInterClub() )
+                        ? "CRC_A_CREATE_INTER_CLUB"
+                        : "CRC_A_FIND_JOIN_INTER_CLUB",
+                    result, ( pSender != nullptr ) ? pSender->getName() : "" );
+    mngLobby.onInterClubAnswer();
+}
+
+bool GMLobby::onGameModeAction( const int32_t senderIndex,
                                 edStore &message,
-                                edStore & /*reply*/ ) {
+                                edStore &reply ) {
     // FUN_007606b0
     static constexpr int32_t kRaceMessageBackToLobby = 10;
 
@@ -1421,9 +1574,7 @@ bool GMLobby::onGameModeAction( const int32_t /*senderIndex*/,
     }
 
     if ( crc == edNetRPC::EInterClubInfo() ) {
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (inter-club team join, answered
-                            // with gmclub::r_inter_club_info)
-        return true;
+        return onInterClubInfo( senderIndex, message, reply );
     }
 
     if ( crc != edNetRPC::EUpdateSession() ) {

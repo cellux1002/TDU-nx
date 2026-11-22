@@ -39,9 +39,6 @@ protected:
     FlashPlayer *pWidgetPlayer;
 
 private:
-    void setLineSubClipVisible( const int32_t lineIndex,
-                                const char *pSubClip,
-                                const bool bVisible );
     void activateArrowRepeat();
     void tickArrowRepeat( const float totalTime );
     void stepSelectedParameter( const bool bIncrement );

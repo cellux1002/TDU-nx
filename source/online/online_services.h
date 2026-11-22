@@ -6,6 +6,8 @@
 #include <memory>
 #include "online/net/ed_net_rpc.h"
 #include "online/net/ed_net_replay_stream.h"
+#include "online/net/ed_net_news.h"
+#include "online/net/ed_net_team.h"
 #include "online/net/ed_net_socket.h"
 #include "online/ranking_request.h"
 
@@ -38,6 +40,7 @@ struct FriendIDsStatus {
     Entry Entries[kMaxEntries];
 
     void reset();
+    uint32_t findUserID( const uint64_t xuid ) const;
 };
 
 // CSysMessageMgr car dealer filter status (gGSOnline+0x95c8, reply 0x873280)
@@ -79,6 +82,23 @@ struct ViewerStreamStatus {
     bool bDone = false;    // +0x4
     bool bSuccess = false; // +0x5
     std::vector<uint8_t> StreamState;
+};
+
+struct NewsPostStatus {
+    bool bDone = false;    // +0x4
+    bool bSuccess = false; // +0x5
+    uint32_t NewsID = 0u;  // +0x8
+};
+
+struct TeamRequestStatus {
+    bool bDone = false;    // +0x4
+    bool bSuccess = false; // +0x5
+    bool bTimedOut = false;
+    int32_t Result = edNetTeam::kResultFailed;
+    edNetTeam::TeamDetails Team;
+    edNetTeam::TeamMemberDetails Member;
+    std::vector<edNetTeam::TeamMemberDetails> Members;
+    std::vector<edNetTeam::FriendTeam> FriendTeams;
 };
 
 // Online services handlers
@@ -144,7 +164,45 @@ public:
         const edNetRanking::GlobalUsersRequest &request );
     inline bool isRankingServerAvailable() const { return Ranking.IP != 0u; }
     bool sendFriendsGetIDs( const std::vector<uint64_t> &xuids );
-    // Returns true when the request went out
+    bool sendTeamExist( std::shared_ptr<TeamRequestStatus> pStatus,
+                        const uint32_t userID,
+                        const edNetTeam::TeamDetails &team );
+    bool sendTeamAdd( std::shared_ptr<TeamRequestStatus> pStatus,
+                      const uint32_t userID,
+                      const edNetTeam::TeamDetails &team );
+    bool sendTeamDelete( std::shared_ptr<TeamRequestStatus> pStatus,
+                         const uint32_t userID,
+                         const uint32_t teamID );
+    bool sendTeamUpdate( std::shared_ptr<TeamRequestStatus> pStatus,
+                         const uint32_t userID,
+                         const edNetTeam::TeamDetails &team );
+    bool sendTeamDetails( std::shared_ptr<TeamRequestStatus> pStatus,
+                          const uint32_t userID,
+                          const uint32_t teamID );
+    bool sendTeamMemberAdd( std::shared_ptr<TeamRequestStatus> pStatus,
+                            const uint32_t userID,
+                            const edNetTeam::TeamMemberDetails &member );
+    bool sendTeamMemberDelete( std::shared_ptr<TeamRequestStatus> pStatus,
+                               const uint32_t userID,
+                               const uint32_t teamID,
+                               const uint32_t memberID );
+    bool sendTeamMemberUpdate( std::shared_ptr<TeamRequestStatus> pStatus,
+                               const uint32_t userID,
+                               const edNetTeam::TeamMemberDetails &member );
+    bool sendTeamMemberDetails( std::shared_ptr<TeamRequestStatus> pStatus,
+                                const uint32_t userID,
+                                const uint32_t memberID );
+    bool sendTeamMemberEnum( std::shared_ptr<TeamRequestStatus> pStatus,
+                             const uint32_t userID,
+                             const uint32_t teamID );
+    bool sendCreateNews( std::shared_ptr<NewsPostStatus> pStatus,
+                         const uint32_t targetUser,
+                         const uint32_t targetTeam,
+                         const edNetNews::Entry &entry );
+    bool sendFriendsTeams( std::shared_ptr<TeamRequestStatus> pStatus,
+                           const uint32_t userID,
+                           const std::vector<uint32_t> &friendIDs );
+
     bool sendGetNextResource( std::shared_ptr<ResourceRequestStatus> pStatus,
                               const uint32_t currentResourceID,
                               const char *pPrefix,
@@ -202,6 +260,18 @@ private:
     void onNetConfigDownloaded( const bool bSuccess );
     void onFriendIDsReply( const edNetActionClient::Reply &reply );
     void onCarDealerFilterReply( const edNetActionClient::Reply &reply );
+
+    enum eTeamReplyPayload : int32_t {
+        TRP_None,
+        TRP_Team,
+        TRP_Member,
+        TRP_MemberList,
+        TRP_FriendTeams,
+    };
+    bool callTeam( const edStore &request,
+                   std::shared_ptr<TeamRequestStatus> pStatus,
+                   const uint16_t replyID,
+                   const eTeamReplyPayload payload );
     bool sendGetRPCHandlersEx( const uint32_t userID,
                                const uint32_t sessionID );
     template <typename Request_t>

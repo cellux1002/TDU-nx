@@ -23,6 +23,7 @@
 #include "online/net/ed_net_ebay.h"
 #include "online/net/ed_net_news.h"
 #include "online/net/ed_net_replay_stream.h"
+#include "online/net/ed_net_team.h"
 #include "rpc/replay_stream_requests.h"
 #include "rpc/news_requests.h"
 #include "online/net/ed_net_friends.h"
@@ -55,6 +56,7 @@ static bool gbChallenge = false;
 static bool gbFriends = false;
 static bool gbEbay = false;
 static bool gbNews = false;
+static bool gbClubs = false;
 static bool gbReplayStream = false;
 static std::string gReplayStreamHost;
 static int64_t gNewsClubTarget = -1;
@@ -66,8 +68,9 @@ static bool gbBotsFriendAccept = false;
 static std::vector<uint8_t> gBotsAvatarDesc;
 static uint32_t gBotsFriendRequestTarget = 0u;
 static int32_t gRelayPairMode = -1;
-// The server runs with -relay 1: it sends no e_request_nat_forward.
-static bool gbServerRelaysAll = false;
+// The server runs with -relay 1 (its default): it sends no
+// e_request_nat_forward. -server_direct for a server started with -relay 0.
+static bool gbServerRelaysAll = true;
 // -bots <n>: headless P2P peers joining a real client's freeride session.
 static int32_t gNumBots = 0;
 static float gBotsCenter[3] = { 3432.8f, 373.66f, 18929.5f };
@@ -145,6 +148,73 @@ static CmdLineArg CmdLineArgFreeRidePair( "freeride_pair",
                                           []( const char *pArg ) {
                                               gbFreeRidePair = true;
                                           } );
+// -club_game <teamID>: create an intra-club game (RaceMode 3) for that club on
+// a challenge spot and hold it (GMClub members' games list test). The
+// probe joins the club first (self-join authorized by the president).
+static uint32_t gClubGameTeam = 0u;
+// -club_game_inter: host an inter-club game (RaceMode 2) instead, as
+// "InterClubHost" for its own club (created as "PROBE CLUB" when needed), so
+// other clubs' INTER CLUB lists show it
+static bool gbClubGameInter = false;
+static CmdLineArg CmdLineArgClubGameInter( "club_game_inter",
+                                           []( const char * ) {
+                                               gbClubGameInter = true;
+                                           } );
+// -club_lobby_host <teamID>: like -club_game (intra), but the probe also acts
+// as the P2P host of the game (answers r_p2plogin with session infos, keeps
+// peers alive), so a club member can join it from the INTRA CLUB list
+// -club_visit <N>: N probe visitors of one club ("VISIT CLUB") find the first
+// hosted inter-club game (or -club_visit_game <id>) and join it like a
+// visiting group (r_JoinFree, P2P login, e_inter_club_info); -club_visit_rival
+// adds one visitor of a second club ("RIVAL CLUB") that the host must refuse
+static int32_t gClubVisitors = 0;
+static uint32_t gClubVisitGameID = 0u;
+static bool gbClubVisitRival = false;
+static CmdLineArg CmdLineArgClubVisit( "club_visit", []( const char *pArg ) {
+    gClubVisitors = std::max( atoi( pArg ), 1 );
+} );
+static CmdLineArg CmdLineArgClubVisitGame( "club_visit_game",
+                                           []( const char *pArg ) {
+                                               gClubVisitGameID = uint32_t(
+                                                   strtoul( pArg, nullptr,
+                                                            10 ) );
+                                           } );
+static CmdLineArg CmdLineArgClubVisitRival( "club_visit_rival",
+                                            []( const char * ) {
+                                                gbClubVisitRival = true;
+                                            } );
+static bool gbClubLobbyHost = false;
+static CmdLineArg CmdLineArgClubLobbyHost( "club_lobby_host",
+                                           []( const char *pArg ) {
+                                               gbClubLobbyHost = true;
+                                               gClubGameTeam = uint32_t(
+                                                   strtoul( pArg, nullptr,
+                                                            10 ) );
+                                           } );
+// -club_game_spot <8 char spot id>: challenge spot of the hosted club game
+// (default RSFE0029, a race spot with a database name)
+static char gClubGameSpot[9] = "RSFE0029";
+static CmdLineArg CmdLineArgClubGameSpot( "club_game_spot",
+                                          []( const char *pArg ) {
+                                              strncpy( gClubGameSpot, pArg,
+                                                       8 );
+                                          } );
+// -club_game_coll <0|1>: collisions of the hosted club game (default 1)
+static int32_t gClubGameCollisions = 1;
+static CmdLineArg CmdLineArgClubGameColl( "club_game_coll",
+                                          []( const char *pArg ) {
+                                              gClubGameCollisions =
+                                                  atoi( pArg ) != 0 ? 1 : 0;
+                                          } );
+static CmdLineArg CmdLineArgClubGame( "club_game", []( const char *pArg ) {
+    gClubGameTeam = uint32_t( strtoul( pArg, nullptr, 10 ) );
+} );
+// -club_search <teamID>: run the GMClub intra/inter-club searches (any / on /
+// off collisions) for that club and print the rows
+static uint32_t gClubSearchTeam = 0u;
+static CmdLineArg CmdLineArgClubSearch( "club_search", []( const char *pArg ) {
+    gClubSearchTeam = uint32_t( strtoul( pArg, nullptr, 10 ) );
+} );
 static CmdLineArg CmdLineArgChallenge( "challenge", []( const char *pArg ) {
     gbChallenge = true;
 } );
@@ -172,6 +242,10 @@ static CmdLineArg CmdLineArgBotsReplayStream( "bots_replay_stream",
                                               []( const char *pArg ) {
                                                   gBotsReplayStream = pArg;
                                               } );
+
+// -clubs: coreresquests::team_* / club_* + News::r_createnews
+static CmdLineArg CmdLineArgClubs( "clubs",
+                                   []( const char * ) { gbClubs = true; } );
 
 // -replay_stream_host <name>: creates that stream and keeps it open for
 // -bots_duration seconds (TDU TV viewer tests)
@@ -231,6 +305,10 @@ static CmdLineArg CmdLineArgServerRelay( "server_relay_all",
                                          []( const char *pArg ) {
                                              gbServerRelaysAll = true;
                                          } );
+static CmdLineArg CmdLineArgServerDirect( "server_direct",
+                                          []( const char *pArg ) {
+                                              gbServerRelaysAll = false;
+                                          } );
 static CmdLineArg CmdLineArgBots( "bots", []( const char *pArg ) {
     gNumBots = atoi( pArg );
 } );
@@ -263,6 +341,12 @@ static CmdLineArg CmdLineArgBotsVaryCars( "bots_vary_cars",
                                           } );
 static CmdLineArg CmdLineArgBotsSpread( "bots_spread", []( const char *pArg ) {
     gBotsSpread = float( atof( pArg ) );
+} );
+// -bots_club <teamID>: the bots create-or-join that club's GMClub session
+// (Version "CLUB_<team> " + version, bbox {1000,1000,2000,2000}, FUN_007aa890)
+static uint32_t gBotsClubTeam = 0u;
+static CmdLineArg CmdLineArgBotsClub( "bots_club", []( const char *pArg ) {
+    gBotsClubTeam = uint32_t( strtoul( pArg, nullptr, 10 ) );
 } );
 static CmdLineArg CmdLineArgBotsRelay( "bots_relay", []( const char *pArg ) {
     gBotsRelayMode = atoi( pArg );
@@ -323,9 +407,12 @@ public:
     edNetProxy Proxy;
     edNetActionClient Actions;
     edNetNetBufferClient NetBuffers;
+    edNetNetBufferBank Bank;
     edNetResourceORB ResourceORB;
     uint32_t NumEchoReplies = 0u;
     uint32_t ProfileID = 0u;
+    uint32_t IdentityTeamID = 0u;
+    edNetAddress TeamAddress;
     std::string Nick;
     std::vector<std::vector<uint8_t>> Inbox;
     std::vector<edNetAddress> InboxSenders;
@@ -334,6 +421,7 @@ public:
     Probe()
         : Actions( Proxy ),
           NetBuffers( Proxy ),
+          Bank( Proxy ),
           ResourceORB( Actions ),
           Nick( gIdentityNick ) {
         Actions.setRequestHandler(
@@ -367,7 +455,8 @@ public:
             edStore message;
             message.bindExternalBuffer( payload, payloadLength );
             if ( Actions.onMessage( source, message ) ||
-                 NetBuffers.onMessage( source, message ) ) {
+                 NetBuffers.onMessage( source, message ) ||
+                 Bank.onMessage( source, message ) ) {
                 continue;
             }
 
@@ -384,6 +473,7 @@ public:
         Proxy.tick( now );
         Actions.tick( now );
         NetBuffers.tick( now );
+        Bank.tick( now );
         ResourceORB.tick( now );
     }
 
@@ -436,10 +526,13 @@ public:
 
                 while ( reply.pReply->getReadCursor() <
                         reply.pReply->getWrittenSize() ) {
-                    reply.pReply->readUShort();
+                    const uint16_t handlerID = reply.pReply->readUShort();
                     edNetAddress handler;
                     handler.IP = reply.pReply->readUInteger();
                     handler.Port = reply.pReply->readUShort();
+                    if ( handlerID == edNetRPC::RTeamAdd() ) {
+                        TeamAddress = handler;
+                    }
                     if ( handler.isValid() ) {
                         Proxy.registerRoute( handler );
                     }
@@ -642,6 +735,7 @@ public:
         if ( userID != ProfileID || Nick.size() != strlen( nick ) ) {
             return false;
         }
+        IdentityTeamID = teamID;
 
         if ( !runNewGame( userID, true ) ||
              !runNewGame( userID + 1u, false ) ) {
@@ -1619,6 +1713,12 @@ namespace ChallengeProbe {
             } );
     }
 
+    static bool RunClubSearches( Probe &a,
+                                 Inbound &inA,
+                                 Probe &b,
+                                 Inbound &inB,
+                                 const uint32_t baseGameID );
+
     static bool Run( const edNetAddress &serverAddress ) {
         Probe a;
         Probe b;
@@ -1781,9 +1881,108 @@ namespace ChallengeProbe {
              !Check( inB.Search.Rows.empty(), "deleted sessions are gone" ) ) {
             return false;
         }
-        return Search( "B r_search_ex private after r_Delete", a, inA, b, inB,
-                       privateFilter ) &&
-               Check( inB.Search.Rows.empty(), "private session gone too" );
+        if ( !Search( "B r_search_ex private after r_Delete", a, inA, b, inB,
+                      privateFilter ) ||
+             !Check( inB.Search.Rows.empty(), "private session gone too" ) ) {
+            return false;
+        }
+        return RunClubSearches( a, inA, b, inB, gameID );
+    }
+
+    // GMClub games lists (FUN_00867aa0 intra / FUN_00867c50 inter filters)
+    static bool RunClubSearches( Probe &a,
+                                 Inbound &inA,
+                                 Probe &b,
+                                 Inbound &inB,
+                                 const uint32_t baseGameID ) {
+        static constexpr uint32_t kMyClub = 7u;
+        static constexpr uint32_t kOtherClub = 9u;
+        struct ClubGame {
+            const char *pName;
+            uint32_t GameID;
+            uint8_t RaceMode;
+            uint32_t ClubID;
+            int32_t ClubReservation;
+        };
+        const ClubGame games[] = {
+            { "intra, my club", baseGameID + 0x100u,
+              edNetSessionTDU::RM_IntraClub, kMyClub, 0 },
+            { "intra, other club", baseGameID + 0x101u,
+              edNetSessionTDU::RM_IntraClub, kOtherClub, 0 },
+            { "inter, other club", baseGameID + 0x102u,
+              edNetSessionTDU::RM_InterClub, kOtherClub, 0 },
+            { "inter, my club", baseGameID + 0x103u,
+              edNetSessionTDU::RM_InterClub, kMyClub, 0 },
+            { "inter, other club, reserved", baseGameID + 0x104u,
+              edNetSessionTDU::RM_InterClub, kOtherClub, 1 },
+        };
+        for ( const ClubGame &game : games ) {
+            inA.bHasCreate = false;
+            char stepName[96];
+            snprintf( stepName, sizeof( stepName ), "A r_Create (%s)",
+                      game.pName );
+            if ( !Run(
+                     stepName, a, inA, b, inB,
+                     [&]() { return inA.bHasCreate; },
+                     [&]() {
+                         CreateRequest request;
+                         request.Session = MakeSession( a, game.GameID, false );
+                         request.Session.RaceMode = game.RaceMode;
+                         request.Session.ClubID = game.ClubID;
+                         request.Session.ClubReservation = game.ClubReservation;
+                         edStore message;
+                         request.write( message );
+                         Send( a, message );
+                     } ) ||
+                 !Check( inA.Create.ErrorCode == CE_OK, "club game created" ) ) {
+                return false;
+            }
+        }
+
+        auto makeClubFilter = []( const uint8_t kind ) {
+            edNetChallengeSearchFilter filter = MakeFilter( 0ull );
+            filter.Kind = kind;
+            filter.RaceMode = ( kind == edNetChallengeSearchFilter::SK_IntraClub )
+                                  ? edNetSessionTDU::RM_IntraClub
+                                  : edNetSessionTDU::RM_InterClub;
+            filter.ClubID = kMyClub;
+            return filter;
+        };
+        if ( !Search( "B intra-club search (club 7)", a, inA, b, inB,
+                      makeClubFilter( edNetChallengeSearchFilter::SK_IntraClub ) ) ||
+             !Check( inB.Search.Rows.size() == 1u &&
+                         inB.Search.Rows[0].Session.GameID == games[0].GameID,
+                     "intra-club lists only my club's intra game" ) ) {
+            return false;
+        }
+        if ( !Search( "B inter-club search (club 7)", a, inA, b, inB,
+                      makeClubFilter( edNetChallengeSearchFilter::SK_InterClub ) ) ||
+             !Check( inB.Search.Rows.size() == 1u &&
+                         inB.Search.Rows[0].Session.GameID == games[2].GameID,
+                     "inter-club lists only other clubs' open inter games" ) ) {
+            return false;
+        }
+        if ( !Search( "B challenge search spot X after club games", a, inA, b,
+                      inB, MakeFilter( kSpotX ) ) ||
+             !Check( inB.Search.Rows.empty(),
+                     "challenge search ignores club games" ) ) {
+            return false;
+        }
+
+        // FUN_00866d50 / FUN_00633470 ("Id = %u")
+        edNetChallengeSearchFilter byID;
+        byID.Kind = edNetChallengeSearchFilter::SK_ByID;
+        byID.GameID = games[4].GameID;
+        if ( !Search( "B search by game ID (reserved inter game)", a, inA, b,
+                      inB, byID ) ||
+             !Check( inB.Search.Rows.size() == 1u &&
+                         inB.Search.Rows[0].Session.GameID == games[4].GameID,
+                     "by ID lists exactly that game, whatever its kind" ) ) {
+            return false;
+        }
+        byID.GameID = baseGameID + 0x1ffu;
+        return Search( "B search by unknown game ID", a, inA, b, inB, byID ) &&
+               Check( inB.Search.Rows.empty(), "unknown ID lists nothing" );
     }
 } // namespace ChallengeProbe
 
@@ -1798,7 +1997,7 @@ namespace P2PBots {
     using namespace edNetSessionMaster;
 
     static constexpr char kProtocol[] = "TestDriveV2.30";
-    static constexpr char kVersion[] = "\"PC Beta - 2.41A\"";
+    static constexpr char kVersion[] = "PC Beta - 2.41A";
     static constexpr uint8_t kNatType = 3;
     static constexpr uint8_t kFlagDisplayed = 1 << 1;
     static constexpr uint32_t kKeepAliveMs = 3000u;
@@ -1810,6 +2009,7 @@ namespace P2PBots {
         int32_t Index = -1;
         edNetAddress Address;
         std::string Name;
+        std::vector<uint8_t> Desc; // probe P2P host: joiner player desc
     };
 
     enum eState : int32_t {
@@ -1841,7 +2041,15 @@ namespace P2PBots {
         int32_t CarID = 0;
         uint64_t PlayingSinceMs = 0ull;
         bool bFriendRequestSent = false;
+        bool bClubAvatarSent = false;
+        uint32_t InterGroup = 0u;
+        uint32_t FollowGameID = 0u; // leader's inter-club game to join
+        uint32_t ClubTeam = 0u;     // e_inter_club_info (0 = -bots_club)
+        std::string ClubName = "BOT CLUB";
+        uint64_t LastFollowMs = 0ull;
+        bool bInterClubInfoPending = false;
         bool bReplayStreamRequested = false;
+        uint8_t StateFlags = 0u; // P2PPlayer flags (F_Master for a host)
     };
 
     static void
@@ -1941,8 +2149,8 @@ namespace P2PBots {
         // P2PPlayer::serialize (FUN_00857960), car not in world branch
         const edNetAddress &address = bot.Client.Proxy.getPublicAddress();
         out.updateCRC( edNetRPC::PlayerDesc() );
-        out.writeByte( 0 );
-        out.writeByte( uint8_t( kNatType << 5 ) );
+        out.writeByte( uint8_t( std::max( bot.LocalIndex, 0 ) ) );
+        out.writeByte( uint8_t( kNatType << 5 ) | bot.StateFlags );
         out.writeInteger( int32_t( bot.Client.ProfileID ) );
         out.writeString( bot.Client.Nick.c_str() );
         out.writeInteger( int32_t( address.IP ) );
@@ -2033,6 +2241,31 @@ namespace P2PBots {
         out.writeUShort( 0 );
     }
 
+    static void
+    SendMemberState( Bot &bot, const uint32_t group, const uint32_t slot ) {
+        // GMClub::SendMemberState FUN_007aa280
+        edStore state;
+        state.updateCRC( edNetRPC::EMemberState() );
+        state.writeInteger( int32_t( group ) );
+        state.writeInteger( int32_t( slot ) );
+        state.writeInteger( 0 );
+        state.writeByte( 0 );
+        state.writeByte( 0 );
+        state.writeUShort( 0xffff );
+        std::vector<edNetAddress> targets = { bot.Host };
+        for ( const Peer &peer : bot.Peers ) {
+            if ( std::find( targets.begin(), targets.end(), peer.Address ) ==
+                 targets.end() ) {
+                targets.push_back( peer.Address );
+            }
+        }
+        for ( const edNetAddress &target : targets ) {
+            bot.Client.Actions.callAction(
+                target, state, []( const edNetActionClient::Reply & ) {},
+                GetTimeMs() );
+        }
+    }
+
     static void AddPeer( Bot &bot,
                          const int32_t index,
                          const edNetAddress &address,
@@ -2054,7 +2287,8 @@ namespace P2PBots {
         bot.ReceivedActions++;
         edStore &message = request.Message;
         const uint16_t id = message.getStreamCRC();
-        if ( id == edNetRPC::ACreateOrJoinFreeRide() ) {
+        if ( id == edNetRPC::ACreateOrJoinFreeRide() ||
+             id == edNetRPC::AJoinFree() || id == edNetRPC::ASearch() ) {
             const uint8_t *pData = message.getBuffer();
             bot.Client.Inbox.emplace_back( pData,
                                            pData + message.getWrittenSize() );
@@ -2081,6 +2315,30 @@ namespace P2PBots {
                 "[bot %d] %s replay stream %08X from %s\n", bot.ID,
                 ( id == edNetRPC::EOpenReplayStreamCmd() ) ? "open" : "close",
                 streamID, request.Sender.toString().c_str() );
+        } else if ( id == edNetRPC::RFindJoinInterClub() ) {
+            // GMClub member side (FUN_007ac350): the bots acknowledge their
+            // group leader's join request without searching the game
+            const uint32_t group = message.readUInteger();
+            const uint32_t gameID = message.readUInteger();
+            OTDU_LOG_ALWAYS( "[bot %d] leader joins game %u (group %u), "
+                             "following\n",
+                             bot.ID, gameID, group );
+            request.Reply.updateCRC( edNetRPC::AFindJoinInterClub() );
+            request.Reply.writeByte( 1 );
+            bot.FollowGameID = gameID;
+            bot.LastFollowMs = 0ull;
+        } else if ( id == edNetRPC::RP2PProbe() ) {
+            // CP2PGameService r_p2pprobe (FUN_00859d30): answer to the sender
+            if ( bot.LocalIndex == -1 ) {
+                return true;
+            }
+            uint8_t buffer[0x20];
+            edStore answer;
+            answer.bindExternalBuffer( buffer, sizeof( buffer ) );
+            answer.updateCRC( edNetRPC::AP2PProbe() );
+            answer.writeByte( uint8_t( bot.LocalIndex ) );
+            answer.writeByte( uint8_t( 1u + bot.Peers.size() ) );
+            bot.Client.Actions.callActionUnreliable( request.Sender, answer );
         } else if ( id == edNetRPC::RRoundTripUpdate() ) {
             // CP2PGameService::onRoundTripRequest (FUN_00859d30)
             const float receiveTime = float( GetTimeMs() ) * 0.001f;
@@ -2098,6 +2356,27 @@ namespace P2PBots {
             reply.writeFloat( receiveTime );
             reply.writeFloat( float( GetTimeMs() ) * 0.001f );
             bot.Client.Actions.callActionUnreliable( request.Sender, reply );
+        } else if ( id == edNetRPC::EMemberState() ) {
+            // GMClub inter-club group (FUN_007ac2c0 / FUN_007ac350): follow a
+            // member into its group, bot k in slot k + 2
+            const uint32_t group = message.readUInteger();
+            const uint32_t index = message.readUInteger();
+            if ( gBotsClubTeam != 0u && group != 0u && index != 0u &&
+                 group != bot.InterGroup ) {
+                bot.InterGroup = group;
+                const uint32_t slot =
+                    std::min<uint32_t>( uint32_t( bot.ID ) + 2u, 4u );
+                SendMemberState( bot, group, slot );
+                OTDU_LOG_ALWAYS( "[bot %d] joined inter-club group %u (slot "
+                                 "%u)\n",
+                                 bot.ID, group, slot );
+            }
+        } else if ( id == edNetRPC::EMemberStateError() ) {
+            if ( message.readInteger() == bot.LocalIndex ) {
+                OTDU_LOG_ALWAYS( "[bot %d] refused by inter-club group %u\n",
+                                 bot.ID, bot.InterGroup );
+                bot.InterGroup = 0u;
+            }
         } else if ( id == edNetRPC::EIncomingPlayer() ) {
             if ( message.readUInteger() != bot.GameID ) {
                 return true;
@@ -2139,6 +2418,16 @@ namespace P2PBots {
         desc.BBox[1] = gBotsCenter[2] - 1500.0f;
         desc.BBox[2] = gBotsCenter[0] + 1500.0f;
         desc.BBox[3] = gBotsCenter[2] + 1500.0f;
+        if ( gBotsClubTeam != 0u ) {
+            snprintf( desc.Version, sizeof( desc.Version ), "CLUB_%u %s",
+                      gBotsClubTeam, kVersion );
+            desc.Version[edNetSessionFreeRide::kStringLength - 1] = '\0';
+            desc.MaxPlayers = 16;
+            desc.BBox[0] = 1000.0f;
+            desc.BBox[1] = 1000.0f;
+            desc.BBox[2] = 2000.0f;
+            desc.BBox[3] = 2000.0f;
+        }
         edNetGamespyKeys keys;
         keys.GamespyInfos = bot.Client.ProfileID;
         keys.PublicAddress = bot.Client.Proxy.getPublicAddress();
@@ -2266,6 +2555,28 @@ namespace P2PBots {
         for ( std::vector<uint8_t> &data : bot.Client.Inbox ) {
             edStore message;
             message.bindExternalBuffer( data.data(), uint32_t( data.size() ) );
+            if ( bot.FollowGameID != 0u &&
+                 message.getStreamCRC() == edNetRPC::AJoinFree() ) {
+                // GMClub member: 0x27 found → 0x25 → 0x1e/0x1f join
+                JoinFreeReply join;
+                if ( !join.parse( message ) || !join.bHasSession ||
+                     join.ErrorCode != CE_OK ) {
+                    continue;
+                }
+                bot.GameID = bot.FollowGameID;
+                bot.FollowGameID = 0u;
+                bot.Host = join.Session.HostAddress;
+                bot.Peers.clear();
+                bot.LocalIndex = -1;
+                bot.InterGroup = 0u;
+                bot.bInterClubInfoPending = true;
+                OTDU_LOG_ALWAYS( "[bot %d] joined game %u on the server, P2P "
+                                 "login to %s\n",
+                                 bot.ID, bot.GameID,
+                                 bot.Host.toString().c_str() );
+                SendP2PLogin( bot, timeS );
+                continue;
+            }
             if ( bot.State != S_Joining ||
                  message.getStreamCRC() != edNetRPC::ACreateOrJoinFreeRide() ) {
                 continue;
@@ -2280,6 +2591,16 @@ namespace P2PBots {
                 OTDU_LOG_ALWAYS( "[bot %d] no session to join (error %u), "
                                  "retrying; is a real client hosting?\n",
                                  bot.ID, reply.ErrorCode );
+                if ( reply.ErrorCode == COJ_Created ) {
+                    // Bots never host: drop the session the server made for
+                    // us, else the next real client joins a dead session
+                    edNetSessionMaster::DeleteRequest remove;
+                    remove.GameID = reply.Session.GameID;
+                    edStore message;
+                    remove.write( message );
+                    bot.Client.Actions.callActionUnreliable(
+                        bot.Client.Proxy.getCoreAddress(), message );
+                }
                 continue;
             }
             bot.GameID = reply.Session.GameID;
@@ -2293,6 +2614,43 @@ namespace P2PBots {
         bot.Client.Inbox.clear();
         bot.Client.InboxSenders.clear();
 
+        if ( bot.FollowGameID != 0u && nowMs > bot.LastFollowMs + 300ull ) {
+            bot.LastFollowMs = nowMs;
+            JoinFreeRequest join;
+            strncpy( join.Client.Nickname, bot.Client.Nick.c_str(),
+                     edNetSessionClientDesc::kNicknameLength );
+            join.Session.GameID = bot.FollowGameID;
+            edStore message;
+            join.write( message );
+            bot.Client.Actions.callActionUnreliable(
+                bot.Client.Proxy.getCoreAddress(), message );
+            return;
+        }
+        if ( bot.State == S_Playing && bot.bInterClubInfoPending ) {
+            // GMClub 0x20 (kind 2): e_inter_club_info to the game host
+            bot.bInterClubInfoPending = false;
+            edStore info;
+            info.updateCRC( edNetRPC::EInterClubInfo() );
+            info.writeInteger( int32_t( bot.Client.ProfileID ) );
+            info.writeInteger( int32_t(
+                ( bot.ClubTeam != 0u ) ? bot.ClubTeam : gBotsClubTeam ) );
+            info.writeString( bot.ClubName.c_str() );
+            const int32_t botID = bot.ID;
+            bot.Client.Actions.callAction(
+                bot.Host, info,
+                [botID]( const edNetActionClient::Reply &reply ) {
+                    const int32_t result =
+                        ( reply.Result == edNetActionClient::CR_Success &&
+                          reply.pReply != nullptr &&
+                          reply.pReply->getStreamCRC() ==
+                              edNetRPC::RInterClubInfo() )
+                            ? reply.pReply->readByte()
+                            : -1;
+                    OTDU_LOG_ALWAYS( "[bot %d] r_inter_club_info -> %d\n",
+                                     botID, result );
+                },
+                nowMs );
+        }
         if ( bot.State == S_Joining && nowMs > bot.LastJoinMs + kJoinRetryMs ) {
             bot.LastJoinMs = nowMs;
             SendCreateOrJoin( bot );
@@ -2361,6 +2719,25 @@ namespace P2PBots {
 
         if ( bot.PlayingSinceMs == 0ull ) {
             bot.PlayingSinceMs = nowMs;
+        }
+        if ( gBotsClubTeam != 0u && !gBotsAvatarDesc.empty() &&
+             !bot.bClubAvatarSent ) {
+            // GMClub::OnIncomingPlayer FUN_007aa3e0: a member sends its
+            // avatarconfig to the session (read by FUN_007ac350)
+            bot.bClubAvatarSent = true;
+            edStore avatar;
+            avatar.updateCRC( edNetRPC::EAvatarConfig() );
+            for ( const uint8_t byte : gBotsAvatarDesc ) {
+                avatar.writeByte( byte );
+            }
+            const int32_t botID = bot.ID;
+            bot.Client.Actions.callAction(
+                bot.Host, avatar,
+                [botID]( const edNetActionClient::Reply &reply ) {
+                    OTDU_LOG_ALWAYS( "[bot %d] club avatar sent (%d)\n", botID,
+                                     reply.Result );
+                },
+                nowMs );
         }
         if ( gBotsFriendRequestTarget != 0u && bot.ID == gNumBots - 1 &&
              !bot.bFriendRequestSent &&
@@ -3624,6 +4001,855 @@ namespace NewsProbe {
     }
 } // namespace NewsProbe
 
+namespace ClubsProbe {
+    using namespace edNetTeam;
+    using FreeRidePair::Check;
+
+    struct TeamReply {
+        bool bReplied = false;
+        int32_t Result = -1;
+        EbayProbe::Result Raw;
+    };
+
+    // TEAM service RPCs go to the TEAM endpoint from the discovery
+    static TeamReply Call( Probe &probe, edStore &request, const uint16_t id ) {
+        TeamReply reply;
+        bool bDone = false;
+        probe.Actions.callAction(
+            probe.TeamAddress, request,
+            [&]( const edNetActionClient::Reply &result ) {
+                bDone = true;
+                if ( result.Result == edNetActionClient::CR_Success &&
+                     result.pReply != nullptr ) {
+                    const uint8_t *pData = result.pReply->getBuffer();
+                    reply.Raw.Storage.assign(
+                        pData, pData + result.pReply->getWrittenSize() );
+                }
+            },
+            GetTimeMs(), 1500, 7 );
+        if ( !probe.pumpUntil( "TEAM call", [&]() { return bDone; } ) ||
+             reply.Raw.Storage.empty() ) {
+            return reply;
+        }
+        reply.Raw.Reply.bindExternalBuffer(
+            reply.Raw.Storage.data(), uint32_t( reply.Raw.Storage.size() ) );
+        if ( reply.Raw.Reply.getStreamCRC() == id ) {
+            reply.bReplied = true;
+            reply.Result = reply.Raw.Reply.readInteger();
+        }
+        return reply;
+    }
+
+    static int32_t TeamExist( Probe &probe, const std::string &name ) {
+        TeamDetails team;
+        team.Name = name;
+        edStore request;
+        request.updateCRC( edNetRPC::RTeamExist() );
+        request.writeInteger( int32_t( probe.ProfileID ) );
+        team.write( request );
+        return Call( probe, request, edNetRPC::ATeamExist() ).Result;
+    }
+
+    static uint32_t TeamAdd( Probe &probe, const std::string &name ) {
+        TeamDetails team;
+        team.Name = name;
+        team.Description = "Probe club";
+        team.SpotHashcode = 0x1234ull;
+        edStore request;
+        request.updateCRC( edNetRPC::RTeamAdd() );
+        request.writeInteger( int32_t( probe.ProfileID ) );
+        team.write( request );
+        TeamReply reply = Call( probe, request, edNetRPC::ATeamAdd() );
+        TeamDetails created;
+        if ( reply.Result != kResultOK || !created.parse( reply.Raw.Reply ) ) {
+            return 0u;
+        }
+        return created.TeamID;
+    }
+
+    static bool
+    TeamDetailsOf( Probe &probe, const uint32_t teamID, TeamDetails &outTeam ) {
+        edStore request;
+        request.updateCRC( edNetRPC::RTeamDetails() );
+        request.writeInteger( int32_t( probe.ProfileID ) );
+        request.writeInteger( int32_t( teamID ) );
+        TeamReply reply = Call( probe, request, edNetRPC::ATeamDetails() );
+        return reply.Result == kResultOK && outTeam.parse( reply.Raw.Reply );
+    }
+
+    static int32_t TeamUpdate( Probe &probe, const TeamDetails &team ) {
+        edStore request;
+        request.updateCRC( edNetRPC::RTeamUpdate() );
+        request.writeInteger( int32_t( probe.ProfileID ) );
+        team.write( request );
+        return Call( probe, request, edNetRPC::ATeamUpdate() ).Result;
+    }
+
+    static int32_t MemberAdd( Probe &probe,
+                              const uint32_t authorizerID,
+                              const uint32_t userID,
+                              const uint32_t teamID ) {
+        // GMLiving "answ" accept 0x769f30
+        TeamMemberDetails member;
+        member.UserID = userID;
+        member.TeamID = teamID;
+        member.Field30 = 1;
+        member.Rights = kRightsPresident; // the server forces member rights
+        edStore request;
+        request.updateCRC( edNetRPC::RTeamMemberAdd() );
+        request.writeInteger( int32_t( authorizerID ) );
+        member.write( request );
+        return Call( probe, request, edNetRPC::ATeamMemberAdd() ).Result;
+    }
+
+    static int32_t
+    MemberUpdate( Probe &probe, const uint32_t userID, const uint32_t rights ) {
+        TeamMemberDetails member;
+        member.UserID = userID;
+        member.Rights = rights;
+        edStore request;
+        request.updateCRC( edNetRPC::RTeamMemberUpdate() );
+        request.writeInteger( int32_t( probe.ProfileID ) );
+        member.write( request );
+        return Call( probe, request, edNetRPC::ATeamMemberUpdate() ).Result;
+    }
+
+    static int32_t
+    MemberDelete( Probe &probe, const uint32_t teamID, const uint32_t userID ) {
+        edStore request;
+        request.updateCRC( edNetRPC::RTeamMemberDelete() );
+        request.writeInteger( int32_t( probe.ProfileID ) );
+        request.writeInteger( int32_t( teamID ) );
+        request.writeInteger( int32_t( userID ) );
+        return Call( probe, request, edNetRPC::ATeamMemberDelete() ).Result;
+    }
+
+    static bool MemberDetailsOf( Probe &probe,
+                                 const uint32_t userID,
+                                 TeamMemberDetails &outMember ) {
+        edStore request;
+        request.updateCRC( edNetRPC::RTeamMemberDetails() );
+        request.writeInteger( int32_t( probe.ProfileID ) );
+        request.writeInteger( int32_t( userID ) );
+        TeamReply reply =
+            Call( probe, request, edNetRPC::ATeamMemberDetails() );
+        return reply.Result == kResultOK && outMember.parse( reply.Raw.Reply );
+    }
+
+    static bool MemberEnum( Probe &probe,
+                            const uint32_t teamID,
+                            std::vector<TeamMemberDetails> &outMembers ) {
+        edStore request;
+        request.updateCRC( edNetRPC::RTeamMemberEnum() );
+        request.writeInteger( int32_t( probe.ProfileID ) );
+        request.writeInteger( int32_t( teamID ) );
+        TeamReply reply = Call( probe, request, edNetRPC::ATeamMemberEnum() );
+        return reply.bReplied &&
+               ParseMemberList( reply.Raw.Reply, reply.Result, outMembers );
+    }
+
+    static bool FriendsTeams( Probe &probe,
+                              const std::vector<uint32_t> &friends,
+                              std::vector<FriendTeam> &outTeams ) {
+        edStore request;
+        request.updateCRC( edNetRPC::RFriendsTeams() );
+        request.writeInteger( int32_t( probe.ProfileID ) );
+        request.writeInteger( int32_t( friends.size() ) );
+        for ( const uint32_t id : friends ) {
+            request.writeInteger( int32_t( id ) );
+        }
+        TeamReply reply = Call( probe, request, edNetRPC::AFriendsTeams() );
+        if ( reply.Result != kResultOK ) {
+            return false;
+        }
+        const int32_t count = reply.Raw.Reply.readInteger();
+        return ParseFriendTeams( reply.Raw.Reply, count, outTeams );
+    }
+
+    static uint32_t CreateNews( Probe &probe,
+                                const uint32_t targetUser,
+                                const uint32_t targetTeam,
+                                const uint8_t kind ) {
+        // FUN_00877e70
+        edNetNews::Entry entry;
+        entry.Title.Hashcode = 0x5dc644ull;
+        entry.Title.Params = {
+            { "CLUB_NAME", "ProbeClub" }
+        };
+        entry.Text.Text = "Club news from the probe";
+        edStore request;
+        request.updateCRC( edNetRPC::RCreateNews() );
+        request.writeInteger( int32_t( probe.ProfileID ) );
+        request.writeInteger( int32_t( targetUser ) );
+        request.writeInteger( int32_t( targetTeam ) );
+        request.writeString( "2006-11-20" );
+        entry.Title.write( request, edNetNews::kMaxTitleLength );
+        entry.Text.write( request, edNetNews::kMaxTextLength );
+        request.writeByte( kind );
+        request.writeByte( 1 );
+        request.writeString( "" );
+        request.writeString( "" );
+        request.writeULongLong( 0ull );
+        request.writeString( "ProbeClub" );
+        request.writeString( probe.Nick.c_str() );
+        request.writeInteger( int32_t( targetTeam ) );
+        request.writeInteger( int32_t( targetUser ) );
+        EbayProbe::Result result;
+        if ( !EbayProbe::Call( probe, request, edNetRPC::ACreateNews(),
+                               result ) ||
+             result.Reply.readByte() != 0u ) {
+            return 0u;
+        }
+        return result.Reply.readUInteger();
+    }
+
+    static bool Run( const edNetAddress &serverAddress ) {
+        Probe a;
+        Probe b;
+        Probe c;
+        const uint32_t suffix = uint32_t( time( nullptr ) ) % 100000u;
+        a.Nick = "ClubA" + std::to_string( suffix );
+        b.Nick = "ClubB" + std::to_string( suffix );
+        c.Nick = "ClubC" + std::to_string( suffix );
+        if ( !FreeRidePair::Login( a, serverAddress ) ||
+             !FreeRidePair::Login( b, serverAddress ) ||
+             !FreeRidePair::Login( c, serverAddress ) ) {
+            return false;
+        }
+
+        bool bSuccess = true;
+        const std::string name = "PC" + std::to_string( suffix );
+        bSuccess &= Check( TeamExist( a, name ) == kResultOK,
+                           "club_r_team_exist: free name" );
+        const uint32_t teamID = TeamAdd( a, name );
+        bSuccess &= Check( teamID != 0u, "team_r_team_add: created" );
+        std::string lower = name;
+        for ( char &ch : lower ) {
+            ch = char( tolower( uint8_t( ch ) ) );
+        }
+        bSuccess &= Check( TeamExist( b, lower ) != kResultOK &&
+                               TeamAdd( b, lower ) == 0u,
+                           "same name (any case) taken and refused" );
+        bSuccess &= Check( TeamAdd( a, name + "2" ) == 0u,
+                           "a member cannot create a second club" );
+
+        TeamDetails details;
+        bSuccess &= Check(
+            TeamDetailsOf( b, teamID, details ) && details.Name == name &&
+                details.TeamID == teamID && details.SpotHashcode == 0x1234ull,
+            "club_r_team_details" );
+
+        bSuccess &= Check( MemberAdd( b, b.ProfileID, b.ProfileID, teamID ) !=
+                               kResultOK,
+                           "joining without an officer refused" );
+        bSuccess &= Check( MemberAdd( b, a.ProfileID, b.ProfileID, teamID ) ==
+                               kResultOK,
+                           "invite accepted (invitee sends, president "
+                           "authorizes)" );
+        bSuccess &= Check( MemberAdd( a, a.ProfileID, c.ProfileID, teamID ) ==
+                               kResultOK,
+                           "president adds a member" );
+
+        std::vector<TeamMemberDetails> members;
+        const bool bEnumerated = MemberEnum( c, teamID, members );
+        for ( const TeamMemberDetails &entry : members ) {
+            OTDU_LOG_ALWAYS( "[clubs] member %u '%s' rights %X team %u\n",
+                             entry.UserID, entry.Nickname.c_str(), entry.Rights,
+                             entry.TeamID );
+        }
+        bSuccess &= Check( bEnumerated && members.size() == 3u &&
+                               members[0].UserID == a.ProfileID &&
+                               members[0].Rights == kRightsPresident &&
+                               members[1].Rights == kRightsMember &&
+                               members[1].Nickname == b.Nick,
+                           "team_r_teammember_enum: 3 members, ranks" );
+
+        TeamDetails update = details;
+        update.Description = "Edited";
+        update.Name = "Renamed";
+        bSuccess &= Check( TeamUpdate( b, update ) != kResultOK,
+                           "a member cannot edit the club" );
+        bSuccess &=
+            Check( TeamUpdate( a, update ) == kResultOK &&
+                       TeamDetailsOf( a, teamID, details ) &&
+                       details.Description == "Edited" && details.Name == name,
+                   "president edits the description (name kept)" );
+
+        bSuccess &= Check(
+            MemberUpdate( a, b.ProfileID, kRightsVicePresident ) == kResultOK,
+            "president names a vice-president" );
+        bSuccess &= Check(
+            MemberUpdate( b, c.ProfileID, kRightsVicePresident ) != kResultOK,
+            "a vice-president cannot change ranks" );
+        bSuccess &=
+            Check( MemberUpdate( a, a.ProfileID, kRightsMember ) != kResultOK,
+                   "the only president cannot step down" );
+        TeamMemberDetails member;
+        bSuccess &= Check( MemberDetailsOf( c, b.ProfileID, member ) &&
+                               member.Rights == kRightsVicePresident &&
+                               member.TeamID == teamID,
+                           "team_r_teammember_details" );
+
+        std::vector<FriendTeam> friendTeams;
+        bSuccess &= Check(
+            FriendsTeams( c, { a.ProfileID, 0x7ffffff0u }, friendTeams ) &&
+                friendTeams.size() == 1u &&
+                friendTeams[0].Team.TeamID == teamID &&
+                friendTeams[0].UserID == a.ProfileID,
+            "club_r_friends_teams" );
+
+        bSuccess &= Check( CreateNews( a, 0u, teamID, edNetNews::K_Club ) != 0u,
+                           "r_createnews to the own team" );
+        bSuccess &=
+            Check( CreateNews( a, b.ProfileID, 0u, edNetNews::K_Default ) == 0u,
+                   "r_createnews of a non-club kind refused" );
+
+        Probe again;
+        again.Nick = a.Nick;
+        bSuccess &= Check( FreeRidePair::Login( again, serverAddress ) &&
+                               again.IdentityTeamID == teamID,
+                           "the login identity record carries the team" );
+
+        bSuccess &= Check( MemberDelete( b, teamID, a.ProfileID ) != kResultOK,
+                           "a vice-president cannot exclude the president" );
+        bSuccess &= Check( MemberDelete( b, teamID, c.ProfileID ) == kResultOK,
+                           "a vice-president excludes a member" );
+        bSuccess &=
+            Check( MemberDelete( again, teamID, a.ProfileID ) != kResultOK,
+                   "the president cannot leave a club with members" );
+        bSuccess &= Check( MemberDelete( b, teamID, b.ProfileID ) == kResultOK,
+                           "a member leaves" );
+
+        edStore deleteRequest;
+        deleteRequest.updateCRC( edNetRPC::RTeamDelete() );
+        deleteRequest.writeInteger( int32_t( again.ProfileID ) );
+        deleteRequest.writeInteger( int32_t( teamID ) );
+        bSuccess &= Check(
+            Call( again, deleteRequest, edNetRPC::ATeamDelete() ).Result ==
+                    kResultOK &&
+                !TeamDetailsOf( again, teamID, details ) &&
+                TeamExist( b, name ) == kResultOK,
+            "president deletes the club (name free again)" );
+        return bSuccess;
+    }
+} // namespace ClubsProbe
+
+namespace ClubGameProbe {
+    // P2PPlayer::F_Lobby / F_Master (p2p_game_service.h)
+    static constexpr uint8_t kP2PFlagLobby = 1u << 1;
+    static constexpr uint8_t kP2PFlagMaster = 1u << 3;
+    using namespace edNetSessionMaster;
+
+    static constexpr uint64_t kHoldMs = 600000ull;
+    static constexpr uint64_t kUpdateMs = 5000ull;
+
+    // CP2PGameService::onP2PLogin FUN_00859d30, host side
+    static bool OnLobbyHostRequest( P2PBots::Bot &host,
+                                    edNetActionClient::Request &request,
+                                    const float timeS ) {
+        if ( request.Message.getStreamCRC() == edNetRPC::EInterClubInfo() ) {
+            // GMLobby::onGameModeAction FUN_007606b0 (host side)
+            edStore &info = request.Message;
+            const uint32_t playerID = info.readUInteger();
+            const uint32_t teamID = info.readUInteger();
+            char clubName[17] = {};
+            info.readStringNoAlloc( clubName, 16 );
+            OTDU_LOG_ALWAYS( "%s: e_inter_club_info from player %u, club %u "
+                             "('%s') -> accepted\n",
+                             host.Client.Nick.c_str(), playerID, teamID,
+                             clubName );
+            request.Reply.updateCRC( edNetRPC::RInterClubInfo() );
+            request.Reply.writeByte( 1 );
+            request.Reply.writeInteger( int32_t( host.Client.ProfileID ) );
+            for ( int32_t i = 1; i < 4; i++ ) {
+                request.Reply.writeInteger( 0 );
+            }
+            return true;
+        }
+        if ( request.Message.getStreamCRC() != edNetRPC::RP2PLogin() ) {
+            return P2PBots::OnRequest( host, request );
+        }
+        edStore &message = request.Message;
+        uint8_t sessionBuffer[0x80];
+        edStore sessionStore;
+        sessionStore.bindExternalBuffer( sessionBuffer, sizeof( sessionBuffer ) );
+        edNetSessionClientDesc client;
+        if ( !message.popObjectNoAlloc( sessionStore ) ||
+             !client.parse( sessionStore ) ) {
+            return true;
+        }
+        const uint32_t gameID = message.readUInteger();
+        message.readUInteger();
+        uint8_t joinerDescBuffer[0x400];
+        edStore joinerDesc;
+        joinerDesc.bindExternalBuffer( joinerDescBuffer,
+                                       sizeof( joinerDescBuffer ) );
+        message.popObjectNoAlloc( joinerDesc );
+        request.Reply.updateCRC( edNetRPC::AP2PLogin() );
+        if ( gameID != host.GameID ) {
+            request.Reply.writeInteger( -1 );
+            return true;
+        }
+
+        int32_t index = 1;
+        for ( const P2PBots::Peer &peer : host.Peers ) {
+            if ( peer.Address == request.Sender ) {
+                index = peer.Index;
+                break;
+            }
+            index = std::max( index, peer.Index + 1 );
+        }
+        P2PBots::AddPeer( host, index, request.Sender, client.Nickname );
+        // A real host re-serializes the player with its slot (FUN_00857960):
+        // the login desc still carries the joiner's pre-login slot byte
+        static constexpr uint32_t kDescSlotOffset = 2u;
+        if ( joinerDesc.getWrittenSize() > kDescSlotOffset ) {
+            joinerDescBuffer[kDescSlotOffset] = uint8_t( index );
+        }
+        for ( P2PBots::Peer &peer : host.Peers ) {
+            if ( peer.Index == index ) {
+                peer.Desc.assign( joinerDescBuffer,
+                                  joinerDescBuffer +
+                                      joinerDesc.getWrittenSize() );
+            }
+        }
+        request.Reply.writeInteger( index );
+
+        uint8_t infosBuffer[0x1000];
+        edStore infos;
+        infos.bindExternalBuffer( infosBuffer, sizeof( infosBuffer ) );
+        infos.updateCRC( edNetRPC::CurrentSessionInfos() );
+        infos.writeInteger( index );
+        infos.writeByte( 1 );
+        infos.writeInteger( int32_t( GetTimeMs() ) );
+        infos.writeByte( 0 );
+        uint8_t descBuffer[0x400];
+        edStore desc;
+        desc.bindExternalBuffer( descBuffer, sizeof( descBuffer ) );
+        P2PBots::WritePlayerDesc( host, desc, timeS );
+        infos.writeObject( desc );
+        // CP2PGameService::buildSessionInfos: the other active players, then
+        // sendIncomingPlayer (FUN_008583f0) to them
+        for ( P2PBots::Peer &peer : host.Peers ) {
+            if ( peer.Index == index || peer.Desc.empty() ) {
+                continue;
+            }
+            edStore peerDesc;
+            peerDesc.bindExternalBuffer( peer.Desc.data(),
+                                         uint32_t( peer.Desc.size() ) );
+            peerDesc.setWrittenSize( uint32_t( peer.Desc.size() ) );
+            infos.writeByte( uint8_t( peer.Index ) );
+            infos.writeObject( peerDesc );
+
+            uint8_t incomingBuffer[0x600];
+            edStore incoming;
+            incoming.bindExternalBuffer( incomingBuffer,
+                                         sizeof( incomingBuffer ) );
+            incoming.updateCRC( edNetRPC::EIncomingPlayer() );
+            incoming.writeInteger( int32_t( host.GameID ) );
+            incoming.writeInteger( index );
+            edStore joiner;
+            joiner.bindExternalBuffer( joinerDescBuffer,
+                                       sizeof( joinerDescBuffer ) );
+            joiner.setWrittenSize( joinerDesc.getWrittenSize() );
+            incoming.writeObject( joiner );
+            host.Client.Actions.callAction(
+                peer.Address, incoming,
+                []( const edNetActionClient::Reply & ) {}, GetTimeMs() );
+        }
+        request.BufferID = host.Client.Bank.addBuffer(
+            infosBuffer, infos.getWrittenSize(), 30000, GetTimeMs() );
+        request.BufferSize = infos.getWrittenSize();
+        OTDU_LOG_ALWAYS( "%s: P2P login of '%s' from %s accepted as slot %d\n",
+                         host.Client.Nick.c_str(), client.Nickname,
+                         request.Sender.toString().c_str(), index );
+        return true;
+    }
+
+    static bool Run( const edNetAddress &serverAddress ) {
+        P2PBots::Bot hostBot;
+        Probe &host = hostBot.Client;
+        if ( host.Nick.empty() ) {
+            host.Nick = gbClubGameInter   ? "InterClubHost"
+                        : gbClubLobbyHost ? "ClubLobbyHost"
+                                          : "ClubGameHost";
+        }
+        if ( !FreeRidePair::Login( host, serverAddress ) ) {
+            return false;
+        }
+        if ( gbClubGameInter ) {
+            gClubGameTeam = host.IdentityTeamID;
+            if ( gClubGameTeam == 0u ) {
+                gClubGameTeam = ClubsProbe::TeamAdd( host, "PROBE CLUB" );
+                if ( gClubGameTeam == 0u ) {
+                    OTDU_LOG_ALWAYS( "[FAIL] could not create PROBE CLUB\n" );
+                    return false;
+                }
+                OTDU_LOG_ALWAYS( "%s created club %u\n", host.Nick.c_str(),
+                                 gClubGameTeam );
+            }
+        }
+        edNetTeam::TeamDetails team;
+        if ( !ClubsProbe::TeamDetailsOf( host, gClubGameTeam, team ) ) {
+            OTDU_LOG_ALWAYS( "[FAIL] team %u details\n", gClubGameTeam );
+            return false;
+        }
+
+        std::vector<edNetTeam::TeamMemberDetails> members;
+        if ( !ClubsProbe::MemberEnum( host, gClubGameTeam, members ) ) {
+            OTDU_LOG_ALWAYS( "[FAIL] team %u member enum\n", gClubGameTeam );
+            return false;
+        }
+        uint32_t presidentID = 0u;
+        bool bMember = false;
+        for ( const edNetTeam::TeamMemberDetails &member : members ) {
+            bMember |= member.UserID == host.ProfileID;
+            if ( member.Rights == edNetTeam::kRightsPresident ) {
+                presidentID = member.UserID;
+            }
+        }
+        if ( !bMember && !gbClubGameInter ) {
+            const int32_t result = ClubsProbe::MemberAdd(
+                host, presidentID, host.ProfileID, gClubGameTeam );
+            if ( result != edNetTeam::kResultOK ) {
+                OTDU_LOG_ALWAYS( "[FAIL] %s could not join club %u (result "
+                                 "%d; already in another club?)\n",
+                                 host.Nick.c_str(), gClubGameTeam, result );
+                return false;
+            }
+            OTDU_LOG_ALWAYS( "%s joined club %u (authorized by president "
+                             "%u)\n",
+                             host.Nick.c_str(), gClubGameTeam, presidentID );
+        }
+
+        const uint32_t gameID = 0x2000000u | ( host.ProfileID & 0xffffffu );
+        ChallengeProbe::Inbound inbound;
+        edNetSessionTDU session =
+            ChallengeProbe::MakeSession( host, gameID, false );
+        session.RaceMode = gbClubGameInter ? edNetSessionTDU::RM_InterClub
+                                           : edNetSessionTDU::RM_IntraClub;
+        session.ClubID = gClubGameTeam;
+        memcpy( &session.SpotHashcode, gClubGameSpot,
+                sizeof( session.SpotHashcode ) );
+        session.bRanked = false;
+        session.Collisions = gClubGameCollisions;
+        session.TypeMax = 0x7fffffff;
+        session.CategoryMax = 0x7fffffff;
+        session.BrandMax = ~0ull;
+        session.ModelMax = 0x7fffffff;
+        session.LevelMax = 0x7fffffff;
+        // Retail refuses single-player inter-club games (GSOnline +0xaec0 is
+        // never set): the inter host brings a second member (r_JoinFree)
+        const bool bWithMate = gbClubGameInter && gbClubLobbyHost;
+        const uint8_t numAdvertisedPlayers = bWithMate ? 2u : 1u;
+        uint64_t lastSendMs = 0ull;
+        while ( !inbound.bHasCreate ) {
+            host.pumpOnce();
+            ChallengeProbe::Drain( host, inbound );
+            if ( GetTimeMs() > lastSendMs + 300ull ) {
+                lastSendMs = GetTimeMs();
+                CreateRequest request;
+                request.Session = session;
+                edStore message;
+                request.write( message );
+                ChallengeProbe::Send( host, message );
+            }
+            std::this_thread::sleep_for( std::chrono::milliseconds( 1 ) );
+        }
+        OTDU_LOG_ALWAYS( "%s: %s-club game %u for club %u ('%s') on spot "
+                         "%016llx (result %u, 1 = OK), holding %llu s\n",
+                         host.Nick.c_str(), gbClubGameInter ? "inter" : "intra",
+                         gameID, gClubGameTeam, team.Name.c_str(),
+                         (unsigned long long)session.SpotHashcode,
+                         inbound.Create.ErrorCode, kHoldMs / 1000ull );
+        Probe mate;
+        if ( bWithMate ) {
+            mate.Nick = "InterClubMate";
+            if ( !FreeRidePair::Login( mate, serverAddress ) ) {
+                return false;
+            }
+            ChallengeProbe::Inbound mateInbound;
+            uint64_t lastJoinMs = 0ull;
+            while ( !mateInbound.bHasJoin ) {
+                mate.pumpOnce();
+                host.pumpOnce();
+                host.Inbox.clear();
+                ChallengeProbe::Drain( mate, mateInbound );
+                if ( GetTimeMs() > lastJoinMs + 300ull ) {
+                    lastJoinMs = GetTimeMs();
+                    JoinFreeRequest request;
+                    strncpy( request.Client.Nickname, mate.Nick.c_str(),
+                             edNetSessionClientDesc::kNicknameLength );
+                    request.Session.GameID = gameID;
+                    edStore message;
+                    request.write( message );
+                    ChallengeProbe::Send( mate, message );
+                }
+                std::this_thread::sleep_for( std::chrono::milliseconds( 1 ) );
+            }
+            OTDU_LOG_ALWAYS( "%s joined game %u on the server (result %u)\n",
+                             mate.Nick.c_str(), gameID,
+                             mateInbound.Join.ErrorCode );
+        }
+
+        const uint64_t start = GetTimeMs();
+        if ( gbClubLobbyHost ) {
+            hostBot.GameID = gameID;
+            hostBot.LocalIndex = 0;
+            hostBot.State = P2PBots::S_Playing;
+            hostBot.StateFlags = kP2PFlagMaster | kP2PFlagLobby;
+            hostBot.CarID = gBotsCarID;
+            hostBot.Host = host.Proxy.getPublicAddress();
+            host.Proxy.setRelayMode( edNetProxy::eRelayMode( gBotsRelayMode ) );
+            P2PBots::Bot *pHost = &hostBot;
+            host.Actions.setRequestHandler(
+                [pHost, start]( edNetActionClient::Request &request ) {
+                    return OnLobbyHostRequest(
+                        *pHost, request,
+                        float( GetTimeMs() - start ) * 0.001f );
+                } );
+        }
+        uint64_t lastUpdateMs = start;
+        while ( GetTimeMs() < start + kHoldMs ) {
+            if ( bWithMate ) {
+                mate.pumpOnce();
+                mate.Inbox.clear();
+            }
+            if ( gbClubLobbyHost ) {
+                const uint64_t nowMs = GetTimeMs();
+                P2PBots::Tick( hostBot, nowMs,
+                               float( nowMs - start ) * 0.001f );
+            } else {
+                host.pumpOnce();
+                host.Inbox.clear();
+            }
+            if ( GetTimeMs() > lastUpdateMs + kUpdateMs ) {
+                lastUpdateMs = GetTimeMs();
+                UpdateRequest update;
+                update.GameID = gameID;
+                update.NumPlayers = uint8_t( numAdvertisedPlayers +
+                                             hostBot.Peers.size() );
+                update.GameState = edNetSessionTDU::GS_Waiting;
+                edStore message;
+                update.write( message );
+                ChallengeProbe::Send( host, message );
+            }
+            std::this_thread::sleep_for( std::chrono::milliseconds( 5 ) );
+        }
+        return inbound.Create.ErrorCode == CE_OK;
+    }
+
+    static bool RunSearch( const edNetAddress &serverAddress ) {
+        Probe a;
+        a.Nick = "ClubSearchA";
+        if ( !FreeRidePair::Login( a, serverAddress ) ) {
+            return false;
+        }
+        ChallengeProbe::Inbound inA;
+        static constexpr const char *kKinds[3] = { "challenge", "intra",
+                                                   "inter" };
+        for ( uint8_t kind = edNetChallengeSearchFilter::SK_IntraClub;
+              kind <= edNetChallengeSearchFilter::SK_InterClub; kind++ ) {
+            for ( int32_t coll = 0; coll < 3; coll++ ) {
+                edNetChallengeSearchFilter filter;
+                filter.Kind = kind;
+                filter.RaceMode =
+                    ( kind == edNetChallengeSearchFilter::SK_IntraClub )
+                        ? edNetSessionTDU::RM_IntraClub
+                        : edNetSessionTDU::RM_InterClub;
+                filter.ClubID = gClubSearchTeam;
+                filter.bAnyCollisions = coll == 0;
+                filter.Collisions = ( coll == 2 ) ? 0 : 1;
+                strncpy( filter.Protocol, "TestDriveV2.30",
+                         edNetSessionTDU::kStringLength );
+                strncpy( filter.Version, "PC Beta - 2.41A",
+                         edNetSessionTDU::kStringLength );
+                inA.bHasSearch = false;
+                const uint64_t start = GetTimeMs();
+                uint64_t lastSendMs = 0ull;
+                while ( !inA.bHasSearch && GetTimeMs() < start + 5000ull ) {
+                    a.pumpOnce();
+                    ChallengeProbe::Drain( a, inA );
+                    if ( GetTimeMs() > lastSendMs + 300ull ) {
+                        lastSendMs = GetTimeMs();
+                        SearchRequest request;
+                        request.Filter = filter;
+                        request.MaxResults = 64u;
+                        edStore message;
+                        request.write( message );
+                        ChallengeProbe::Send( a, message );
+                    }
+                    std::this_thread::sleep_for(
+                        std::chrono::milliseconds( 1 ) );
+                }
+                OTDU_LOG_ALWAYS( "%s club %u, collisions %s: %s, %zu row(s)\n",
+                                 kKinds[kind], gClubSearchTeam,
+                                 ( coll == 0 ) ? "any"
+                                               : ( coll == 1 ? "on" : "off" ),
+                                 inA.bHasSearch ? "reply" : "NO REPLY",
+                                 inA.Search.Rows.size() );
+                for ( const SearchReply::Row &row : inA.Search.Rows ) {
+                    const edNetSessionTDU &session = row.Session;
+                    OTDU_LOG_ALWAYS(
+                        "  game %u host '%s' mode %u club %u res %d coll %d "
+                        "%u/%u '%s' '%s' (%zu member(s))\n",
+                        session.GameID, session.HostName, session.RaceMode,
+                        session.ClubID, session.ClubReservation,
+                        session.Collisions, session.NumPlayers,
+                        session.MaxPlayers, session.Protocol, session.Version,
+                        row.Members.size() );
+                }
+            }
+        }
+        return true;
+    }
+
+    // -club_visit: visiting club leader(s) joining a hosted inter-club game
+    // (GMClub cbjm path: search, r_JoinFree, P2P login, e_inter_club_info)
+    static uint32_t EnsureOwnClub( Probe &probe, const char *pName ) {
+        if ( probe.IdentityTeamID != 0u ) {
+            return probe.IdentityTeamID;
+        }
+        const uint32_t teamID = ClubsProbe::TeamAdd( probe, pName );
+        if ( teamID != 0u ) {
+            OTDU_LOG_ALWAYS( "%s created club %u ('%s')\n", probe.Nick.c_str(),
+                             teamID, pName );
+        }
+        return teamID;
+    }
+
+    static bool FindInterClubGame( P2PBots::Bot &visitor,
+                                   const uint32_t clubID,
+                                   uint32_t &outGameID ) {
+        uint64_t lastSendMs = 0ull;
+        const uint64_t start = GetTimeMs();
+        while ( GetTimeMs() < start + 5000ull ) {
+            visitor.Client.pumpOnce();
+            for ( std::vector<uint8_t> &data : visitor.Client.Inbox ) {
+                edStore message;
+                message.bindExternalBuffer( data.data(),
+                                            uint32_t( data.size() ) );
+                SearchReply reply;
+                if ( message.getStreamCRC() != edNetRPC::ASearch() ||
+                     !reply.parse( message ) ) {
+                    continue;
+                }
+                visitor.Client.Inbox.clear();
+                for ( const SearchReply::Row &row : reply.Rows ) {
+                    OTDU_LOG_ALWAYS( "  inter-club game %u host '%s' club %u "
+                                     "%u/%u\n",
+                                     row.Session.GameID, row.Session.HostName,
+                                     row.Session.ClubID,
+                                     row.Session.NumPlayers,
+                                     row.Session.MaxPlayers );
+                }
+                if ( reply.Rows.empty() ) {
+                    return false;
+                }
+                outGameID = reply.Rows[0].Session.GameID;
+                return true;
+            }
+            visitor.Client.Inbox.clear();
+            if ( GetTimeMs() > lastSendMs + 500ull ) {
+                lastSendMs = GetTimeMs();
+                SearchRequest request;
+                request.Filter.Kind = edNetChallengeSearchFilter::SK_InterClub;
+                request.Filter.RaceMode = edNetSessionTDU::RM_InterClub;
+                request.Filter.ClubID = clubID;
+                strncpy( request.Filter.Protocol, "TestDriveV2.30",
+                         edNetSessionTDU::kStringLength );
+                strncpy( request.Filter.Version, "PC Beta - 2.41A",
+                         edNetSessionTDU::kStringLength );
+                request.MaxResults = 16u;
+                edStore message;
+                request.write( message );
+                visitor.Client.Actions.callActionUnreliable(
+                    visitor.Client.Proxy.getCoreAddress(), message );
+            }
+            std::this_thread::sleep_for( std::chrono::milliseconds( 1 ) );
+        }
+        return false;
+    }
+
+    static bool RunVisitors( const edNetAddress &serverAddress ) {
+        static constexpr uint64_t kVisitMs = 600000ull;
+        std::vector<std::unique_ptr<P2PBots::Bot>> visitors;
+        const int32_t numVisitors =
+            gClubVisitors + ( gbClubVisitRival ? 1 : 0 );
+        uint32_t clubID = 0u;
+        uint32_t presidentID = 0u;
+        for ( int32_t i = 0; i < numVisitors; i++ ) {
+            const bool bRival = i == gClubVisitors;
+            std::unique_ptr<P2PBots::Bot> pVisitor =
+                std::make_unique<P2PBots::Bot>();
+            P2PBots::Bot &visitor = *pVisitor;
+            visitor.ID = i;
+            visitor.CarID = gBotsCarID;
+            char nick[32];
+            snprintf( nick, sizeof( nick ),
+                      bRival ? "RivalVisitor" : "ClubVisitor%d", i );
+            visitor.Client.Nick = nick;
+            if ( !FreeRidePair::Login( visitor.Client, serverAddress ) ) {
+                return false;
+            }
+            visitor.Client.Proxy.setRelayMode(
+                edNetProxy::eRelayMode( gBotsRelayMode ) );
+            P2PBots::Bot *pRaw = &visitor;
+            visitor.Client.Actions.setRequestHandler(
+                [pRaw]( edNetActionClient::Request &request ) {
+                    return P2PBots::OnRequest( *pRaw, request );
+                } );
+
+            if ( bRival ) {
+                visitor.ClubTeam = EnsureOwnClub( visitor.Client, "RIVAL CLUB" );
+                visitor.ClubName = "RIVAL CLUB";
+            } else if ( i == 0 ) {
+                clubID = EnsureOwnClub( visitor.Client, "VISIT CLUB" );
+                presidentID = visitor.Client.ProfileID;
+                visitor.ClubTeam = clubID;
+                visitor.ClubName = "VISIT CLUB";
+            } else {
+                if ( visitor.Client.IdentityTeamID != clubID ) {
+                    ClubsProbe::MemberAdd( visitor.Client, presidentID,
+                                           visitor.Client.ProfileID, clubID );
+                }
+                visitor.ClubTeam = clubID;
+                visitor.ClubName = "VISIT CLUB";
+            }
+            if ( visitor.ClubTeam == 0u ) {
+                OTDU_LOG_ALWAYS( "[FAIL] %s has no club\n", nick );
+                return false;
+            }
+            visitors.push_back( std::move( pVisitor ) );
+        }
+
+        uint32_t gameID = gClubVisitGameID;
+        if ( gameID == 0u &&
+             !FindInterClubGame( *visitors[0], clubID, gameID ) ) {
+            OTDU_LOG_ALWAYS( "[FAIL] no inter-club game to visit (host one "
+                             "from INTER CLUB first)\n" );
+            return false;
+        }
+        OTDU_LOG_ALWAYS( "%d visitor(s) joining inter-club game %u\n",
+                         numVisitors, gameID );
+        for ( std::unique_ptr<P2PBots::Bot> &pVisitor : visitors ) {
+            pVisitor->FollowGameID = gameID;
+            pVisitor->State = P2PBots::S_P2PLogin;
+        }
+
+        const uint64_t start = GetTimeMs();
+        while ( GetTimeMs() < start + kVisitMs ) {
+            const uint64_t nowMs = GetTimeMs();
+            for ( std::unique_ptr<P2PBots::Bot> &pVisitor : visitors ) {
+                P2PBots::Tick( *pVisitor, nowMs,
+                               float( nowMs - start ) * 0.001f );
+            }
+            std::this_thread::sleep_for( std::chrono::milliseconds( 5 ) );
+        }
+        return true;
+    }
+} // namespace ClubGameProbe
+
 namespace ReplayStreamProbe {
     using namespace edNetReplayStream;
     using FreeRidePair::Check;
@@ -3871,6 +5097,11 @@ int main( int argc, char *argv[] ) {
         OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
         return bSuccess ? 0 : 1;
     }
+    if ( gbClubs ) {
+        const bool bSuccess = ClubsProbe::Run( serverAddress );
+        OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
+        return bSuccess ? 0 : 1;
+    }
     if ( !gReplayStreamHost.empty() ) {
         const bool bSuccess =
             ReplayStreamProbe::RunHost( serverAddress, gReplayStreamHost );
@@ -3895,6 +5126,21 @@ int main( int argc, char *argv[] ) {
     }
     if ( gbFriends ) {
         const bool bSuccess = FriendsProbe::Run( serverAddress );
+        OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
+        return bSuccess ? 0 : 1;
+    }
+    if ( gClubVisitors > 0 ) {
+        const bool bSuccess = ClubGameProbe::RunVisitors( serverAddress );
+        OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
+        return bSuccess ? 0 : 1;
+    }
+    if ( gClubSearchTeam != 0u ) {
+        const bool bSuccess = ClubGameProbe::RunSearch( serverAddress );
+        OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
+        return bSuccess ? 0 : 1;
+    }
+    if ( gClubGameTeam != 0u || gbClubGameInter || gbClubLobbyHost ) {
+        const bool bSuccess = ClubGameProbe::Run( serverAddress );
         OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
         return bSuccess ? 0 : 1;
     }

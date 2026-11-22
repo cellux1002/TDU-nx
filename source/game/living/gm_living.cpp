@@ -19,7 +19,12 @@
 #include "player_data/gs_playerdata.h"
 #include "player_data/player_data_interface.h"
 #include "player_data/achievement_checks.h"
+#include "player_data/saved_extra_challenges.h"
 #include "player_data/saved_mailbox.h"
+#include "player_data/saved_news.h"
+#include "player_data/saved_road_discovery.h"
+#include "database/gs_database.h"
+#include "flash/modal_message_box.h"
 #include "online/gs_online.h"
 #include "world/details/gs_details.h"
 #include "world/gs_world.h"
@@ -61,7 +66,14 @@ GMLiving::GMLiving()
       bSceneResumeAllowed( false ),
       bHouseSpotInstalled( false ),
       bRadialMenuOpen( false ),
-      pendingHouseSpotIndex( -1 ) {
+      pendingHouseSpotIndex( -1 ),
+      pClubMemberAddRequest( std::make_shared<TeamRequestStatus>() ),
+      bClubMemberAddPending( false ),
+      pClubTeamDetailsRequest( std::make_shared<TeamRequestStatus>() ),
+      bClubTeamDetailsPending( false ),
+      pClubNewsPost( std::make_shared<NewsPostStatus>() ),
+      clubMailIndex( -1 ),
+      bClubPromptPending( false ) {
     // FUN_0076a6f0
     registerManager( &mngReflection );
     registerManager( &tradingMenu.getScene().getShowcaseControl() );
@@ -454,7 +466,260 @@ void GMLiving::tick( float deltaTime, float totalTime ) {
     firstPerson.tick( sceneLiving.getContent(), pCinematicLoop );
     firstPerson.dispatchTriggeredMessage( mngFlash, pFlashPlayer );
 
+    tickClubReplies();
     OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+}
+
+static constexpr uint64_t kClubServerUnavailableHashcode = 0x5d5114ull;
+static constexpr uint64_t kClubRequestFailedHashcode = 0x522d84ull;
+static constexpr uint64_t kClubLevelTooLowHashcode = 0x54eca4ull;
+static constexpr uint64_t kClubReputationTooLowHashcode = 0x567344ull;
+static constexpr uint64_t kJoinRefusedTitleHashcode = 0x5ab904ull;
+static constexpr uint64_t kJoinRefusedTextHashcode = 0x5c3fa4ull;
+static constexpr uint64_t kInviteRefusedTitleHashcode = 0x5dc644ull;
+static constexpr uint64_t kInviteRefusedTextHashcode = 0x5f4ce4ull;
+static constexpr uint64_t kWantToJoinTitleHashcode = 0x549e84ull;
+static constexpr uint64_t kJoinFailed1Hashcode = 0x5c8dc4ull;
+static constexpr uint64_t kJoinFailed2Hashcode = 0x5f9b04ull;
+static constexpr uint64_t kJoinFailed3Hashcode = 0x598084ull;
+static constexpr uint64_t kClubJoinOtherFailedHashcode = 0x38ce6f2ull;
+static constexpr uint64_t kMemberAddFailed1Hashcode = 0x5b0724ull;
+static constexpr uint64_t kMemberAddFailed2Hashcode = 0x5e1464ull;
+static constexpr uint64_t kNewIncomingMemberTitleHashcode = 0x57abc4ull;
+static constexpr uint64_t kNewIncomingMemberTextHashcode = 0x3423c54ull;
+
+static void ShowClubPrompt( const uint64_t hashcode, const int32_t database ) {
+    TestDrive::DisplayModalPrompt( false, hashcode, database, nullptr, nullptr,
+                                   nullptr, 0, nullptr, true, false,
+                                   MPT_Warning, gpFlashMessageBox );
+}
+
+static void ShowClubServerErrorPrompt() {
+    ShowClubPrompt( ( gpOnline->getServices().Team.IP == 0u )
+                        ? kClubServerUnavailableHashcode
+                        : kClubRequestFailedHashcode,
+                    0xb );
+}
+
+void GMLiving::onClubAnswer() {
+    // FUN_00769c90 ("answ")
+    const int32_t index = pFlashPlayer->getVariableAsInt( "/:num_news" ) - 1;
+    IPlayerData *pSave = gpPlayerData->getLoadedSave();
+    MailMessage *pMail = pSave->getMailbox()->getVisibleMessage( index );
+    if ( pMail == nullptr || pMail->Category == 0 ) {
+        return;
+    }
+
+    char choice[0x40] = {};
+    pFlashPlayer->getVariableAsString( "/:Choice", choice );
+    if ( bClubMemberAddPending ||
+         pSave->getNewsList()->findTeamInvite( pMail->Param0 ) < 0 ) {
+        return;
+    }
+
+    if ( strcmp( choice, "yes" ) == 0 ) {
+        if ( pMail->Kind == 3 ) {
+            OTDU_LOG_DEBUG( "GMLiving::FlashMessage(answ) ==> Old Club news "
+                            "answer, IGNORED!\n" );
+            pMail->bFlagged = true;
+            return;
+        }
+
+        // bRead: the news is a join request to my club
+        if ( !pMail->bRead ) {
+            const int32_t level = pSave->getAchievements()->getPlayerLevel();
+            const int32_t reputation =
+                int32_t( pSave->getDriver()->getReputation() );
+            int32_t numMembers = 0;
+            int32_t clubReputation = 0;
+            int32_t clubLevel = 0;
+            sscanf( pMail->Sender, "%d/%d/%d", &numMembers, &clubReputation,
+                    &clubLevel );
+            if ( clubLevel > level ) {
+                bClubPromptPending = true;
+                clubMailIndex = index;
+                ShowClubPrompt( kClubLevelTooLowHashcode, 0xb );
+                return;
+            }
+            if ( clubReputation > reputation ) {
+                bClubPromptPending = true;
+                clubMailIndex = index;
+                ShowClubPrompt( kClubReputationTooLowHashcode, 0xb );
+                return;
+            }
+        }
+
+        edNetTeam::TeamMemberDetails member;
+        member.UserID = pMail->bRead ? pMail->Param0 : pMail->Param1;
+        member.TeamID = pMail->Param2;
+        member.Field30 = 1;
+        member.Field34 = 0;
+        member.Rights = edNetTeam::kRightsMember;
+        const uint32_t authorizerID =
+            pMail->bRead ? pMail->Param1 : pMail->Param0;
+        if ( gpOnline->getServices().sendTeamMemberAdd(
+                 pClubMemberAddRequest, authorizerID, member ) ) {
+            clubMailIndex = index;
+            bClubMemberAddPending = true;
+            return;
+        }
+        ShowClubServerErrorPrompt();
+        return;
+    }
+
+    Driver *pDriver = pSave->getDriver();
+    edNetNews::Entry entry;
+    entry.SenderID = pDriver->ID;
+    if ( pMail->bRead ) {
+        entry.Title.Text = "_JOIN_REFUSED_TITLE";
+        entry.Title.Hashcode = kJoinRefusedTitleHashcode;
+        entry.Text.Text = "_JOIN_REFUSED_TEXT";
+        entry.Text.Hashcode = kJoinRefusedTextHashcode;
+        entry.Text.Params = {
+            { "CLUB_NAME", pDriver->ClubName }
+        };
+    } else {
+        entry.Title.Text = "_INVITE_REFUSED_TITLE";
+        entry.Title.Hashcode = kInviteRefusedTitleHashcode;
+        entry.Text.Text = "_INVITE_REFUSED_TEXT";
+        entry.Text.Hashcode = kInviteRefusedTextHashcode;
+        entry.Text.Params = {
+            { "PLAYER_NAME", pDriver->Nickname }
+        };
+    }
+    entry.Kind = edNetNews::K_Club;
+    entry.SubKind = 1u;
+    if ( !gpOnline->getServices().sendCreateNews( pClubNewsPost, pMail->Param0,
+                                                  0u, entry ) ) {
+        ShowClubServerErrorPrompt();
+    }
+}
+
+void GMLiving::tickClubReplies() {
+    // FUN_0076abe0 (club replies)
+    IPlayerData *pSave = gpPlayerData->getLoadedSave();
+    Driver *pDriver = pSave->getDriver();
+    if ( bClubTeamDetailsPending && pClubTeamDetailsRequest->bDone ) {
+        bClubTeamDetailsPending = false;
+        if ( pClubTeamDetailsRequest->bSuccess ) {
+            const edNetTeam::TeamDetails &team = pClubTeamDetailsRequest->Team;
+            const SpotMap *pSpot =
+                gpScenaric->getSpotList().getSpotMap( team.SpotHashcode );
+            pDriver->TeamSpotID = uint32_t( team.SpotHashcode );
+            pDriver->field4_0x24 = uint32_t( team.SpotHashcode >> 32 );
+            DiscoverSpotRoad( pSpot );
+            strncpy( pDriver->ClubName, team.Name.c_str(),
+                     Driver::kClubNameLength );
+            pDriver->ClubName[Driver::kClubNameLength] = '\0';
+        } else {
+            pDriver->TeamSpotID = 0u;
+            pDriver->field4_0x24 = 0u;
+            pDriver->ClubName[0] = '\0';
+        }
+    }
+
+    if ( bClubMemberAddPending && pClubMemberAddRequest->bDone ) {
+        bClubMemberAddPending = false;
+        MailMessage *pMail =
+            ( clubMailIndex >= 0 )
+                ? pSave->getMailbox()->getVisibleMessage( clubMailIndex )
+                : nullptr;
+        clubMailIndex = -1;
+        if ( pMail != nullptr ) {
+            onClubMemberAddReply( *pMail );
+        }
+    }
+
+    if ( bClubPromptPending ) {
+        bClubPromptPending = false;
+        MailMessage *pMail =
+            ( clubMailIndex >= 0 )
+                ? pSave->getMailbox()->getVisibleMessage( clubMailIndex )
+                : nullptr;
+        clubMailIndex = -1;
+        if ( pMail != nullptr ) {
+            pMail->bFlagged = false;
+            pFlashPlayer->showFrame(
+                "question", "/ss_menu/news/news_layout/question", true );
+        }
+    }
+}
+
+void GMLiving::onClubMemberAddReply( MailMessage &mail ) {
+    // FUN_0076abe0 (member add reply)
+    IPlayerData *pSave = gpPlayerData->getLoadedSave();
+    const edNetTeam::TeamMemberDetails &member = pClubMemberAddRequest->Member;
+    if ( !pClubMemberAddRequest->bSuccess ) {
+        switch ( pClubMemberAddRequest->Result ) {
+        case 3: {
+            const char *pJoinTitle = gpDatabase->getStringByHashcode(
+                0xb, kWantToJoinTitleHashcode );
+            if ( pJoinTitle != nullptr &&
+                 strcmp( mail.Title, pJoinTitle ) == 0 ) {
+                ShowClubPrompt( kJoinFailed3Hashcode, 0xb );
+            } else {
+                ShowClubPrompt( kClubJoinOtherFailedHashcode, 0 );
+            }
+        } break;
+        case 1:
+            ShowClubPrompt( mail.bRead ? kMemberAddFailed1Hashcode
+                                       : kJoinFailed1Hashcode,
+                            0xb );
+            break;
+        case 2:
+            ShowClubPrompt( mail.bRead ? kMemberAddFailed2Hashcode
+                                       : kJoinFailed2Hashcode,
+                            0xb );
+            break;
+        default:
+            break;
+        }
+        mail.bFlagged = false;
+        pFlashPlayer->showFrame( "question",
+                                 "/ss_menu/news/news_layout/question", true );
+        return;
+    }
+
+    if ( !mail.bRead ) {
+        // I accepted an invite: I am the new member
+        pSave->getExtraChallenges()->countClubMembership( false );
+        pSave->getDriver()->TeamID = member.TeamID;
+        pSave->getNewsList()->clear();
+        pSave->getAchievements()->notify( ACF_Collection, false );
+        if ( gpOnline->getServices().sendTeamDetails(
+                 pClubTeamDetailsRequest, member.UserID, member.TeamID ) ) {
+            bClubTeamDetailsPending = true;
+        }
+    }
+
+    const char *pClubName = reinterpret_cast<const char *>( mail.Blob0 );
+    edNetNews::Entry entry;
+    entry.SenderID = pSave->getDriver()->ID;
+    entry.Title.Text = "_NEW_INCOMING_MEMBER_TITLE";
+    entry.Title.Hashcode = kNewIncomingMemberTitleHashcode;
+    entry.Text.Text = "_NEW_INCOMING_MEMBER_TEXT";
+    entry.Text.Hashcode = kNewIncomingMemberTextHashcode;
+    entry.Text.Params = {
+        {"CLUBNAME",    pClubName      },
+        {"PLAYER_NAME", member.Nickname}
+    };
+    entry.Kind = edNetNews::K_Club;
+    entry.SubKind = 1u;
+    entry.SpotHashcode = mail.Hashcode;
+    entry.ClubName = pClubName;
+    entry.TeamID = member.TeamID;
+    entry.TargetID = member.UserID;
+    if ( !gpOnline->getServices().sendCreateNews( pClubNewsPost, member.UserID,
+                                                  member.TeamID, entry ) ) {
+        return;
+    }
+
+    mail.bFlagged = true;
+    SavedNewsList *pNews = pSave->getNewsList();
+    const int32_t inviteIndex = pNews->findTeamInvite( mail.Param0 );
+    if ( inviteIndex >= 0 ) {
+        pNews->removeTeamInvite( inviteIndex );
+    }
 }
 
 bool GMLiving::onFirstPersonMessage( const FlashMessage message ) {
@@ -726,8 +991,8 @@ bool GMLiving::onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
         }
         break;
 
-    case FlashMessage( "answ" ): // answer a club/team invitation
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (club invitations)
+    case FlashMessage( "answ" ):
+        onClubAnswer();
         return true;
 
     default:

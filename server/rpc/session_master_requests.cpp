@@ -344,7 +344,9 @@ bool SessionMasterService::onCreateOrJoinFreeRide( RPCCall &call ) {
          now - previous->second.TimeMs <= kAnswerReuseMs ) {
         const FreeRideSession *pSession =
             findSession( previous->second.GameID );
-        if ( pSession != nullptr ) {
+        // GMClub sends CLUB_<team> versions: a free ride answer is not one
+        if ( pSession != nullptr &&
+             isSameSessionKind( pSession->Desc, request.Session ) ) {
             sendCreateOrJoinReply( call, previous->second.ErrorCode, pSession );
             return false;
         }
@@ -357,7 +359,8 @@ bool SessionMasterService::onCreateOrJoinFreeRide( RPCCall &call ) {
         for ( auto &entry : sessions ) {
             FreeRideSession &owned = entry.second;
             if ( owned.OwnerUserID == requesterID &&
-                 owned.OwnerSessionID == call.Session.SessionID ) {
+                 owned.OwnerSessionID == call.Session.SessionID &&
+                 isSameSessionKind( owned.Desc, request.Session ) ) {
                 const uint32_t gameID = owned.Desc.GameID;
                 owned.Desc = request.Session;
                 owned.Desc.GameID = gameID;
@@ -778,8 +781,17 @@ bool SessionMasterService::onUpdate( RPCCall &call ) {
         pChallenge->Desc.SpotHashcode = request.SpotHashcode;
         pChallenge->Desc.Theme = request.Theme;
     }
+    if ( request.bHasClubStatus ) {
+        pChallenge->Desc.ClubReservation = request.ClubStatus;
+    }
     pChallenge->LastUpdateMs = server.getTimeMs();
     return true;
+}
+
+bool SessionMasterService::isSameSessionKind(
+    const edNetSessionFreeRide &session, const edNetSessionFreeRide &wanted ) {
+    return strcmp( session.Protocol, wanted.Protocol ) == 0 &&
+           strcmp( session.Version, wanted.Version ) == 0;
 }
 
 bool SessionMasterService::onDelete( RPCCall &call ) {
@@ -791,6 +803,15 @@ bool SessionMasterService::onDelete( RPCCall &call ) {
         challenges.erase( request.GameID );
         OTDU_LOG_INFO( "Challenge session %u deleted by its owner\n",
                        request.GameID );
+        return true;
+    }
+    // GMClub pause (FUN_00868810) deletes its club session when alone
+    auto owned = sessions.find( request.GameID );
+    if ( owned != sessions.end() &&
+         owned->second.OwnerSessionID == call.Session.SessionID ) {
+        OTDU_LOG_INFO( "Freeride session %u ('%s') deleted by its owner\n",
+                       request.GameID, owned->second.Desc.Version );
+        sessions.erase( owned );
     }
     return true;
 }

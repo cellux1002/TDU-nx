@@ -3451,3 +3451,17 @@ void *CinResCollection::spawnAvatar( eEntityType type,
 
     return avatarManager.createAvatar( &config, 0, false, hashcode, false, 0 );
 }
+
+void CinResCollection::seatNetworkAvatar( const int32_t index,
+                                          EntityAvatar *pAvatar ) {
+    // FUN_007e1980
+    if ( index >= kNumNetworkAvatars - 1 ) {
+        return;
+    }
+    if ( pAvatar != nullptr && pAvatar->getType() == eEntityType::ET_AVPL ) {
+        EntityDriver *pDriver = static_cast<EntityDriver *>( pAvatar );
+        pDriver->leaveSeatForCinematic();
+        pDriver->relight();
+    }
+    networkAvatars[index] = pAvatar;
+}

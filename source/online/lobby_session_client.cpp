@@ -1,4 +1,5 @@
 #include "shared.h"
+#include "online/net/ed_net_config.h"
 #include "lobby_session_client.h"
 
 #include "core/time.h"
@@ -54,7 +55,15 @@ bool LobbySessionClient::create( const edNetSessionTDU &desc ) {
         break;
     case 1:
     case 2:
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (CLUB)
+        // Retail also clears client-only flag bytes +0x2d8..+0x2db (+0x2db = 1
+        // for intra), which the server-based session description lacks
+        createDesc.RaceMode = ( gpScenaric->getClubChallengeKind() == 1 )
+                                  ? edNetSessionTDU::RM_IntraClub
+                                  : edNetSessionTDU::RM_InterClub;
+        createDesc.ClubID = gpPlayerData->getLoadedSave()->getDriver()->TeamID;
+        // FUN_00866a10 (intra) / FUN_00866ae0 (inter)
+        bCreated =
+            gpEdNetGamespyManager->createSessionMultiChallenge( createDesc );
         break;
     default:
         break;
@@ -105,7 +114,8 @@ bool LobbySessionClient::enumerate( const char *pNewName,
             filter, uint32_t( maxRows ) );
         break;
     default:
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (CLUB)
+        bListed = gpEdNetGamespyManager->enumerateSessionsMultiInterclub(
+            filter.ClubID, uint32_t( maxRows ) );
         break;
     }
 
@@ -214,7 +224,8 @@ void LobbySessionClient::poll() {
                 gpCP2PGameService->setLobbying( true );
                 gpCP2PGameService->getLocalPlayer()->setInLobby( true );
                 if ( gpScenaric->getClubChallengeKind() == 1 ) {
-                    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (CLUB)
+                    gpCP2PGameService->setKeepAliveTolerance(
+                        gNetConfig.getInt( "P2P_INITIALTIMEOUT" ) );
                 }
             }
             if ( pLobby != nullptr ) {

@@ -81,6 +81,12 @@ static CmdLineArg CmdLineArgEbayListingLife( "ebay_listing_life",
                                                      uint32_t( atoi( pArg ) );
                                              } );
 
+static CmdLineArg CmdLineArgClubMemberCap( "club_member_cap",
+                                           []( const char *pArg ) {
+                                               gServerConfig.TeamMemberCap =
+                                                   uint32_t( atoi( pArg ) );
+                                           } );
+
 static CmdLineArg CmdLineArgNewsPost( "news_post", []( const char *pArg ) {
     gServerConfig.NewsPosts.push_back( pArg );
 } );

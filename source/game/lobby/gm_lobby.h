@@ -106,6 +106,13 @@ public:
                            edStore &message,
                            edStore &reply ) override;
     void onSessionLost( const uint32_t gameID, const int32_t reason ) override;
+    void onActionAnswer( const int32_t senderIndex,
+                         const uint16_t requestCRC,
+                         const bool bAcked,
+                         edStore *pReply ) override;
+    bool onInterClubInfo( const int32_t senderIndex,
+                          edStore &message,
+                          edStore &reply );
     void onPlayerState( const int32_t playerIndex ) override {}
     void onBecameGameMaster() override {}
 
@@ -157,7 +164,7 @@ private:
     }
 
     void quitToSpotOrFreeRide();
-    void returnToSession();
+    void returnToSession( const bool bClubJoin );
     void resetCheckpoints();
     bool loadPlayerCar();
     void placeLocalPlayerCar();

@@ -1801,7 +1801,7 @@ void GMFreeride::OnExtraChallengeCancelFadeOut( void *pData,
 
 bool GMFreeride::requestEnterActivity() {
     // FUN_00796ef0
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+    gpCP2PGameService->resetSpeedSamples();
 
     CarState *pLocalCar = gpScenaric->getLocalPlayer().getCarState();
     if ( pLocalCar != nullptr && pLocalCar->getPoliceState().isArrested() ) {

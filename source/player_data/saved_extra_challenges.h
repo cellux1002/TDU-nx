@@ -103,6 +103,7 @@ public:
     void addDistanceDriven( const float kms );
     void addPlayTime( const float seconds );
     void addCounter( const int32_t index, const int32_t value );
+    void countClubMembership( const bool bCreated );
     void countCarTuned( const bool bBike );
     void countCarPainted( const bool bBike );
     void countCarRented();

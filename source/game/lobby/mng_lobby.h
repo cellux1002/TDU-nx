@@ -45,6 +45,9 @@ private:
 
 // Flash listener of the CHALLENG movie: event setup lists, session browser,
 // lobby player list and the commands that leave the lobby.
+// Search collisions filter options (any / on / off), DAT_00f942e8
+extern const uint64_t kPrefCollisionsOptions[3];
+
 class MngLobby : public MngFlash {
 public:
     // onPlayerListChanged codes: player index (joined), kPlayerLeftCode +
@@ -94,9 +97,18 @@ public:
 
     void onPlayerListChanged( const int32_t code );
     void onHostGameResult( const bool bSuccess );
+    // GMLobby onActionAnswer FUN_0075c2d0: one inter-club answer received
+    inline void onInterClubAnswer() {
+        if ( interClubAnswersPending > 0 ) {
+            interClubAnswersPending--;
+        }
+    }
     void onJoinSessionResult( const bool bSuccess, const bool bFromLobby );
     void selectFirstSessionCar();
     void swapLocalCar( const CarDesc &car, const bool bOnline );
+    void showHostedSession();
+    void startInterClubHostSession();
+    static void reinstallLocalCar( const CarDesc &car );
 
 public:
     MngLobby();
@@ -133,7 +145,6 @@ private:
     bool handleMessage( FlashMessage *pMessage, FlashPlayer *pPlayer );
     void showPlayers();
     void declareLocalCar( const CarDesc &car );
-    void reinstallLocalCar( const CarDesc &car );
     void onHostGame();
     void refreshGamesList();
     void joinSelectedGame();
@@ -168,6 +179,9 @@ private:
     bool bJoinPending;
     bool bJoinDone;
     uint32_t joinTick;
+    bool bInterClubWait;             // +0x7590
+    int32_t interClubAnswersPending; // +0x75d4
+    uint32_t interClubWaitStart;     // +0x75d8
 
     // GameData session settings ("sett" list) and search preferences ("pref")
     GameParameterChoice setting0x88;        // +0x88 (not listed)

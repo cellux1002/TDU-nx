@@ -206,29 +206,6 @@ void FlashListParameters::selectedLineChanged() {
     bArrowRepeatActive = false;
 }
 
-void FlashListParameters::setLineSubClipVisible( const int32_t lineIndex,
-                                                 const char *pSubClip,
-                                                 const bool bVisible ) {
-    // FUN_0071ca00
-    char clipPath[0x80];
-    snprintf( clipPath, sizeof( clipPath ), "%s/line%d/%s", movieName.c_str(),
-              lineIndex + 1, pSubClip );
-
-    FlashClip clip;
-    if ( !pMovie->getClipPlayer( clipPath, &clip ) ) {
-        return;
-    }
-
-    ScopedMutexLock lock = gpFlash->scopedLock();
-    gpPreviousActiveFlashResource = gpActiveFlashResource;
-    uint32_t &flags = clip.pSprite->getDisplayList()->getFlagsRW();
-    if ( bVisible ) {
-        flags |= 1;
-    } else {
-        flags &= ~1u;
-    }
-}
-
 void FlashListParameters::activateArrowRepeat() {
     // FUN_0071beb0
     if ( bArrowRepeatActive ) {

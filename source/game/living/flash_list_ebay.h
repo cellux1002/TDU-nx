@@ -105,9 +105,6 @@ public:
     virtual void onDataUpdate( const uint32_t param ) = 0;
 
 protected:
-    void playLineSubClip( const int32_t lineIndex,
-                          const char *pSubClip,
-                          const int32_t frame );
     void showLineValidity( const int32_t lineIndex,
                            const char *pFrame,
                            const bool bValid );

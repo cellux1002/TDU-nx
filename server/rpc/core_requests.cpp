@@ -35,11 +35,14 @@ static bool OnGetRequestHandlersEx( Server &server, RPCCall &call ) {
                    "%llu, %u handlers)\n",
                    session.SessionID, userID, sessionID, numRequested );
 
-    // Every service lives in this process.
-    const edNetAddress &address = server.getPublicAddress();
+    // Every service lives in this process; TEAM has a virtual endpoint.
+    const uint16_t teamID = edNetRPC::RTeamAdd();
     reply.updateCRC( edNetRPC::AGetRequestHandlersEx() );
     for ( uint32_t i = 0; i < numRequested; i++ ) {
         const bool bAvailable = requestedIDs[i] != 0;
+        const edNetAddress address = ( requestedIDs[i] == teamID )
+                                         ? server.getTeamServiceAddress()
+                                         : server.getPublicAddress();
         reply.writeUShort( requestedIDs[i] );
         reply.writeInteger( int32_t( bAvailable ? address.IP : 0u ) );
         reply.writeUShort( bAvailable ? address.Port : 0u );

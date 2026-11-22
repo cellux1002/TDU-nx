@@ -130,16 +130,6 @@ void FlashListEBay::tick( float deltaTime, float totalTime ) {
     }
 }
 
-void FlashListEBay::playLineSubClip( const int32_t lineIndex,
-                                     const char *pSubClip,
-                                     const int32_t frame ) {
-    // FUN_0071cb80
-    char path[128];
-    snprintf( path, sizeof( path ), "%s/line%d/%s", movieName.c_str(),
-              lineIndex + 1, pSubClip );
-    pMovie->goToFrameAndPlay( frame, path, false );
-}
-
 void FlashListEBay::showLineValidity( const int32_t lineIndex,
                                       const char *pFrame,
                                       const bool bValid ) {

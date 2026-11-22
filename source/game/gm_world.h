@@ -1,5 +1,7 @@
 #pragma once
 
+class CarState;
+
 #include "gm_scene.h"
 
 #include "world/mng_world.h"
@@ -26,6 +28,11 @@ class PlayerGameMech;
 
 // Game Mode running with the world active.
 // e.g. GMShop; GMHome; GMBoatTour
+// Driver avatar seated in the local player car (FUN_007f6150 + FUN_00805830 /
+// FUN_008057d0 + FUN_007f6090)
+void PlaceLocalPlayerDriver( CarState *pCarState, const bool bAsync );
+void ReleaseLocalPlayerDriver( CarState *pCarState );
+
 class GameModeWorldBase : public GameModeScene {
 public:
     GameModeWorldBase();

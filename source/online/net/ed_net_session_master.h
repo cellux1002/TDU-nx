@@ -131,6 +131,14 @@ struct edNetSessionTDU {
 };
 
 struct edNetChallengeSearchFilter {
+    enum eSearchKind : uint8_t {
+        SK_Challenge = 0,
+        SK_IntraClub = 1,
+        SK_InterClub = 2,
+        SK_ByID = 3,
+    };
+
+    uint8_t Kind = SK_Challenge;
     uint8_t RaceMode = edNetSessionTDU::RM_Challenge;
     bool bPrivate = false;
     char Password[edNetSessionTDU::kPasswordLength + 1] = {};
@@ -144,6 +152,7 @@ struct edNetChallengeSearchFilter {
     uint32_t ClubID = 0u;
     char Protocol[edNetSessionTDU::kStringLength + 1] = {};
     char Version[edNetSessionTDU::kStringLength + 1] = {};
+    uint32_t GameID = 0u; // SK_ByID
 
     bool matches( const edNetSessionTDU &session ) const;
 
@@ -321,6 +330,9 @@ namespace edNetSessionMaster {
         bool bHasSpot = false;
         uint64_t SpotHashcode = 0ull;
         int32_t Theme = 0;
+        // QR2 Clubstatus (FUN_00631250, edNetSessionTDU::ClubReservation)
+        bool bHasClubStatus = false;
+        int32_t ClubStatus = 0;
 
         void write( edStore &out ) const;
         bool parse( edStore &in );

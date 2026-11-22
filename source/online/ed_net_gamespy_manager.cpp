@@ -15,6 +15,8 @@
 #include "online/net/ed_net_rpc.h"
 #include "online/net/opentdu_rpc.h"
 #include "p2p_game_service.h"
+#include "player_data/gs_playerdata.h"
+#include "player_data/local_player_data.h"
 
 edNetGamespyManager *gpEdNetGamespyManager = nullptr; // DAT_010e75f0
 
@@ -550,6 +552,53 @@ bool edNetGamespyManager::enumerateSessionsMultiChallenge(
     return SendSessionRequest( message );
 }
 
+static bool EnumerateSessionsClub( const uint8_t kind,
+                                   const uint32_t clubID,
+                                   const uint32_t maxResults ) {
+    edNetChallengeSearchFilter filter;
+    filter.Kind = kind;
+    filter.RaceMode = ( kind == edNetChallengeSearchFilter::SK_IntraClub )
+                          ? edNetSessionTDU::RM_IntraClub
+                          : edNetSessionTDU::RM_InterClub;
+    filter.ClubID = clubID;
+    const LocalPlayerData &prefs = gpPlayerData->getLocalPlayerData();
+    filter.bAnyCollisions = prefs.SearchCollisions == 0u;
+    filter.Collisions = ( prefs.SearchCollisions == 2u ) ? 0 : 1;
+    strncpy( filter.Protocol, kFreeRideProtocolName,
+             edNetSessionTDU::kStringLength );
+    strncpy( filter.Version, gpOnline->getFreeRideVersion(),
+             edNetSessionTDU::kStringLength );
+    OTDU_LOG_DEBUG(
+        "Club search: kind %u club %u collisions %s ('%s' '%s')\n", kind,
+        clubID,
+        filter.bAnyCollisions ? "any" : ( filter.Collisions ? "on" : "off" ),
+        filter.Protocol, filter.Version );
+    return gpEdNetGamespyManager->enumerateSessionsMultiChallenge( filter,
+                                                                   maxResults );
+}
+
+bool edNetGamespyManager::enumerateSessionsMultiIntraclub(
+    const uint32_t clubID, const uint32_t maxResults ) {
+    // FUN_00867aa0
+    return EnumerateSessionsClub( edNetChallengeSearchFilter::SK_IntraClub,
+                                  clubID, maxResults );
+}
+
+bool edNetGamespyManager::enumerateSessionsMultiInterclub(
+    const uint32_t clubID, const uint32_t maxResults ) {
+    // FUN_00867c50
+    return EnumerateSessionsClub( edNetChallengeSearchFilter::SK_InterClub,
+                                  clubID, maxResults );
+}
+
+bool edNetGamespyManager::enumerateSessionsMultiByID( const uint32_t gameID ) {
+    // FUN_00866d50
+    edNetChallengeSearchFilter filter;
+    filter.Kind = edNetChallengeSearchFilter::SK_ByID;
+    filter.GameID = gameID;
+    return enumerateSessionsMultiChallenge( filter, 1u );
+}
+
 bool edNetGamespyManager::joinSessionMultiChallenge( const uint32_t gameID,
                                                      const char *pPassword ) {
     // FUN_00866650
@@ -584,6 +633,22 @@ void edNetGamespyManager::deleteSessionMultiChallenge() {
     request.write( message );
     SendSessionRequest( message );
     hostedGameID = 0u;
+}
+
+void edNetGamespyManager::setClubStatus( const int32_t status ) {
+    // FUN_00631250
+    if ( hostedGameID == 0u ) {
+        return;
+    }
+    edNetSessionMaster::UpdateRequest request;
+    request.GameID = hostedGameID;
+    request.NumPlayers = hostedNumPlayers;
+    request.GameState = hostedGameState;
+    request.bHasClubStatus = true;
+    request.ClubStatus = status;
+    edStore message;
+    request.write( message );
+    SendSessionRequest( message );
 }
 
 void edNetGamespyManager::updateSessionInfo( const uint16_t numPlayers,

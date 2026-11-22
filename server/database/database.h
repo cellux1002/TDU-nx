@@ -2,6 +2,7 @@
 
 #include "online/net/ed_net_ebay.h"
 #include "online/net/ed_net_news.h"
+#include "online/net/ed_net_team.h"
 
 #include <string>
 #include <vector>
@@ -155,6 +156,23 @@ public:
                                                 const uint32_t count );
 
     // Keeps the best score per (spot, user); returns true when it improved.
+    // Clubs (TEAM service). A user belongs to at most one team.
+    bool findTeam( const uint32_t teamID, edNetTeam::TeamDetails &outTeam );
+    bool isTeamNameTaken( const std::string &name );
+    // Inserts the team and its president; returns the team id (0 = failed)
+    uint32_t createTeam( const edNetTeam::TeamDetails &team,
+                         const edNetTeam::TeamMemberDetails &president );
+    bool updateTeam( const edNetTeam::TeamDetails &team );
+    bool deleteTeam( const uint32_t teamID );
+    bool findTeamMember( const uint32_t userID,
+                         edNetTeam::TeamMemberDetails &outMember );
+    bool addTeamMember( const edNetTeam::TeamMemberDetails &member );
+    bool updateTeamMember( const edNetTeam::TeamMemberDetails &member );
+    bool removeTeamMember( const uint32_t userID );
+    std::vector<edNetTeam::TeamMemberDetails>
+    getTeamMembers( const uint32_t teamID, const uint32_t maxCount );
+    uint32_t countTeamMembers( const uint32_t teamID );
+
     // Returns the news id (0 on failure)
     uint32_t addNews( const NewsRow &row );
     std::vector<edNetNews::Entry> getNewsAfter( const uint32_t lastNewsID,

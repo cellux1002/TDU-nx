@@ -366,8 +366,10 @@ private:
         distantCarVisibility; // +0x244
     bool bBudgetDeferred;
 
-private:
+public:
     void installLoadedCar( const int32_t playerIndex );
+
+private:
     void refreshCarName( const bool bLocal );
 };
 

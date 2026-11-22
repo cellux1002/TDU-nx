@@ -12,6 +12,7 @@
 #include "flash/mng_flash_localize.h"
 #include "flash/modal_message_box.h"
 #include "game/gm_base.h"
+#include "game/club/gm_club.h"
 #include "player_data/saved_mailbox.h"
 #include "player_data/saved_ebay_state.h"
 #include "game/living/flash_list_ebay.h"
@@ -827,6 +828,10 @@ void GSOnline::parseLoginIdentity( edStore &stream, const uint32_t mode ) {
     Driver *pDriver = gpPlayerData->getLoadedSave()->getDriver();
     if ( pDriver->isValid() ) {
         // FUN_00891d20
+        if ( pDriver->ID != newUserID ) {
+            OTDU_LOG_INFO( "Linked save driver %u ('%s') to account %u\n",
+                           pDriver->ID, pDriver->Nickname, newUserID );
+        }
         pDriver->ID = newUserID;
         strncpy( pDriver->Nickname, nickname, Driver::kNicknameLength );
         pDriver->Nickname[Driver::kNicknameLength - 1] = '\0';
@@ -1609,15 +1614,16 @@ static constexpr uint32_t kNewsPersonalTextLength = 0x108u;
 static constexpr int32_t kNewsTutorialDatabase = 0xb;
 static constexpr uint64_t kNewsPersonalTextHashcode = 0x35c2cf4ull;
 static constexpr uint64_t kNewsClubJoinedTitleHashcode = 0x57abc4ull;
-static constexpr uint64_t kNewsSkipMailTextHashcode = 0x3517e94ull;
+static constexpr uint64_t kNewsClubLeavingMemberTextHashcode = 0x3517e94ull;
 static constexpr uint64_t kNewsClubJoinedMailTitleHashcode = 0x51bc3cull;
 static constexpr uint64_t kNewsClubJoinedMailTextHashcode = 0x3731054ull;
-static constexpr uint64_t kNewsClubKickedTextHashcode = 0x5a6ae4ull;
-static constexpr uint64_t kNewsClubDeletedTextHashcode = 0x595d5cull;
-static constexpr uint64_t kNewsClubMemberLeftTextHashcode = 0x360c0d4ull;
+static constexpr uint64_t kNewsClubExcludedByPresidentTextHashcode =
+    0x5a6ae4ull;
+static constexpr uint64_t kNewsClubExcludedByViceTextHashcode = 0x595d5cull;
+static constexpr uint64_t kNewsClubDeletedTextHashcode = 0x360c0d4ull;
 static constexpr uint64_t kNewsClubNewPresidentTextHashcode = 0x3700314ull;
-static constexpr uint64_t kNewsClubKickedPopupHashcode = 0x605e54ull;
-static constexpr uint64_t kNewsClubMemberLeftPopupHashcode = 0x5ed7b4ull;
+static constexpr uint64_t kNewsClubExcludedPopupHashcode = 0x605e54ull;
+static constexpr uint64_t kNewsClubDeletedPopupHashcode = 0x5ed7b4ull;
 static constexpr uint8_t kNewsClubInviteSubKind = 6u;
 static constexpr uint32_t kNewsClubPopupDurationMs = 3000u;
 static constexpr int32_t kTeamInviteLifeDays = 7;
@@ -1673,12 +1679,15 @@ static void SetDriverClub( Driver *pDriver,
     pDriver->ClubName[Driver::kClubNameLength] = '\0';
 }
 
-static bool IsInClubGameMode() {
-    return gpTestDriveInstance != nullptr && gpActiveGameMode != nullptr &&
-           gpTestDriveInstance->getActiveGameMode() == GM_Club;
+static GMClub *GetActiveClub() {
+    if ( gpTestDriveInstance == nullptr || gpActiveGameMode == nullptr ||
+         gpTestDriveInstance->getActiveGameMode() != GM_Club ) {
+        return nullptr;
+    }
+    return static_cast<GMClub *>( gpActiveGameMode );
 }
 
-static uint16_t GetTeamInviteExpiryDate() {
+uint16_t GetTeamInviteExpiryDate() {
     // FUN_0087b5a0
     static constexpr uint16_t kDaysPerMonth[12] = { 31, 28, 31, 30, 31, 30,
                                                     31, 31, 30, 31, 30, 31 };
@@ -1725,9 +1734,8 @@ static void ApplyClubNews( const edNetNews::Entry &entry,
         invite.Param0 = entry.TeamID;
         invite.Param1 = 0u;
         gpPlayerData->getLoadedSave()->getNewsList()->addTeamInvite( invite );
-        if ( IsInClubGameMode() ) {
-            OTDU_UNIMPLEMENTED; // TODO: CLUBS (GMClub invite refresh
-                                // FUN_007aa500)
+        if ( GMClub *pClub = GetActiveClub() ) {
+            pClub->refreshFriendsListFromNews();
         }
         return;
     }
@@ -1736,9 +1744,8 @@ static void ApplyClubNews( const edNetNews::Entry &entry,
     if ( entry.Title.Hashcode == kNewsClubJoinedTitleHashcode &&
          pDriver->ID != entry.SenderID ) {
         if ( pDriver->ID != entry.TargetID ) {
-            if ( IsInClubGameMode() ) {
-                OTDU_UNIMPLEMENTED; // TODO: CLUBS (GMClub refresh
-                                    // FUN_007aa500)
+            if ( GMClub *pClub = GetActiveClub() ) {
+                pClub->refreshFriendsListFromNews();
             }
             return;
         }
@@ -1750,46 +1757,50 @@ static void ApplyClubNews( const edNetNews::Entry &entry,
         DiscoverSpotRoad( spots.getWorldSpotChecked(
             spots.getSpotMapIndex( entry.SpotHashcode ) ) );
         gpPlayerData->getLoadedSave()->getAchievements()->notify( 4u, false );
-        if ( !bSameTeam && IsInClubGameMode() ) {
+        GMClub *pClub = GetActiveClub();
+        if ( !bSameTeam && pClub != nullptr ) {
             gpScenaric->setClubChallengeKind( 0 );
-            OTDU_UNIMPLEMENTED; // TODO: CLUBS (GMClub::RefreshImInClubFromNews
-                                // FUN_007a97e0)
+            pClub->requestLocalMember();
         }
         return;
     }
 
-    if ( textHashcode == kNewsClubKickedTextHashcode ||
-         textHashcode == kNewsClubDeletedTextHashcode ) {
+    if ( textHashcode == kNewsClubExcludedByPresidentTextHashcode ||
+         textHashcode == kNewsClubExcludedByViceTextHashcode ) {
         const bool bOtherTeam = pDriver->TeamID != entry.TeamID;
-        LeaveClubFromNews( pDriver, kNewsClubKickedPopupHashcode );
-        if ( !bOtherTeam && IsInClubGameMode() ) {
-            OTDU_UNIMPLEMENTED; // TODO: CLUBS (GMClub FUN_007abaf0)
+        LeaveClubFromNews( pDriver, kNewsClubExcludedPopupHashcode );
+        GMClub *pClub = GetActiveClub();
+        if ( !bOtherTeam && pClub != nullptr ) {
+            pClub->refreshImInClubFromNews( false );
         }
         return;
     }
 
-    if ( textHashcode == kNewsSkipMailTextHashcode ) {
-        if ( pDriver->ID != entry.TargetID && IsInClubGameMode() ) {
-            OTDU_UNIMPLEMENTED; // TODO: CLUBS (GMClub refresh FUN_007aa500)
+    if ( textHashcode == kNewsClubLeavingMemberTextHashcode ) {
+        GMClub *pClub = GetActiveClub();
+        if ( pDriver->ID != entry.TargetID && pClub != nullptr ) {
+            pClub->refreshFriendsListFromNews();
         }
         return;
     }
 
-    if ( textHashcode == kNewsClubMemberLeftTextHashcode ) {
+    if ( textHashcode == kNewsClubDeletedTextHashcode ) {
         if ( pDriver->ID == entry.SenderID ) {
             return;
         }
         const bool bOtherTeam = pDriver->TeamID != entry.TeamID;
-        LeaveClubFromNews( pDriver, kNewsClubMemberLeftPopupHashcode );
-        if ( !bOtherTeam && IsInClubGameMode() ) {
-            OTDU_UNIMPLEMENTED; // TODO: CLUBS (GMClub FUN_007ab990)
+        LeaveClubFromNews( pDriver, kNewsClubDeletedPopupHashcode );
+        GMClub *pClub = GetActiveClub();
+        if ( !bOtherTeam && pClub != nullptr ) {
+            pClub->refreshClubDeletedFromNews();
         }
         return;
     }
 
+    GMClub *pClub = GetActiveClub();
     if ( textHashcode == kNewsClubNewPresidentTextHashcode &&
-         pDriver->ID != entry.SenderID && IsInClubGameMode() ) {
-        OTDU_UNIMPLEMENTED; // TODO: CLUBS (GMClub::RefreshNewPresidentFromNews)
+         pDriver->ID != entry.SenderID && pClub != nullptr ) {
+        pClub->refreshNewPresidentFromNews( entry.TargetID );
     }
 }
 
@@ -1965,7 +1976,8 @@ void GSOnline::onNewsDownloaded( const bool bSuccess ) {
                              Driver::kClubNameLength );
                     pDriver->ClubName[Driver::kClubNameLength] = '\0';
                 }
-                if ( entry.Text.Hashcode == kNewsSkipMailTextHashcode &&
+                if ( entry.Text.Hashcode ==
+                         kNewsClubLeavingMemberTextHashcode &&
                      pDriver->ID == entry.TargetID ) {
                     bSkipMail = true;
                 }

@@ -840,11 +840,53 @@ bool CP2PFreeRideMgr::createOrJoinFreeRide( edNetSessionFreeRide &desc ) {
     request.ExtraInfos = extraInfos;
 
     // FUN_006296b0
+    createOrJoinCallback = nullptr;
     edStore message;
     request.write( message );
     gpCP2PGameService->sendToGameMaster( message );
     OTDU_LOG_DEBUG( "out CreateOrJoinFreeRide()...OK\n" );
     return true;
+}
+
+bool CP2PFreeRideMgr::createOrJoinClub(
+    edNetSessionFreeRide &desc,
+    const edNetCreateOrJoinExtraInfos &clubExtraInfos,
+    CreateOrJoinCallback_t onReply ) {
+    // FUN_00868ba0
+    OnlineServices &services = gpOnline->getServices();
+    if ( !gpOnline->hasLobbyAddress() && services.GameMaster.IP == 0u ) {
+        return false;
+    }
+
+    edNetSessionMaster::CreateOrJoinFreeRideRequest request;
+    IPlayerData *pSave = gpPlayerData->getLoadedSave();
+    strncpy( request.Client.Nickname, pSave->getDriver()->Nickname,
+             edNetSessionClientDesc::kNicknameLength );
+    request.BlackList = blackList;
+    request.Session = desc;
+
+    edStore extra;
+    extra.updateCRC( 0x4321 );
+    request.Session.Extra.assign( extra.getBuffer(),
+                                  extra.getBuffer() + extra.getWrittenSize() );
+    request.bHasExtraInfos = true;
+    request.ExtraInfos = clubExtraInfos;
+
+    // FUN_006296b0
+    createOrJoinCallback = std::move( onReply );
+    edStore message;
+    request.write( message );
+    gpCP2PGameService->sendToGameMaster( message );
+    return true;
+}
+
+void CP2PFreeRideMgr::deleteGMSession( const uint32_t gameID ) {
+    // FUN_00868810
+    edNetSessionMaster::DeleteRequest request;
+    request.GameID = gameID;
+    edStore message;
+    request.write( message );
+    gpCP2PGameService->sendToGameMaster( message );
 }
 
 void CP2PFreeRideMgr::buildExtraInfos() {
@@ -884,6 +926,11 @@ bool CP2PFreeRideMgr::onSessionMasterAction( const edNetAddress &sender,
         }
         // LAB_00868860
         if ( reply.ErrorCode > edNetSessionMaster::COJ_Joined ) {
+            return true;
+        }
+        if ( createOrJoinCallback ) {
+            const CreateOrJoinCallback_t callback = createOrJoinCallback;
+            callback( reply.ErrorCode, reply.Session );
             return true;
         }
         if ( reply.ErrorCode != edNetSessionMaster::COJ_Failed ) {

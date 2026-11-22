@@ -382,6 +382,13 @@ void SavedExtraChallenges::addCounter( const int32_t index,
     writeCounter( index, readCounter( index ) + value );
 }
 
+void SavedExtraChallenges::countClubMembership( const bool bCreated ) {
+    // FUN_00887bb0
+    const bool bJoined = !bCreated;
+    writeTailDword( &Field_0xf198, bJoined,
+                    readTailDword( &Field_0xf198, bJoined ) + 1u );
+}
+
 void SavedExtraChallenges::countChallengeResult( const uint32_t spotType,
                                                  const bool bWon,
                                                  const bool bOnlineRanked ) {

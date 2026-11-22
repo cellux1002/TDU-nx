@@ -163,6 +163,93 @@ namespace edNetRPC {
         ECloseReplayStreamCmd,
         "CP2GameAction::e_closereplaystream_cmd(uint streamid)" )
     OTDU_NET_MESSAGE_ID( EdNetClientV3, "edNetClient::edNetClientV3()" )
+
+    OTDU_NET_MESSAGE_ID( RFriendsTeams,
+                         "coreresquests::club_r_friends_teams(uint user_id_in, "
+                         "uint nb_friends, uint *friends_ids)" )
+    OTDU_NET_MESSAGE_ID( AFriendsTeams,
+                         "coreresquests::club_a_friends_teams(TeamResult "
+                         "res_out, char *buffer_out)" )
+    OTDU_NET_MESSAGE_ID( RTeamMemberEnum,
+                         "coreresquests::team_r_teammember_enum(uint "
+                         "user_id_in, uint team_id_in)" )
+    OTDU_NET_MESSAGE_ID( ATeamMemberEnum,
+                         "coreresquests::team_a_teammember_enum(int "
+                         "nb_members_out, char *buffer_out)" )
+    OTDU_NET_MESSAGE_ID( RTeamMemberDetails,
+                         "coreresquests::team_r_teammember_details(uint "
+                         "user_id_in, uint member_id_in)" )
+    OTDU_NET_MESSAGE_ID( ATeamMemberDetails,
+                         "coreresquests::team_a_teammember_details(TeamResult "
+                         "res_out, STeamMemberDetails member_details_out)" )
+    OTDU_NET_MESSAGE_ID( RTeamMemberUpdate,
+                         "coreresquests::team_r_teammember_update(uint "
+                         "user_id_in, STeamMemberDetails member_details_in)" )
+    OTDU_NET_MESSAGE_ID(
+        ATeamMemberUpdate,
+        "coreresquests::team_a_teammember_update(TeamResult res_out)" )
+    OTDU_NET_MESSAGE_ID( RTeamMemberDelete,
+                         "coreresquests::club_r_teammember_delete(uint "
+                         "user_id_in, uint team_id_in, uint member_id_in)" )
+    OTDU_NET_MESSAGE_ID(
+        ATeamMemberDelete,
+        "coreresquests::club_a_teammember_delete(TeamResult res_out)" )
+    OTDU_NET_MESSAGE_ID( RTeamMemberAdd,
+                         "coreresquests::team_r_teammember_add(uint "
+                         "user_id_in, STeamMemberDetails member_details_in)" )
+    OTDU_NET_MESSAGE_ID( ATeamMemberAdd,
+                         "coreresquests::team_a_teammember_add(TeamResult "
+                         "res_out, STeamMemberDetails member_details_out)" )
+    OTDU_NET_MESSAGE_ID(
+        RTeamDetails,
+        "coreresquests::club_r_team_details(uint user_id_in, uint team_id_in)" )
+    OTDU_NET_MESSAGE_ID( ATeamDetails,
+                         "coreresquests::club_a_team_details(TeamResult "
+                         "res_out, STeamDetails team_details_out)" )
+    OTDU_NET_MESSAGE_ID( RTeamUpdate,
+                         "coreresquests::club_r_team_update(uint user_id_in, "
+                         "STeamDetails team_details_in)" )
+    OTDU_NET_MESSAGE_ID(
+        ATeamUpdate, "coreresquests::club_a_team_update(TeamResult res_out)" )
+    OTDU_NET_MESSAGE_ID(
+        RTeamDelete,
+        "coreresquests::club_r_team_delete(uint user_id_in, uint team_id_in)" )
+    OTDU_NET_MESSAGE_ID(
+        ATeamDelete, "coreresquests::club_a_team_delete(TeamResult res_out)" )
+    OTDU_NET_MESSAGE_ID( RTeamAdd,
+                         "coreresquests::team_r_team_add(uint user_id_in, "
+                         "STeamDetails team_details_in)" )
+    OTDU_NET_MESSAGE_ID( ATeamAdd,
+                         "coreresquests::team_a_team_add(TeamResult res_out, "
+                         "STeamDetails team_details_out)" )
+    OTDU_NET_MESSAGE_ID( RTeamExist,
+                         "coreresquests::club_r_team_exist(uint user_id_in, "
+                         "STeamDetails team_details_in)" )
+    OTDU_NET_MESSAGE_ID(
+        ATeamExist, "coreresquests::club_a_team_exist(TeamResult res_out)" )
+    OTDU_NET_MESSAGE_ID( RCreateNews,
+                         "News::r_createnews(uint,uint,uint,string,longlong,{"
+                         "object|string},longlong,{object|string},byte,byte,"
+                         "string,string,longlong,string,string,uint,uint)" )
+    OTDU_NET_MESSAGE_ID( ACreateNews, "News::r_createnews(byte,uint,uint)" )
+    OTDU_NET_MESSAGE_ID(
+        EAvatarConfig,
+        "avatarconfig::avatarconfig(edU32 style,edU32 body,edU32 skin,edU16 "
+        "eye,edU12.4 _clotheID[2][9],_color,edU8 opfaceParam[31],edU8 "
+        "moto_clothes)" )
+    OTDU_NET_MESSAGE_ID( EMemberState,
+                         "gmclub::memberstate(edU32 game_index,edU32 "
+                         "player_index, bool host,edU32 spot_index)" )
+    OTDU_NET_MESSAGE_ID( EMemberStateError,
+                         "gmclub::memberstate_error(edU32 member)" )
+    OTDU_NET_MESSAGE_ID( EExcludeMember, "gmclub::e_exclude_member()" )
+    OTDU_NET_MESSAGE_ID( EDeleteClub, "gmclub::e_delete_club()" )
+    OTDU_NET_MESSAGE_ID(
+        ENamePresident,
+        "gmclub::e_name_president(edU32 team_id,edU32 new_pres_id)" )
+    OTDU_NET_MESSAGE_ID(
+        ENameVicePresident,
+        "gmclub::e_name_vice_pres(edU32 team_id,edU32 vice_pres_id)" )
     OTDU_NET_MESSAGE_ID(
         RNotifyUser,
         "coreresquests::r_notify_user(uint user_id_in,edStore object_in)" )
@@ -283,6 +370,15 @@ namespace edNetRPC {
     OTDU_NET_MESSAGE_ID( EGMechanics, "CP2GameAction::e_gmechanics()" )
     OTDU_NET_MESSAGE_ID( EUpdateSession, "CP2GameAction::e_update_session()V2" )
     OTDU_NET_MESSAGE_ID( EInterClubInfo, "gmclub::e_inter_club_info()" )
+    OTDU_NET_MESSAGE_ID( RJoinInterClub, "gmclub::r_join_inter_club()" )
+    OTDU_NET_MESSAGE_ID( AJoinInterClub, "gmclub::a_join_inter_club()" )
+    OTDU_NET_MESSAGE_ID( RCreateInterClub, "gmclub::r_create_inter_club()" )
+    OTDU_NET_MESSAGE_ID( ACreateInterClub, "gmclub::a_create_inter_club()" )
+    OTDU_NET_MESSAGE_ID( RFindJoinInterClub,
+                         "gmclub::r_find_join_inter_club()" )
+    OTDU_NET_MESSAGE_ID( AFindJoinInterClub,
+                         "gmclub::a_find_join_inter_club()" )
+    OTDU_NET_MESSAGE_ID( RInterClubInfo, "gmclub::r_inter_club_info()" )
     OTDU_NET_MESSAGE_ID( SessionTDU, "edNetSessionTDU::edNetSessionTDU()" )
     OTDU_NET_MESSAGE_ID( RCreate, "SessionMaster::r_Create(object)" )
     OTDU_NET_MESSAGE_ID( ACreate,
@@ -299,7 +395,7 @@ namespace edNetRPC {
     OTDU_NET_MESSAGE_ID( RUpdate, "SessionMaster::r_update(uint,ushort,uint)" )
     OTDU_NET_MESSAGE_ID( RDelete, "SessionMaster::r_Delete(uint)" )
     OTDU_NET_MESSAGE_ID( ChallengeSearchFilter,
-                         "OpenTDU::edNetChallengeSearchFilter()" )
+                         "OpenTDU::edNetChallengeSearchFilter(kind,id)" )
     OTDU_NET_MESSAGE_ID(
         RDeclareEvent,
         "clobby::r_declare_event(ushort,int,int,int,int,int,int,ulonglong)" )
@@ -341,6 +437,11 @@ namespace edNetRPC {
     OTDU_NET_MESSAGE_ID( EIamTheNewGameMaster,
                          "CP2GameAction::e_iam_the_newgamemaster(byte player "
                          "index,uint gameid)" )
+    OTDU_NET_MESSAGE_ID( RP2PProbe,
+                         "CP2GameAction::r_p2pprobe(byte player_index)" )
+    OTDU_NET_MESSAGE_ID( AP2PProbe,
+                         "CP2GameAction::a_p2pprobe(byte player_index,byte "
+                         "nb_active_players)" )
     OTDU_NET_MESSAGE_ID(
         RRoundTripUpdate,
         "CP2GameAction::r_roundtrip_update(byte idx,byte reqid)" )

@@ -181,6 +181,11 @@ public:
     inline P2PNetStats &getNetStats() { return netStats; }
     inline const P2PNetStats &getNetStats() const { return netStats; }
     inline void addProbeAnswer() { probeAnswerCount++; }
+    inline uint32_t getProbeAnswerCount() const { return probeAnswerCount; }
+    inline uint32_t getLastProbeTick() const { return lastProbeTick; }
+    inline void setLastProbeTick( const uint32_t tick ) {
+        lastProbeTick = tick;
+    }
     inline int32_t getSlotIndex() const { return slotIndex; }
     inline bool isPausedGhost() const { return bPausedGhost; }
     inline void setPausedGhost( const bool bValue ) { bPausedGhost = bValue; }
@@ -309,6 +314,7 @@ private:
     bool bNatNegotiated;                     // +0x20d2
     int32_t level;                           // +0x20d4
     uint32_t probeAnswerCount;               // +0x20e4
+    uint32_t lastProbeTick;                  // +0x20e8
     uint8_t flags;                           // +0x20dd
     int32_t natType;                         // +0x20e0
     char pNickname[kNicknameLength + 1];     // +0x20ec
@@ -333,6 +339,9 @@ private:
 
 static constexpr const char *kFreeRideProtocolName =
     "TestDriveV2.30"; // DAT_f85d08
+static constexpr int32_t kClubSessionMaxPlayers = 16;
+static constexpr float kClubSessionBBoxMin = 1000.0f; // DAT_00f41718
+static constexpr float kClubSessionBBoxMax = 2000.0f; // DAT_00f419a8
 
 uint32_t GetLocalUserID();
 void BuildLocalGamespyKeys( edNetGamespyKeys &outKeys );
@@ -380,6 +389,7 @@ public:
     inline edNetSocket &getSocket() { return socket; }
     inline P2PNewsPopup &getNewsPopup() { return newsPopup; }
     inline ReplayServerManager &getReplayServer() { return replayServer; }
+    void resetSpeedSamples();
     int32_t getFreeRideMaxPlayers() const;
     int32_t getMaxRemoteCars() const;
     bool hasRemoteCarBudget();
@@ -407,6 +417,11 @@ public:
         return sessionPlayerCount > 0 && bRefreshEnabled;
     }
     inline int32_t getLocalPlayerIndex() const { return localPlayerIndex; }
+    inline bool isClubSessionActive() const { return bClubSessionActive; }
+    inline bool isProbeInProgress() const { return bProbeInProgress; }
+    inline void setClubSessionActive( const bool bActive ) {
+        bClubSessionActive = bActive;
+    }
     inline int32_t getSessionMode() const { return sessionMode; }
     inline uint32_t getGameID() const { return gameID; }
     inline int32_t getGameMasterIndex() const { return gameMasterIndex; }
@@ -523,6 +538,7 @@ public:
     void pollSocket();
 
     bool changeSessionMode( const int32_t mode );
+    void sendLeavingPlayer();
     void setKeepAliveTolerance( const int32_t tolerance );
     int32_t countPlayersInState( const int32_t state );
     bool sendMessageToPlayer( const int32_t index, const edStore &message );
@@ -539,6 +555,11 @@ public:
                                    edNetActionClient::DefaultIntervalMs,
                                    edNetActionClient::DefaultRetries );
     }
+    int32_t sendActionToOthers( const edStore &message,
+                                const int32_t exceptIndex,
+                                const uint32_t intervalMs,
+                                const uint32_t retries );
+    bool uninstallPlayer( const int32_t index );
     inline int32_t sendActionToOthers( const edStore &message ) {
         return sendActionToOthers( message, -1,
                                    edNetActionClient::DefaultIntervalMs,
@@ -655,6 +676,7 @@ private:
     IP2PTransport *pTransport;
 
     bool bRefreshEnabled;                                            // +0x78
+    bool bClubSessionActive;                                         // +0x3f4b9
     bool bGhostingDisabled;                                          // +0x79
     int32_t sessionMode;                                             // +0x8c4
     bool bIsLobbying;                                                // +0x8c8
@@ -794,6 +816,10 @@ private:
     bool onIamTheNewGameMaster( edStore &message, const int32_t senderIndex );
     bool onRoundTripRequest( edStore &message, const int32_t senderIndex );
     bool onRoundTripAnswer( edStore &message, const int32_t senderIndex );
+    bool onP2PProbeRequest( edStore &message, const int32_t senderIndex );
+    bool onP2PProbeAnswer( edStore &message, const int32_t senderIndex );
+    int32_t countProbedPlayers();
+    void tickProbe();
     bool onGameObjectDico( edStore &message, const int32_t senderIndex );
     bool onCheckThisPlayerRequest( edStore &message,
                                    const int32_t senderIndex );
@@ -820,6 +846,9 @@ private:
                                 const Matrix4x4f_t &transform );
     bool onNotify( edStore &message );
     void sendUpdateFreeRide();
+    void sendUpdateClubSession();
+    void fillSessionExtraInfos( edNetSessionFreeRide &session,
+                                const int32_t maxPlayers );
 
     bool queryP2PLogin( const edNetAddress &host,
                         const edNetSessionClientDesc &session,
@@ -839,7 +868,6 @@ private:
     void activatePlayer( const int32_t index,
                          const edNetAddress &peerAddress,
                          const bool bMaster );
-    bool uninstallPlayer( const int32_t index );
     void resetSlot( const int32_t index );
     void newGameMasterRequired();
     void makeLocalSessionDesc( edNetSessionClientDesc &outDesc );
@@ -860,10 +888,6 @@ private:
         edNetActionClient::Callback_t callback = {} );
     int32_t sendUnreliableToCarPeers( const edStore &message );
     void flushQueuedSends();
-    int32_t sendActionToOthers( const edStore &message,
-                                const int32_t exceptIndex,
-                                const uint32_t intervalMs,
-                                const uint32_t retries );
     int32_t sendActionToLockedPlayers( const edStore &message );
     bool sendIncomingPlayer( const int32_t index );
     void sendDirectProbes( const edStore &keepAlive );
@@ -879,7 +903,6 @@ private:
     int32_t installSessionResources();
     bool areSessionResourcesInstalled();
     void validateInstalledResources();
-    void sendLeavingPlayer();
     bool sendLeavingPlayerTo( const int32_t index );
     void sendIamTheNewGameMaster();
 };

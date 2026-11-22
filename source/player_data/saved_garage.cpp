@@ -9,6 +9,7 @@
 #include "driver.h"
 #include "game/scenaric/gs_scenaric.h"
 #include "gs_playerdata.h"
+#include "online/p2p_game_service.h"
 #include "player_data_interface.h"
 #include "saved_extra_challenges.h"
 
@@ -383,7 +384,7 @@ void Garage::beginRental( const uint32_t carID,
 
 void Garage::endRental() {
     // FUN_00894890
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+    gpCP2PGameService->resetSpeedSamples();
 
     GarageSlot &rentalSlot = pCars[kNumSavedCarSlots];
     rentalSlot.CarDesc::clear();
