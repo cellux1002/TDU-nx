@@ -263,12 +263,16 @@ namespace OpenTDUSettings {
         std::string line;
         while ( stream.is_open() && std::getline( stream, line ) ) {
             const size_t equals = line.find( '=' );
-            if ( equals != std::string::npos &&
-                 StringCmpI( Trim( line.substr( 0, equals ) ).c_str(),
-                             "MaxVisiblePlayers" ) == 0 ) {
-                gProfileMaxVisiblePlayers = std::clamp(
-                    atoi( Trim( line.substr( equals + 1 ) ).c_str() ), 0,
-                    kP2PMaxPlayers );
+            if ( equals == std::string::npos ) {
+                continue;
+            }
+            const std::string key = Trim( line.substr( 0, equals ) );
+            // DrawDistance: the level (far impostor field) loads before the
+            // profile settings are applied
+            if ( StringCmpI( key.c_str(), "MaxVisiblePlayers" ) == 0 ||
+                 StringCmpI( key.c_str(), "DrawDistance" ) == 0 ||
+                 StringCmpI( key.c_str(), "NightLights" ) == 0 ) {
+                ApplySetting( key, Trim( line.substr( equals + 1 ) ) );
             }
         }
         if ( !gbMaxVisiblePlayersFromCmdLine ) {
