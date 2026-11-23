@@ -11,6 +11,8 @@
 #include "tdu_instance.h"
 #include "game/game_cheats.h"
 #include "online/mng_chat.h"
+#include "online/net/ed_net_config.h"
+#include "online/p2p_game_service.h"
 #include "game/gs_tutorial.h"
 #include "system/mng_options.h"
 #include "game/scenaric/gs_scenaric.h"
@@ -114,7 +116,7 @@ void TransitionFromFreerideToMap( int32_t targetGameMode ) {
         ( pCarState != nullptr ) ? pCarState->getPhysicsVehicle() : nullptr;
     if ( pPhysicsVehicle != nullptr ) {
         focus = pPhysicsVehicle->getChassisWorldMatrix().row( 3 ).transpose();
-        OTDU_UNIMPLEMENTED; // TODO: PHYSICS
+        pPhysicsVehicle->setField0xe25( 0 );
     }
 
     CameraGPS *pCameraGPS = static_cast<CameraGPS *>(
@@ -217,12 +219,14 @@ bool RequestEditorGameMode() {
         opponent.bAcceptedICE = true;
         opponent.bRefusedICE = false;
 
+        const int32_t localPlayerIndex =
+            gpCP2PGameService->getLocalPlayerIndex();
         ICRoute &route = gpScenaric->getICDatas();
         route.StartPosition = carPosition;
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (CP2PGameService vtbl +0x3c
-                                 // local player index, keep-alive tolerance)
-        route.OwnerPlayerIndex = 0;
+        route.OwnerPlayerIndex = localPlayerIndex;
         gpScenaric->setInstantChallenge( true );
+        gpCP2PGameService->setKeepAliveTolerance(
+            gNetConfig.getInt( "P2P_INITIALTIMEOUT" ) );
     }
     return true;
 }

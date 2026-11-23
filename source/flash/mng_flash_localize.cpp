@@ -5,6 +5,7 @@
 #include "gs_flash.h"
 #include "tdu_instance.h"
 
+#include "core/format.h"
 #include "core/locale.h"
 #include "database/gs_database.h"
 #include "player_data/achievements_data.h"
@@ -12,6 +13,7 @@
 #include "player_data/gs_playerdata.h"
 #include "player_data/player_data_interface.h"
 #include "player_data/saved_mailbox.h"
+#include "online/lobby_network_service.h"
 
 MngFlashLocalize *gpMngFlashLocalize = nullptr;
 char MngFlashLocalize::VersionString[64] = "VERSION UKNOW";
@@ -320,8 +322,7 @@ void MngFlashLocalize::expandMacroToken( const char *pToken, char *pDest ) {
     }
 
     if ( strncmp( pLocalToken, "REW_MAX", 7 ) == 0 ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (lobby max reward)
-        pDest[0] = '\0';
+        FormatMoneyString( pDest, gLobbyNetworkService.getMaxReward() );
         return;
     }
 

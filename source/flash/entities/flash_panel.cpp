@@ -210,7 +210,7 @@ FlashPanelCarSpecs::FlashPanelCarSpecs()
 FlashPanelCarSpecs::~FlashPanelCarSpecs() {
     // FUN_007195a0
     if ( bPictureInstalled ) {
-        OTDU_UNIMPLEMENTED; // TODO: FLASH (car picture render target release)
+        // NOP (dead in the original pcode)
     }
 }
 

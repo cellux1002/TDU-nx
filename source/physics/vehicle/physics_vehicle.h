@@ -445,6 +445,7 @@ public:
     }
     bool isBackOnTrackForced() const { return bForceBackOnTrack; }
     void setBackOnTrackForced( bool bForced ) { bForceBackOnTrack = bForced; }
+    void setField0xe25( const uint8_t value ) { field_0xe25 = value; }
     bool isRespawnForced() const { return bForceRespawn; }
     void setRespawnForced( bool bForced ) { bForceRespawn = bForced; }
     const Eigen::Vector3f &getBodyDimensions() const { return bodyDimensions; }
@@ -981,10 +982,11 @@ private:
     int32_t secondaryDrivingControlArgument = 0; // +0xe44
     bool bBackView = false;
     bool bChangeView = false;
-    bool bLightsRequest = false;                              // +0xe22
-    bool bFlashingLightsRequest = false;                      // +0xe23
-    int8_t windowsDirection = 0;                              // +0xe24
-    bool bHonkRequest = false;                                // +0xe27
+    bool bLightsRequest = false;         // +0xe22
+    bool bFlashingLightsRequest = false; // +0xe23
+    int8_t windowsDirection = 0;         // +0xe24
+    uint8_t field_0xe25 = 0;   // +0xe25 (written, never read in retail)
+    bool bHonkRequest = false; // +0xe27
     uint8_t lightSignals = uint8_t( eHeadlightMode::HM_Low ); // OTDU_ADDITION
     float blinkStartTime = 0.0f;                              // OTDU_ADDITION
     float prevInputThrottle;

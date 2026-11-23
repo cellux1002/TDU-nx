@@ -219,10 +219,31 @@ void MngFade::encodeTransitionDrawList( const uint8_t alpha,
 
 void MngFade::encodeLogoDrawList() {
     // FUN_006cf730
-    static constexpr float FLOAT_00fabf34 = 0.05f;
-    // TODO: Looks like this is never called? (p2DMBuffer is always null at
-    // runtime)
-    if ( p2DMBuffer != nullptr ) {
-        OTDU_UNIMPLEMENTED;
+    static constexpr float kLogoUpdatePeriod = 0.05f; // FLOAT_00fabf34
+    if ( p2DMBuffer == nullptr ) {
+        return;
     }
+
+    const float elapsed = gpTimer->SystemTotalTime - logoElapsedTime;
+    if ( elapsed < 0.0f || kLogoUpdatePeriod <= elapsed ) {
+        logoElapsedTime = gpTimer->SystemTotalTime;
+    }
+
+    static constexpr int32_t kNumCorners = 4;
+    static constexpr int32_t kCornerOrder[kNumCorners] = { 0, 1, 3, 2 };
+    Eigen::Vector2f cornerPositions[kNumCorners] = {
+        Eigen::Vector2f::Zero(), Eigen::Vector2f::Zero(),
+        Eigen::Vector2f::Zero(), Eigen::Vector2f::Zero() };
+    Eigen::Vector2f cornerUVs[kNumCorners] = {
+        Eigen::Vector2f::Zero(), Eigen::Vector2f::Zero(),
+        Eigen::Vector2f::Zero(), Eigen::Vector2f::Zero() };
+
+    pDrawListLogo->setActiveMaterial( pMaterial );
+    pDrawListLogo->beginPrimitive( ePrimitiveType::PT_TriangleStrip, 4 );
+    for ( const int32_t corner : kCornerOrder ) {
+        pDrawListLogo->setTexCoords( 0, cornerUVs[corner] );
+        pDrawListLogo->pushVertex( cornerPositions[corner].x(),
+                                   1.0f - cornerPositions[corner].y(), -2.0f );
+    }
+    pDrawListLogo->commitPrimitive();
 }

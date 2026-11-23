@@ -2,6 +2,7 @@
 #include "gs_flash.h"
 
 #include "system/mng_opentdu_options.h"
+#include "game/lobby/gm_lobby.h"
 #include "game/lobby/mng_custom_race.h"
 
 #include "movie_player.h"
@@ -1445,7 +1446,8 @@ bool UnknownEntity::onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
         gpTutorial->bPopupDisplayed = false;
         if ( gpActiveGameMode != nullptr &&
              gpActiveGameMode->getCurrentGameMode() == GM_Lobby ) {
-            OTDU_UNIMPLEMENTED; // TODO: ONLINE (GMLobby)
+            static_cast<GMLobby *>( gpActiveGameMode )
+                ->setPreviewCameraEnabled( true );
         }
         gpScenaric->getIntroTutorial().setModalHintVisible( false );
         gpFlash->getMouse()->field12_0x30 = bSavedMouseFlag;
@@ -1464,7 +1466,8 @@ bool UnknownEntity::onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
         gpTutorial->bPopupDisplayed = true;
         if ( gpActiveGameMode != nullptr &&
              gpActiveGameMode->getCurrentGameMode() == GM_Lobby ) {
-            OTDU_UNIMPLEMENTED; // TODO: ONLINE (GMLobby)
+            static_cast<GMLobby *>( gpActiveGameMode )
+                ->setPreviewCameraEnabled( false );
         }
         return true;
     };
@@ -1502,8 +1505,15 @@ void GSFlash::setLevelMoviesFlag( const int32_t levelIndex,
             pMoviePlayer->field5_0xad0 =
                 bEnable ? ( pMoviePlayer->field5_0xad0 & ~mask )
                         : ( pMoviePlayer->field5_0xad0 | mask );
-            OTDU_UNIMPLEMENTED; // TODO: FLASH (bank +0x2a8 player state = 2
-                                // while field5_0xad0 != 0)
+            {
+                FlashPlayer *pFlashPlayer =
+                    pMoviePlayer->MovieBank.getFlashPlayer();
+                if ( pFlashPlayer != nullptr &&
+                     pFlashPlayer->getBoundFlashResource() != nullptr ) {
+                    pFlashPlayer->getBoundFlashResource()->setDrawMode(
+                        ( pMoviePlayer->field5_0xad0 != 0 ) ? 2 : 0 );
+                }
+            }
             break;
         case 3:
             pMoviePlayer->IsMoviePaused =
