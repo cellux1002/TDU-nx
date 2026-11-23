@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "gs_weather.h"
 #include "render/gs_render.h"
+#include "render/text_renderer.h"
 #include "world/world_listener.h"
 
 #ifdef OTDU_USE_IMGUI
@@ -144,7 +145,163 @@ void GSWeather::tick( float totalTime, float deltaTime ) {
         }
     }
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: bDisplayWeatherInfo
+    if ( bDisplayWeatherInfo ) {
+        displayDebugInfos();
+    }
+}
+
+static const char *FormatTimeOfDay( const TimeOfDay &tod ) {
+    // FUN_007d0b80
+    static char sTimeOfDayString[16]; // DAT_016a6a24
+    snprintf( sTimeOfDayString, sizeof( sTimeOfDayString ), "%02d:%02d:%02d",
+              static_cast<int32_t>( floorf( tod.Hours ) ),
+              static_cast<int32_t>( floorf( tod.Minutes ) ),
+              static_cast<int32_t>( floorf( tod.Seconds ) ) );
+    return sTimeOfDayString;
+}
+
+void GSWeather::displayDebugInfos() {
+    // FUN_007d1c90
+    static constexpr uint32_t kTextX = 10;
+    static constexpr size_t kLineLength = 0x100;
+
+    char line[kLineLength] = {};
+    auto printLine = [&]( const uint32_t y, const char *pFormat,
+                          auto... args ) {
+        snprintf( line, sizeof( line ), pFormat, args... );
+        DrawDebugText( kTextX, y, line );
+    };
+
+    if ( bDirtyConfig ) {
+        updateActiveConfig();
+    }
+    const WeatherConfig &config = activeWeatherConfig;
+
+    DrawDebugText( kTextX, 0xfa, FormatTimeOfDay( currentTOD ) );
+    DrawDebugText( kTextX, 0x109, "============ WEATHER SERVICE ============" );
+
+    const char *pDescName = ( pCurrentWeatherDesc != nullptr )
+                                ? pCurrentWeatherDesc->getName().c_str()
+                                : "";
+    const int32_t numDayPeriods = ( pCurrentWeatherDesc != nullptr )
+                                      ? pCurrentWeatherDesc->getNumDayPeriods()
+                                      : 0;
+    printLine( 0x118, "Current weather desc      : %s", pDescName );
+    printLine( 0x127, "Current day period          : %d/%d (%f)",
+               currentTimeOfDay + 1, numDayPeriods,
+               static_cast<double>( todInterpolationCoeff ) );
+    printLine( 0x136, "Current weather config      : %s",
+               config.getName().c_str() );
+
+    const WeatherConfig *pPeriodConfig =
+        getConfigForDayPeriod( currentTimeOfDay );
+    const HDRIConfig *pHDRConfig =
+        ( pPeriodConfig != nullptr ) ? pPeriodConfig->getHDRConfig() : nullptr;
+    printLine( 0x145, "Current hdr config      : %s",
+               ( pHDRConfig != nullptr ) ? pHDRConfig->Name.c_str() : "" );
+
+    DrawDebugText( kTextX, 0x154, "================= LIGHT =================" );
+    const Eigen::Vector4f ambient = config.getSunAmbientColor();
+    const Eigen::Vector4f diffuse = config.getSunDiffuseColor();
+    const Eigen::Vector4f specular = config.getSunSpecularColor();
+    printLine( 0x163, "Ambient\t  : %f %f %f",
+               static_cast<double>( ambient.x() ),
+               static_cast<double>( ambient.y() ),
+               static_cast<double>( ambient.z() ) );
+    printLine( 0x172, "Diffuse\t  : %f %f %f",
+               static_cast<double>( diffuse.x() ),
+               static_cast<double>( diffuse.y() ),
+               static_cast<double>( diffuse.z() ) );
+    printLine( 0x181, "Specular : %f %f %f",
+               static_cast<double>( specular.x() ),
+               static_cast<double>( specular.y() ),
+               static_cast<double>( specular.z() ) );
+
+    DrawDebugText( kTextX, 0x190, "================= OCEAN =================" );
+    printLine( 0x19f, "Amplitude : %f",
+               static_cast<double>( config.getOceanAmplitude() ) );
+
+    DrawDebugText( kTextX, 0x19f, "================== SUN ==================" );
+    printLine( 0x1ae, "Dazzle Threshold   : %f ",
+               static_cast<double>( config.getSunDazzleThreshold() ) );
+    printLine( 0x1bd, "Dazzle Decrease Speed : %f ",
+               static_cast<double>( config.getSunDazzleDecreaseSpeed() ) );
+
+    DrawDebugText( kTextX, 0x1cc, "================== FOG ==================" );
+    printLine( 0x1db, "[Start][End][Max] : [%f][%f][%f] ",
+               static_cast<double>( config.getFogStart() ),
+               static_cast<double>( config.getFogEnd() ),
+               static_cast<double>( config.getFogMax() ) );
+    // Retail prints the sun ambient blue as the third fog color component.
+    printLine( 0x1ea, "Color : %f %f %f",
+               static_cast<double>( config.getFogColor().x() ),
+               static_cast<double>( config.getFogColor().y() ),
+               static_cast<double>( ambient.z() ) );
+
+    DrawDebugText( kTextX, 0x1f9, "================= CLOUDS ================" );
+    const Eigen::Vector4f cloudsColor = config.getCloudsColor();
+    printLine( 0x208, "[Cover][Sharpness] : [%f][%f] ",
+               static_cast<double>( config.getCloudsCoverage() ),
+               static_cast<double>( config.getCloudsSharpness() ) );
+    printLine( 0x217, "Color : %f %f %f",
+               static_cast<double>( cloudsColor.x() ),
+               static_cast<double>( cloudsColor.y() ),
+               static_cast<double>( cloudsColor.z() ) );
+    printLine( 0x226, "[Alpha Start][Length] : [%f][%f]",
+               static_cast<double>( config.getCloudsAlphaStart() ),
+               static_cast<double>( config.getCloudsAlphaLength() ) );
+
+    DrawDebugText( kTextX, 0x235, "================= WIND ================" );
+    const Eigen::Vector4f windDirection = config.getWindDirection();
+    printLine( 0x244, "[Wind Dir][Wind speed] : [%f %f ][%f] ",
+               static_cast<double>( windDirection.x() ),
+               static_cast<double>( windDirection.z() ),
+               static_cast<double>( config.getWindSpeed() ) );
+
+    Eigen::Vector4f noisePosition = Eigen::Vector4f::Zero(); // DAT_00fac360
+    const Eigen::Vector3f perturbedDirection =
+        config.getRandomizedWindDirection( 1.0f, noisePosition );
+    const float perturbedSpeed = config.getTreeWindSpeed( 1.0f, noisePosition );
+    printLine( 0x253, "[Wind Dir P][Wind speed P] : [%f %f ][%f] ",
+               static_cast<double>( perturbedDirection.x() ),
+               static_cast<double>( perturbedDirection.z() ),
+               static_cast<double>( perturbedSpeed ) );
+
+    if ( bDirtyConfig ) {
+        updateActiveConfig();
+    }
+    const WeatherConfig &perturbedConfig = activeRandomizedWeatherConfig;
+    const Eigen::Vector4f perturbedWind = perturbedConfig.getWindDirection();
+    printLine( 0x262, "[Wind P Dir][Wind P speed] : [%f %f ][%f] ",
+               static_cast<double>( perturbedWind.x() ),
+               static_cast<double>( perturbedWind.z() ),
+               static_cast<double>( perturbedConfig.getWindSpeed() ) );
+
+    DrawDebugText( kTextX, 0x271, "================= FILTER ================" );
+    const Eigen::Vector3f balance = config.getBalance();
+    printLine(
+        0x280, "[Contrast][Desaturation][Balance R;G;B] : [%f][%f][%f %f %f] ",
+        static_cast<double>( config.getContrast() ),
+        static_cast<double>( config.getDesaturation() ),
+        static_cast<double>( balance.x() ), static_cast<double>( balance.y() ),
+        static_cast<double>( balance.z() ) );
+
+    DrawDebugText( kTextX, 0x28f,
+                   "================= CAR DISPLAY ================" );
+    printLine( 0x29e, "Global Factor : %f",
+               static_cast<double>( perturbedConfig.getCarGlobalFactor() ) );
+    printLine( 0x2ad, "[Lum Min][Lum Max] : [%f][%f]",
+               static_cast<double>( perturbedConfig.getCarLumMin() ),
+               static_cast<double>( perturbedConfig.getCarLumMax() ) );
+    printLine( 0x2bc, "[Ambiant][Diffuse][Specular] Factor : [%f][%f][%f]",
+               static_cast<double>( perturbedConfig.getCarAmbiantFactor() ),
+               static_cast<double>( perturbedConfig.getCarDiffuseFactor() ),
+               static_cast<double>( perturbedConfig.getCarSpecularFactor() ) );
+    printLine(
+        0x2cb, "[Reflection][ReflectionLum][CloudsGround] Factor : [%f][%f]",
+        static_cast<double>( perturbedConfig.getCarReflectionFactor() ),
+        static_cast<double>( perturbedConfig.getCarReflectionLum() ),
+        static_cast<double>( perturbedConfig.getCarCloudsGroundFactor() ) );
 }
 
 void GSWeather::terminate() {
@@ -517,6 +674,10 @@ void GSWeather::drawDebug( float deltaTime ) {
     bool bFreeze = bFreezeTime;
     if ( ImGui::Checkbox( "Freeze time", &bFreeze ) ) {
         bFreezeTime = bFreeze;
+    }
+    bool bDisplayInfo = bDisplayWeatherInfo;
+    if ( ImGui::Checkbox( "On-screen weather info", &bDisplayInfo ) ) {
+        bDisplayWeatherInfo = bDisplayInfo;
     }
     ImGui::DragFloat( "Time scale", &timeScale, 1.0f, 0.0f, 10000.0f );
 

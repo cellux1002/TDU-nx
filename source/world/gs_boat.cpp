@@ -7,7 +7,11 @@
 #include "core/random/bcpl.h"
 #include "core/cubic_bezier.h"
 #include "render/camera/gs_camera.h"
+#include "render/draw_list.h"
+#include "render/gs_render.h"
 #include "render/instance.h"
+#include "render/render_scene.h"
+#include "ai/ai_debug_draw.h"
 
 #include "game/scenaric/gs_scenaric.h"
 #include "game/scenaric/scenaric_bank.h"
@@ -31,6 +35,21 @@ static constexpr float kHornClipNear = 50.0f;
 static constexpr float kHornClipFar = 2000.0f;
 static constexpr float kHornRefractionFactor = 0.8f;
 static constexpr float kMaxHornDistanceSq = 4000000.0f; // DAT_00f41fe4
+
+static constexpr uint32_t kDebugTraceMaxPrimitives = 2000;
+static constexpr uint32_t kDebugTraceMaxVertices = 4000;
+static constexpr float kDebugTraceHeight = 2.0f;          // DAT_00f416b0
+static constexpr float kDebugTraceChunkLength = 0.01f;    // DAT_00f416d4
+static constexpr float kDebugTraceNearDistance = 1000.0f; // DAT_00f41718
+static constexpr float kDebugTraceMidDistance = 5000.0f;  // DAT_00f41b54
+static constexpr float kDebugTraceNearStep = 0.001f;      // FLOAT_00f4167c
+static constexpr float kDebugTraceMidStep = 0.005f;       // DAT_00f41bb0
+static constexpr float kDebugTraceFarStep = 0.01f;        // DAT_00f416d4
+static constexpr uint32_t kDebugTraceNearColor = 0xff6464ff;
+static constexpr uint32_t kDebugTraceMidColor = 0xff64ff64;
+static constexpr uint32_t kDebugTraceFarColor = 0xffff6464;
+
+bool gDebugBoatTrace = false; // DAT_010e7468
 
 #ifdef OTDU_USE_IMGUI
 #include "world/gs_world.h"
@@ -407,6 +426,16 @@ void BoatPathInstance::evaluate( Eigen::Vector4f &outPosition,
     }
 }
 
+Eigen::Vector4f BoatPathInstance::evaluateAt( float u ) const {
+    uint32_t elementIndex = 0;
+    const float localU = findElementForU( u, elementIndex );
+    const BoatPathEntry *pElement = pPathElements[elementIndex];
+    if ( pElement == nullptr ) {
+        return Eigen::Vector4f( 0.0f, 0.0f, 0.0f, 1.0f );
+    }
+    return MakeCurve( *pElement ).evaluate( localU );
+}
+
 Entity *BoatPathTemplate::getBoat( uint32_t index ) const {
     if ( index >= travels.size() ) {
         return nullptr;
@@ -572,7 +601,8 @@ GSBoat::GSBoat()
       pHornBoat( nullptr ),
       timeSinceLastHorn( 0.0f ),
       hornInterval( 0.0f ),
-      bBoatsSpawned( false ) {
+      bBoatsSpawned( false ),
+      pDebugDrawList( nullptr ) {
     // FUN_008e8fb0
     OTDU_ASSERT( gpBoat == nullptr );
     gpBoat = this;
@@ -769,8 +799,96 @@ void GSBoat::draw( float deltaTime ) {
     // FUN_008e9790
     (void)deltaTime;
     mngActor.draw();
+    if ( gDebugBoatTrace ) {
+        drawDebugPaths();
+    }
+}
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: DEBUG (support BOAT TRACE)
+static inline Eigen::Vector4f EvaluateTracePoint( const BoatPathInstance &path,
+                                                  float u ) {
+    Eigen::Vector4f position = path.evaluateAt( u );
+    position.y() = kDebugTraceHeight;
+    return position;
+}
+
+static inline Eigen::Vector4f ToShiftedWorld( const Eigen::Vector4f &position,
+                                              const Eigen::Vector4f &shift ) {
+    return Eigen::Vector4f( position.x() - shift.x(), position.y() - shift.y(),
+                            position.z() - shift.z(), 1.0f );
+}
+
+void GSBoat::drawDebugPaths() {
+    // FUN_008e9020
+    if ( pDebugDrawList == nullptr ) {
+        pDebugDrawList = new DrawList();
+        pDebugDrawList->initialize( kDebugTraceMaxPrimitives,
+                                    kDebugTraceMaxVertices, 0, true, nullptr,
+                                    nullptr, false );
+    }
+    pDebugDrawList->reset();
+
+    const Eigen::Vector3f cameraPosition =
+        gpCamera->getDefaultCamera()->getWorldPosition();
+
+    for ( const std::unique_ptr<BoatPathTemplate> &pPath : originalPaths ) {
+        const BoatPathInstance &path = pPath->getPath();
+
+        float chunkStart = 0.0f;
+        do {
+            const float chunkEnd =
+                std::min( chunkStart + kDebugTraceChunkLength, 1.0f );
+
+            const float distanceStart =
+                ( cameraPosition -
+                  EvaluateTracePoint( path, chunkStart ).head<3>() )
+                    .norm();
+            const float distanceEnd =
+                ( cameraPosition -
+                  EvaluateTracePoint( path, chunkEnd ).head<3>() )
+                    .norm();
+
+            uint32_t color = kDebugTraceFarColor;
+            float step = kDebugTraceFarStep;
+            if ( distanceStart < kDebugTraceNearDistance ||
+                 distanceEnd < kDebugTraceNearDistance ) {
+                color = kDebugTraceNearColor;
+                step = kDebugTraceNearStep;
+            } else if ( distanceStart < kDebugTraceMidDistance ||
+                        distanceEnd < kDebugTraceMidDistance ) {
+                color = kDebugTraceMidColor;
+                step = kDebugTraceMidStep;
+            }
+
+            float u = chunkStart;
+            while ( u < chunkEnd ) {
+                const float uNext = u + step;
+                const Eigen::Vector4f shift = GetShiftWorldPosition();
+                const Eigen::Vector4f start =
+                    ToShiftedWorld( EvaluateTracePoint( path, u ), shift );
+                const Eigen::Vector4f end = ToShiftedWorld(
+                    EvaluateTracePoint( path, std::min( uNext, chunkEnd ) ),
+                    shift );
+                DrawDebugLine( start, end, color, *pDebugDrawList );
+                u = uNext;
+            }
+
+            chunkStart = chunkEnd;
+        } while ( chunkStart < 1.0f );
+    }
+
+    RenderScene *pScene =
+        gpRender->getRenderPass<eRenderPass::RP_Near>().pScene;
+    if ( pScene != nullptr ) {
+        pScene->enqueueDynamicDrawList( pDebugDrawList );
+    }
+}
+
+void GSBoat::releaseDebugDrawList() {
+    if ( pDebugDrawList != nullptr ) {
+        pDebugDrawList->destroy();
+        delete pDebugDrawList;
+        pDebugDrawList = nullptr;
+    }
 }
 
 void GSBoat::terminate() {
@@ -796,6 +914,8 @@ void GSBoat::terminate() {
     }
 
     bBoatsSpawned = false;
+
+    releaseDebugDrawList();
 }
 
 BoatPathEntry *GSBoat::allocatePathElement() {
@@ -903,6 +1023,8 @@ void GSBoat::drawDebug( float deltaTime ) {
                  static_cast<int32_t>( boatModelGroups[0].numModels ),
                  static_cast<int32_t>( boatModelGroups[1].numModels ),
                  static_cast<int32_t>( boatModelGroups[2].numModels ) );
+
+    ImGui::Checkbox( "Trace boat paths", &gDebugBoatTrace );
 
     if ( originalPaths.empty() ) {
         ImGui::TextDisabled(

@@ -135,6 +135,7 @@ private:
                                               const TimeOfDay *pTOD ) const;
     WeatherConfig *getConfigForDayPeriod( int32_t period ) const;
     void computePeriodsStart();
+    void displayDebugInfos();
 };
 
 extern GSWeather *gpWeather;

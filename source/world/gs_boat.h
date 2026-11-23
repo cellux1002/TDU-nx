@@ -5,6 +5,7 @@
 
 class AudioClient;
 class AudioDispatcherPlaybackSoundInstance;
+class DrawList;
 class Entity;
 class EntityBoatPath;
 
@@ -51,6 +52,7 @@ public:
     void evaluate( Eigen::Vector4f &outPosition,
                    Eigen::Vector4f &outTangent ) const;
     void seek( float startU );
+    Eigen::Vector4f evaluateAt( float u ) const;
 
 private:
     float findElementForU( float u, uint32_t &outIndex ) const;
@@ -90,6 +92,7 @@ public:
         return static_cast<uint32_t>( travels.size() );
     }
     Entity *getBoat( uint32_t index ) const;
+    inline const BoatPathInstance &getPath() const { return path; }
 
 public:
     void initialize( EntityBoatPath *pEntity );
@@ -135,6 +138,8 @@ public:
 
 private:
     void buildBoatModelGroups();
+    void drawDebugPaths();
+    void releaseDebugDrawList();
 
 private:
     struct BoatModelGroup {
@@ -156,6 +161,9 @@ private:
     float timeSinceLastHorn;
     float hornInterval;
     bool bBoatsSpawned;
+
+    DrawList *pDebugDrawList;
 };
 
 extern GSBoat *gpBoat;
+extern bool gDebugBoatTrace; // DAT_010e7468

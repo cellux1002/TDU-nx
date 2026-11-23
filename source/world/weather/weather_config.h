@@ -19,7 +19,15 @@ public:
     Eigen::Vector4f getGlobalAmbientColor() const;
     Eigen::Vector4f getTerrainUniformParams() const;
     Eigen::Vector3f getSunDirection() const;
+    inline float getFogStart() const { return fogRange.x(); }
+    inline float getFogEnd() const { return fogRange.y(); }
     inline float getFogMax() const { return fogMaxIntensity; }
+    inline const Eigen::Vector4f &getFogColor() const { return fogColor; }
+    inline float getOceanAmplitude() const { return oceanAmplitude; }
+    inline float getSunDazzleDecreaseSpeed() const {
+        return sunDazzleDecreaseSpeed;
+    }
+    inline float getCarCloudsGroundFactor() const { return carCloudsFactor; }
     inline const Eigen::Vector4f &getHeightmapColor() const {
         return terrainColor;
     }

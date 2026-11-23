@@ -44,7 +44,8 @@ bool GSWorld::isWorldLoaded() const {
 
 static bool IsSectorPhysicsInstalled( const Sector &sector ) {
     // FUN_00705870
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: PHYSICS
+    // This is done asynchronously in the original pcode (NOP here).
+    (void)sector;
     return true;
 }
 
