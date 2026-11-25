@@ -173,31 +173,26 @@ static bool gbClubVisitRival = false;
 static CmdLineArg CmdLineArgClubVisit( "club_visit", []( const char *pArg ) {
     gClubVisitors = std::max( atoi( pArg ), 1 );
 } );
-static CmdLineArg CmdLineArgClubVisitGame( "club_visit_game",
-                                           []( const char *pArg ) {
-                                               gClubVisitGameID = uint32_t(
-                                                   strtoul( pArg, nullptr,
-                                                            10 ) );
-                                           } );
+static CmdLineArg
+    CmdLineArgClubVisitGame( "club_visit_game", []( const char *pArg ) {
+        gClubVisitGameID = uint32_t( strtoul( pArg, nullptr, 10 ) );
+    } );
 static CmdLineArg CmdLineArgClubVisitRival( "club_visit_rival",
                                             []( const char * ) {
                                                 gbClubVisitRival = true;
                                             } );
 static bool gbClubLobbyHost = false;
-static CmdLineArg CmdLineArgClubLobbyHost( "club_lobby_host",
-                                           []( const char *pArg ) {
-                                               gbClubLobbyHost = true;
-                                               gClubGameTeam = uint32_t(
-                                                   strtoul( pArg, nullptr,
-                                                            10 ) );
-                                           } );
+static CmdLineArg
+    CmdLineArgClubLobbyHost( "club_lobby_host", []( const char *pArg ) {
+        gbClubLobbyHost = true;
+        gClubGameTeam = uint32_t( strtoul( pArg, nullptr, 10 ) );
+    } );
 // -club_game_spot <8 char spot id>: challenge spot of the hosted club game
 // (default RSFE0029, a race spot with a database name)
 static char gClubGameSpot[9] = "RSFE0029";
 static CmdLineArg CmdLineArgClubGameSpot( "club_game_spot",
                                           []( const char *pArg ) {
-                                              strncpy( gClubGameSpot, pArg,
-                                                       8 );
+                                              strncpy( gClubGameSpot, pArg, 8 );
                                           } );
 // -club_game_coll <0|1>: collisions of the hosted club game (default 1)
 static int32_t gClubGameCollisions = 1;
@@ -1905,16 +1900,16 @@ namespace ChallengeProbe {
             int32_t ClubReservation;
         };
         const ClubGame games[] = {
-            { "intra, my club", baseGameID + 0x100u,
-              edNetSessionTDU::RM_IntraClub, kMyClub, 0 },
-            { "intra, other club", baseGameID + 0x101u,
-              edNetSessionTDU::RM_IntraClub, kOtherClub, 0 },
-            { "inter, other club", baseGameID + 0x102u,
-              edNetSessionTDU::RM_InterClub, kOtherClub, 0 },
-            { "inter, my club", baseGameID + 0x103u,
-              edNetSessionTDU::RM_InterClub, kMyClub, 0 },
-            { "inter, other club, reserved", baseGameID + 0x104u,
-              edNetSessionTDU::RM_InterClub, kOtherClub, 1 },
+            {"intra, my club",              baseGameID + 0x100u,
+             edNetSessionTDU::RM_IntraClub, kMyClub,    0},
+            {"intra, other club",           baseGameID + 0x101u,
+             edNetSessionTDU::RM_IntraClub, kOtherClub, 0},
+            {"inter, other club",           baseGameID + 0x102u,
+             edNetSessionTDU::RM_InterClub, kOtherClub, 0},
+            {"inter, my club",              baseGameID + 0x103u,
+             edNetSessionTDU::RM_InterClub, kMyClub,    0},
+            {"inter, other club, reserved", baseGameID + 0x104u,
+             edNetSessionTDU::RM_InterClub, kOtherClub, 1},
         };
         for ( const ClubGame &game : games ) {
             inA.bHasCreate = false;
@@ -1922,8 +1917,7 @@ namespace ChallengeProbe {
             snprintf( stepName, sizeof( stepName ), "A r_Create (%s)",
                       game.pName );
             if ( !Run(
-                     stepName, a, inA, b, inB,
-                     [&]() { return inA.bHasCreate; },
+                     stepName, a, inA, b, inB, [&]() { return inA.bHasCreate; },
                      [&]() {
                          CreateRequest request;
                          request.Session = MakeSession( a, game.GameID, false );
@@ -1934,7 +1928,8 @@ namespace ChallengeProbe {
                          request.write( message );
                          Send( a, message );
                      } ) ||
-                 !Check( inA.Create.ErrorCode == CE_OK, "club game created" ) ) {
+                 !Check( inA.Create.ErrorCode == CE_OK,
+                         "club game created" ) ) {
                 return false;
             }
         }
@@ -1942,21 +1937,24 @@ namespace ChallengeProbe {
         auto makeClubFilter = []( const uint8_t kind ) {
             edNetChallengeSearchFilter filter = MakeFilter( 0ull );
             filter.Kind = kind;
-            filter.RaceMode = ( kind == edNetChallengeSearchFilter::SK_IntraClub )
-                                  ? edNetSessionTDU::RM_IntraClub
-                                  : edNetSessionTDU::RM_InterClub;
+            filter.RaceMode =
+                ( kind == edNetChallengeSearchFilter::SK_IntraClub )
+                    ? edNetSessionTDU::RM_IntraClub
+                    : edNetSessionTDU::RM_InterClub;
             filter.ClubID = kMyClub;
             return filter;
         };
-        if ( !Search( "B intra-club search (club 7)", a, inA, b, inB,
-                      makeClubFilter( edNetChallengeSearchFilter::SK_IntraClub ) ) ||
+        if ( !Search(
+                 "B intra-club search (club 7)", a, inA, b, inB,
+                 makeClubFilter( edNetChallengeSearchFilter::SK_IntraClub ) ) ||
              !Check( inB.Search.Rows.size() == 1u &&
                          inB.Search.Rows[0].Session.GameID == games[0].GameID,
                      "intra-club lists only my club's intra game" ) ) {
             return false;
         }
-        if ( !Search( "B inter-club search (club 7)", a, inA, b, inB,
-                      makeClubFilter( edNetChallengeSearchFilter::SK_InterClub ) ) ||
+        if ( !Search(
+                 "B inter-club search (club 7)", a, inA, b, inB,
+                 makeClubFilter( edNetChallengeSearchFilter::SK_InterClub ) ) ||
              !Check( inB.Search.Rows.size() == 1u &&
                          inB.Search.Rows[0].Session.GameID == games[2].GameID,
                      "inter-club lists only other clubs' open inter games" ) ) {
@@ -4372,7 +4370,8 @@ namespace ClubGameProbe {
         edStore &message = request.Message;
         uint8_t sessionBuffer[0x80];
         edStore sessionStore;
-        sessionStore.bindExternalBuffer( sessionBuffer, sizeof( sessionBuffer ) );
+        sessionStore.bindExternalBuffer( sessionBuffer,
+                                         sizeof( sessionBuffer ) );
         edNetSessionClientDesc client;
         if ( !message.popObjectNoAlloc( sessionStore ) ||
              !client.parse( sessionStore ) ) {
@@ -4604,9 +4603,9 @@ namespace ClubGameProbe {
             P2PBots::Bot *pHost = &hostBot;
             host.Actions.setRequestHandler(
                 [pHost, start]( edNetActionClient::Request &request ) {
-                    return OnLobbyHostRequest(
-                        *pHost, request,
-                        float( GetTimeMs() - start ) * 0.001f );
+                    return OnLobbyHostRequest( *pHost, request,
+                                               float( GetTimeMs() - start ) *
+                                                   0.001f );
                 } );
         }
         uint64_t lastUpdateMs = start;
@@ -4627,8 +4626,8 @@ namespace ClubGameProbe {
                 lastUpdateMs = GetTimeMs();
                 UpdateRequest update;
                 update.GameID = gameID;
-                update.NumPlayers = uint8_t( numAdvertisedPlayers +
-                                             hostBot.Peers.size() );
+                update.NumPlayers =
+                    uint8_t( numAdvertisedPlayers + hostBot.Peers.size() );
                 update.GameState = edNetSessionTDU::GS_Waiting;
                 edStore message;
                 update.write( message );
@@ -4739,8 +4738,7 @@ namespace ClubGameProbe {
                     OTDU_LOG_ALWAYS( "  inter-club game %u host '%s' club %u "
                                      "%u/%u\n",
                                      row.Session.GameID, row.Session.HostName,
-                                     row.Session.ClubID,
-                                     row.Session.NumPlayers,
+                                     row.Session.ClubID, row.Session.NumPlayers,
                                      row.Session.MaxPlayers );
                 }
                 if ( reply.Rows.empty() ) {
@@ -4801,7 +4799,8 @@ namespace ClubGameProbe {
                 } );
 
             if ( bRival ) {
-                visitor.ClubTeam = EnsureOwnClub( visitor.Client, "RIVAL CLUB" );
+                visitor.ClubTeam =
+                    EnsureOwnClub( visitor.Client, "RIVAL CLUB" );
                 visitor.ClubName = "RIVAL CLUB";
             } else if ( i == 0 ) {
                 clubID = EnsureOwnClub( visitor.Client, "VISIT CLUB" );
