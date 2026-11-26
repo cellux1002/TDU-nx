@@ -53,6 +53,7 @@
 #include "world/mng_panel.h"
 #include "system/gs_pc_options.h"
 #include "world/gs_world.h"
+#include "world/gs_world_streaming.h"
 #include "world/streaming_manager.h"
 #include "world/mng_ocean.h"
 #include "world/mng_sector_name.h"
@@ -124,7 +125,7 @@ GMMission::GMMission()
       bLastPlayerPromptShown( false ),
       bRankingShown( false ),
       bSessionLossIgnored( false ),
-      field_0x107098( false ),
+      bClubExitStarted( false ),
       bRelockChallengeRoads( false ),
       extraChallenge( this ) {
     // FUN_0073eb10
@@ -409,7 +410,7 @@ void GMMission::reset() {
     SetConfigPCChallengeState( 1 );
 
     bQuitRequested = false;
-    field_0x107098 = false;
+    bClubExitStarted = false;
     bRankingShown = false;
 }
 
@@ -1058,8 +1059,8 @@ void GMMission::exitMission() {
         gpTestDriveInstance->setNextGameMode( GM_DriveIn );
         return;
     }
-    if ( false /* gGSScenaric +0x23424 club */ ) {
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (FUN_0073ef60 club)
+    if ( gpScenaric->getClubChallengeKind() != 0 ) {
+        exitToClubHouse();
         return;
     }
     requestExit();
@@ -1068,6 +1069,61 @@ void GMMission::exitMission() {
         return;
     }
     gpTestDriveInstance->setNextGameMode( GM_Lobby );
+}
+
+void GMMission::exitToClubHouse() {
+    // FUN_0073ef60
+    if ( bClubExitStarted ) {
+        return;
+    }
+    bClubExitStarted = true;
+
+    CarState *pLocalCar = gpScenaric->getLocalPlayer().getCarState();
+    if ( pLocalCar != nullptr && pLocalCar->getPhysicsVehicle() != nullptr ) {
+        PhysicsLock lock;
+        pLocalCar->getPhysicsVehicle()->setPostponedPause( 1 );
+    }
+
+    const Driver *pDriver = gpPlayerData->getLoadedSave()->getDriver();
+    const uint64_t clubSpotHashcode =
+        uint64_t( pDriver->TeamSpotID ) |
+        ( uint64_t( pDriver->field4_0x24 ) << 32 );
+    Spots &spots = gpScenaric->getSpotList();
+    SpotMap *pClubSpot = ( clubSpotHashcode != 0ull )
+                             ? spots.getSpotMap( clubSpotHashcode )
+                             : nullptr;
+    if ( pClubSpot == nullptr ) {
+        gpScenaric->setClubChallengeKind( 0 );
+        gpScenaric->setFromGameInvite( false );
+        requestExit();
+        gpTestDriveInstance->setNextGameMode( GM_FreeRide );
+        return;
+    }
+
+    Eigen::Vector4f position( pClubSpot->X, pClubSpot->Y, pClubSpot->Z, 1.0f );
+    if ( gpWorld->isAreaStreamingEnabled() ) {
+        gpWorld->setStreamingPositionPtr( nullptr );
+        if ( gpWorldStreaming->isStreamingActive() ) {
+            gpWorldStreaming->setStreamCenter( nullptr );
+        }
+    }
+    gpWorld->setStreamingPosition( &position );
+    if ( gpWorldStreaming->isStreamingActive() ) {
+        gpWorldStreaming->setStreamCenter( nullptr );
+        gpWorldStreaming->setStreamCenterPosition( position );
+        gpWorldStreaming->updateStreaming();
+    }
+
+    StreamingManager *pStreaming = gpWorld->getStreamingManager();
+    pStreaming->sectorManager.bNeedStreamUpdate = true;
+    pStreaming->sectorManager.bDrawSector = false;
+    pStreaming->sectorManager.bStreamSector = true;
+    gpWorldStreaming->updateStreaming();
+
+    gpScenaric->setCurrentSpotIndex(
+        spots.getSpotMapIndex( clubSpotHashcode ) );
+    LaunchSpotLevel( pClubSpot, true );
+    setTransitionFlags( 0x33 );
 }
 
 void GMMission::startRestartFade() {

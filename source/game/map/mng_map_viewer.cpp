@@ -760,8 +760,6 @@ void MngMapViewer::close() {
     if ( pSpot->Type == kSpotTypeChallenge ) {
         if ( gpTestDriveInstance->getActiveGameMode() == GM_Lobby ) {
             static_cast<GMLobby *>( gpActiveGameMode )->onMapSpotChanged();
-        } else {
-            OTDU_UNIMPLEMENTED; // TODO: ONLINE (GMClub vtable slot 18)
         }
     }
 

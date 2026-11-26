@@ -19,10 +19,10 @@ static constexpr uint32_t kLevelMaxID = 0x4c6c6d61;     // 'Llma'
 static constexpr int32_t kPasswordTypeIndex = 0x13;     // input_txt
 
 static bool IsLocalPlayerGuest() {
-    P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
     if ( gpScenaric->getClubChallengeKind() == 2 ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (Club)
+        return !gpOnline->getClubChallengeContext().bClubHost;
     }
+    P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
     return pLocal != nullptr && !pLocal->isMaster();
 }
 

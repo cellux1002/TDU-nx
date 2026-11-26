@@ -154,7 +154,6 @@ MngLobby::MngLobby()
       bHeadLineSelected( false ),
       readyTimerMs( 0u ),
       readyAtMs( 0u ),
-      bPendingConnect( false ),
       bJoinPending( false ),
       bJoinDone( false ),
       joinTick( 0u ),
@@ -313,16 +312,6 @@ void MngLobby::tick( float deltaTime, float totalTime ) {
     // FUN_00754510
     MngFlash::tick( deltaTime, totalTime );
 
-    if ( bInterClubWait ) {
-        static constexpr uint32_t kInterClubWaitMs = 5000u;
-        if ( interClubAnswersPending > 0 &&
-             CP2PGameService::GetTimeMs() - interClubWaitStart <=
-                 kInterClubWaitMs ) {
-            return;
-        }
-        startInterClubHostSession();
-    }
-
     if ( bJoinDone && joinTick + kJoinResultDelayMs < GetTickCountMs() ) {
         bJoinDone = false;
         joinTick = 0u;
@@ -341,9 +330,14 @@ void MngLobby::tick( float deltaTime, float totalTime ) {
         }
     }
 
-    if ( bPendingConnect ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (inter-club delayed CreateP2P
-                                 // block)
+    if ( bInterClubWait ) {
+        static constexpr uint32_t kInterClubWaitMs = 5000u;
+        if ( interClubAnswersPending <= 0 ||
+             CP2PGameService::GetTimeMs() - interClubWaitStart >
+                 kInterClubWaitMs ) {
+            startInterClubHostSession();
+        }
+        return;
     }
 
     if ( bInSession ) {

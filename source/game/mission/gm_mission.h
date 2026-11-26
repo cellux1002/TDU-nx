@@ -142,6 +142,7 @@ public:
 private:
     void quitMission();
     void exitMission();
+    void exitToClubHouse();
     bool attachOffroadWarningSample();
     void startRestartFade();
 
@@ -168,7 +169,7 @@ private:
     bool bLastPlayerPromptShown;
     bool bRankingShown;
     bool bSessionLossIgnored; // +0x107081
-    bool field_0x107098;
+    bool bClubExitStarted;    // +0x107098
     bool bRelockChallengeRoads;
     MissionExtraChallenge extraChallenge;
 };

@@ -175,7 +175,6 @@ private:
 
     uint32_t readyTimerMs; // +0x7588 ready guard (net time)
     uint32_t readyAtMs;    // +0x758c ready auto-declare (net time)
-    bool bPendingConnect;
     bool bJoinPending;
     bool bJoinDone;
     uint32_t joinTick;
