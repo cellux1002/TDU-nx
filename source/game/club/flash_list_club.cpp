@@ -400,7 +400,6 @@ void FlashListClubInterGames::selectedLineChanged() {
 
     const GMClub::GameEntry *pGame =
         pOwner->getOwner()->getJoinableGame( absoluteIndex );
-    OTDU_UNIMPLEMENTED; // TODO: CLUBS (GSOnline +0xaec0 one player join flag)
     const bool bAllowSinglePlayerGame = false;
     // Retail dereferences pGame unchecked (null while no game is listed)
     if ( pGame == nullptr || pGame->NumPlayers == 0u ||

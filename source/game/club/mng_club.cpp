@@ -10,6 +10,7 @@
 #include "game/lobby/mng_lobby.h"
 #include "game/scenaric/parameters/game_parameter.h"
 #include "database/gs_database.h"
+#include "online/ed_net_gamespy_manager.h"
 #include "world/mng_sector_name.h"
 
 static constexpr int32_t kPrefRulesCategory = 0x65;
@@ -188,6 +189,77 @@ void MngClub::showGameDetails( const ClubGameEntry &game ) {
     showCarCard( game.Session );
 }
 
+void MngClub::showFriendClubInfos() {
+    // FUN_007a6100
+    if ( !bGameDetailsEnabled ) {
+        return;
+    }
+
+    const int32_t index = friendsList.getAbsoluteSelectedIndex();
+    const edNetTeam::FriendTeam *pFriend = pOwner->getFriendTeam( index );
+    if ( pFriend == nullptr ) {
+        return;
+    }
+    const edNetTeam::TeamDetails &team = pFriend->Team;
+    pSpot = gpScenaric->getSpotList().getSpotMap( team.SpotHashcode );
+    if ( pFlashPlayer == nullptr ) {
+        return;
+    }
+
+    pFlashPlayer->setVariableValueNonLinked( "/:ClubName", team.Name.c_str() );
+    pFlashPlayer->setVariableValueNonLinked( "/:ClubDescription",
+                                             team.Description.c_str() );
+    const std::vector<edNetFriends::Friend> &buddies =
+        gpEdNetGamespyManager->getBuddies();
+    pFlashPlayer->setVariableValueNonLinked(
+        "/:PlayerName", ( size_t( index ) < buddies.size() )
+                            ? buddies[index].Nick.c_str()
+                            : "" );
+    pFlashPlayer->setVariableValue( "/:ClubLevel", team.Level );
+    pFlashPlayer->setVariableValue( "/:ClubRep", team.Reputation );
+    pFlashPlayer->setVariableValue( "/:ClubMembers", pFriend->NumMembers );
+    pFlashPlayer->setVariableValue( "/:nb_members", pFriend->NumMembers );
+
+    const char *pDistrict = "";
+    if ( team.TeamID != 0u && pSpot != nullptr ) {
+        // FUN_00743660
+        pDistrict = "Ohau";
+        if ( gpMngSectorName != nullptr ) {
+            pDistrict = gpMngSectorName->getSectorName(
+                Eigen::Vector4f( pSpot->X, pSpot->Y, pSpot->Z, 0.0f ) );
+        }
+    }
+    pFlashPlayer->setVariableValueNonLinked( "/:Adress", pDistrict );
+
+    const std::vector<edNetTeam::TeamMemberDetails> &members =
+        pOwner->getFriendClubMembers();
+    bool bHasVicePresident = false;
+    for ( uint32_t i = 0; i < uint32_t( GMClub::kMaxMembers ); i++ ) {
+        char path[64];
+        snprintf( path, sizeof( path ),
+                  "/ss_menus/datas/cb_members/members/:member%d", i + 1 );
+        if ( i >= members.size() ) {
+            pFlashPlayer->setVariableValueNonLinked( path, "" );
+            continue;
+        }
+        const edNetTeam::TeamMemberDetails &member = members[i];
+        pFlashPlayer->setVariableValueNonLinked( path,
+                                                 member.Nickname.c_str() );
+        if ( member.Field34 != 1 && ( ( member.Rights >> 1 ) & 1u ) ) {
+            bHasVicePresident = true;
+        }
+    }
+    pFlashPlayer->setVariableValue( "/:IsVicePres",
+                                    int32_t( bHasVicePresident ) );
+
+    circleScaleY = 0.0f;
+    circleScaleX = 0.0f;
+    MngSpotPicture &spotPicture = pOwner->getSpotPicture();
+    spotPicture.setTarget( pFlashPlayer, "ss_menus/datas/pict" );
+    spotPicture.showSpot( pSpot );
+    pOwner->setShowSpotCircle( true );
+}
+
 void MngClub::showCarCard( const edNetSessionTDU &session ) {
     // FUN_007a5800
     FlashClip group1;
@@ -278,7 +350,8 @@ void MngClub::updateSpotCircle() {
     }
 
     FlashClip circle;
-    if ( !pFlashPlayer->getClipPlayer( "/ss_menus/datas/spot_location/circle",
+    if ( pSpot == nullptr ||
+         !pFlashPlayer->getClipPlayer( "/ss_menus/datas/spot_location/circle",
                                        &circle ) ) {
         return;
     }

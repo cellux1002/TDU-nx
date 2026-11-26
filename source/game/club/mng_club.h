@@ -71,6 +71,7 @@ public:
     void onMemberGamesLoaded();
     void onInterGamesLoaded();
     void showGameDetails( const ClubGameEntry &game );
+    void showFriendClubInfos();
     void updateSpotCircle();
     void loadSearchPrefs();
     void saveSearchPrefs();

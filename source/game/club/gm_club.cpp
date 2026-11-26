@@ -82,6 +82,7 @@ static constexpr uint64_t kClubNewsTitleHashcode = 0x584804ull; // _CLUB_TITLE
 static constexpr uint64_t kDeleteClubTextHashcode =
     0x360c0d4ull; // _DELETE_CLUB_TEXT
 static constexpr uint64_t kFriendOfflineHashcode = 0x55d704ull;
+static constexpr uint64_t kAvprMessageHashcode = 0x531bccull;
 static constexpr uint64_t kInviteClubTitleHashcode = 0x519144ull;
 static constexpr uint64_t kInviteClubTextHashcode = 0x5317e4ull;
 static constexpr uint64_t kInviteFailedHashcode = 0x5abcecull;
@@ -185,7 +186,7 @@ GMClub::GMClub()
       friendPageIndex( 0 ),
       friendPageCount( 0 ),
       pendingFriendIndex( -1 ),
-      bFriendListRequested( false ),
+      bFriendListRequested( true ),
       selectedMemberIndex( 0 ),
       numGames( 0 ),
       games(),
@@ -199,9 +200,9 @@ GMClub::GMClub()
       bNoListRefresh( false ),
       listRefreshCountdown( 0 ),
       pendingNews(),
-      errorPopupHashcode( 0ull ),
+      errorPopupHashcode( kServerErrorHashcode ),
       bInfoPopupPending( false ),
-      infoPopupHashcode( 0ull ),
+      infoPopupHashcode( kJoinFailed3Hashcode ),
       activeList( AL_None ),
       mapCursor(),
       pDefaultDescription( "" ),
@@ -219,6 +220,7 @@ GMClub::GMClub()
       bSearchingSession( false ),
       pSpotTarget( nullptr ),
       bShowSpotCircle( false ),
+      bInvitedGame( false ),
       pSelectedGame( nullptr ),
       pendingGameID( 0u ),
       bQuickJoin( false ),
@@ -236,7 +238,8 @@ GMClub::GMClub()
       retryTime( 0u ),
       retryCount( 0 ),
       friendTeamPages(),
-      pMemberList( std::make_shared<TeamRequestStatus>() ) {
+      pMemberList( std::make_shared<TeamRequestStatus>() ),
+      pFriendClubMembers( std::make_shared<TeamRequestStatus>() ) {
     // FUN_007ab040
     for ( std::shared_ptr<TeamRequestStatus> &pPage : friendTeamPages ) {
         pPage = std::make_shared<TeamRequestStatus>();
@@ -253,8 +256,9 @@ GMClub::GMClub()
     registerManager( &mngSpotPicture );
     registerManager( &mngChat );
     mngTracRoadMap.setOwner( &mngSpots );
-    OTDU_UNIMPLEMENTED; // TODO: CLUBS (games list sessions, club challenge
-                        // state, BankResource +0x117820, CL-M1c)
+    for ( int32_t i = 0; i < kMaxGames; i++ ) {
+        games[i].ResultIndex = i;
+    }
 }
 
 GMClub::~GMClub() {
@@ -577,6 +581,17 @@ bool GMClub::onMessage( FlashMessage *pMessage, FlashPlayer * /*pPlayer*/ ) {
         return true;
     case FlashMessage( "clin" ):
         return true;
+    case FlashMessage( "avpr" ):
+        pFlashPlayer->setVariableValue(
+            "/:msg",
+            gpDatabase->getStringByHashcode( 0xb, kAvprMessageHashcode ) );
+        return true;
+    case FlashMessage( "askh" ):
+        onAskMatch();
+        return true;
+    case FlashMessage( "cbda" ):
+        onFriendClubRequested();
+        return true;
     case FlashMessage( "chda" ):
         onShowGameDetails();
         return true;
@@ -588,6 +603,21 @@ bool GMClub::onMessage( FlashMessage *pMessage, FlashPlayer * /*pPlayer*/ ) {
             mngClub.getMemberGamesList().setInputEnabled( false );
         } else if ( activeList == AL_InterClubGames ) {
             mngClub.getInterGamesList().setInputEnabled( false );
+        }
+        return true;
+    case FlashMessage( "quou" ):
+        if ( activeList == AL_MemberGames ) {
+            mngClub.getMemberGamesList().setInputEnabled( true );
+        } else if ( activeList == AL_InterClubGames ) {
+            mngClub.getInterGamesList().setInputEnabled( true );
+        }
+        return true;
+    case FlashMessage( "refr" ):
+        if ( activeList == AL_MemberGames ) {
+            refreshGameList();
+        } else if ( activeList == AL_InterClubGames ) {
+            mngClub.getInterGamesList().setInputEnabled( true );
+            searchInterGame();
         }
         return true;
     case FlashMessage( "cpin" ):
@@ -638,8 +668,6 @@ bool GMClub::onMessage( FlashMessage *pMessage, FlashPlayer * /*pPlayer*/ ) {
     case FlashMessage( "vgcd" ):
         return true;
     default:
-        OTDU_UNIMPLEMENTED; // TODO: CLUBS (other club page messages before
-                            // the map viewer: fopc..ruoy, CL-M1c / CL-M2)
         break;
     }
 
@@ -896,8 +924,10 @@ void GMClub::tickStateMachine() {
     case CS_WaitFriendTeams:
         onFriendTeamsReply();
         break;
+    case CS_WaitFriendClubMembers:
+        onFriendClubMembersReply();
+        break;
     default:
-        OTDU_UNIMPLEMENTED; // TODO: CLUBS (states 2..0x27, CL-M1b / CL-M1c)
         break;
     }
 }
@@ -1747,8 +1777,9 @@ void GMClub::onFriendRequestReply() {
         bInfoPopupPending = true;
     }
 
-    // Retail never resets the member add status here
     if ( pMemberAddRequest->bDone && pMemberAddRequest->bSuccess ) {
+        const edNetTeam::TeamMemberDetails member = pMemberAddRequest->Member;
+        *pMemberAddRequest = TeamRequestStatus();
         state = CS_Idle;
         FlashListClubFriends &friends = mngClub.getFriendsList();
         const int32_t firstLine = friends.getFirstLine();
@@ -1756,17 +1787,19 @@ void GMClub::onFriendRequestReply() {
                                  ? firstLine + friends.getNumLines()
                                  : firstLine;
         refreshFriendList( friends.getAbsoluteSelectedIndex(), true );
-        sendNewIncomingMemberNews( pMemberAddRequest->Member );
+        sendNewIncomingMemberNews( member );
         return;
     }
 
     if ( pMemberAddRequest->bDone ) {
+        const int32_t result = pMemberAddRequest->Result;
+        *pMemberAddRequest = TeamRequestStatus();
         hideWaitPopup( false );
         state = CS_Idle;
-        if ( pMemberAddRequest->Result == 1 ) {
+        if ( result == 1 ) {
             infoPopupHashcode = kMemberAddFailed1Hashcode;
             bInfoPopupPending = true;
-        } else if ( pMemberAddRequest->Result == 2 ) {
+        } else if ( result == 2 ) {
             infoPopupHashcode = kMemberAddFailed2Hashcode;
             bInfoPopupPending = true;
         }
@@ -1898,8 +1931,8 @@ void GMClub::onViceDemoteReply() {
         state = CS_WaitVicePromote;
         return;
     }
-    // Retail keeps the state: it retries every tick
     hideWaitPopup( false );
+    state = CS_Idle;
 }
 
 void GMClub::onVicePromoteReply() {
@@ -2898,6 +2931,46 @@ void GMClub::refreshMemberList() {
     hideWaitPopup( false );
 }
 
+void GMClub::onAskMatch() {
+    // FUN_007b0260 ("askh")
+    pFlashPlayer->showFrame( ( localTeam.TeamID == 0u ) ? "join_match"
+                                                        : "invite_match",
+                             "/ss_menus/club_arrays/friends/msg", true );
+}
+
+void GMClub::onFriendClubRequested() {
+    // FUN_007b0260 ("cbda")
+    const int32_t index = mngClub.getFriendsList().getAbsoluteSelectedIndex();
+    if ( !bFriendListRequested || !isFriendEntrySelectable( index, true ) ) {
+        return;
+    }
+
+    const edNetTeam::FriendTeam *pFriend = getFriendTeam( index );
+    const uint32_t teamID = pFriend->Team.TeamID;
+    if ( teamID == 0u ) {
+        *pFriendClubMembers = TeamRequestStatus();
+        mngClub.showFriendClubInfos();
+        return;
+    }
+    if ( gpOnline->getServices().sendTeamMemberEnum(
+             pFriendClubMembers, pFriend->UserID, teamID ) ) {
+        showWaitPopup();
+        state = CS_WaitFriendClubMembers;
+    }
+}
+
+void GMClub::onFriendClubMembersReply() {
+    // FUN_007ad2f0 (case 0x1b)
+    if ( !pFriendClubMembers->bDone ) {
+        return;
+    }
+    hideWaitPopup( false );
+    pFlashPlayer->showFrame( "club_infos_ok", "/ss_menus", true );
+    mngClub.showFriendClubInfos();
+    bFriendListRequested = false;
+    state = CS_Idle;
+}
+
 void GMClub::onShowGameDetails() {
     // FUN_007b0260 ("chda")
     if ( activeList == AL_MemberGames ) {
@@ -3085,9 +3158,23 @@ void GMClub::onIntraResults() {
                     "club %u)\n",
                     numGames, gpEdNetGamespyManager->getSessionResults().size(),
                     gpPlayerData->getLoadedSave()->getDriver()->TeamID );
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: CLUBS (invited game join check +0x11be9c
-                             // / +0x11bea0 / +0x11bea4: "join_game" /
-                             // "no_more_place" / "no_more_game", CL-M4)
+    if ( bInvitedGame ) {
+        bInvitedGame = false;
+        static constexpr const char *kGamesMessagePath =
+            "/ss_menus/club_arrays/games/msg";
+        if ( pSelectedGame->UserIDs[0] != pendingGameID ) {
+            pFlashPlayer->showFrame( "no_more_game", kGamesMessagePath, true );
+        } else if ( pSelectedGame->NumPlayers < pSelectedGame->MaxPlayers ) {
+            pFlashPlayer->showFrame( "join_game", kGamesMessagePath, true );
+            pendingGameID = 0u;
+            return;
+        } else {
+            pFlashPlayer->showFrame( "no_more_place", kGamesMessagePath, true );
+        }
+        mngClub.onMemberGamesLoaded();
+        pendingGameID = 0u;
+        return;
+    }
     mngClub.onMemberGamesLoaded();
 }
 

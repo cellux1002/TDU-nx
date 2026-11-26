@@ -50,9 +50,9 @@ namespace edNetNews {
         std::string Line1;
         uint64_t SpotHashcode = 0ull;
         std::string ClubName;
-        std::string SenderName;
+        std::string SenderName; // club description for SubKind 6 (invites)
         uint32_t TeamID = 0u;
-        uint32_t TargetID = 0u;
+        uint32_t TargetID = 0u; // club level for SubKind 6
         uint32_t NewsID = 0u;
 
         void write( edStore &out ) const;

@@ -71,6 +71,7 @@ public:
         CS_WaitTeamUpdate = 0x17,
         CS_WaitBuddies = 0xd,
         CS_WaitFriendTeams = 0xe,
+        CS_WaitFriendClubMembers = 0x1b,
     };
 
     enum eActiveList : int32_t {
@@ -135,6 +136,10 @@ public:
         return pMemberList->Members[index];
     }
     inline void resetMemberList() { *pMemberList = TeamRequestStatus(); }
+    inline const std::vector<edNetTeam::TeamMemberDetails> &
+    getFriendClubMembers() const {
+        return pFriendClubMembers->Members;
+    }
     inline void setActiveList( const eActiveList list ) { activeList = list; }
     inline MngSpotPicture &getSpotPicture() { return mngSpotPicture; }
     inline void setShowSpotCircle( const bool bShow ) {
@@ -275,6 +280,9 @@ private:
     void onByIDSearchFailed();
     void onSearchByIDProgress();
     void onShowGameDetails();
+    void onFriendClubRequested();
+    void onFriendClubMembersReply();
+    void onAskMatch();
     void onGameLineValidated();
     void onBackSound();
     void sendLocalAvatar( const int32_t targetIndex );
@@ -372,6 +380,7 @@ private:
     bool bSearchingSession;                                  // +0x11be80
     SpotMap *pSpotTarget;                                    // +0x11be98
     bool bShowSpotCircle;                                    // +0x11be94
+    bool bInvitedGame;                                       // +0x11be9c
     const GameEntry *pSelectedGame;                          // +0x11bea0
     uint32_t pendingGameID;                                  // +0x11bea4
     bool bQuickJoin;                                         // +0x11bfd1
@@ -392,4 +401,5 @@ private:
     std::array<std::shared_ptr<TeamRequestStatus>, kNumFriendPages>
         friendTeamPages;
     std::shared_ptr<TeamRequestStatus> pMemberList;
+    std::shared_ptr<TeamRequestStatus> pFriendClubMembers; // 0x11ea9f0
 };
