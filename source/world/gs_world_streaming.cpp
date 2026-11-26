@@ -142,7 +142,7 @@ void GSWorldStreaming::updateStreaming() {
         bHasJustFinishedStreaming = true;
 
         if ( gpCamera != nullptr ) {
-            gpCamera->onWorldOriginStepped();
+            gpCamera->onWorldOriginStepped( nextSectorOffset.head<3>() );
         }
         if ( gpWorld != nullptr && gpWorld->getStreamingManager() != nullptr ) {
             gpWorld->getStreamingManager()->onWorldOriginStepped( position );
