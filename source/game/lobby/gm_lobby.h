@@ -77,6 +77,11 @@ public:
     inline bool isSpotChangeAllowed() const { return bSpotChangeAllowed; }
     bool isPlayersViewStreamed() const;
     void showLocalPlayerCar( const bool bShow );
+    inline void setPreviewCameraEnabled( const bool bEnabled ) {
+        if ( pPreviewCamera != nullptr ) {
+            pPreviewCamera->setEnabled( bEnabled );
+        }
+    }
     inline void releasePreviewCamera() {
         if ( pPreviewCamera != nullptr ) {
             pPreviewCamera->term();
