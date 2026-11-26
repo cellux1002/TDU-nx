@@ -363,8 +363,7 @@ void GMClub::tick( float deltaTime, float totalTime ) {
     // FUN_007b2f00
     GameModeScene::tick( deltaTime, totalTime );
     sceneClub.SceneInterior::tick();
-    OTDU_UNIMPLEMENTED; // TODO: CLUBS (MngClub ranking table pages
-                        // +0x1004ac, CL-M1c)
+    mngClub.getRankingsFilter().flagWidget.updateVisibleLines();
 
     if ( sceneClub.getState() == SceneInterior::SIS_Ready ) {
         onSceneReady();

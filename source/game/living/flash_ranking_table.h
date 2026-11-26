@@ -4,11 +4,58 @@
 #include "online/gs_online.h"
 #include "online/ranking_request.h"
 
+class DrawList;
 class Entity;
+class FlashResource;
+struct FlashRECT;
 class FlashRankingTable;
 class MngClub;
 class MngFlash;
 class MngRankings;
+
+// Country flags drawn on top of list lines / the filter flag
+struct CountryFlagWidget {
+    static constexpr int32_t kMaxLines = 20;
+
+    FlashPlayer *pPlayer = nullptr;    // +0x290
+    char LinePrefix[0x40] = {};        // +0x294 ".../line"
+    char LineClip[0x20] = {};          // +0x2d4 "country"
+    bool bLines = false;               // +0x2f4
+    int32_t MaxLines = 0;              // +0x2f8
+    int32_t VisibleLines = 0;          // +0x2fc
+    int32_t Countries[kMaxLines] = {}; // +0x300
+    FlashList *pList = nullptr;        // +0x350
+    char FilterPath[0x40] = {};        // +0x354 ".../filters/flag"
+    char FilterClip[0x20] = {};        // +0x394 "flag"
+    bool bFilterFlag = false;          // +0x3b4
+    uint32_t FilterCountry = 0u;       // +0x3b8
+    int32_t DrawCount = 0;             // +0x3bc
+
+    void reset();
+    void setupLines( FlashPlayer *pLinesPlayer,
+                     const char *pLinePrefix,
+                     FlashList *pLinesList );
+    void setupFilterFlag( const char *pPath, const uint32_t country );
+    void registerCallbacks();
+    void setLineCountry( const int32_t lineIndex, const int32_t country );
+    void updateVisibleLines();
+    void
+    draw( const int32_t index, DrawList *pDrawList, FlashResource *pResource );
+
+    static void UnregisterCallbacks();
+    static void DrawLinesCallback( FlashRECT *pViewport,
+                                   float depth,
+                                   DrawList *pDrawList,
+                                   void *pUser,
+                                   FlashResource *pResource,
+                                   const char *pClipName );
+    static void DrawFilterFlagCallback( FlashRECT *pViewport,
+                                        float depth,
+                                        DrawList *pDrawList,
+                                        void *pUser,
+                                        FlashResource *pResource,
+                                        const char *pClipName );
+};
 
 // Shared base of MngRankings, CLeaderboardsManager and MngClub
 class RankingsFilter {
@@ -19,6 +66,7 @@ public:
     bool bLevel;                                // +0x8
     bool bCountry;                              // +0x9
     bool bFriends;                              // +0xa
+    CountryFlagWidget flagWidget;               // +0xc
     RankingSoloResult soloPages[kNumPages];     // +0x3d0
     RankingGlobalResult globalPages[kNumPages]; // +0x1258
 
@@ -171,6 +219,7 @@ protected:
     bool sendPageByRank( const uint32_t startRank );
     void refetchFiltered( const bool bFriends );
     void setLineCountry( const int32_t lineIndex, const int32_t country );
+    void setupFlagWidget( const bool bFilterFlag );
     bool beginOnlineLine( const int32_t absoluteIndex,
                           const int32_t lineIndex );
     const edNetRanking::Row *findLineRow( const int32_t absoluteIndex,

@@ -43,6 +43,7 @@ public:
 class MngClub : public Manager {
 public:
     inline FlashPlayer *getMovie() const { return pFlashPlayer; }
+    inline RankingsFilter &getRankingsFilter() { return rankingsFilter; }
     inline GMClub *getOwner() const { return pOwner; }
     inline FlashListClubFriends &getFriendsList() { return friendsList; }
     inline FlashListClubMembers &getMembersList() { return membersList; }

@@ -1151,7 +1151,7 @@ void LeaderboardsManager::writeFinalPlayersStats() {
         bWaitPopupShown = false;
     }
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (country flag widget)
+    filter.flagWidget.updateVisibleLines();
 }
 
 void LeaderboardsManager::bindResultsTables( MngFlash *pFlashManager,
@@ -1208,8 +1208,7 @@ void LeaderboardsManager::close() {
         return;
     }
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (country flag widget: remove its
-                             // draw callbacks FUN_00781630 / FUN_00781610)
+    CountryFlagWidget::UnregisterCallbacks();
 
     pMngFlash->removeWidget( &soloTimeTable );
     pMngFlash->removeWidget( &soloSpeedTable );

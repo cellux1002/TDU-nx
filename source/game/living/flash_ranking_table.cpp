@@ -12,6 +12,10 @@
 #include "game/scenaric/gs_scenaric.h"
 #include "game/scenaric/ige_file.h"
 #include "game/scenaric/spots.h"
+#include "render/draw_list.h"
+#include "world/gs_mng_resources.h"
+#include "game/mng_hud.h"
+#include "flash/flash_callbacks_register.h"
 #include "game/scenaric/entity/entity_extra_challenge.h"
 #include "online/gs_online.h"
 #include "player_data/achievements_data.h"
@@ -121,15 +125,201 @@ static Driver *GetLocalDriver() {
     return gpPlayerData->getLoadedSave()->getDriver();
 }
 
+static Material *GetCountryFlagUVs(
+    float &outU0, float &outU1, float &outV0, float &outV1, int32_t country ) {
+    // FUN_00781300
+    static constexpr float kCellWidth = 64.0f;
+    static constexpr float kCellHeight = 32.0f;
+    static constexpr int32_t kNoCountryCell = 0x5d;
+
+    Material *pAtlas =
+        gpMngResources->getFlagResources().getMaterial( "flags" );
+    if ( pAtlas == nullptr ) {
+        return nullptr;
+    }
+    const Texture *pTexture = pAtlas->getTexture( 0, 0 );
+    if ( pTexture == nullptr ) {
+        return nullptr;
+    }
+    const float width = float( pTexture->Width );
+    const float height = float( pTexture->Height );
+    const int32_t numColumns = int32_t( floorf( width / kCellWidth ) );
+    const int32_t numRows = int32_t( floorf( height / kCellHeight ) );
+    const int32_t cell = ( country == 0 ) ? kNoCountryCell : country - 1;
+    if ( numColumns == 0 || numRows * numColumns <= cell ) {
+        return nullptr;
+    }
+    const int32_t row =
+        int32_t( floor( double( cell ) / double( numColumns ) ) );
+    const int32_t column = cell - row * numColumns;
+    outU0 = float( column ) * kCellWidth / width;
+    outU1 = float( column + 1 ) * kCellWidth / width;
+    outV0 = float( row ) * kCellHeight / height;
+    outV1 = float( row + 1 ) * kCellHeight / height;
+    return pAtlas;
+}
+
+void CountryFlagWidget::reset() {
+    // FUN_00781260
+    LinePrefix[0] = '\0';
+    LineClip[0] = '\0';
+    bLines = false;
+    MaxLines = 0;
+    VisibleLines = 0;
+    DrawCount = 0;
+    memset( Countries, 0, sizeof( Countries ) );
+    pList = nullptr;
+    FilterPath[0] = '\0';
+    FilterClip[0] = '\0';
+    bFilterFlag = false;
+    FilterCountry = 0u;
+}
+
+void CountryFlagWidget::setupLines( FlashPlayer *pLinesPlayer,
+                                    const char *pLinePrefix,
+                                    FlashList *pLinesList ) {
+    // Inlined in every table / list open
+    pPlayer = pLinesPlayer;
+    strncpy( LinePrefix, pLinePrefix, sizeof( LinePrefix ) - 1 );
+    strcpy( LineClip, "country" );
+    bLines = true;
+    pList = pLinesList;
+    MaxLines = std::min( pLinesList->getNumLines(), kMaxLines );
+    VisibleLines = MaxLines;
+}
+
+void CountryFlagWidget::setupFilterFlag( const char *pPath,
+                                         const uint32_t country ) {
+    strncpy( FilterPath, pPath, sizeof( FilterPath ) - 1 );
+    strcpy( FilterClip, "flag" );
+    bFilterFlag = true;
+    FilterCountry = country;
+}
+
+void CountryFlagWidget::registerCallbacks() {
+    // FUN_007816a0
+    UnregisterCallbacks();
+    if ( !gpMngResources->getFlagResources().MngResources::isLoaded() ) {
+        return;
+    }
+    if ( bLines ) {
+        gFlashCallbacksRegister.add( LineClip, &DrawLinesCallback, this );
+    }
+    if ( !bFilterFlag ) {
+        return;
+    }
+    if ( bLines && strcmp( LineClip, FilterClip ) == 0 ) {
+        return;
+    }
+    gFlashCallbacksRegister.add( FilterClip, &DrawFilterFlagCallback, this );
+}
+
+void CountryFlagWidget::UnregisterCallbacks() {
+    // FUN_00781680
+    gFlashCallbacksRegister.removeAllSynonyms( &DrawLinesCallback );
+    gFlashCallbacksRegister.removeAllSynonyms( &DrawFilterFlagCallback );
+}
+
+void CountryFlagWidget::setLineCountry( const int32_t lineIndex,
+                                        const int32_t country ) {
+    // Inlined in the list updates
+    if ( lineIndex >= 0 && lineIndex < MaxLines ) {
+        Countries[lineIndex] = country;
+    }
+}
+
+void CountryFlagWidget::updateVisibleLines() {
+    // Inlined in FUN_00765c60 / FUN_00882e00 / FUN_007b2f00
+    DrawCount = 0;
+    if ( pList == nullptr ) {
+        return;
+    }
+    VisibleLines = std::min( pList->getListLength(), MaxLines );
+}
+
+void CountryFlagWidget::draw( const int32_t index,
+                              DrawList *pDrawList,
+                              FlashResource *pResource ) {
+    // FUN_00781470
+    static constexpr float kDefaultFlagSize = 0.02f;
+
+    char clipPath[64];
+    int32_t country = 0;
+    if ( bLines && index < VisibleLines ) {
+        snprintf( clipPath, sizeof( clipPath ), "%s%d/%s", LinePrefix,
+                  index + 1, LineClip );
+        country = Countries[index];
+    } else if ( bFilterFlag && index >= VisibleLines ) {
+        strncpy( clipPath, FilterPath, sizeof( clipPath ) - 1 );
+        clipPath[sizeof( clipPath ) - 1] = '\0';
+        country = int32_t( FilterCountry );
+    } else {
+        return;
+    }
+
+    FlashClip clip;
+    if ( pPlayer == nullptr || !pPlayer->getClipPlayer( clipPath, &clip ) ) {
+        return;
+    }
+    FlashRECT viewport;
+    clip.getPropertyViewport( eFlashProperty::FP_Viewport, viewport );
+
+    float u0 = 0.0f;
+    float u1 = 0.0f;
+    float v0 = 0.0f;
+    float v1 = 0.0f;
+    Material *pAtlas = GetCountryFlagUVs( u0, u1, v0, v1, country );
+    if ( pAtlas == nullptr ) {
+        return;
+    }
+    pDrawList->setActiveMaterial( pAtlas );
+    pDrawList->setDiffuse( 0, 0xffffffffu );
+    if ( viewport.Width == 0.0f || viewport.Height == 0.0f ) {
+        viewport.Width = kDefaultFlagSize;
+        viewport.Height = kDefaultFlagSize;
+    }
+    DrawGaugeQuad( u0, v0, u1, v1, viewport.X, viewport.Y,
+                   viewport.X + viewport.Width, viewport.Y + viewport.Height,
+                   pResource );
+}
+
+void CountryFlagWidget::DrawLinesCallback( FlashRECT *,
+                                           float,
+                                           DrawList *pDrawList,
+                                           void *pUser,
+                                           FlashResource *pResource,
+                                           const char * ) {
+    // FUN_00781630
+    CountryFlagWidget *pWidget = static_cast<CountryFlagWidget *>( pUser );
+    pWidget->DrawCount++;
+    if ( pWidget->DrawCount < pWidget->VisibleLines ) {
+        return;
+    }
+    for ( int32_t i = 0; i < pWidget->VisibleLines; i++ ) {
+        pWidget->draw( i, pDrawList, pResource );
+    }
+}
+
+void CountryFlagWidget::DrawFilterFlagCallback( FlashRECT *,
+                                                float,
+                                                DrawList *pDrawList,
+                                                void *pUser,
+                                                FlashResource *pResource,
+                                                const char * ) {
+    // LAB_00781610
+    CountryFlagWidget *pWidget = static_cast<CountryFlagWidget *>( pUser );
+    pWidget->draw( pWidget->VisibleLines + 1, pDrawList, pResource );
+}
+
 RankingsFilter::RankingsFilter()
     : bLevel( false ),
       bCountry( false ),
       bFriends( false ),
+      flagWidget(),
       soloPages(),
       globalPages() {
     // FUN_007637d0
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (country flag widget: BankResource +0xc,
-                        // FUN_00781260  widget +0x29c)
+    flagWidget.reset();
 }
 
 void RankingsFilter::resetFilters() {
@@ -475,8 +665,7 @@ void FlashRankingTable::open() {
 
 void FlashRankingTable::close() {
     // FUN_0077e110
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (country flag widget: remove its draw
-                        // callbacks FUN_00781630 / FUN_00781610)
+    CountryFlagWidget::UnregisterCallbacks();
     setResultsDisplayed( true );
     if ( pOwner != nullptr ) {
         pOwner->setRankingsLoading( false );
@@ -777,9 +966,20 @@ FlashRankingTable::findLineRow( const int32_t absoluteIndex,
 
 void FlashRankingTable::setLineCountry( const int32_t lineIndex,
                                         const int32_t country ) {
-    (void)lineIndex;
-    (void)country;
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (country flag widget)
+    pFilter->flagWidget.setLineCountry( lineIndex, country );
+}
+
+void FlashRankingTable::setupFlagWidget( const bool bFilterFlag ) {
+    char path[0x40];
+    CountryFlagWidget &widget = pFilter->flagWidget;
+    widget.reset();
+    snprintf( path, sizeof( path ), "%s/line", label );
+    widget.setupLines( pFilterPlayer, path, this );
+    if ( bFilterFlag ) {
+        snprintf( path, sizeof( path ), "%s/filters/flag", label );
+        widget.setupFilterFlag( path, GetLocalDriver()->getLocale() );
+    }
+    widget.registerCallbacks();
 }
 
 void FlashRankingTable::drawMissingRow( const int32_t lineIndex ) {
@@ -1154,8 +1354,7 @@ void FlashRankingTableChallenge::open() {
         setResultsDisplayed( false );
     }
     reset();
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (country flag widget FUN_00781260 /
-                        // FUN_007816a0 setup on "%s/line")
+    setupFlagWidget( false );
 }
 
 void FlashRankingTableChallenge::update( const int32_t absoluteIndex,
@@ -1221,10 +1420,10 @@ void FlashRankingTableGlobal::open() {
         pOwner->registerActiveTableEloRanks();
         pOwner->setRankingsLoading( true );
     }
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (country flag widget FUN_00781260 /
-                        // FUN_007816a0 setup on "%s/line" + "%s/filters/flag")
 
     FlashList::open();
+    setupFlagWidget( true ); // Bugfix: resize table on first open (fixes flags
+                             // missing in the og)
     firstLineRank = 0;
     aroundRank = 0u;
     bAroundPending = false;
@@ -1295,10 +1494,13 @@ void FlashRankingTableElo::open() {
     if ( pOwner != nullptr ) {
         pOwner->setRankingsLoading( true );
     }
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (country flag widget FUN_00781260 /
-                        // FUN_007816a0 setup on
-                        // "/ss_menu/table/tables/m_elo/line" +
-                        // ".../m_elo/filters/flag")
+    CountryFlagWidget &widget = pFilter->flagWidget;
+    widget.reset();
+    widget.setupLines( pFilterPlayer, "/ss_menu/table/tables/m_elo/line",
+                       this );
+    widget.setupFilterFlag( "/ss_menu/table/tables/m_elo/filters/flag",
+                            GetLocalDriver()->getLocale() );
+    widget.registerCallbacks();
 }
 
 void FlashRankingTableElo::update( const int32_t absoluteIndex,
@@ -1368,7 +1570,8 @@ void FlashRankingTableElo::onFilterChanged( const bool,
 }
 
 static uint64_t GetClubPageTimeMs() {
-    return MonotonicToMs( GetTimeMonotonic() );
+    // TODO: Move/quantify this slop
+    return static_cast<uint64_t>( MonotonicToMs( GetTimeMonotonic() ) );
 }
 
 void ClubTeamPage::clear() {
@@ -1630,8 +1833,7 @@ void FlashRankingTableOnline::open() {
     if ( pMngClub != nullptr ) {
         pMngClub->setActiveTable( this );
     }
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (country flag widget FUN_00781260 /
-                             // FUN_007816a0)
+    setupFlagWidget( true );
 }
 
 void FlashRankingTableOnline::close() {

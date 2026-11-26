@@ -340,6 +340,8 @@ public:
     void unloadResources() override;
     void loadContent() override;
 
+    Material *getMaterial( const char *pName );
+
 private:
     FileCollection2D collection2D;
     void *pRender2DM;
@@ -452,6 +454,7 @@ public:
     inline TerrainResources &getTerrainResources() { return terrain; }
     inline FontResources &getFontResources() { return font; }
     inline LogoResources &getLogoResources() { return logo; }
+    inline FlagResources &getFlagResources() { return flag; }
     inline EarthResources &getEarthResources() { return earth; }
 
 public:

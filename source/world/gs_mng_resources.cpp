@@ -1408,10 +1408,7 @@ bool FlagResources::loadResources() {
     std::string acStack_200 = pResRoot;
     acStack_200 += "FrontEnd/AllRes/FlagPage.bnk";
 
-    bool bVar1 =
-        true; // TODO: FIXME: Parameter[0] might point to garbage (resulting in
-              // hard crash) loadBootBank( acStack_200.c_str(), nullptr );
-    return bVar1;
+    return loadBootBank( acStack_200.c_str(), nullptr );
 }
 
 void FlagResources::unloadResources() {
@@ -1468,7 +1465,7 @@ void FlagResources::loadContent() {
     }
 
     if ( pRender2DM != nullptr ) {
-        render2DM.initialize( pRender2DM );
+        collection2D.register2DM( &render2DM );
     }
 
     for ( uint32_t i = 0; i < render2DM.getNumMaterials(); i++ ) {
@@ -1480,6 +1477,15 @@ void FlagResources::loadContent() {
             iVar8->AlphaTest = CF_Never;
         }
     }
+}
+
+Material *FlagResources::getMaterial( const char *pName ) {
+    // FUN_0042e8b0
+    if ( !MngResources::isLoaded() ) {
+        return nullptr;
+    }
+
+    return render2DM.getMaterial( pName );
 }
 
 void FlagResources::allocateBitmapArrays() {

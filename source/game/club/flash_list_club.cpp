@@ -58,10 +58,7 @@ static void ShowGameMembers( FlashPlayer *pPlayer,
 
 void FlashListClub::setLineCountry( const int32_t lineIndex,
                                     const int32_t country ) {
-    (void)lineIndex;
-    (void)country;
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (country flag widget, MngClub
-                             // +0x32c per line)
+    pOwner->getRankingsFilter().flagWidget.setLineCountry( lineIndex, country );
 }
 
 int32_t FlashListClubFriends::getListLength() const {
@@ -75,10 +72,11 @@ void FlashListClubFriends::open() {
     GMClub *pClub = pOwner->getOwner();
     pClub->refreshFriendList( -1, false );
     pClub->setActiveList( GMClub::AL_Friends );
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (country flag widget FUN_00781260 /
-                        // FUN_007816a0 on
-                        // "/ss_menus/club_arrays/friends/line", min(numLines,
-                        // 20) lines)
+    CountryFlagWidget &widget = pOwner->getRankingsFilter().flagWidget;
+    widget.reset();
+    widget.setupLines( pOwner->getMovie(), "/ss_menus/club_arrays/friends/line",
+                       this );
+    widget.registerCallbacks();
 }
 
 void FlashListClubFriends::close() {
@@ -113,8 +111,7 @@ void FlashListClubFriends::close() {
         pPlayer->setVariableValue( "/:ClubMembers", pClub->getNumMembers() );
     }
 
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (country flag widget: remove the draw
-                        // callbacks FUN_00781630 / FUN_00781610)
+    CountryFlagWidget::UnregisterCallbacks();
     bOpened = false;
 }
 
@@ -207,10 +204,11 @@ void FlashListClubMembers::open() {
     pOwner->getMovie()->setVariableValueNonLinked( "/:empty_array", "" );
     pClub->refreshMemberList();
     pClub->setActiveList( GMClub::AL_Members );
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (country flag widget FUN_00781260 /
-                        // FUN_007816a0 on
-                        // "/ss_menus/club_arrays/arrays/members/line",
-                        // min(numLines, 20) lines)
+    CountryFlagWidget &widget = pOwner->getRankingsFilter().flagWidget;
+    widget.reset();
+    widget.setupLines( pOwner->getMovie(),
+                       "/ss_menus/club_arrays/arrays/members/line", this );
+    widget.registerCallbacks();
 }
 
 void FlashListClubMembers::update( const int32_t absoluteIndex,

@@ -42,6 +42,7 @@ public:
     inline void setNavigationEnabled( const bool bEnabled ) {
         field_0x66 = bEnabled;
     }
+    inline int32_t getNumLines() const { return numLines; }
 
 public:
     FlashList();

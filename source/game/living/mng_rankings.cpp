@@ -203,10 +203,12 @@ void MngRankings::tick( float, float ) {
     if ( bMissionsOpen ) {
         updateLurePicture();
     }
+    filter.flagWidget.updateVisibleLines();
 }
 
 void MngRankings::pause() {
     // FUN_00765490
+    CountryFlagWidget::UnregisterCallbacks();
     bRankingsLoading = false;
     pActiveTable = nullptr;
 
@@ -228,6 +230,7 @@ void MngRankings::pause() {
 
 void MngRankings::terminate() {
     // FUN_00765760
+    CountryFlagWidget::UnregisterCallbacks();
     if ( lureBank.getBuffer() != nullptr ) {
         TestDrive::FreeAligned( lureBank.getBuffer() );
         lureBank.setBuffer( nullptr );

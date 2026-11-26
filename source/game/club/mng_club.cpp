@@ -292,8 +292,7 @@ void MngClub::updateSpotCircle() {
 
 void MngClub::pause() {
     // FUN_007a5da0
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (country flag draw callbacks
-                        // FUN_00781630 / FUN_00781610)
+    CountryFlagWidget::UnregisterCallbacks();
     if ( pMngFlash == nullptr ) {
         return;
     }
@@ -308,6 +307,5 @@ void MngClub::pause() {
 
 void MngClub::terminate() {
     // FUN_007a5d80
-    OTDU_UNIMPLEMENTED; // TODO: CLUBS (country flag draw callbacks
-                        // FUN_00781630 / FUN_00781610)
+    CountryFlagWidget::UnregisterCallbacks();
 }
