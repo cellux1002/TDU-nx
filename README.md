@@ -47,7 +47,7 @@ Extract the archive to your TestDriveUnlimited folder.
 | -worldviewer | Launch world viewer |
 | -carshowcase | Launch car showcase (alias for '-gm 7') |
 | -cinviewer | Launch cinematic viewer (alias for '-gm 20') |
-| -freeride | Launch cinematic viewer (alias for '-gm 1') |
+| -freeride | Launch freeride (alias for '-gm 1') |
 | -login | Launch login screen (alias for '-gm 24') |
 | -vk_enable_validation_layer | Create Vulkan render device with validation layer enabled |
 | -break_on_assert_failure | Trigger debug breakpoint on assert failure |
