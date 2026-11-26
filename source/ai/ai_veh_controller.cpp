@@ -29,8 +29,6 @@ static constexpr int32_t kMaxNumCandidates = 16;
 static constexpr float kMinWeightSum = 0.001f;      // DAT_00f4167c
 static constexpr float kDebugLineEpsilon = 1.0e-5f; // DAT_00f41710
 
-static float gNavPathSurelevation = 1.5f; // DAT_00f7a114
-
 static AiRoadMap::Junction *GetEndJunction( const AiRoadIt &it ) {
     return it.bWay ? it.pRoad->pJunctionEnd : it.pRoad->pJunctionBegin;
 }

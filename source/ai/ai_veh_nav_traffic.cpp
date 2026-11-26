@@ -668,8 +668,7 @@ void AiVehNavTraffic::debugDraw( DrawList *pDrawList ) {
         DrawDebugText3D( text, textPosition, color );
     }
 
-    (void)pDrawList;
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: NavPath debug draw (FUN_0095f000)
+    path.debugDraw( pDrawList );
 }
 
 void AiVehNavTraffic::debugText() {

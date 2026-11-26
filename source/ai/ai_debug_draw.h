@@ -62,45 +62,51 @@ void DrawDebugText3D( const char *pText,
 // FUN_00972fe0
 void SelectNextHandmadeJunction();
 
+// FUN_00927a10
+void RecordAiNetTimeOffset( const uint32_t netID,
+                            const float latency,
+                            const float extraLatency );
+
 // FUN_0096d270 (called by AiPool::removeVehicle)
 void RecordRemovedAiVehicle( const AiVehicle *pVehicle, const char *pReason );
 
-extern bool gDistributionZoneDebugDraw; // DAT_010e7384
-extern bool gDisplayRoadMap;            // DAT_010e7385
-extern int32_t gProjectOnRoad;          // DAT_010e7388
-extern bool gDisplayJunctionDetail;     // DAT_010e738c
-extern bool gDisplayLastSearch;         // DAT_010e738e
-extern bool gDisplayCullingShapes;      // DAT_010e738f
-extern bool gTogglePIDSteerGraph;       // DAT_010e739a
-extern bool gTogglePIDSpeedGraph;       // DAT_010e739b
-extern bool gToggleSpeedGraph;          // DAT_010e739c
-extern bool gDisplayGameObjects;        // DAT_010e739d
-extern bool gDisplayRoadBuckets;        // DAT_010e739e
-extern bool gDisplaySimBubble;          // DAT_010e739f
-extern bool gDisplaySimGroups;          // DAT_010e73a0
-extern bool gDisplayNetInterp;          // DAT_010e73a1
-extern bool gDisplayTrafficLights;      // DAT_010e73a2
-extern int32_t gDebugAiVehicleState;    // DAT_010e73a4
-extern int32_t gDisplayCarStatus;       // DAT_010e7390
-extern bool gDisplayCollisionRisks;     // DAT_010e73a8
-extern bool gDisplayScenaricCarPos;     // DAT_010e73a9
-extern bool gDisplayRemovedVehicles;    // DAT_010e73ab
-extern bool gbDebugObstacleParser;      // DAT_010e73b0
-extern bool gbDebugNavPath;             // DAT_010e73b1
-extern bool gbDebugOptimizedPath;       // DAT_010e73b2
-extern bool gbDisplayVehicleLocInfo;    // DAT_010e73b3
-extern bool gbForceParsingWhenPaused;   // DAT_010e73b4
-extern bool gbForceOptimWhenPaused;     // DAT_010e73c5
-extern bool gDisplayJunctionsID;        // DAT_010e7398
-extern bool gDisplayEntitiesNames;      // DAT_010e7399
-extern bool gbDebugFirstOpponent;       // DAT_010e73d5
-extern bool gbAiDebugPageOpen;          // DAT_010e73db
-extern bool gDisplayPedestrians;        // DAT_010e73da
-extern bool gToggleCameraOnTrafficCar;  // DAT_010e7370
-extern bool gFlushInstanciation;        // DAT_010e73e8
-extern float gBoundBoxWidth;            // DAT_00f7a10c
-extern int32_t gAiDebugPage;            // DAT_00f7a118
-extern int32_t gNumAiHits;              // INT_010e737c
-extern float gAiHitEnergy;              // DAT_010e7380
+extern bool gDistributionZoneDebugDraw;          // DAT_010e7384
+extern bool gDisplayRoadMap;                     // DAT_010e7385
+extern int32_t gProjectOnRoad;                   // DAT_010e7388
+extern bool gDisplayJunctionDetail;              // DAT_010e738c
+extern bool gDisplayLastSearch;                  // DAT_010e738e
+extern bool gDisplayCullingShapes;               // DAT_010e738f
+extern bool gTogglePIDSteerGraph;                // DAT_010e739a
+extern bool gTogglePIDSpeedGraph;                // DAT_010e739b
+extern bool gToggleSpeedGraph;                   // DAT_010e739c
+extern bool gDisplayGameObjects;                 // DAT_010e739d
+extern bool gDisplayRoadBuckets;                 // DAT_010e739e
+extern bool gDisplaySimBubble;                   // DAT_010e739f
+extern bool gDisplaySimGroups;                   // DAT_010e73a0
+extern bool gDisplayNetInterp;                   // DAT_010e73a1
+extern bool gDisplayTrafficLights;               // DAT_010e73a2
+extern int32_t gDebugAiVehicleState;             // DAT_010e73a4
+extern int32_t gDisplayCarStatus;                // DAT_010e7390
+extern bool gDisplayCollisionRisks;              // DAT_010e73a8
+extern bool gDisplayScenaricCarPos;              // DAT_010e73a9
+extern bool gDisplayRemovedVehicles;             // DAT_010e73ab
+extern bool gbDebugObstacleParser;               // DAT_010e73b0
+extern bool gbDebugNavPath;                      // DAT_010e73b1
+extern bool gbDebugOptimizedPath;                // DAT_010e73b2
+extern bool gbDisplayVehicleLocInfo;             // DAT_010e73b3
+extern bool gbForceParsingWhenPaused;            // DAT_010e73b4
+extern bool gbForceOptimWhenPaused;              // DAT_010e73c5
+extern bool gDisplayJunctionsID;                 // DAT_010e7398
+extern bool gDisplayEntitiesNames;               // DAT_010e7399
+extern bool gbDebugFirstOpponent;                // DAT_010e73d5
+extern bool gDisplayCopBehaviorParametersTuning; // DAT_010e73d6
+extern bool gbAiDebugPageOpen;                   // DAT_010e73db
+extern bool gDisplayPedestrians;                 // DAT_010e73da
+extern bool gToggleCameraOnTrafficCar;           // DAT_010e7370
+extern bool gFlushInstanciation;                 // DAT_010e73e8
+extern float gBoundBoxWidth;                     // DAT_00f7a10c
+extern int32_t gAiDebugPage;                     // DAT_00f7a118
+extern int32_t gNumAiHits;                       // INT_010e737c
+extern float gAiHitEnergy;                       // DAT_010e7380
 
 extern AiDebugDraw gAiDebugDraw;

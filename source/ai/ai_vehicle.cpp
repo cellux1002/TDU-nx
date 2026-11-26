@@ -257,6 +257,7 @@ AiVehicle::AiVehicle()
       ctrlRacePath(),
       ctrlFreeRoam(),
       ctrlCurrentRoad(),
+      ctrlGPS(),
       pController( nullptr ),
       controllerType( kControllerNone ),
       bhvOpponent(),
@@ -282,7 +283,6 @@ AiVehicle::AiVehicle()
       pNetSlot( nullptr ),
       removalReason{} {
     // FUN_00926690
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
     random.setSeed( 0x3039 );
 }
 
@@ -1386,11 +1386,9 @@ void AiVehicle::setController( const int32_t type ) {
         pController = &ctrlCurrentRoad;
     } else if ( type == 7 ) {
         pController = &ctrlFreeRoam;
+    } else if ( type == 8 ) {
+        pController = &ctrlGPS;
     } else {
-        if ( type == 8 ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: GPS autopilot controller
-                                     // (AiVehicle+0x2160, vtable 0xf0d300)
-        }
         pController = &ctrlRoute;
     }
     pController->attach( this );
@@ -1956,6 +1954,7 @@ void AiVehicle::applyNetState( edStore &store,
     if ( totalLatency >= 0.0f ) {
         duration = std::min( totalLatency, kMaxFastForward );
     }
+    RecordAiNetTimeOffset( pCarState->getNetID(), latency, extraLatency );
     fastForward( duration, now );
 
     float error =

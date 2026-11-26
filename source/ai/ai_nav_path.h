@@ -4,7 +4,11 @@
 #include "core/cubic_bezier.h"
 
 class AiVehicle;
+class DrawList;
 class edStore;
+
+extern float gNavPathSurelevation; // DAT_00f7a114
+extern int32_t gNavPathDetails;    // DAT_010e7394
 
 bool ComputeCircle( Eigen::Vector2f p1,
                     Eigen::Vector2f p2,
@@ -206,6 +210,8 @@ public:
     void netWriteSpans( edStore &store ) const;
     void netReadSpans( edStore &store );
 
+    virtual void debugDraw( DrawList *pDrawList ) const;
+
 protected:
     int32_t pointIdCounter;
     NavRing<Point> points;
@@ -228,6 +234,9 @@ protected:
                                 const float distance,
                                 Eigen::Vector4f &outPosition ) const;
     Eigen::Vector4f computeTangent( const int32_t index ) const;
+    Eigen::Vector4f computeTangentDerivative( const int32_t index ) const;
+    void debugDrawTurningCircle( const int32_t index,
+                                 DrawList &drawList ) const;
 };
 
 // Opponent navigation path
@@ -288,10 +297,15 @@ public:
                               SpeedSample *pOutSamples,
                               const int32_t maxSamples ) const override;
 
+    void debugDraw( DrawList *pDrawList ) const override;
+
 private:
     mutable NavRing<Bend> bends;
     int32_t field_0x108;
     int32_t field_0x10c;
+
+private:
+    void debugDrawBend( const Bend &bend, DrawList &drawList ) const;
 };
 
 float ComputeBezierBend( const CubicBezier &curve );

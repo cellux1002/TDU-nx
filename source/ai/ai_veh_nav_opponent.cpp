@@ -18,6 +18,7 @@
 #include "gs_timer.h"
 #include "physics/gs_physics.h"
 #include "physics/vehicle/physics_vehicle.h"
+#include "world/details/tdu_detail.h"
 #include "game/mission/gm_mission.h"
 #include "game/mission/game_mech_penalty.h"
 #include "game/mission/game_mech_race_hud.h"
@@ -70,6 +71,8 @@ static constexpr float kChaseTargetOffRoadWidthFactor = 2.0f; // DAT_00f416b0
 static constexpr float kChaseCurveMaxSpeed = 20.0f;           // DAT_00f03ee0
 static constexpr float kChaseCurveHandle1 = 0.33f;            // DAT_00f41a0c
 static constexpr float kChaseCurveHandle2 = 0.66f;            // DAT_00f03f00
+
+bool gbResetOptPath = false; // DAT_010e73c6
 
 // FUN_00409440 + CarState slot compare
 static bool IsRoundRobinTurn( const AiVehicle *pVehicle ) {
@@ -597,8 +600,99 @@ void AiVehNavOpponent::detach() {
 
 void AiVehNavOpponent::debugDraw( DrawList *pDrawList ) {
     // FUN_00957750
-    (void)pDrawList;
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: DEBUG
+    const int32_t lineIndex = lineA.getCurrentIndex();
+    if ( lineIndex > 0 && lineA.getCount() > 2 &&
+         lineIndex + 1 < lineA.getCount() && isJumpAhead( lineIndex ) ) {
+        gEdDebugText.setColor( DDC_Red );
+        gEdDebugText.drawTextAt( 600, 360, "JUMP" );
+    }
+
+    if ( gbResetOptPath ) {
+        if ( situation.isOnRoad() &&
+             path.getPoint( path.getNearestIndex() ).Type == NavPath::PT_Road &&
+             lineA.at( lineA.getCurrentIndex() ).Type ==
+                 OptPathElem::ET_Road ) {
+            resetLine();
+            resetPath();
+            lineA.seed( situation.LastValidRoadIt, 0, situation.LastV, false );
+            path.pushRoadPoint( situation.LastValidRoadIt, situation.LastV,
+                                kDefaultSpeedCap, false );
+            situation.update();
+            if ( pOwner->getCategory() == eAiVehicleCategory::AVC_Opponent ) {
+                builder.optimise();
+            } else {
+                builder.fillOnly();
+            }
+            situation.update();
+        }
+        gbResetOptPath = false;
+    }
+
+    if ( gbForceParsingWhenPaused && gpTimer->GameSpeed == 0.0f ) {
+        avoidObstacles();
+    }
+
+    if ( gbForceOptimWhenPaused && path.getNumPoints() != 0 ) {
+        situation.update();
+        if ( gpTimer->GameSpeed == 0.0f ) {
+            bool bRebuilt = false;
+            if ( situation.isOnRoad() && path.back().Id != lastBuiltPointId &&
+                 path.current().Type == NavPath::PT_Road &&
+                 lineA.at( lineA.getCurrentIndex() ).Type ==
+                     OptPathElem::ET_Road ) {
+                const OptPathElem &elem = lineA.at( lineA.getCurrentIndex() );
+                const NavPath::Point &point = path.current();
+                if ( elem.It.pRoad != point.It.pRoad ||
+                     point.It.bWay == elem.It.bWay ) {
+                    rebuildPath();
+                    bRebuilt = true;
+                }
+            }
+            situation.update();
+            if ( bRebuilt ) {
+                if ( pOwner->getCategory() ==
+                     eAiVehicleCategory::AVC_Opponent ) {
+                    builder.optimise();
+                } else {
+                    builder.fillOnly();
+                }
+            }
+            situation.update();
+        }
+    }
+
+    if ( gbDebugNavPath ) {
+        path.debugDraw( pDrawList );
+    }
+    if ( gbDebugObstacleParser ) {
+        obstacles.debugDraw( *pDrawList );
+    }
+    if ( gbDebugOptimizedPath ) {
+        builder.debugDraw( *pDrawList );
+    }
+}
+
+bool AiVehNavOpponent::isJumpAhead( const int32_t index ) const {
+    // FUN_00954220
+    static constexpr float kGravity = -9.81f; // DAT_00f41cc4
+
+    const Eigen::Vector4f &elemPosition = lineA.at( index ).Position;
+    Eigen::Vector4f ground = elemPosition;
+    float height = 0.0f;
+    SampleDetailGroundHeight( elemPosition, height );
+    ground.y() = height;
+    const Eigen::Vector4f next = ground + situation.Velocity;
+    float nextHeight = 0.0f;
+    SampleDetailGroundHeight( next, nextHeight );
+
+    const PhysicsVehicle *pPhysics = pOwner->getCarState()->getPhysicsVehicle();
+    if ( pPhysics == nullptr ) {
+        return false;
+    }
+    const float fall =
+        ( pPhysics->getGravityCoeff() * kGravity + situation.Velocity.y() ) *
+        0.5f;
+    return nextHeight - next.y() <= fall;
 }
 
 bool AiVehNavOpponent::getTarget( Eigen::Vector4f &outDirection,
@@ -2516,9 +2610,95 @@ void AiVehNavOpponent::resetOnCheckpointRoad() {
 
 void AiVehNavOpponent::debugText() {
     // FUN_009556e0
+    static constexpr float kMsToKmh = 3.6f;          // DAT_00f41768
+    static constexpr float kKmhToMs = 0.2777778f;    // DAT_00f41868
+    static constexpr float kMaxLowestSpeed = 300.0f; // DAT_00f4183c
+
     if ( gbDisplayVehicleLocInfo ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: car name, DB/CarState IDs, path
-                                 // speed/length stats and road location
+        CarState *pCarState = pOwner->getCarState();
+        char name[16];
+        strncpy( name, pCarState->getBody()->Name.c_str(), 15 );
+        name[15] = '\0';
+        gEdDebugText.drawText( name );
+        gEdDebugText.drawText( "DB Car Id : %i", pCarState->getCarID() );
+        gEdDebugText.drawText( "CarState Index : %i",
+                               pCarState->getCarInstanceID() );
+
+        float lowestSpeed = kMaxLowestSpeed;
+        for ( int32_t i = 0; i < path.getNumPoints(); i++ ) {
+            const float speed =
+                pOwner->computeTurningSpeed( path.getPoint( i ).Radius );
+            if ( speed >= 0.0f && speed < lowestSpeed ) {
+                lowestSpeed = speed;
+            }
+        }
+        const float currentSpeedKmh = situation.CurSpeed * kMsToKmh;
+        gEdDebugText.drawText( "Current Speed : %.0f Km/H",
+                               static_cast<double>( currentSpeedKmh ) );
+        gEdDebugText.drawText( "Path Lowest Speed : %.0f Km/H",
+                               static_cast<double>( lowestSpeed * kMsToKmh ) );
+        gEdDebugText.drawText( "Path Length : %.0f meters",
+                               static_cast<double>( path.getTotalLength() ) );
+        gEdDebugText.drawText(
+            "Path Min Length : %.0f meters",
+            static_cast<double>( pOwner->computeBrakingDistance(
+                currentSpeedKmh * kKmhToMs, 0.0f, 0.0f ) ) );
+        gEdDebugText.drawText(
+            "Path Max MinLength : %.0f meters",
+            static_cast<double>( pOwner->computeBrakingDistance(
+                pOwner->getInfos().MaxSpeed, 0.0f, 0.0f ) ) );
+
+        const bool bWay = ( ( situation.LocationFlags >> 2 ) & 1 ) != 0;
+        switch ( situation.LocationFlags & 3 ) {
+        case 1: {
+            char value[132];
+            gEdDebugText.drawText( "LOC_ROAD" );
+            snprintf( value, sizeof( value ), "%d",
+                      static_cast<int32_t>( situation.LocationID ) );
+            gEdDebugText.drawText( "RoadId : %s", value );
+            snprintf( value, sizeof( value ), "%.3g",
+                      static_cast<double>( situation.U ) );
+            gEdDebugText.drawText( "Vehicle U : %s", value );
+            const ObjectLocationRoad &locRoad = situation.Loc.LocationRoad;
+            snprintf(
+                value, sizeof( value ), "%.3g",
+                static_cast<double>(
+                    ( locRoad.LateralMax + locRoad.LateralMin ) * 0.5f ) );
+            gEdDebugText.drawText( "Vehicle V : %s", value );
+
+            AiRoadMap::Road *pRoad =
+                gpAI->getRoadMap().getRoad( situation.LocationID );
+            AiRoadShape *pShape =
+                ( pRoad != nullptr ) ? pRoad->getShape() : nullptr;
+            if ( pShape != nullptr ) {
+                AiRoadIt it;
+                pShape->computeIt( situation.U, it );
+                if ( bWay != it.bWay ) {
+                    it.T = 1.0f - it.T;
+                }
+                if ( it.pRoad != nullptr ) {
+                    snprintf( value, sizeof( value ), "%d", it.IndEntity );
+                    gEdDebugText.drawText( "Entity Indice : %s", value );
+                    snprintf( value, sizeof( value ), "%d", it.IndWay );
+                    gEdDebugText.drawText( "Curve Indice : %s", value );
+                    snprintf( value, sizeof( value ), "%.3g",
+                              static_cast<double>( it.T ) );
+                    gEdDebugText.drawText( "T Value : %s", value );
+                }
+            }
+            gEdDebugText.drawText( bWay ? "Current Way : WAY_BEGIN_TO_END"
+                                        : "Current Way : WAY_END_TO_BEGIN" );
+            break;
+        }
+        case 2:
+            gEdDebugText.drawText( "LOC_JUNCTION" );
+            break;
+        case 3:
+            gEdDebugText.drawText( "LOC_OUTSIDE" );
+            break;
+        default:
+            break;
+        }
     }
     if ( pOwner->getBehaviourType() == 0 ) {
         gEdDebugText.drawText( "NAV_OPPONENT => IN_CHASE" );

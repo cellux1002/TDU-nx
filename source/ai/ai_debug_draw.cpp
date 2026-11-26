@@ -2,7 +2,10 @@
 #include "ai_debug_draw.h"
 
 #include "ai/ai_config.h"
+#include "ai/ai_nav_path.h"
+#include "ai/ai_path.h"
 #include "ai/ai_path_optimiser.h"
+#include "ai/ai_pedestrians.h"
 #include "ai/ai_pool.h"
 #include "ai/ai_road_shape.h"
 #include "ai/ai_sim_bubble.h"
@@ -12,8 +15,11 @@
 #include "core/maths_helper.h"
 #include "debug/debug_graph.h"
 #include "debug/ed_debug_text.h"
+#include "game/game_object.h"
 #include "game/mng_hud.h"
+#include "game/scenaric/entity/entity_car_player.h"
 #include "game/scenaric/gs_scenaric.h"
+#include "game/scenaric/mng_actor.h"
 #include "game/vehicle/car_state.h"
 #include "render/camera/camera_focus_object.h"
 #include "render/camera/camera_mouse.h"
@@ -23,48 +29,75 @@
 #include "render/gs_render.h"
 #include "render/render_scene.h"
 #include "gs_timer.h"
+#include "online/p2p_game_service.h"
+#include "physics/gs_physics.h"
+#include "player_data/gs_playerdata.h"
 #include "system/ed_sys.h"
+#include "world/gs_world.h"
 #include "world/gs_world_streaming.h"
+#include "world/sector_manager.h"
+#include "world/streaming_manager.h"
 
+#include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 
-bool gDistributionZoneDebugDraw = false; // DAT_010e7384
-bool gDisplayRoadMap = false;            // DAT_010e7385
-int32_t gProjectOnRoad = 0;              // DAT_010e7388
-bool gDisplayJunctionDetail = false;     // DAT_010e738c
-bool gDisplayLastSearch = false;         // DAT_010e738e
-bool gDisplayCullingShapes = false;      // DAT_010e738f
-bool gDisplayJunctionsID = false;        // DAT_010e7398
-bool gDisplayEntitiesNames = false;      // DAT_010e7399
-bool gTogglePIDSteerGraph = false;       // DAT_010e739a
-bool gTogglePIDSpeedGraph = false;       // DAT_010e739b
-bool gToggleSpeedGraph = false;          // DAT_010e739c
-bool gDisplayGameObjects = false;        // DAT_010e739d
-bool gDisplayRoadBuckets = false;        // DAT_010e739e
-bool gDisplaySimBubble = false;          // DAT_010e739f
-bool gDisplaySimGroups = false;          // DAT_010e73a0
-bool gDisplayNetInterp = false;          // DAT_010e73a1
-bool gDisplayTrafficLights = false;      // DAT_010e73a2
-int32_t gDebugAiVehicleState = 0;        // DAT_010e73a4
-int32_t gDisplayCarStatus = 0;           // DAT_010e7390
-bool gDisplayCollisionRisks = false;     // DAT_010e73a8
-bool gDisplayScenaricCarPos = false;     // DAT_010e73a9
-bool gDisplayRemovedVehicles = false;    // DAT_010e73ab
-bool gbDebugObstacleParser = false;      // DAT_010e73b0
-bool gbDebugNavPath = false;             // DAT_010e73b1
-bool gbDebugOptimizedPath = false;       // DAT_010e73b2
-bool gbDisplayVehicleLocInfo = false;    // DAT_010e73b3
-bool gbForceParsingWhenPaused = false;   // DAT_010e73b4
-bool gbDebugFirstOpponent = false;       // DAT_010e73d5
-bool gDisplayPedestrians = false;        // DAT_010e73da
-bool gbAiDebugPageOpen = false;          // DAT_010e73db
-bool gToggleCameraOnTrafficCar = false;  // DAT_010e7370
-bool gFlushInstanciation = false;        // DAT_010e73e8
-float gBoundBoxWidth = 1000.0f;          // DAT_00f7a10c
-int32_t gAiDebugPage = 1;                // DAT_00f7a118
-int32_t gNumAiHits = 0;                  // INT_010e737c
-float gAiHitEnergy = 0.0f;               // DAT_010e7380
+bool gDistributionZoneDebugDraw = false;          // DAT_010e7384
+bool gDisplayRoadMap = false;                     // DAT_010e7385
+int32_t gProjectOnRoad = 0;                       // DAT_010e7388
+bool gDisplayJunctionDetail = false;              // DAT_010e738c
+bool gDisplayLastSearch = false;                  // DAT_010e738e
+bool gDisplayCullingShapes = false;               // DAT_010e738f
+bool gDisplayJunctionsID = false;                 // DAT_010e7398
+bool gDisplayEntitiesNames = false;               // DAT_010e7399
+bool gTogglePIDSteerGraph = false;                // DAT_010e739a
+bool gTogglePIDSpeedGraph = false;                // DAT_010e739b
+bool gToggleSpeedGraph = false;                   // DAT_010e739c
+bool gDisplayGameObjects = false;                 // DAT_010e739d
+bool gDisplayRoadBuckets = false;                 // DAT_010e739e
+bool gDisplaySimBubble = false;                   // DAT_010e739f
+bool gDisplaySimGroups = false;                   // DAT_010e73a0
+bool gDisplayNetInterp = false;                   // DAT_010e73a1
+bool gDisplayTrafficLights = false;               // DAT_010e73a2
+int32_t gDebugAiVehicleState = 0;                 // DAT_010e73a4
+int32_t gDisplayCarStatus = 0;                    // DAT_010e7390
+bool gDisplayCollisionRisks = false;              // DAT_010e73a8
+bool gDisplayScenaricCarPos = false;              // DAT_010e73a9
+bool gDisplayRemovedVehicles = false;             // DAT_010e73ab
+bool gbDebugObstacleParser = false;               // DAT_010e73b0
+bool gbDebugNavPath = false;                      // DAT_010e73b1
+bool gbDebugOptimizedPath = false;                // DAT_010e73b2
+bool gbDisplayVehicleLocInfo = false;             // DAT_010e73b3
+bool gbForceParsingWhenPaused = false;            // DAT_010e73b4
+bool gbDebugFirstOpponent = false;                // DAT_010e73d5
+bool gDisplayPedestrians = false;                 // DAT_010e73da
+bool gDisplayCopBehaviorParametersTuning = false; // DAT_010e73d6
+bool gbAiDebugPageOpen = false;                   // DAT_010e73db
+bool gToggleCameraOnTrafficCar = false;           // DAT_010e7370
+bool gFlushInstanciation = false;                 // DAT_010e73e8
+float gBoundBoxWidth = 1000.0f;                   // DAT_00f7a10c
+int32_t gAiDebugPage = 1;                         // DAT_00f7a118
+int32_t gNumAiHits = 0;                           // INT_010e737c
+float gAiHitEnergy = 0.0f;                        // DAT_010e7380
+
+static bool gbProjectOnRoadSubdivide = true; // DAT_00faa76c
+
+static constexpr float kRoadDetailSurelevation = 1.0f;    // DAT_00f7a110
+static constexpr float kRoadDetailLineHeight = 0.2f;      // DAT_00f41730
+static constexpr float kRoadDetailSubdivisionStep = 0.1f; // DAT_00f41668
+static constexpr int32_t kRoadDetailSubdivisions = 10;
+static constexpr float kRoadDetailArrowSpacing = 5.0f;    // DAT_00f41750
+static constexpr float kRoadDetailArrowSize = 0.2f;       // DAT_00faa98c
+static constexpr int32_t kRoadDetailNumWidthSamples = 6;  // DAT_00faa988
+static constexpr float kEntityClusterAreaWidth = 600.0f;  // DAT_00faa764
+static constexpr float kEntityClusterAreaHeight = 600.0f; // DAT_00faa760
+static constexpr float kEntityBoundsElevation = 10.0f;    // DAT_00faa768
+static constexpr int32_t kMaxNumDebugClusters = 0x400;
+
+static constexpr uint32_t kDensityZoneColors[6] = {
+    0xff0000ff, 0xff007fff, 0xff00ffff, 0xffffff00, 0xffff0000, 0xffff00ff,
+};
 
 static AiVehicle *gpDebuggedAiVehicle = nullptr; // DAT_010e736c
 static AiVehicle *gpDebuggedOpponent = nullptr;  // DAT_010e73ac
@@ -664,7 +697,7 @@ void SetDebuggedAiVehicle( AiVehicle *pVehicle ) {
             gpMngHud->FUN_006e6a00( pCarState );
         }
         if ( pCarState->getPhysicsVehicle() != nullptr ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: GSPhysics shown vehicle
+            gpPhysics->setShownVehicle( pCarState->getPhysicsVehicle() );
         }
     }
 }
@@ -1251,7 +1284,9 @@ static void DrawAiMemoryPage() {
 
     gEdDebugText.drawText( "AI memory:" );
     OTDU_UNIMPLEMENTED_ONCE; // TODO: GSAI memory master (GSAI+0x10e0) size and
-                             // free size, debug allocations (DAT_010e73ec)
+                             // free size, debug allocations (DAT_010e73ec,
+                             // edMemMaster delta in FUN_009732a0); the port
+                             // has no edMemMaster
     gEdDebugText.drawText( "pool max %d", 0 );
     gEdDebugText.drawText( "pool used %d", 0 );
     gEdDebugText.drawText(
@@ -1300,7 +1335,10 @@ static void DrawAiMemoryPage() {
         "%d hits %.2f mean energy %.2f hits/minute", gNumAiHits,
         static_cast<double>( gAiHitEnergy / numHits ),
         static_cast<double>( numHits / gpTimer->GameTotalTime * 60.0f ) );
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: "***RECORDING***" when GSAI+0x1388 +0x4
+    OTDU_UNIMPLEMENTED_ONCE; // TODO: "***RECORDING***" when the GSAI+0x1388
+                             // random generator's trajectory recorder (+0x4,
+                             // FUN_00906310/FUN_00905c30) is recording; the
+                             // port's RandomGen only holds the seed
 }
 
 static void DrawAiOptimPage() {
@@ -1316,12 +1354,70 @@ static void DrawAiOptimPage() {
     gAiPathOptimiser.drawStats();
 }
 
+static void DrawCopBehaviorParametersTuning( CarState *pCarState ) {
+    // FUN_008aec10
+    PoliceState &police = pCarState->getPoliceState();
+    const float frozenTime = std::max(
+        police.getMinTimeToStopSearch() - gpTimer->GameTotalTime, 0.0f );
+    gEdDebugText.drawText( "\n" );
+    gEdDebugText.drawText( "Infringement Frozen Time\t\t\t\t: %.2f",
+                           static_cast<double>( frozenTime ) );
+    gEdDebugText.drawText( "Nb Wanted Chaser\t\t\t\t\t\t: %i",
+                           police.getNumWantedChaser() );
+    gEdDebugText.drawText( "Nb Chaser\t\t\t\t\t\t\t: %i",
+                           police.getNumChasers() );
+    gEdDebugText.drawText( "\n" );
+    gEdDebugText.drawText( "Infringement Limit\t\t\t\t\t: %.2f",
+                           static_cast<double>( gAIConfig.InfLimit ) );
+    gEdDebugText.drawText(
+        "Infringement Witnessed Offence\t\t: %.2f",
+        static_cast<double>( police.getWitnessedOffence() ) );
+    gEdDebugText.drawText(
+        "Infringement Collision\t\t\t\t: %.2f",
+        static_cast<double>( police.getCollisionOffence() ) );
+    gEdDebugText.drawText( "Infringement Nb Collided\tCar\t\t\t: %i",
+                           police.getNumCollisionCar() );
+    gEdDebugText.drawText( "Infringement Nb Collided Settings\t: %i",
+                           police.getNumCollisionSettings() );
+    gEdDebugText.drawText(
+        "Infringement OnComing Lane\t\t\t: %.2f",
+        static_cast<double>( police.getOnComingLaneOffence() ) );
+    gEdDebugText.drawText( "Infringement Red Light\t\t\t\t: %.2f",
+                           static_cast<double>( police.getRedLightOffence() ) );
+    gEdDebugText.drawText(
+        "Infringement Speed Limit\t\t\t\t: %.2f",
+        static_cast<double>( police.getSpeedLimitOffence() ) );
+    gEdDebugText.drawText( "Infringement Stop\t\t\t\t\t: %.2f",
+                           static_cast<double>( police.getStopOffence() ) );
+    gEdDebugText.drawText( "Infringement Yield\t\t\t\t\t: %.2f",
+                           static_cast<double>( police.getYieldOffence() ) );
+
+    const float fineFactorTime = std::max(
+        gAIConfig.RecidiveTime -
+            ( gpTimer->GameTotalTime - gpPlayerData->getLastArrestedTime() ),
+        0.0f );
+    gEdDebugText.drawText( "Fine Factor Time\t\t\t\t\t\t: %.0f",
+                           static_cast<double>( fineFactorTime ) );
+    gEdDebugText.DrawPositionY += 6;
+    gEdDebugText.drawText(
+        "Infringement Total\t\t\t: %.2f",
+        static_cast<double>( police.computeOffenceLevel() ) );
+}
+
 static void DrawAiPolicePage() {
     // FUN_0096d660
     gEdDebugText.drawText( "Nb max Cop = %d", gAIConfig.MaxNumPoliceVehicle );
     gEdDebugText.drawText( "Nb max Dam = %d", gAIConfig.MaxNumPoliceDam );
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: PoliceManager cop behavior tuning
-                             // (gDisplayCopBehaviorParametersTuning)
+    if ( !gDisplayCopBehaviorParametersTuning ) {
+        return;
+    }
+
+    CarState *pCarState = gpScenaric->getLocalPlayer().getCarState();
+    if ( pCarState != nullptr && pCarState->FUN_00406ce0() ) {
+        DrawCopBehaviorParametersTuning( pCarState );
+        return;
+    }
+    gDisplayCopBehaviorParametersTuning = false;
 }
 
 static void DrawAiTemplatesPage( AiPool &pool ) {
@@ -1658,6 +1754,171 @@ static void DrawHandmadeJunctionPage() {
     gEdDebugText.drawText( "%s", kSplitTypeNames[split.Type] );
 }
 
+struct NetTimeOffsetStats {
+    static constexpr int32_t kCapacity = 0x100;
+
+    float FilteredMin = 0.0f;
+    float FilteredMax = 0.0f;
+    float Samples[kCapacity] = {};
+    float Deviations[kCapacity] = {};
+    int32_t NumSamples = 0;
+    int32_t NumFiltered = 0;
+    int32_t Cursor = 0;
+    float Min = 0.0f;
+    float Max = 0.0f;
+    float Mean = 0.0f;
+    float Variance = 0.0f;
+    float StandardDeviation = 0.0f;
+
+    void push( const float sample ) {
+        // FUN_009079a0
+        if ( NumSamples < kCapacity ) {
+            Cursor = NumSamples;
+            NumSamples++;
+        } else if ( Cursor == kCapacity - 1 ) {
+            Cursor = 0;
+        } else {
+            Cursor++;
+        }
+        Samples[Cursor] = sample;
+    }
+
+    void compute() {
+        // FUN_00907db0
+        Max = Samples[0];
+        Mean = 0.0f;
+        Min = Samples[0];
+        for ( int32_t i = 0; i < NumSamples; i++ ) {
+            Min = std::min( Min, Samples[i] );
+            Max = std::max( Max, Samples[i] );
+            Mean += Samples[i];
+        }
+        Mean /= static_cast<float>( NumSamples );
+
+        Variance = 0.0f;
+        for ( int32_t i = 0; i < NumSamples; i++ ) {
+            Deviations[i] = Samples[i] - Mean;
+            Variance += Deviations[i] * Deviations[i];
+        }
+        Variance /= static_cast<float>( NumSamples );
+        StandardDeviation = sqrtf( Variance );
+
+        NumFiltered = 0;
+        for ( int32_t i = 0; i < NumSamples; i++ ) {
+            if ( fabsf( Deviations[i] ) > StandardDeviation ) {
+                continue;
+            }
+            NumFiltered++;
+            if ( NumFiltered == 1 || Samples[i] < FilteredMin ) {
+                FilteredMin = Samples[i];
+            }
+            if ( NumFiltered == 1 || Samples[i] > FilteredMax ) {
+                FilteredMax = Samples[i];
+            }
+        }
+        if ( NumFiltered == 0 ) {
+            FilteredMin = Min;
+            FilteredMax = Max;
+        }
+    }
+};
+
+struct NetCarTimeOffset {
+    uint32_t NetID;
+    float Latency;
+    float ExtraLatency;
+};
+
+static constexpr int32_t kNumNetCarTimeOffsets = 16;
+static NetTimeOffsetStats gNetTimeOffsetStats; // DAT_01448400
+static NetCarTimeOffset
+    gNetCarTimeOffsets[kNumNetCarTimeOffsets]; // DAT_010c3f58
+static int32_t gNumNetCarTimeOffsets = 0;      // DAT_010e73dc
+static int32_t gNetCarTimeOffsetHead = 0;      // DAT_010e73e0
+static int32_t gLastNetTimeOffset = -1;        // DAT_00faa728
+
+void RecordAiNetTimeOffset( const uint32_t netID,
+                            const float latency,
+                            const float extraLatency ) {
+    // FUN_00927a10 (inlined)
+    int32_t index = 0;
+    if ( gNumNetCarTimeOffsets < kNumNetCarTimeOffsets ) {
+        index = gNumNetCarTimeOffsets;
+        gNumNetCarTimeOffsets++;
+    } else if ( gNetCarTimeOffsetHead != kNumNetCarTimeOffsets - 1 ) {
+        index = gNetCarTimeOffsetHead + 1;
+    }
+    gNetCarTimeOffsetHead = index;
+    gNetCarTimeOffsets[index] = { netID, latency, extraLatency };
+}
+
+static void DrawAiNetTimePage() {
+    // FUN_0096d480
+    static constexpr float kMaxOffsetJump = 10000.0f; // DAT_00f416c4
+    static constexpr float kSecondsToMs = 1000.0f;    // DAT_00f41718
+    static constexpr int64_t kSecondsPerDay = 86400;
+
+    const float netTime = GetSessionTime();
+    gEdDebugText.drawText( "Net time: %.3f", static_cast<double>( netTime ) );
+
+    const std::chrono::system_clock::time_point now =
+        std::chrono::system_clock::now();
+    const std::time_t osTime = std::chrono::system_clock::to_time_t( now );
+    char osTimeText[256];
+    std::strftime( osTimeText, sizeof( osTimeText ), "%H:%M:%S",
+                   std::localtime( &osTime ) );
+    gEdDebugText.drawText( "OS time: %s", osTimeText );
+
+    const int64_t epochMs =
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            now.time_since_epoch() )
+            .count();
+    const int32_t sysTimeMs = static_cast<int32_t>(
+        ( epochMs / 1000 ) % kSecondsPerDay * 1000 + epochMs % 1000 );
+    const int32_t netTimeMs =
+        static_cast<int32_t>( static_cast<int64_t>( netTime * kSecondsToMs ) );
+    const int32_t timeOffset = sysTimeMs - netTimeMs;
+    if ( gLastNetTimeOffset != -1 ) {
+        const float jump =
+            static_cast<float>( gLastNetTimeOffset - timeOffset );
+        if ( jump < kMaxOffsetJump ) {
+            gNetTimeOffsetStats.push( jump );
+        }
+    }
+    gLastNetTimeOffset = timeOffset;
+    gEdDebugText.drawText( "Sys Time in ms: %d", sysTimeMs );
+    gEdDebugText.drawText( "Net Time in ms: %d", netTimeMs );
+    gEdDebugText.drawText( "Time Offset: %d", timeOffset );
+
+    if ( gNetTimeOffsetStats.NumSamples > 0 ) {
+        gNetTimeOffsetStats.compute();
+    }
+    gEdDebugText.drawText(
+        "Min/Max/Mean/Dev: %d / %d / %d / %d",
+        static_cast<int32_t>( gNetTimeOffsetStats.Min ),
+        static_cast<int32_t>( gNetTimeOffsetStats.Max ),
+        static_cast<int32_t>( gNetTimeOffsetStats.Mean ),
+        static_cast<int32_t>( gNetTimeOffsetStats.StandardDeviation ) );
+    gEdDebugText.drawText( "-----------------------------------------" );
+
+    int32_t index = gNetCarTimeOffsetHead - gNumNetCarTimeOffsets + 1;
+    if ( index < 0 ) {
+        index += kNumNetCarTimeOffsets;
+    }
+    for ( int32_t i = 0; i < gNumNetCarTimeOffsets; i++ ) {
+        const NetCarTimeOffset &entry = gNetCarTimeOffsets[index];
+        gEdDebugText.drawText(
+            "Car %08d Time Offset: %3d ms   Jitter: %3d ms",
+            static_cast<int32_t>( entry.NetID ),
+            static_cast<int32_t>( entry.Latency * kSecondsToMs ),
+            static_cast<int32_t>( entry.ExtraLatency * kSecondsToMs ) );
+        index++;
+        if ( index == kNumNetCarTimeOffsets ) {
+            index = 0;
+        }
+    }
+}
+
 static void DrawAiDebugPages() {
     static constexpr int32_t kPageTop = 20;   // TODO: edDebug+0x78
     static constexpr int32_t kPageLeft = 400; // DAT_00faa75c
@@ -1682,7 +1943,7 @@ static void DrawAiDebugPages() {
         DrawAiSimBubblePage( gpAI->getSimBubble() );
         break;
     case 6:
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_0096d480)
+        DrawAiNetTimePage();
         break;
     case 7:
         DrawRemovedVehiclesPage();
@@ -1699,6 +1960,840 @@ static void DrawAiDebugPages() {
     }
     if ( gHandmadeJunctionID != 0 ) {
         DrawHandmadeJunctionPage();
+    }
+}
+
+static void DrawRoadDetailCurves( const AiRoadMap::RoadDetail &detail,
+                                  const bool bSubdivide,
+                                  const int32_t mode,
+                                  DrawList &drawList ) {
+    // FUN_009323b0 (modes 1 and 3)
+    const Eigen::Vector4f shift = GetShiftWorldPosition();
+    const Eigen::Vector4f lineOffset( 0.0f, kRoadDetailLineHeight, 0.0f, 0.0f );
+
+    for ( int32_t i = 0; i < detail.NumEntities; i++ ) {
+        const AiRoadMap::Entity *pEntity = detail.pEntities[i];
+        if ( pEntity->NumVertex == 0 ) {
+            continue;
+        }
+
+        uint32_t color = ( ( i & 1 ) == 0 ) ? 0xffff00ffu : 0xff00ff00u;
+        if ( mode == 3 ) {
+            color = kDensityZoneColors[std::min<uint32_t>(
+                pEntity->DensityZoneIndice, 5u )];
+        }
+
+        const int32_t numWaypoints = pEntity->getNumWaypoints();
+        drawList.setActiveMaterial( nullptr );
+        drawList.setDiffuse( 0, ToDiffuse( color ) );
+        const int32_t numVertex = bSubdivide
+                                      ? numWaypoints * kRoadDetailSubdivisions -
+                                            ( kRoadDetailSubdivisions - 1 )
+                                      : numWaypoints;
+        if ( !drawList.beginPrimitive( PT_LineStrip, numVertex ) ) {
+            continue;
+        }
+
+        for ( int32_t j = 0; j < numWaypoints; j++ ) {
+            const AiRoadMap::Vertex &waypoint = pEntity->getWaypoint( j );
+            drawList.pushVertex( waypoint.X - shift.x(),
+                                 waypoint.Y - shift.y() + kRoadDetailLineHeight,
+                                 waypoint.Z - shift.z() );
+            if ( !bSubdivide || j + 1 >= numWaypoints ) {
+                continue;
+            }
+            for ( int32_t k = 1; k < kRoadDetailSubdivisions; k++ ) {
+                const Eigen::Vector4f position =
+                    pEntity->computePosition( j,
+                                              static_cast<float>( k ) *
+                                                  kRoadDetailSubdivisionStep ) -
+                    shift + lineOffset;
+                drawList.pushVertex( position.x(), position.y(), position.z() );
+            }
+        }
+        drawList.commitPrimitive();
+    }
+}
+
+static void DrawRoadDetailArrows( const AiRoadMap::RoadDetail &detail,
+                                  DrawList &drawList ) {
+    // FUN_009323b0 (mode 2)
+    static constexpr uint32_t kColorEven = 0xffff00ffu;
+    static constexpr uint32_t kColorOdd = 0xffffff00u;
+
+    const Eigen::Vector4f shift = GetShiftWorldPosition();
+    AiRoadMap::Road *pRoad = gpAI->getRoadMap().getRoad( detail.RoadID );
+    const AiRoadShape *pShape = pRoad->getShape();
+
+    const float step = kRoadDetailArrowSpacing / pShape->TotalLength;
+    const int32_t numTriangles = static_cast<int32_t>( 1.0f / step + 1.5f );
+    drawList.setDiffuse( 0, ColorRGBA( kColorEven ) );
+    drawList.setActiveMaterial( nullptr );
+    if ( !drawList.beginPrimitive( PT_Triangle, numTriangles * 3 ) ) {
+        return;
+    }
+
+    const Eigen::Vector4f tipOffset( 0.0f, kRoadDetailArrowSize * 2.0f, 0.0f,
+                                     0.0f );
+    const Eigen::Vector4f leftOffset( -kRoadDetailArrowSize, 0.0f, 0.0f, 0.0f );
+    const Eigen::Vector4f rightOffset( kRoadDetailArrowSize, 0.0f, 0.0f, 0.0f );
+    int32_t parity = 1;
+    int32_t previousEntity = -1;
+    int32_t previousWay = -1;
+    float fraction = 0.0f;
+    do {
+        AiRoadIt it;
+        pShape->computeUniformIt( fraction, it );
+        if ( it.IndEntity != previousEntity || it.IndWay != previousWay ) {
+            parity = ( parity + 1 ) % 2;
+            previousWay = it.IndWay;
+            previousEntity = it.IndEntity;
+            drawList.setDiffuse(
+                0, ColorRGBA( ( parity != 0 ) ? kColorOdd : kColorEven ) );
+        }
+
+        Eigen::Vector4f position = it.computeOffsetPosition( 0.0f, 0.0f );
+        position -= shift;
+        position.w() = 1.0f;
+        const Eigen::Vector4f tip = position + tipOffset;
+        const Eigen::Vector4f left = position + leftOffset;
+        const Eigen::Vector4f right = position + rightOffset;
+        drawList.pushVertex( tip.x(), tip.y(), tip.z() );
+        drawList.pushVertex( left.x(), left.y(), left.z() );
+        drawList.pushVertex( right.x(), right.y(), right.z() );
+        fraction += step;
+    } while ( fraction < 1.0f );
+    drawList.commitPrimitive();
+}
+
+static void DrawRoadDetailWidth( const AiRoadMap::RoadDetail &detail,
+                                 DrawList &drawList ) {
+    // FUN_009323b0 (mode 4)
+    const Eigen::Vector4f shift = GetShiftWorldPosition();
+    const float step =
+        1.0f / static_cast<float>( kRoadDetailNumWidthSamples - 1 );
+    AiRoadMap::Road *pRoad = gpAI->getRoadMap().getRoad( detail.RoadID );
+    pRoad->getShape();
+
+    drawList.setDiffuse( 0, ColorRGBA( 0xff00c800u ) );
+    drawList.setActiveMaterial( nullptr );
+
+    auto pushPoint = [&]( const Eigen::Vector4f &point ) {
+        drawList.pushVertex( point.x(), point.y(), point.z() );
+    };
+
+    AiRoadIt it;
+    it.pRoad = pRoad;
+    it.IndEntity = 0;
+    it.bWay = true;
+    it.T = 0.0f;
+
+    bool bHasPrevious = false;
+    Eigen::Vector4f previousLeft = Eigen::Vector4f::Zero();
+    Eigen::Vector4f previousCenter = Eigen::Vector4f::Zero();
+    Eigen::Vector4f previousRight = Eigen::Vector4f::Zero();
+    while ( true ) {
+        int32_t curve = 0;
+        while ( true ) {
+            it.IndWay = curve;
+            int32_t numVertex = kRoadDetailNumWidthSamples * 8;
+            if ( !bHasPrevious ) {
+                numVertex -= 6;
+            }
+            if ( !drawList.beginPrimitive( PT_Line, numVertex ) ) {
+                return;
+            }
+
+            float t = 0.0f;
+            for ( int32_t i = 0; i < kRoadDetailNumWidthSamples; i++ ) {
+                it.T = std::clamp( t, 0.0f, 1.0f );
+                const Eigen::Vector4f left =
+                    it.computeBankedWidthPosition( -1.0f ) - shift;
+                const Eigen::Vector4f center =
+                    it.computeBankedWidthPosition( 0.0f ) - shift;
+                const Eigen::Vector4f right =
+                    it.computeBankedWidthPosition( 1.0f ) - shift;
+                if ( bHasPrevious ) {
+                    pushPoint( previousLeft );
+                    pushPoint( left );
+                    pushPoint( previousCenter );
+                    pushPoint( center );
+                    pushPoint( previousRight );
+                    pushPoint( right );
+                }
+                pushPoint( left );
+                pushPoint( right );
+                previousLeft = left;
+                previousCenter = center;
+                previousRight = right;
+                t += step;
+                bHasPrevious = true;
+            }
+            drawList.commitPrimitive();
+
+            if ( curve + 1 == it.getNumCurves() ) {
+                break;
+            }
+            curve++;
+        }
+        if ( it.isAtRoadEnd() ) {
+            break;
+        }
+        it.IndEntity++;
+    }
+}
+
+static void DrawRoadDetail( const AiRoadMap::RoadDetail &detail,
+                            const bool bSubdivide,
+                            const int32_t mode,
+                            DrawList &drawList ) {
+    // FUN_009323b0
+    if ( mode == 1 || mode == 3 ) {
+        DrawRoadDetailCurves( detail, bSubdivide, mode, drawList );
+    } else if ( mode == 2 ) {
+        DrawRoadDetailArrows( detail, drawList );
+    } else if ( mode == 4 ) {
+        DrawRoadDetailWidth( detail, drawList );
+    }
+}
+
+static void DrawProjectedRoads( AiDebugDraw &debugDraw,
+                                const float minX,
+                                const float maxX,
+                                const float minZ,
+                                const float maxZ,
+                                const int32_t mode ) {
+    // FUN_009749f0
+    const AiRoadMap &roadMap = gpAI->getRoadMap();
+    DrawList &drawList = *debugDraw.pDrawList;
+
+    Matrix4x4f_t transform = Matrix4x4f_t::Identity();
+    transform.row( 3 ) +=
+        Eigen::Vector4f( 0.0f, kRoadDetailSurelevation, 0.0f, 0.0f )
+            .transpose();
+    drawList.setActiveTransformMatrix( transform );
+
+    auto isInside = [&]( const AiRoadMap::Vertex &vertex ) {
+        return minX <= vertex.X && vertex.X <= maxX && minZ <= vertex.Z &&
+               vertex.Z <= maxZ;
+    };
+
+    for ( int32_t i = 0; i < roadMap.getNumRoads(); i++ ) {
+        const AiRoadMap::RoadDetail *pDetail = roadMap.getRoads()[i].pDetail;
+        if ( pDetail == nullptr ) {
+            continue;
+        }
+        const AiRoadMap::Entity *pFirst = pDetail->pEntities[0];
+        const AiRoadMap::Entity *pLast =
+            pDetail->pEntities[pDetail->NumEntities - 1];
+        const bool bFirstInside = isInside( pFirst->getWaypoint( 0 ) );
+        const bool bLastInside =
+            isInside( pLast->getWaypoint( pLast->getNumWaypoints() - 1 ) );
+        if ( bFirstInside || bLastInside ) {
+            DrawRoadDetail( *pDetail, gbProjectOnRoadSubdivide, mode,
+                            drawList );
+        }
+    }
+}
+
+static void ExpandEntityBounds( const AiRoadMap::Entity &entity,
+                                Eigen::Vector3f &boundsMin,
+                                Eigen::Vector3f &boundsMax ) {
+    // FUN_00930840
+    for ( int32_t i = 0; i < entity.NumVertex; i++ ) {
+        const AiRoadMap::Vertex *pVertex = &entity.FirstCV1;
+        if ( i > 0 ) {
+            const AiRoadMap::Curve &curve = entity.Curves[( i - 1 ) / 3];
+            switch ( ( i - 1 ) % 3 ) {
+            case 0:
+                pVertex = &curve.CV2;
+                break;
+            case 1:
+                pVertex = &curve.CV3;
+                break;
+            default:
+                pVertex = &curve.CV4;
+                break;
+            }
+        }
+        const Eigen::Vector3f point( pVertex->X, pVertex->Y, pVertex->Z );
+        boundsMin = boundsMin.cwiseMin( point );
+        boundsMax = boundsMax.cwiseMax( point );
+    }
+}
+
+static void DrawFlatRectangle( const float minX,
+                               const float maxX,
+                               const float minZ,
+                               const float maxZ,
+                               const float height,
+                               const uint32_t color,
+                               DrawList &drawList ) {
+    const Eigen::Vector4f shift = GetShiftWorldPosition();
+    const Eigen::Vector4f minMin =
+        Eigen::Vector4f( minX, height, minZ, 1.0f ) - shift;
+    const Eigen::Vector4f minMax =
+        Eigen::Vector4f( minX, height, maxZ, 1.0f ) - shift;
+    const Eigen::Vector4f maxMin =
+        Eigen::Vector4f( maxX, height, minZ, 1.0f ) - shift;
+    const Eigen::Vector4f maxMax =
+        Eigen::Vector4f( maxX, height, maxZ, 1.0f ) - shift;
+    DrawDebugLine( minMin, minMax, color, drawList );
+    DrawDebugLine( minMin, maxMin, color, drawList );
+    DrawDebugLine( maxMax, minMax, color, drawList );
+    DrawDebugLine( maxMax, maxMin, color, drawList );
+}
+
+static void DrawEntityClusters( AiDebugDraw &debugDraw ) {
+    // FUN_00971760
+    static constexpr float kBoundsInit = 100000.0f; // FLOAT_00f418e0
+
+    CameraVehicle *pCamera = gpCamera->getActiveVehicleCamera();
+    const Eigen::Vector3f cameraPosition = pCamera->getWorldPosition();
+    const Eigen::Vector4f center( cameraPosition.x(), cameraPosition.y(),
+                                  cameraPosition.z(), 1.0f );
+    const Eigen::Vector4f halfExtent( kEntityClusterAreaWidth * 0.5f, 0.0f,
+                                      kEntityClusterAreaHeight * 0.5f, 0.0f );
+    const Eigen::Vector4f areaMin = center - halfExtent;
+    const Eigen::Vector4f areaMax = center + halfExtent;
+
+    AiRoadMap::EntityCluster *pClusters[kMaxNumDebugClusters];
+    const int32_t numClusters =
+        gpAI->getRoadMap().getEntityArray()->gatherClusters(
+            pClusters, kMaxNumDebugClusters, areaMin, areaMax );
+
+    float maxHeight = 0.0f;
+    for ( int32_t i = 0; i < numClusters; i++ ) {
+        const AiRoadMap::EntityCluster *pCluster = pClusters[i];
+        for ( uint32_t j = 0; j < pCluster->NumEntities; j++ ) {
+            const AiRoadMap::EntityRef &ref = pCluster->Refs[j];
+            const AiRoadMap::Entity *pEntity =
+                ref.pRoad->pDetail->pEntities[ref.EntityIndex];
+
+            Eigen::Vector3f boundsMin =
+                Eigen::Vector3f::Constant( kBoundsInit );
+            Eigen::Vector3f boundsMax =
+                Eigen::Vector3f::Constant( -kBoundsInit );
+            ExpandEntityBounds( *pEntity, boundsMin, boundsMax );
+
+            DrawFlatRectangle( boundsMin.x(), boundsMax.x(), boundsMin.z(),
+                               boundsMax.z(),
+                               boundsMax.y() + kEntityBoundsElevation,
+                               0xff0000ff, *debugDraw.pDrawList );
+            maxHeight = std::max( maxHeight, boundsMax.y() );
+        }
+    }
+
+    DrawFlatRectangle( areaMin.x(), areaMax.x(), areaMin.z(), areaMax.z(),
+                       maxHeight + kEntityBoundsElevation, 0xffff0000,
+                       *debugDraw.pDrawList );
+}
+
+static constexpr float kLastSearchHeight = 2.0f; // DAT_00faa754
+static constexpr float kLastSearchSize = 100.0f; // DAT_00faa750
+static constexpr float kRoadBucketHeight = 1.0f; // DAT_00faa984
+
+static void DrawJunctionDetail( const AiRoadMap::JunctionDetail &detail,
+                                const float height,
+                                DrawList &drawList ) {
+    // FUN_00930300
+    static constexpr uint32_t kColorEven = 0xffff00ff;
+    static constexpr uint32_t kColorOdd = 0xff00ff00;
+
+    const Eigen::Vector4f shift = GetShiftWorldPosition();
+    const float *pPoints = reinterpret_cast<const float *>( &detail + 1 );
+    auto pushPoint = [&]( const int32_t index ) {
+        drawList.pushVertex( pPoints[index * 2] - shift.x(), height - shift.y(),
+                             pPoints[index * 2 + 1] - shift.z() );
+    };
+
+    const int32_t numOutline = detail.field_0x8;
+    const int32_t numSplit = detail.field_0x9;
+    const int32_t numLines = detail.field_0xa;
+
+    drawList.setActiveMaterial( nullptr );
+    if ( numSplit == 0 ) {
+        if ( numOutline != 0 &&
+             drawList.beginPrimitive( PT_LineStrip, numOutline + 1 ) ) {
+            for ( int32_t i = 0; i <= numOutline; i++ ) {
+                drawList.setDiffuse(
+                    0, ToDiffuse( ( i & 1 ) == 0 ? kColorEven : kColorOdd ) );
+                pushPoint( i % numOutline );
+            }
+            drawList.commitPrimitive();
+        }
+    } else {
+        if ( drawList.beginPrimitive( PT_LineStrip, numOutline + 1 ) ) {
+            drawList.setDiffuse( 0, ColorRGBA( 0xffff00ffu ) );
+            for ( int32_t i = 0; i <= numOutline; i++ ) {
+                pushPoint( i % numOutline );
+            }
+            drawList.commitPrimitive();
+        }
+        if ( drawList.beginPrimitive( PT_LineStrip, numSplit + 1 ) ) {
+            drawList.setDiffuse( 0, ColorRGBA( 0xff00ff00u ) );
+            for ( int32_t i = 0; i <= numSplit; i++ ) {
+                pushPoint( numOutline + i % numSplit );
+            }
+            drawList.commitPrimitive();
+        }
+    }
+
+    if ( numLines < 2 ) {
+        return;
+    }
+
+    const int32_t firstLine = numOutline + numSplit;
+    if ( drawList.beginPrimitive( PT_Line, 2 ) ) {
+        drawList.setDiffuse( 0, ColorRGBA( 0xffff0000u ) );
+        pushPoint( firstLine );
+        pushPoint( firstLine + 1 );
+        drawList.commitPrimitive();
+    }
+    if ( numLines > 2 && drawList.beginPrimitive( PT_Line, 8 ) ) {
+        for ( int32_t i = 0; i < 4; i++ ) {
+            if ( i == 0 ) {
+                drawList.setDiffuse( 0, ColorRGBA( 0xff0000ffu ) );
+            } else if ( i == 2 ) {
+                drawList.setDiffuse( 0, ColorRGBA( 0xffff00ffu ) );
+            }
+            pushPoint( firstLine + 2 + i * 2 );
+            pushPoint( firstLine + 3 + i * 2 );
+        }
+        drawList.commitPrimitive();
+    }
+}
+
+static void DrawJunctionDetails( DrawList &drawList,
+                                 const float minX,
+                                 const float maxX,
+                                 const float minZ,
+                                 const float maxZ ) {
+    // FUN_009720c0
+    const AiRoadMap &roadMap = gpAI->getRoadMap();
+
+    Matrix4x4f_t transform = Matrix4x4f_t::Identity();
+    transform.row( 3 ) +=
+        Eigen::Vector4f( 0.0f, kRoadDetailSurelevation, 0.0f, 0.0f )
+            .transpose();
+    drawList.setActiveTransformMatrix( transform );
+
+    for ( int32_t i = 0; i < roadMap.getNumJunctions(); i++ ) {
+        const AiRoadMap::Junction *pJunction = roadMap.getJunctionByIndex( i );
+        if ( pJunction == nullptr || pJunction->pDetail == nullptr ) {
+            continue;
+        }
+        const AiRoadMap::Vertex &position = pJunction->Position;
+        if ( minX <= position.X && position.X <= maxX && minZ <= position.Z &&
+             position.Z <= maxZ ) {
+            DrawJunctionDetail( *static_cast<const AiRoadMap::JunctionDetail *>(
+                                    pJunction->pDetail ),
+                                position.Y, drawList );
+        }
+    }
+}
+
+static void DrawGameObjects( GameObjectDico &dico, DrawList &drawList ) {
+    // FUN_0096af00
+    static constexpr uint32_t kColorInFrustum = 0x7f0000ff;
+    static constexpr uint32_t kColorOutOfFrustum = 0x7fff00ff;
+
+    CameraVehicle *pCamera = gpCamera->getActiveVehicleCamera();
+    const AiRoadMap &roadMap = gpAI->getRoadMap();
+
+    for ( GameObject *pObject = dico.getFirstObject(); pObject != nullptr;
+          pObject = pObject->getNextInDico() ) {
+        const uint32_t color = pObject->isInFrustum( pCamera, -1.0f, nullptr )
+                                   ? kColorInFrustum
+                                   : kColorOutOfFrustum;
+
+        const ObjectWorldLocation &location = pObject->getWorldLocation();
+        if ( location.LocationType != ObjectWorldLocation::OWL_Road ) {
+            Matrix4x4f_t boundingBox;
+            pObject->retrieveBoundingBox( boundingBox );
+            boundingBox.row( 3 ) -= GetShiftWorldPosition().transpose();
+            DrawDebugBox( boundingBox, color, drawList, 2 );
+            continue;
+        }
+
+        const ObjectLocationRoad &road = location.LocationRoad;
+        AiRoadMap::Road *pRoad = roadMap.getRoad( road.RoadID );
+        if ( pRoad == nullptr || road.FractionMin > 1.0f ||
+             road.FractionMax > 1.0f ) {
+            continue;
+        }
+
+        AiRoadShape *pShape = pRoad->getShape();
+        Eigen::Vector4f corners[4] = {
+            Eigen::Vector4f::Zero(), Eigen::Vector4f::Zero(),
+            Eigen::Vector4f::Zero(), Eigen::Vector4f::Zero() };
+        pShape->computeLateralPosition( road.FractionMin, road.LateralMin,
+                                        corners[0] );
+        pShape->computeLateralPosition( road.FractionMin, road.LateralMax,
+                                        corners[1] );
+        pShape->computeLateralPosition( road.FractionMax, road.LateralMin,
+                                        corners[2] );
+        pShape->computeLateralPosition( road.FractionMax, road.LateralMax,
+                                        corners[3] );
+        for ( Eigen::Vector4f &corner : corners ) {
+            corner.y() += gNavPathSurelevation;
+            corner -= GetShiftWorldPosition();
+        }
+        DrawDebugLine( corners[0], corners[1], color, drawList );
+        DrawDebugLine( corners[1], corners[3], color, drawList );
+        DrawDebugLine( corners[3], corners[2], color, drawList );
+        DrawDebugLine( corners[2], corners[0], color, drawList );
+    }
+}
+
+static void DrawRoadBuckets( DrawList &drawList ) {
+    // FUN_00936030
+    PhysicsLock lock;
+
+    drawList.setIdentityTransform();
+    drawList.setActiveMaterial( nullptr );
+    drawList.setDiffuse( 0, ColorRGBA( 0x7fff0000u ) );
+
+    const AiRoadMap &roadMap = gpAI->getRoadMap();
+    AiPool *pPool = gpAI->getAIPool();
+    for ( int32_t i = 0; i < AiPool::kNumRoadShapes; i++ ) {
+        const AiRoadShape &shape = pPool->getShape( i );
+        if ( shape.pRoad == nullptr ) {
+            continue;
+        }
+
+        const AiRoadBuckets::PhantomNode *pNode = shape.pFirstPhantom;
+        for ( int32_t j = 0; j < shape.NumPhantoms && pNode != nullptr;
+              j++, pNode = pNode->pNext ) {
+            const AiRoadMap::Road *pRoad =
+                roadMap.getRoad( static_cast<uint32_t>( pNode->RoadID ) );
+            if ( pNode->pObject == nullptr || pRoad == nullptr ) {
+                continue;
+            }
+
+            const AiRoadMap::Entity *pEntity =
+                pRoad->pDetail->pEntities[pNode->EntityIndex];
+            const int32_t curve = pNode->CurveIndex;
+            const Eigen::Vector4f start =
+                pEntity->computeOffsetPosition( curve, 0.0f, 0.0f, 0.2f );
+            const Eigen::Vector4f startTangent =
+                pEntity->computeTangent( curve, 0.0f ).normalized();
+            const Eigen::Vector4f end =
+                pEntity->computeOffsetPosition( curve, 1.0f, 0.0f, 0.2f );
+            const Eigen::Vector4f endTangent =
+                pEntity->computeTangent( curve, 1.0f ).normalized();
+
+            const float halfWidth = pEntity->pProfile->InnerWidth * 0.5f;
+            const Eigen::Vector4f shift = GetShiftWorldPosition();
+            auto pushSide = [&]( const Eigen::Vector4f &position,
+                                 const Eigen::Vector4f &tangent,
+                                 const float side ) {
+                const Eigen::Vector4f offset =
+                    Eigen::Vector4f( tangent.z(), tangent.y(), -tangent.x(),
+                                     0.0f ) *
+                    ( side * halfWidth );
+                drawList.pushVertex( position.x() + offset.x() - shift.x(),
+                                     position.y() + offset.y() +
+                                         kRoadBucketHeight - shift.y(),
+                                     position.z() + offset.z() - shift.z() );
+            };
+
+            drawList.beginPrimitive( PT_TriangleStrip, 4 );
+            pushSide( start, startTangent, -1.0f );
+            pushSide( start, startTangent, 1.0f );
+            pushSide( end, endTangent, -1.0f );
+            pushSide( end, endTangent, 1.0f );
+            drawList.commitPrimitive();
+        }
+    }
+}
+
+static void DrawLastPathSearch( const AiPathSolver &solver,
+                                DrawList &drawList,
+                                const float height,
+                                const float size ) {
+    // FUN_00967660
+    int32_t numOpen = 0;
+    for ( const AiPathNode *pNode = solver.getOpenList(); pNode != nullptr;
+          pNode = pNode->pNext ) {
+        numOpen++;
+    }
+    int32_t numClosed = 0;
+    for ( const AiPathNode *pNode = solver.getClosedList(); pNode != nullptr;
+          pNode = pNode->pNext ) {
+        numClosed++;
+    }
+
+    const float halfSize = size * 0.5f;
+    const Eigen::Vector3f triangle[3] = {
+        Eigen::Vector3f( 0.0f, height, -halfSize ),
+        Eigen::Vector3f( -halfSize, height, halfSize ),
+        Eigen::Vector3f( halfSize, height, halfSize ),
+    };
+
+    const AiRoadMap &roadMap = gpAI->getRoadMap();
+    auto drawNodes = [&]( const AiPathNode *pNode ) {
+        for ( ; pNode != nullptr; pNode = pNode->pNext ) {
+            const AiRoadMap::Junction *pJunction =
+                roadMap.getJunction( static_cast<uint32_t>( pNode->Waypoint ) );
+            if ( pJunction == nullptr ) {
+                continue;
+            }
+            const Eigen::Vector4f shift = GetShiftWorldPosition();
+            const Eigen::Vector3f position( pJunction->Position.X - shift.x(),
+                                            pJunction->Position.Y - shift.y(),
+                                            pJunction->Position.Z - shift.z() );
+            for ( const Eigen::Vector3f &vertex : triangle ) {
+                drawList.pushVertex( position.x() + vertex.x(),
+                                     position.y() + vertex.y(),
+                                     position.z() + vertex.z() );
+            }
+        }
+    };
+
+    drawList.setActiveMaterial( nullptr );
+    drawList.setIdentityTransform();
+    drawList.beginPrimitive( PT_Triangle, ( numClosed + numOpen ) * 3 );
+    drawList.setDiffuse( 0, ColorRGBA( 0xffff0000u ) );
+    drawNodes( solver.getOpenList() );
+    drawList.setDiffuse( 0, ColorRGBA( 0xff0000ffu ) );
+    drawNodes( solver.getClosedList() );
+    drawList.commitPrimitive();
+
+    const AiPathNode *pResult = solver.getResult();
+    if ( pResult == nullptr ) {
+        gEdDebugText.drawTextAt( 10, 400, "path length: ?? meters" );
+    } else {
+        gEdDebugText.drawTextAt( 10, 400, "path length: %d meters",
+                                 pResult->F );
+    }
+}
+
+static void DrawSimGroups( DrawList &drawList ) {
+    // FUN_00916530
+    static constexpr float kGroupHeight = 10.0f;
+    static constexpr int32_t kNumGroupColors = 12;
+    // DAT_00faa9f0
+    static constexpr uint8_t kGroupColors[kNumGroupColors][3] = {
+        {0xff, 0x00, 0x00},
+        {0x00, 0xff, 0x00},
+        {0x00, 0x00, 0xff},
+        {0xff, 0x00, 0xff},
+        {0xff, 0xff, 0x00},
+        {0x00, 0xff, 0xff},
+        {0x7f, 0x00, 0x00},
+        {0x00, 0x7f, 0x00},
+        {0x00, 0x00, 0x7f},
+        {0x7f, 0x00, 0x7f},
+        {0x7f, 0x7f, 0x00},
+        {0x00, 0x7f, 0x7f},
+    };
+
+    CP2PGameService *pService = gpCP2PGameService;
+    if ( pService == nullptr ) {
+        return;
+    }
+
+    const float radius = gpAI->getSimBubble().getRadius();
+    for ( int32_t i = 0; i < pService->getMaxPlayers(); i++ ) {
+        P2PPlayer *pPlayer = pService->getPlayer( i );
+        if ( pPlayer == nullptr || !pPlayer->isActive() ) {
+            continue;
+        }
+        CarState *pCarState = pPlayer->getCarState();
+        if ( pCarState == nullptr ) {
+            continue;
+        }
+
+        const uint8_t *pColor =
+            kGroupColors[pPlayer->getAIGroup() % kNumGroupColors];
+        const uint32_t color = 0xff000000u |
+                               ( static_cast<uint32_t>( pColor[2] ) << 16 ) |
+                               ( static_cast<uint32_t>( pColor[1] ) << 8 ) |
+                               static_cast<uint32_t>( pColor[0] );
+        const Eigen::Vector4f center =
+            pCarState->getWorldPosition() - GetShiftWorldPosition();
+        DrawDebugCylinder( center, radius, kGroupHeight, true, color,
+                           drawList );
+    }
+}
+
+static void DrawNetInterpolation( AiNetInterpolation &slot,
+                                  DrawList &drawList ) {
+    // FUN_00921350
+    static constexpr int32_t kBoxMode = 2;
+
+    if ( slot.pCar == nullptr ) {
+        return;
+    }
+
+    Eigen::Vector3f scale = slot.pCar->getDimensions().head<3>();
+    const Eigen::Vector4f offset = slot.ShiftOrigin - GetShiftWorldPosition();
+
+    Matrix4x4f_t displayBox = MakeScaleMatrix( scale ) * slot.DisplayMatrix;
+    displayBox.row( 3 ) += offset.transpose();
+    DrawDebugBox( displayBox, 0xff0000ff, drawList, kBoxMode );
+
+    Matrix4x4f_t targetBox = MakeScaleMatrix( scale ) * slot.TargetMatrix;
+    targetBox.row( 3 ) += offset.transpose();
+    DrawDebugBox( targetBox, 0xff00ff00, drawList, kBoxMode );
+
+    Matrix4x4f_t endMatrix = slot.TargetMatrix;
+    endMatrix.row( 3 ) = slot.EndPosition.transpose();
+    Matrix4x4f_t endBox = MakeScaleMatrix( scale ) * endMatrix;
+    endBox.row( 3 ) += offset.transpose();
+    DrawDebugBox( endBox, 0xffff0000, drawList, kBoxMode );
+}
+
+static void DrawNetInterpolations( AiNetInterpolationPool &pool,
+                                   DrawList &drawList ) {
+    // FUN_009219e0
+    if ( !pool.bInitialized ) {
+        return;
+    }
+    for ( AiNetInterpolation &slot : pool.Slots ) {
+        if ( slot.pCar != nullptr ) {
+            DrawNetInterpolation( slot, drawList );
+        }
+    }
+}
+
+static void DrawScenaricCarPositions( AiDebugDraw &debugDraw ) {
+    static constexpr uint32_t kColorBrandCar = 0x7f00ffff; // DAT_016a9888
+    static constexpr uint32_t kColorOther = 0x7f00ff00;    // DAT_016a9884
+
+    StreamingManager *pStreaming = gpWorld->getStreamingManager();
+    if ( pStreaming == nullptr ) {
+        return;
+    }
+    for ( Sector &sector : pStreaming->sectorManager.sectors ) {
+        if ( sector.state != 1 ) {
+            continue;
+        }
+        const MngActor &mngActor = sector.geometry.mngActor;
+        for ( int32_t i = 0; i < mngActor.getActorCount(); i++ ) {
+            Entity *pActor = mngActor.getActor( i );
+            if ( pActor == nullptr ||
+                 pActor->getType() != eEntityType::ET_CARP ) {
+                continue;
+            }
+            const EntityCarPlayer *pCarPark =
+                static_cast<const EntityCarPlayer *>( pActor );
+            const uint32_t color =
+                ( pCarPark->getSpawnKind() == EntityCarPlayer::SK_BrandCar )
+                    ? kColorBrandCar
+                    : kColorOther;
+            DrawAiDebugCarBox( debugDraw, pActor->getModelMatrix(), color );
+        }
+    }
+}
+
+static void DrawPedestrianNavSlot( const AiPedestrianNavSlot &slot,
+                                   DrawList &drawList ) {
+    // FUN_00929280
+    static constexpr int32_t kQuadFace[1][4] = {
+        { 0, 1, 3, 2 }
+    };
+    static constexpr int32_t kQuadMode = 2;
+
+    const uint32_t slotBits =
+        static_cast<uint32_t>( reinterpret_cast<uintptr_t>( &slot ) );
+    const uint32_t quadColor = 0xc0000000u | ( slotBits & 0x00ffffffu );
+    const uint32_t circleColor = 0xc0000000u | ( ~slotBits & 0x00ffffffu );
+
+    const Eigen::Vector4f origin =
+        Eigen::Vector4f( static_cast<float>( slot.pOwner->offsetX ), 0.0f,
+                         static_cast<float>( slot.pOwner->offsetY ), 1.0f ) -
+        GetShiftWorldPosition();
+
+    Matrix4x4f_t quadMatrix = Matrix4x4f_t::Identity();
+    quadMatrix.row( 3 ) = origin.transpose();
+    for ( uint32_t i = 0; i < slot.NumQuads; i++ ) {
+        const AiPedestrianNavQuad &quad = slot.pQuads[i];
+        Eigen::Vector4f vertices[4];
+        for ( int32_t j = 0; j < 4; j++ ) {
+            vertices[j] =
+                Eigen::Vector4f( quad.Points[j][0], quad.Points[j][1],
+                                 quad.Points[j][2], quad.Points[j][3] );
+        }
+        DrawDebugIndexedShape( quadMatrix, quadColor, vertices, kQuadFace, 1,
+                               drawList, kQuadMode );
+    }
+
+    for ( uint32_t i = 0; i < slot.NumCircles; i++ ) {
+        const AiPedestrianNavCircle &circle = slot.pCircles[i];
+        Matrix4x4f_t circleMatrix = Matrix4x4f_t::Identity();
+        circleMatrix.row( 3 ) << origin.x() + circle.Center[0],
+            origin.y() + circle.Center[1], origin.z() + circle.Center[2], 1.0f;
+        DrawDebugArc( circleMatrix, circle.Radius, false, circleColor, drawList,
+                      0.0f, kTwoPI );
+    }
+}
+
+static uint8_t ToColorChannel( const float value ) {
+    const int32_t channel = static_cast<int32_t>( value );
+    return static_cast<uint8_t>( std::clamp( channel, 0, 0xff ) );
+}
+
+static void DrawPedestrian( const AiPedestrian &pedestrian,
+                            DrawList &drawList ) {
+    // FUN_0092b230
+    static constexpr float kHeight = 2.0f;         // DAT_00f416b0
+    static constexpr float kStoppedHeight = 20.0f; // DAT_00f03ee0
+    static constexpr float kVectorScale = 2.0f;    // DAT_00f416b0
+    static constexpr float kChannelMax = 255.0f;   // DAT_00f41688
+
+    const Eigen::Vector4f position = pedestrian.Transform.row( 3 ).transpose() +
+                                     pedestrian.SectorOrigin -
+                                     GetShiftWorldPosition();
+
+    float height = kHeight;
+    uint32_t color = 0xffc88a54u;
+    if ( ( pedestrian.Flags & AiPedestrian::PF_Stopped ) != 0 ) {
+        color = 0xff840094u;
+        height = kStoppedHeight;
+    } else if ( ( pedestrian.Flags & AiPedestrian::PF_InView ) != 0 ) {
+        color = ( ( pedestrian.Flags & AiPedestrian::PF_OverBudget ) != 0 )
+                    ? 0xff005aeau
+                    : 0xff0000ffu;
+    }
+    DrawDebugCylinder( position, gAIConfig.PedCollideSphereRadius, height, true,
+                       color, drawList );
+
+    const Eigen::Vector4f top =
+        position + Eigen::Vector4f( 0.0f, 1.0f, 0.0f, 0.0f );
+    DrawDebugLine( top, top + pedestrian.Direction * kVectorScale, color,
+                   drawList );
+    DrawDebugLine( top, top + pedestrian.Avoidance * kVectorScale, 0xffff0000,
+                   drawList );
+
+    const float speedRatio = 1.0f / gAIConfig.PedMaxSpeed;
+    const uint8_t red =
+        ToColorChannel( ( gAIConfig.PedMaxSpeed - pedestrian.Speed ) *
+                        speedRatio * kChannelMax );
+    const uint8_t green =
+        ToColorChannel( pedestrian.Speed * speedRatio * kChannelMax );
+    const uint32_t speedColor = 0xff000000u |
+                                ( static_cast<uint32_t>( green ) << 8 ) |
+                                static_cast<uint32_t>( red );
+    DrawDebugLine( position,
+                   position +
+                       Eigen::Vector4f( 0.0f, pedestrian.Speed, 0.0f, 0.0f ),
+                   speedColor, drawList );
+}
+
+static void DrawPedestrians( AiPedestrianManager &manager,
+                             DrawList &drawList ) {
+    // FUN_0092a480
+    for ( int32_t i = 0; i < AiPedestrianManager::kNumNavSlots; i++ ) {
+        const AiPedestrianNavSlot &slot = manager.getNavSlot( i );
+        if ( slot.pOwner != nullptr ) {
+            DrawPedestrianNavSlot( slot, drawList );
+        }
+    }
+    for ( const AiPedestrianListNode *pNode = manager.getList().pHead;
+          pNode != nullptr; pNode = pNode->pNext ) {
+        DrawPedestrian( *pNode->pData, drawList );
     }
 }
 
@@ -1851,12 +2946,13 @@ void TickAiDebugOverlay( float deltaTime, float time ) {
             DrawRoadMap( debugDraw, minX, maxX, minZ, maxZ );
         }
         if ( gProjectOnRoad >= 1 && gProjectOnRoad <= 4 ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: FUN_009749f0
+            DrawProjectedRoads( debugDraw, minX, maxX, minZ, maxZ,
+                                gProjectOnRoad );
         } else if ( gProjectOnRoad == 5 ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: FUN_00971760
+            DrawEntityClusters( debugDraw );
         }
         if ( gDisplayJunctionDetail ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: FUN_009720c0
+            DrawJunctionDetails( *debugDraw.pDrawList, minX, maxX, minZ, maxZ );
         }
 
         AiPool *pPool = gpAI->getAIPool();
@@ -1879,22 +2975,24 @@ void TickAiDebugOverlay( float deltaTime, float time ) {
             gSpeedGraph.draw( time );
         }
         if ( gDisplayGameObjects ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: FUN_0096af00
+            DrawGameObjects( gGameObjectDico, *debugDraw.pDrawList );
         }
         if ( gDisplayRoadBuckets ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: FUN_00936030
+            DrawRoadBuckets( *debugDraw.pDrawList );
         }
         if ( gDisplayLastSearch ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: GSAI+0x1130 vtable slot 1
+            DrawLastPathSearch( gpAI->getPathSolver(), *debugDraw.pDrawList,
+                                kLastSearchHeight, kLastSearchSize );
         }
         if ( gDisplaySimBubble ) {
             DrawSimBubble( gpAI->getSimBubble(), *debugDraw.pDrawList );
         }
         if ( gDisplaySimGroups ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_00916530)
+            DrawSimGroups( *debugDraw.pDrawList );
         }
         if ( gDisplayNetInterp ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_009219e0)
+            DrawNetInterpolations( gpAI->getNetInterpolationPool(),
+                                   *debugDraw.pDrawList );
         }
         if ( gDisplayTrafficLights ) {
             DrawTrafficLights( debugDraw, minX, maxX, minZ, maxZ );
@@ -1928,15 +3026,14 @@ void TickAiDebugOverlay( float deltaTime, float time ) {
             }
         }
         if ( gDisplayScenaricCarPos ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: iterate the streamed sectors
-                                     // ET_CARP entities (DrawAiDebugCarBox)
+            DrawScenaricCarPositions( debugDraw );
         }
         if ( gDisplayRemovedVehicles ) {
             DrawRemovedVehicles( debugDraw );
         }
     }
     if ( gDisplayPedestrians ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: FUN_0092a480
+        DrawPedestrians( gpAI->getPedestrianManager(), *debugDraw.pDrawList );
     }
 }
 

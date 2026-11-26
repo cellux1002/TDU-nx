@@ -14,6 +14,7 @@
 #include "ai/roadmap_upgrader.h"
 #include "config/gs_config.h"
 #include "core/random/bcpl.h"
+#include "core/time.h"
 #include "database/gs_database.h"
 #include "filesystem/gs_file.h"
 #include "game/game_object.h"
@@ -45,6 +46,11 @@ static constexpr int32_t kSignalPhaseDurationMs = 20000; // DAT_00faa99c
 static constexpr int32_t kSignalOrangeDurationMs = 5000; // DAT_00faa998
 
 static float gSignalSyncTime = -1.0f; // DAT_00fa9094
+
+static uint32_t GetTickCountMs() {
+    // FUN_00606ed0
+    return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
+}
 
 static AiPool gAiPool;                         // DAT_01451070
 static AiBotPersonalities gAiBotPersonalities; // DAT_014775a0
@@ -236,6 +242,21 @@ void AiNetInterpolation::computeCoefficients() {
                      ( TargetVelocity + StartVelocity ) * 3.0f * duration ) /
                    duration5;
     }
+
+    RotationSpline.NumKeys = 2;
+    TCBKeyQuat &startKey = RotationSpline.pKeys[0];
+    startKey.Position = 0.0f;
+    startKey.Quat = StartRotation;
+    startKey.T = 0.0f;
+    startKey.C = 0.0f;
+    startKey.B = 0.0f;
+    TCBKeyQuat &endKey = RotationSpline.pKeys[1];
+    endKey.Position = 1.0f;
+    endKey.Quat = TargetRotation;
+    endKey.T = 1.0f;
+    endKey.C = 0.0f;
+    endKey.B = 0.0f;
+    RotationSpline.compute();
 }
 
 void AiNetInterpolation::update( const float deltaTime,
@@ -254,10 +275,8 @@ void AiNetInterpolation::update( const float deltaTime,
         Position.w() = 1.0f;
     }
 
-    OTDU_UNIMPLEMENTED; // TODO: retail evaluates a 2 key TCB rotation spline
-                        // (keys at 0 and 1 s, FUN_006d81a0)
-    const Eigen::Quaternionf rotation =
-        StartRotation.slerp( std::clamp( u, 0.0f, 1.0f ), TargetRotation );
+    // sic: evaluated with u in seconds against keys at 0 and 1
+    const Eigen::Quaternionf rotation = RotationSpline.evaluate( u );
     DisplayMatrix = Matrix4x4f_t::Identity();
     DisplayMatrix.block<3, 3>( 0, 0 ) = rotation.toRotationMatrix().transpose();
     DisplayMatrix.row( 3 ) =
@@ -277,6 +296,7 @@ void AiNetInterpolationPool::initialize() {
     // FUN_00921310
     for ( AiNetInterpolation &slot : Slots ) {
         slot = AiNetInterpolation();
+        slot.RotationSpline.initialize( 4 );
     }
     bInitialized = true;
 }
@@ -641,6 +661,23 @@ void AiDistribution::distribute( const float totalTime ) {
     sendSpawnCredits();
 }
 
+void AiDistribution::forceDistribute() {
+    // FUN_00916a80
+    const float time = static_cast<float>( CP2PGameService::GetTimeSeconds() );
+    if ( gpCP2PGameService != nullptr &&
+         gpCP2PGameService->getLocalPlayer() != nullptr ) {
+        distribute( time );
+        LastRunTime = time;
+    }
+}
+
+void GSAI::scheduleTrafficResume( const uint32_t delayMs ) {
+    // FUN_00968b30
+    TrafficResumeDelayMs = delayMs;
+    TrafficResumeStartMs = GetTickCountMs();
+    bTrafficResumePending = true;
+}
+
 void GSAI::onRemotePlayerJoined() {
     // FUN_00969210
     const float now = static_cast<float>( CP2PGameService::GetTimeSeconds() );
@@ -697,8 +734,13 @@ void GSAI::tick( float totalTime, float deltaTime ) {
         return;
     }
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (traffic resume timer +0x2a9a8
-                             // => FUN_00916a80 forced distribution)
+    if ( bTrafficResumePending &&
+         TrafficResumeStartMs + TrafficResumeDelayMs < GetTickCountMs() ) {
+        pAIPool->setTrafficPaused( false );
+        pAIPool->setField0x7C( true );
+        distribution.forceDistribute();
+        bTrafficResumePending = false;
+    }
     const bool bCopsWanted = !bDisableCops && !bOnlineSession && !bPauseTraffic;
     if ( bCopsWanted ) {
         pCopManager->setEnabled( true );

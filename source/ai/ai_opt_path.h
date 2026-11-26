@@ -6,6 +6,7 @@
 
 class AiVehicle;
 class AiVehNavOpponent;
+class DrawList;
 class OptPath;
 
 // Racing line element
@@ -181,6 +182,8 @@ public:
     void computeSpanKeys( OptSpanKeys &keys ) const;
     void computeSpanHandles( OptSpanHandles &handles ) const;
 
+    void debugDraw( DrawList &drawList ) const;
+
 private:
     int32_t idCounter;
     NavRing<OptPathElem> elems;
@@ -247,6 +250,8 @@ public:
                                   float &outWidthRatioTo,
                                   float *pOutWidth ) const;
 
+    void debugDraw( DrawList &drawList ) const;
+
 private:
     AiPathOptimiserSlot localSlot;
     int32_t solverSlot;
@@ -259,6 +264,7 @@ private:
     OptPathSituation *pSituation;
 
 private:
+    void debugDrawCrossSections( DrawList &drawList ) const;
     void pullOptimiserResult();
     void submitToOptimiser();
     void buildSlot( AiPathOptimiserSlot &slot ) const;

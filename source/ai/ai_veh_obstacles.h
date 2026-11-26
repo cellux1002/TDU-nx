@@ -2,6 +2,7 @@
 
 class AiVehicle;
 class AiVehNavOpponent;
+class DrawList;
 class GameObject;
 class NavPathOpponent;
 class OptPath;
@@ -69,6 +70,8 @@ public:
 
     bool collect();
     bool solve( bool &bOutStop );
+
+    void debugDraw( DrawList &drawList ) const;
 
 private:
     AiVehNavOpponent *pNav;

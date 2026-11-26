@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "ai_nav_path.h"
 
+#include "ai/ai_debug_draw.h"
 #include "ai/ai_road_shape.h"
 #include "ai/ai_vehicle.h"
 #include "ai/gs_ai.h"
@@ -9,6 +10,7 @@
 #include "core/maths_helper.h"
 #include "game/game_object.h"
 #include "game/vehicle/car_state.h"
+#include "render/draw_list.h"
 
 static constexpr int32_t kPointCapacity = 0x20;
 static constexpr int32_t kSpanCapacity = 0x20;
@@ -41,6 +43,21 @@ static constexpr float kProjectionSnapMin = -0.01f;      // DAT_00f41f60
 static constexpr float kProjectionSnapMax = 1.01f;       // DAT_00f41d38
 static constexpr float kMaxOffPathDistanceSq = 100.0f;   // DAT_00f41708
 static constexpr float kMaxJunctionFraction = 0.999f;    // DAT_00f41e54
+
+float gNavPathSurelevation = 1.5f; // DAT_00f7a114
+int32_t gNavPathDetails = 0;       // DAT_010e7394
+
+enum eNavPathDetails : int32_t {
+    NPD_Nothing = 0,
+    NPD_Simple = 1,
+    NPD_MinCurvatures = 2,
+    NPD_AllCurvatures = 3,
+    NPD_RoadBends = 4,
+    NPD_CurveSpeed = 5,
+    NPD_WaypointType = 6,
+    NPD_Grade = 7,
+    NPD_NoJumpMaxSpeed = 8,
+};
 
 static float SnapProjection( float t ) {
     if ( t >= kProjectionSnapMin && t < 0.0f ) {
@@ -1631,4 +1648,265 @@ void NavPath::netReadSpans( edStore &store ) {
     }
     nearestIndex = 0;
     progress = 0.0f;
+}
+
+static ColorRGBA
+ToPointDiffuse( const uint8_t r, const uint8_t g, const uint8_t b ) {
+    return ColorRGBA( 0xff000000u | ( static_cast<uint32_t>( r ) << 16 ) |
+                      ( static_cast<uint32_t>( g ) << 8 ) |
+                      static_cast<uint32_t>( b ) );
+}
+
+static ColorRGBA ComputePointDebugColor( const NavPath::Point &point,
+                                         const AiVehicle &vehicle ) {
+    static constexpr float kStraightDebugSpeed = 50.0f; // DAT_00f41848
+    static constexpr float kSpeedColorScale = 0.02f;    // DAT_00f417f0
+    static constexpr float kMaxDebugGrade = 0.5f;       // DAT_00faa7b0
+    static constexpr bool kbGradeSqrtScale = true;      // DAT_00faa7ac
+
+    if ( gNavPathDetails == NPD_WaypointType ) {
+        if ( point.Type == NavPath::PT_Road ) {
+            return ToPointDiffuse( 0x00, 0xff, 0x00 );
+        }
+        if ( point.Type == NavPath::PT_Junction ) {
+            return ToPointDiffuse( 0x00, 0x00, 0xff );
+        }
+        return ToPointDiffuse( 0xff, 0x00, 0x00 );
+    }
+
+    if ( gNavPathDetails == NPD_Grade ) {
+        int32_t grade = 0;
+        if ( point.Type == NavPath::PT_Road ) {
+            float ratio = std::clamp( point.It.computeSlope(), -kMaxDebugGrade,
+                                      kMaxDebugGrade ) /
+                          kMaxDebugGrade;
+            if ( kbGradeSqrtScale ) {
+                ratio = ( ratio < 0.0f ) ? -sqrtf( -ratio ) : sqrtf( ratio );
+            }
+            grade = static_cast<int32_t>( ratio * 255.0f );
+        }
+        if ( grade < 0 ) {
+            return ToPointDiffuse( 0x00, static_cast<uint8_t>( 0xff + grade ),
+                                   static_cast<uint8_t>( -grade ) );
+        }
+        return ToPointDiffuse( static_cast<uint8_t>( grade ),
+                               static_cast<uint8_t>( 0xff - grade ), 0x00 );
+    }
+
+    float speed = vehicle.computeTurningSpeed( point.Radius );
+    if ( speed < 0.0f ) {
+        speed = kStraightDebugSpeed;
+    }
+    const float ratio = 1.0f - speed * kSpeedColorScale;
+    if ( ratio <= 0.0f ) {
+        return ToPointDiffuse( 0x00, 0xff, 0x00 );
+    }
+    if ( ratio >= 1.0f ) {
+        return ToPointDiffuse( 0xff, 0x00, 0x00 );
+    }
+    const uint8_t red =
+        static_cast<uint8_t>( static_cast<uint32_t>( ratio * 256.0f ) );
+    return ToPointDiffuse( red, static_cast<uint8_t>( 0xff - red ), 0x00 );
+}
+
+Eigen::Vector4f NavPath::computeTangentDerivative( const int32_t index ) const {
+    // FUN_004086f0
+    if ( points.Count < 1 || index >= points.Count ) {
+        return Eigen::Vector4f( 1.0f, 0.0f, 0.0f, 0.0f );
+    }
+
+    Eigen::Vector4f next;
+    Eigen::Vector4f prev;
+    float length;
+    if ( index < 1 ) {
+        next = computeTangent( index + 1 );
+        prev = computeTangent( index );
+        length = points.at( index + 1 ).Len;
+    } else if ( index + 1 < points.Count ) {
+        next = computeTangent( index + 1 );
+        prev = computeTangent( index - 1 );
+        length = points.at( index ).Len + points.at( index + 1 ).Len;
+    } else {
+        next = computeTangent( index );
+        prev = computeTangent( index - 1 );
+        length = points.at( index ).Len;
+    }
+    return ( next - prev ) / length;
+}
+
+void NavPath::debugDrawTurningCircle( const int32_t index,
+                                      DrawList &drawList ) const {
+    // FUN_0095ecf0
+    static constexpr float kTwoPi = 6.2831855f; // 0x40c90fdb
+
+    const Point &point = points.at( index );
+    Eigen::Vector4f tangent = computeTangent( index );
+    tangent /= tangent.norm();
+    Eigen::Vector4f normal = computeTangentDerivative( index );
+    normal /= normal.norm();
+    const Eigen::Vector4f binormal = Vector4DCross( normal, tangent );
+    Eigen::Vector4f direction( normal.x(), normal.y(), normal.z(), 0.0f );
+    direction /= direction.norm();
+
+    const Eigen::Vector4f shift = GetShiftWorldPosition();
+    const Eigen::Vector4f up( 0.0f, gNavPathSurelevation, 0.0f, 0.0f );
+    Eigen::Vector4f center = direction * point.Radius + point.Position - shift;
+    center.w() = 1.0f;
+    center += up;
+    const Eigen::Vector4f position = point.Position - shift + up;
+
+    Matrix4x4f_t matrix;
+    matrix.row( 0 ) = tangent.transpose();
+    matrix.row( 1 ) = binormal.transpose();
+    matrix.row( 2 ) = normal.transpose();
+    matrix.row( 3 ) = center.transpose();
+    DrawDebugArc( matrix, point.Radius, true, 0xff0000ff, drawList, 0.0f,
+                  kTwoPi );
+    DrawDebugLine( position, center, 0xff00ffff, drawList );
+}
+
+void NavPath::debugDraw( DrawList *pDrawList ) const {
+    // FUN_0095f000
+    static constexpr float kMarkerSize = 0.2f;       // DAT_00faa7a8
+    static constexpr float kMaxDrawnRadius = 100.0f; // DAT_00faa7a4
+
+    if ( points.Count == 0 || gNavPathDetails == NPD_Nothing ) {
+        return;
+    }
+
+    const Eigen::Vector4f shift = GetShiftWorldPosition();
+    Matrix4x4f_t transform = Matrix4x4f_t::Identity();
+    transform.row( 3 ) +=
+        Eigen::Vector4f( 0.0f, gNavPathSurelevation, 0.0f, 0.0f ).transpose();
+    pDrawList->setActiveTransformMatrix( transform );
+    pDrawList->setActiveMaterial( nullptr );
+    const bool bStrip = pDrawList->beginPrimitive( PT_LineStrip, points.Count );
+    int32_t tightestIndex = 0;
+    float tightestRadius = -1.0f;
+    for ( int32_t i = 0; i < points.Count; i++ ) {
+        const Point &point = points.at( i );
+        if ( bStrip ) {
+            pDrawList->setDiffuse( 0,
+                                   ComputePointDebugColor( point, *pVehicle ) );
+            const Eigen::Vector4f position = point.Position - shift;
+            pDrawList->pushVertex( position.x(), position.y(), position.z() );
+        }
+        if ( point.Radius > 0.0f &&
+             ( tightestRadius < 0.0f || point.Radius < tightestRadius ) ) {
+            tightestRadius = point.Radius;
+            tightestIndex = i;
+        }
+    }
+    if ( bStrip ) {
+        pDrawList->commitPrimitive();
+    }
+
+    Eigen::Vector3f markerScale( kMarkerSize, kMarkerSize, kMarkerSize );
+    Matrix4x4f_t marker = MakeScaleMatrix( markerScale );
+    marker.row( 3 ) =
+        ( points.at( nearestIndex ).Position - shift ).transpose();
+    DrawDebugBox( marker, 0xff0000ff, *pDrawList, 2 );
+
+    switch ( gNavPathDetails ) {
+    case NPD_MinCurvatures:
+        debugDrawTurningCircle( tightestIndex, *pDrawList );
+        break;
+    case NPD_AllCurvatures:
+        for ( int32_t i = 0; i < points.Count; i++ ) {
+            const float radius = points.at( i ).Radius;
+            if ( radius > 0.0f && radius <= kMaxDrawnRadius ) {
+                debugDrawTurningCircle( i, *pDrawList );
+            }
+        }
+        break;
+    case NPD_CurveSpeed:
+        for ( int32_t i = 0; i < points.Count; i++ ) {
+            const Point &point = points.at( i );
+            float speed = computePointSpeed( point );
+            if ( speed >= kNoSpeedLimit ) {
+                speed = -1.0f;
+            }
+            char text[32];
+            snprintf( text, sizeof( text ), "%d",
+                      static_cast<int32_t>( speed ) );
+            DrawDebugText3D( text, point.Position,
+                             ColorRGBA( 0xff, 0x00, 0x00, 0xff ) );
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+void NavPathOpponent::debugDrawBend( const Bend &bend,
+                                     DrawList &drawList ) const {
+    // FUN_009ce320
+    static constexpr bool kbDrawBendSpokes = true; // DAT_00faa80c
+
+    const Point &peak = points.at( bend.PeakIndex );
+    Eigen::Vector4f normal = computeTangentDerivative( bend.PeakIndex );
+    normal /= normal.norm();
+    Eigen::Vector4f direction( normal.x(), normal.y(), normal.z(), 0.0f );
+    direction /= direction.norm();
+
+    const Eigen::Vector4f shift = GetShiftWorldPosition();
+    const Eigen::Vector4f up( 0.0f, gNavPathSurelevation, 0.0f, 0.0f );
+    Eigen::Vector4f center = direction * bend.Radius + peak.Position - shift;
+    center.w() = 1.0f;
+    center += up;
+    const Eigen::Vector4f first =
+        points.at( bend.FirstIndex ).Position - shift + up;
+    const Eigen::Vector4f last =
+        points.at( bend.LastIndex ).Position - shift + up;
+    const Eigen::Vector4f peakPosition = peak.Position - shift + up;
+
+    const Eigen::Vector4f toFirst = first - center;
+    const Eigen::Vector4f xAxis = toFirst / toFirst.norm();
+    Eigen::Vector4f yAxis = Vector4DCross( toFirst, last - center );
+    yAxis /= yAxis.norm();
+    Eigen::Vector4f zAxis = Vector4DCross( xAxis, yAxis );
+    if ( yAxis.y() > 0.0f ) {
+        zAxis = -zAxis;
+    }
+
+    Matrix4x4f_t matrix;
+    matrix.row( 0 ) = xAxis.transpose();
+    matrix.row( 1 ) = yAxis.transpose();
+    matrix.row( 2 ) = zAxis.transpose();
+    matrix.row( 3 ) = center.transpose();
+    DrawDebugArc( matrix, bend.Radius, kbDrawBendSpokes, 0xff0000ff, drawList,
+                  0.0f, bend.Angle );
+    DrawDebugLine( center, first, 0xff00ffff, drawList );
+    DrawDebugLine( center, last, 0xff00ffff, drawList );
+    DrawDebugLine( center, peakPosition, 0xffff80ff, drawList );
+}
+
+void NavPathOpponent::debugDraw( DrawList *pDrawList ) const {
+    // FUN_009ce7c0
+    static constexpr bool kbRebuildBendsOnDraw = false; // DAT_016a2c38
+
+    NavPath::debugDraw( pDrawList );
+    if ( kbRebuildBendsOnDraw ) {
+        rebuildBends();
+    }
+    if ( gNavPathDetails == NPD_RoadBends ) {
+        for ( int32_t i = 0; i < bends.Count; i++ ) {
+            debugDrawBend( bends.at( i ), *pDrawList );
+        }
+    }
+    if ( gNavPathDetails == NPD_NoJumpMaxSpeed ) {
+        for ( int32_t i = 0; i < points.Count; i++ ) {
+            const float crestLimit = computeCrestSpeedLimit( i );
+            if ( crestLimit < 0.0f ) {
+                continue;
+            }
+            const float speed = std::max(
+                pVehicle->getDPC().AvoidJumpFactor * crestLimit, 1.0f );
+            char text[32];
+            snprintf( text, sizeof( text ), "%d",
+                      static_cast<int32_t>( speed ) );
+            DrawDebugText3D( text, points.at( i ).Position,
+                             ColorRGBA( 0xff, 0x00, 0x00, 0xff ) );
+        }
+    }
 }

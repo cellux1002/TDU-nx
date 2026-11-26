@@ -9,6 +9,8 @@
 
 class AiVehicle;
 
+extern bool gbResetOptPath; // DAT_010e73c6
+
 void TeleportToRoad( AiVehicle *pVehicle,
                      const AiRoadIt &it,
                      const float widthRatio,
@@ -200,4 +202,5 @@ private:
     void findRespawnLocation( AiRoadIt &outIt, float &outLateral );
     bool checkCheckpointMissed();
     void resetOnCheckpointRoad();
+    bool isJumpAhead( const int32_t index ) const;
 };

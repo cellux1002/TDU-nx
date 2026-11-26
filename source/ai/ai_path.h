@@ -206,6 +206,8 @@ public:
 public:
     inline AiPathGraph &getGraph() { return graph; }
     inline AiPathNode *getResult() const { return pResult; }
+    inline AiPathNode *getOpenList() const { return pOpen; }
+    inline AiPathNode *getClosedList() const { return pClosed; }
 
 public:
     AiPathSolver();

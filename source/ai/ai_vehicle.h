@@ -4,6 +4,7 @@
 #include "ai/ai_road_iterator.h"
 #include "ai/ai_veh_behaviour.h"
 #include "ai/ai_veh_controller.h"
+#include "ai/ai_veh_ctrl_gps.h"
 #include "ai/ai_veh_locomotion.h"
 #include "ai/ai_veh_nav_cinematic.h"
 #include "ai/ai_veh_nav_opponent.h"
@@ -284,6 +285,7 @@ private:
     AiVehCtrlRacePath ctrlRacePath;
     AiVehCtrlFreeRoam ctrlFreeRoam;
     AiVehCtrlCurrentRoad ctrlCurrentRoad;
+    AiVehCtrlGPS ctrlGPS;
     AiVehController *pController;
     int32_t controllerType;
     AiVehBhvOpponent bhvOpponent;

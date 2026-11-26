@@ -536,7 +536,12 @@ void AiCopMng::tick() {
     }
 
     if ( gpAI->isOnlineSession() ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (arrest fine FUN_00914a90)
+        if ( pPlayerCar->getPoliceState().computeOffenceLevel() >=
+                 gAIConfig.InfThirdCopLimit &&
+             pPlayerCar->getBody()->BackOnTrackState == 0 &&
+             GSPhysics::peekFadeRequest() == eFadeRequest::FR_Idle ) {
+            applyFine( pPlayerCar, true, true, true, false );
+        }
         return;
     }
 

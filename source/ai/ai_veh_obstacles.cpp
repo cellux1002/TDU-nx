@@ -2,6 +2,7 @@
 #include "ai_veh_obstacles.h"
 
 #include "ai/ai_config.h"
+#include "ai/ai_debug_draw.h"
 #include "ai/ai_opt_path.h"
 #include "ai/ai_road_buckets.h"
 #include "ai/ai_road_shape.h"
@@ -12,6 +13,8 @@
 #include "game/scenaric/entity/entity_car_player.h"
 #include "game/scenaric/gs_scenaric.h"
 #include "game/vehicle/car_state.h"
+#include "database/gs_database.h"
+#include "render/draw_list.h"
 
 static constexpr float kNoTime = -1.0f;                 // DAT_00f41664
 static constexpr float kUnreachableTime = 1000.0f;      // DAT_00f41718
@@ -1543,4 +1546,78 @@ bool AiVehObstacles::mergeSlots( const AiObstacleSlot &slotA,
     }
     *pOut = merged;
     return true;
+}
+
+void AiVehObstacles::debugDraw( DrawList &drawList ) const {
+    // FUN_0094fc90
+    static constexpr int32_t kMaxLowPowerBHP = 300;
+    static constexpr int32_t kMaxMidPowerBHP = 550;
+    static constexpr float kDrawHeight = 3.0f;
+
+    const DBEntryCarPhysicsData *pCarData =
+        gpDatabase->getCarDBEntry( pVehicle->getCarState()->getCarID() );
+    if ( pCarData == nullptr ) {
+        return;
+    }
+    uint32_t color = 0x40800000u;
+    if ( pCarData->BHP > kMaxLowPowerBHP ) {
+        color =
+            ( pCarData->BHP <= kMaxMidPowerBHP ) ? 0x40008000u : 0x40000080u;
+    }
+
+    Matrix4x4f_t transform = Matrix4x4f_t::Identity();
+    transform.row( 3 ) +=
+        Eigen::Vector4f( 0.0f, kDrawHeight, 0.0f, 0.0f ).transpose();
+    drawList.setActiveTransformMatrix( transform );
+    drawList.setActiveMaterial( nullptr );
+    drawList.setDiffuse( 0, ColorRGBA( color ) );
+
+    const Eigen::Vector4f shift = GetShiftWorldPosition();
+    for ( const AiObstacleSlot &slot : slots ) {
+        if ( slot.RoadID == -1 || slot.Markers.empty() ) {
+            continue;
+        }
+        for ( size_t i = 0; i < slot.Markers.size(); i += 2 ) {
+            AiRoadMap::Road *pRoad = gpAI->getRoadMap().getRoad( slot.RoadID );
+            if ( pRoad == nullptr || pRoad->pDetail == nullptr ) {
+                return;
+            }
+            const AiRoadShape *pShape = pRoad->getShape();
+            if ( pShape == nullptr ) {
+                return;
+            }
+            const AiObstacleSlot::Marker &start = slot.Markers[i];
+            if ( start.Type != AiObstacleSlot::Marker::MT_Start ||
+                 i + 1 >= slot.Markers.size() ) {
+                return;
+            }
+            const AiObstacleSlot::Marker &end = slot.Markers[i + 1];
+            if ( end.Type != AiObstacleSlot::Marker::MT_End ) {
+                return;
+            }
+
+            Eigen::Vector4f startNear = Eigen::Vector4f::Zero();
+            Eigen::Vector4f startFar = Eigen::Vector4f::Zero();
+            Eigen::Vector4f endNear = Eigen::Vector4f::Zero();
+            Eigen::Vector4f endFar = Eigen::Vector4f::Zero();
+            pShape->computeLateralPosition( slot.FractionStart,
+                                            start.WidthRatio, startNear );
+            pShape->computeLateralPosition( slot.FractionEnd, start.WidthRatio,
+                                            startFar );
+            pShape->computeLateralPosition( slot.FractionStart, end.WidthRatio,
+                                            endNear );
+            pShape->computeLateralPosition( slot.FractionEnd, end.WidthRatio,
+                                            endFar );
+            if ( !drawList.beginPrimitive( PT_Triangle, 6 ) ) {
+                continue;
+            }
+            const Eigen::Vector4f vertices[6] = {
+                startNear, endNear, startFar, endNear, endFar, startFar };
+            for ( const Eigen::Vector4f &vertex : vertices ) {
+                const Eigen::Vector4f position = vertex - shift;
+                drawList.pushVertex( position.x(), position.y(), position.z() );
+            }
+            drawList.commitPrimitive();
+        }
+    }
 }

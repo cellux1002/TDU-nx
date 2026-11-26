@@ -144,6 +144,7 @@ public:
     inline Entity *getDisplayEntity( const int32_t index ) const {
         return pDisplayEntities[index];
     }
+    inline const AiPedestrianList &getList() const { return list; }
     inline const AiPedestrian *getSlotPedestrian( const int32_t index ) const {
         return pSlotPedestrians[index];
     }

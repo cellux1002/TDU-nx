@@ -2,6 +2,8 @@
 
 #include "game/gs_base.h"
 
+#include "core/tcb_spline.h"
+
 #include "ai/ai_bot_manager.h"
 #include "ai/ai_bot_personality.h"
 #include "ai/ai_config.h"
@@ -44,6 +46,7 @@ struct AiDistribution {
     void initialize();
     void tick( const float deltaTime, const float totalTime );
     void distribute( const float totalTime );
+    void forceDistribute();
     void sendSpawnCredits();
     void sendTemplates();
     void sendOwnership();
@@ -59,6 +62,7 @@ struct AiNetInterpolation {
     float StartTime = 0.0f;                                             // +0x0c
     float EndTime = 0.0f;                                               // +0x10
     Eigen::Vector4f ShiftOrigin = Eigen::Vector4f::Zero();              // +0x20
+    TCBSplineRotation RotationSpline;                                   // +0x30
     Eigen::Vector4f StartVelocity = Eigen::Vector4f::Zero();            // +0x50
     Eigen::Vector4f StartPosition = Eigen::Vector4f::Zero();            // +0x60
     Eigen::Quaternionf StartRotation = Eigen::Quaternionf::Identity();  // +0x70
@@ -196,6 +200,7 @@ public:
     void setTrafficCategories( const bool bResetPool,
                                const uint32_t categoryMask );
     void resumeTraffic( const Eigen::Vector4f *pBubblePosition );
+    void scheduleTrafficResume( const uint32_t delayMs );
     void drawDebug( float deltaTime ) override;
     void broadcastRaceMessage( const AiRaceMessage &message );
     void setOpponentsHidden( const bool bHidden );
@@ -225,6 +230,9 @@ private:
     bool bDisableCops;
     bool bDisableBots;
     bool bPauseTraffic;
+    bool bTrafficResumePending = false; // +0x2a9a8
+    uint32_t TrafficResumeStartMs = 0u; // +0x2a9ac
+    uint32_t TrafficResumeDelayMs = 0u; // +0x2a9b0
 
     AiCopMng *pCopManager;
     AiBotManager *pBotManager;

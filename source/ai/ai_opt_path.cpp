@@ -2,6 +2,7 @@
 #include "ai_opt_path.h"
 
 #include "ai/ai_config.h"
+#include "ai/ai_debug_draw.h"
 #include "ai/ai_road_shape.h"
 #include "ai/ai_veh_nav_opponent.h"
 #include "ai/ai_vehicle.h"
@@ -10,6 +11,7 @@
 #include "core/maths_helper.h"
 #include "game/vehicle/car_state.h"
 #include "player_data/saved_road_discovery.h"
+#include "render/draw_list.h"
 #include "world/gs_world_streaming.h"
 
 static constexpr float kMinCurvature = 0.001f;             // DAT_00f4167c
@@ -1702,13 +1704,6 @@ void OptPathBuilder::reset( const bool bFull ) {
     }
 }
 
-static Eigen::Vector4f GetShiftWorldPosition() {
-    if ( gpWorldStreaming->isEnabled() ) {
-        return gpWorldStreaming->getPosition();
-    }
-    return Eigen::Vector4f::Zero();
-}
-
 void OptPathBuilder::buildSlot( AiPathOptimiserSlot &slot ) const {
     // FUN_00944130
     slot.clear();
@@ -2166,9 +2161,7 @@ bool OptPathBuilder::appendJunction( const AiRoadIt &last,
             bMouthPoints = true;
         }
     }
-    if ( !bMouthPoints && pJunction->Flags != 0 && pJunction->Flags != 2 ) {
-        OTDU_UNIMPLEMENTED_ONCE;
-    }
+
     if ( !bMouthPoints ) {
         const bool bStraight =
             pJunction->Flags == 2 || ( fabsf( turnAngle ) > kUTurnAngleMin &&
@@ -2657,4 +2650,130 @@ void OptPathBuilder::resample() {
     pPath->setBatchAppend( false );
     pPath->recomputeAllRadii();
     pSituation->refreshLastPathPoint();
+}
+
+void OptPath::debugDraw( DrawList &drawList ) const {
+    // FUN_0094a730
+    static constexpr bool kbDisplayWaypointIndices = false; // DAT_010e73d0
+
+    if ( elems.Count == 0 ) {
+        return;
+    }
+
+    const Eigen::Vector4f shift = GetShiftWorldPosition();
+    Matrix4x4f_t transform = Matrix4x4f_t::Identity();
+    transform.row( 3 ) +=
+        Eigen::Vector4f( 0.0f, gNavPathSurelevation, 0.0f, 0.0f ).transpose();
+    drawList.setActiveTransformMatrix( transform );
+    drawList.setActiveMaterial( nullptr );
+    if ( drawList.beginPrimitive( PT_LineStrip, elems.Count ) ) {
+        drawList.setDiffuse( 0, ColorRGBA( 0xff0000ffu ) );
+        for ( int32_t i = 0; i < elems.Count; i++ ) {
+            const Eigen::Vector4f position = elems.at( i ).Position - shift;
+            drawList.pushVertex( position.x(), position.y(), position.z() );
+        }
+        drawList.commitPrimitive();
+    }
+    if ( drawList.beginPrimitive( PT_LineStrip, elems.Count ) ) {
+        for ( int32_t i = 0; i < elems.Count; i++ ) {
+            const OptPathElem &elem = elems.at( i );
+            const bool bOptimised = !IsZeroPosition( elem.OptPosition );
+            drawList.setDiffuse(
+                0, ColorRGBA( bOptimised ? 0xffff0000u : 0xff0000ffu ) );
+            const Eigen::Vector4f position =
+                GetEffectivePosition( elem ) - shift;
+            drawList.pushVertex( position.x(), position.y(), position.z() );
+        }
+        drawList.commitPrimitive();
+    }
+    if ( kbDisplayWaypointIndices ) {
+        for ( int32_t i = 0; i < elems.Count; i++ ) {
+            char text[32];
+            snprintf( text, sizeof( text ), "Wpt : %i\n", i );
+            DrawDebugText3D( text, elems.at( i ).Position,
+                             ColorRGBA( 0xff, 0x00, 0x00, 0xff ) );
+        }
+    }
+}
+
+void OptPathBuilder::debugDrawCrossSections( DrawList &drawList ) const {
+    // FUN_00943960
+    static constexpr float kForceDrawScale = 30.0f; // DAT_00f416e0
+    static constexpr float kMinForce = 0.001f;      // FLOAT_00f4167c
+
+    const Eigen::Vector4f shift = GetShiftWorldPosition();
+    Matrix4x4f_t transform = Matrix4x4f_t::Identity();
+    transform.row( 3 ) +=
+        Eigen::Vector4f( 0.0f, gNavPathSurelevation, 0.0f, 0.0f ).transpose();
+    drawList.setActiveTransformMatrix( transform );
+    drawList.setActiveMaterial( nullptr );
+    const int32_t count =
+        std::min( pLine->getCount(), AiPathOptimiserSlot::kMaxPoints );
+    if ( count <= 0 || !drawList.beginPrimitive( PT_Line, count * 4 - 2 ) ) {
+        return;
+    }
+    for ( int32_t i = 0; i < count; i++ ) {
+        const AiPathOptimiserSlot::Point &point = localSlot.Points[i];
+        const float height = pLine->at( i ).Position.y() - shift.y();
+        const float forceLength =
+            sqrtf( point.ForceZ * point.ForceZ + point.ForceX * point.ForceX );
+        const float forceHeight =
+            ( forceLength > kMinForce ) ? height : height + 1.0f;
+        drawList.setDiffuse( 0, ColorRGBA( 0xff000000u ) );
+        drawList.pushVertex( point.X, height, point.Z );
+        drawList.pushVertex( point.X + point.ForceX * kForceDrawScale,
+                             forceHeight,
+                             point.Z + point.ForceZ * kForceDrawScale );
+        if ( i > 0 ) {
+            const AiPathOptimiserSlot::CrossSection &section =
+                localSlot.CrossSections[i - 1];
+            drawList.setDiffuse( 0, ColorRGBA( 0xff171717u ) );
+            drawList.pushVertex( section.LeftX, height, section.LeftZ );
+            drawList.setDiffuse( 0, ColorRGBA( 0xffdfdfdfu ) );
+            drawList.pushVertex( section.RightX, height, section.RightZ );
+        }
+    }
+    drawList.commitPrimitive();
+}
+
+void OptPathBuilder::debugDraw( DrawList &drawList ) const {
+    // FUN_00944910
+    static constexpr int32_t kForceDrawMethod = 5;
+
+    pLine->debugDraw( drawList );
+    if ( gAIConfig.PathOptMethod < kForceDrawMethod ) {
+        debugDrawCrossSections( drawList );
+        return;
+    }
+
+    const Eigen::Vector4f shift = GetShiftWorldPosition();
+    Matrix4x4f_t transform = Matrix4x4f_t::Identity();
+    transform.row( 3 ) +=
+        Eigen::Vector4f( 0.0f, gNavPathSurelevation, 0.0f, 0.0f ).transpose();
+    drawList.setActiveTransformMatrix( transform );
+    drawList.setActiveMaterial( nullptr );
+    if ( !drawList.beginPrimitive( PT_Line, pLine->getCount() * 4 ) ) {
+        return;
+    }
+    drawList.setDiffuse( 0, ColorRGBA( 0xffff0000u ) );
+    const int32_t last =
+        std::min( localSlot.NumSegments, pLine->getCount() - 1 );
+    for ( int32_t i = 0; i <= last; i++ ) {
+        const AiPathOptimiserSlot::Point &point = localSlot.Points[i];
+        const Eigen::Vector4f start( point.X, pLine->at( i ).Position.y(),
+                                     point.Z, 1.0f );
+        Eigen::Vector4f end( point.X + point.ForceX, start.y(),
+                             point.Z + point.ForceZ, 1.0f );
+        if ( point.ForceX == 0.0f && point.ForceZ == 0.0f ) {
+            end.y() += 1.0f;
+        }
+        const Eigen::Vector4f shiftedStart = start - shift;
+        const Eigen::Vector4f shiftedEnd = end - shift;
+        drawList.pushVertex( shiftedStart.x(), shiftedStart.y(),
+                             shiftedStart.z() );
+        drawList.pushVertex( shiftedEnd.x(), shiftedEnd.y(), shiftedEnd.z() );
+        drawList.pushVertex( start.x(), start.y(), start.z() );
+        drawList.pushVertex( end.x(), end.y(), end.z() );
+    }
+    drawList.commitPrimitive();
 }
