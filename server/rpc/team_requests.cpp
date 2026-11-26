@@ -336,7 +336,185 @@ namespace {
         WriteFriendTeams( call.Reply, teams );
         return true;
     }
+
+    // Stats::r_stats_member_list(xuid): u32 team id -> members by score
+    bool OnStatsMemberList( Server &server, RPCCall &call ) {
+        const uint32_t teamID = call.Request.readUInteger();
+        if ( call.Request.getStatus() != 0 ) {
+            return false;
+        }
+        StatsMemberReply reply;
+        reply.Header = teamID;
+        reply.Rows = server.getDatabase().getClubMemberScores(
+            teamID, kMaxStatsMemberRows );
+        call.Reply.updateCRC( edNetRPC::AStatsMemberList() );
+        reply.write( call.Reply );
+        OTDU_LOG_DEBUG( "Stats: member list of team %u -> %zu row(s)\n", teamID,
+                        reply.Rows.size() );
+        return true;
+    }
+
+    // Stats::r_stats_team_list(): rows from a 1-based rank
+    bool OnStatsTeamList( Server &server, RPCCall &call ) {
+        StatsTeamRequest request;
+        request.parse( call.Request );
+        if ( call.Request.getStatus() != 0 ) {
+            return false;
+        }
+        const std::vector<StatsTeamRow> ranking =
+            server.getDatabase().getClubTeamRanking( request.Filter );
+        const uint32_t count = std::min( request.Count, kMaxStatsTeamRows );
+        const size_t first =
+            size_t( std::max<uint32_t>( request.StartOrTeam, 1u ) - 1u );
+        StatsTeamReply reply;
+        for ( size_t i = first; i < ranking.size() && reply.Rows.size() < count;
+              i++ ) {
+            reply.Rows.push_back( ranking[i] );
+        }
+        call.Reply.updateCRC( edNetRPC::AStatsTeamList() );
+        reply.write( call.Reply );
+        OTDU_LOG_DEBUG( "Stats: team list from rank %u x%u (mode %u) -> %zu "
+                        "row(s) of %zu\n",
+                        request.StartOrTeam, request.Count, request.Filter.Mode,
+                        reply.Rows.size(), ranking.size() );
+        return true;
+    }
+
+    // Stats::r_stats_team_around(): `count` rows centered on a team (1 = the
+    // team alone), nothing when the team is not in the filtered ranking
+    bool OnStatsTeamAround( Server &server, RPCCall &call ) {
+        StatsTeamRequest request;
+        request.parse( call.Request );
+        if ( call.Request.getStatus() != 0 ) {
+            return false;
+        }
+        const std::vector<StatsTeamRow> ranking =
+            server.getDatabase().getClubTeamRanking( request.Filter );
+        const uint32_t count = std::min( request.Count, kMaxStatsTeamRows );
+        StatsTeamReply reply;
+        auto it = std::find_if( ranking.begin(), ranking.end(),
+                                [&]( const StatsTeamRow &row ) {
+                                    return row.TeamID == request.StartOrTeam;
+                                } );
+        if ( it != ranking.end() && count > 0u ) {
+            const size_t index = size_t( it - ranking.begin() );
+            size_t first = ( index >= ( count - 1u ) / 2u )
+                               ? index - ( count - 1u ) / 2u
+                               : 0u;
+            if ( first + count > ranking.size() ) {
+                first =
+                    ( ranking.size() > count ) ? ranking.size() - count : 0u;
+            }
+            for ( size_t i = first;
+                  i < ranking.size() && reply.Rows.size() < count; i++ ) {
+                reply.Rows.push_back( ranking[i] );
+            }
+        }
+        call.Reply.updateCRC( edNetRPC::AStatsTeamAround() );
+        reply.write( call.Reply );
+        OTDU_LOG_DEBUG( "Stats: %u row(s) around team %u (mode %u) -> %zu\n",
+                        request.Count, request.StartOrTeam, request.Filter.Mode,
+                        reply.Rows.size() );
+        return true;
+    }
+
+    // Both writes answer a_stats_team_set_score(int,int); the client stores
+    // the two ints without reading them (FUN_00872ba0 / FUN_00873110).
+    void WriteSetScoreReply( RPCCall &call,
+                             const uint32_t id,
+                             const int64_t score ) {
+        call.Reply.updateCRC( edNetRPC::AStatsTeamSetScore() );
+        call.Reply.writeInteger( int32_t( id ) );
+        call.Reply.writeInteger( int32_t( score ) );
+    }
+
+    // Stats::r_stats_member_set_score(): the intra-club writer stores its own
+    // rating (Driver+0x18 / +0x1c)
+    bool OnStatsMemberSetScore( Server &server, RPCCall &call ) {
+        StatsMemberScoreUpdate update;
+        update.parse( call.Request );
+        if ( call.Request.getStatus() != 0 ) {
+            return false;
+        }
+        Database &database = server.getDatabase();
+        TeamMemberDetails member;
+        if ( update.UserID != call.Session.AccountID ||
+             !database.findTeamMember( update.UserID, member ) ||
+             member.TeamID != update.TeamID ) {
+            OTDU_LOG_WARN( "Stats: rejected member score of user %u team %u "
+                           "(caller %u)\n",
+                           update.UserID, update.TeamID,
+                           call.Session.AccountID );
+            return false;
+        }
+        const int64_t score = database.setClubMemberScore( update );
+        if ( score < 0 ) {
+            return false;
+        }
+        OTDU_LOG_DEBUG( "Stats: member %u team %u level %u rating %u -> %lld\n",
+                        update.UserID, update.TeamID, update.Level,
+                        update.Rating, static_cast<long long>( score ) );
+        WriteSetScoreReply( call, update.UserID, score );
+        return true;
+    }
+
+    // Stats::r_stats_team_set_score(): each side's elected writer (a member)
+    // stores its club's rating
+    bool OnStatsTeamSetScore( Server &server, RPCCall &call ) {
+        StatsTeamScoreUpdate update;
+        update.parse( call.Request );
+        if ( call.Request.getStatus() != 0 ) {
+            return false;
+        }
+        Database &database = server.getDatabase();
+        TeamMemberDetails member;
+        if ( !database.findTeamMember( call.Session.AccountID, member ) ||
+             member.TeamID != update.TeamID ) {
+            OTDU_LOG_WARN( "Stats: rejected score of team %u from user %u\n",
+                           update.TeamID, call.Session.AccountID );
+            return false;
+        }
+        const int64_t score = database.setClubTeamScore( update );
+        if ( score < 0 ) {
+            return false;
+        }
+        OTDU_LOG_DEBUG( "Stats: team %u '%s' level %u region %u rating %u -> "
+                        "%lld\n",
+                        update.TeamID, update.Name.c_str(), update.Level,
+                        update.Region, update.Rating,
+                        static_cast<long long>( score ) );
+        WriteSetScoreReply( call, update.TeamID, score );
+        return true;
+    }
 } // namespace
+
+void RegisterClubStatsRequests( Server &server, ActionService &actions ) {
+    actions.registerRPC( edNetRPC::RStatsMemberList(),
+                         "Stats::r_stats_member_list(xuid)",
+                         [&server]( RPCCall &call ) {
+                             return OnStatsMemberList( server, call );
+                         } );
+    actions.registerRPC( edNetRPC::RStatsTeamList(),
+                         "Stats::r_stats_team_list()",
+                         [&server]( RPCCall &call ) {
+                             return OnStatsTeamList( server, call );
+                         } );
+    actions.registerRPC( edNetRPC::RStatsTeamAround(),
+                         "Stats::r_stats_team_around()",
+                         [&server]( RPCCall &call ) {
+                             return OnStatsTeamAround( server, call );
+                         } );
+    actions.registerRPC( edNetRPC::RStatsMemberSetScore(),
+                         "Stats::r_stats_member_set_score()",
+                         [&server]( RPCCall &call ) {
+                             return OnStatsMemberSetScore( server, call );
+                         } );
+    actions.registerRPC( edNetRPC::RStatsTeamSetScore(),
+                         "Stats::r_stats_team_set_score(char,int,int,int,long)",
+                         [&server]( RPCCall &call ) {
+                             return OnStatsTeamSetScore( server, call );
+                         } );
+}
 
 void RegisterTeamRequests( Server &server, ActionService &actions ) {
     struct Entry {

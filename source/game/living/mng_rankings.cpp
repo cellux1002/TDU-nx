@@ -330,7 +330,7 @@ bool MngRankings::onMessage( FlashMessage *pMessage ) {
               &standardRanks[2],  &standardRanks[3],  &standardRanks[4],
               &clubRanks[0],      &clubRanks[1] },
             {} );
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (GSOnline+0xa1e0 reset)
+        gpOnline->setClubMemberListListener( nullptr );
         return true;
 
     case FlashMessage( "rkmu" ): // multiplayer rankings
@@ -735,8 +735,9 @@ bool MngRankings::requestPersonalRank( const ePersonalRank rank ) {
 
 void MngRankings::updatePersonalRanks() {
     // FUN_00765c60
-    if ( bClubRankRequested ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (club Stats reads)
+    if ( bClubRankRequested && gpOnline->getClubTeamAroundResult().isDone() &&
+         gpOnline->getClubMemberListResult().isDone() ) {
+        bClubRankRequested = false;
     }
     if ( bLeaderboardsRequested ) {
         if ( personalRanks[PR_InstantChallenge].isDone() ) {
@@ -789,12 +790,33 @@ void MngRankings::publishPersonalRanks() {
         SetField( kRankFields[i][1], score );
     }
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (club ranks: GSOnline +0x9c00 /
-                             // +0x9f48 Stats results)
-    SetField( "/:IntraCbRank", 0 );
-    SetField( "/:IntraCbScore", 0 );
-    SetField( "/:InterCbRank", 0 );
-    SetField( "/:InterCbScore", 0 );
+    const Driver *pDriver = gpPlayerData->getLoadedSave()->getDriver();
+    int32_t interRank = 0;
+    int32_t interScore = 0;
+    const ClubTeamListResult &around = gpOnline->getClubTeamAroundResult();
+    if ( around.isSuccess() && around.getReply().Rows.size() == 1 &&
+         around.getReply().Rows[0].TeamID == pDriver->TeamID ) {
+        interRank = int32_t( around.getReply().Rows[0].Rank );
+        interScore = around.getReply().Rows[0].Score;
+    }
+
+    int32_t intraRank = 0;
+    int32_t intraScore = 0;
+    const ClubMemberListResult &members = gpOnline->getClubMemberListResult();
+    if ( members.isSuccess() ) {
+        const auto &rows = members.getReply().Rows;
+        for ( size_t i = 0; i < rows.size(); i++ ) {
+            if ( rows[i].UserID == pDriver->ID ) {
+                intraScore = rows[i].Score;
+                intraRank = int32_t( i + 1 );
+            }
+        }
+    }
+
+    SetField( "/:IntraCbRank", intraRank );
+    SetField( "/:IntraCbScore", intraScore );
+    SetField( "/:InterCbRank", interRank );
+    SetField( "/:InterCbScore", interScore );
 }
 
 void MngRankings::resetOnlineRankFields() {
@@ -802,8 +824,16 @@ void MngRankings::resetOnlineRankFields() {
     if ( requestPersonalRank( PR_MultiSpeed ) ) {
         bLeaderboardsRequested = true;
     }
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (club Stats reads FUN_00872ef0 /
-                             // FUN_00872ad0, +0x48c9)
+    gpOnline->getClubTeamAroundResult().reset();
+    gpOnline->getClubMemberListResult().reset();
+    const uint32_t teamID = gpPlayerData->getLoadedSave()->getDriver()->TeamID;
+    OnlineServices &services = gpOnline->getServices();
+    if ( services.sendStatsTeamAround( gpOnline->getClubTeamAroundResult(),
+                                       teamID, 1u, clubRankFilter ) &&
+         services.sendStatsMemberList( gpOnline->getClubMemberListResult(),
+                                       teamID ) ) {
+        bClubRankRequested = true;
+    }
 
     static constexpr const char *kRankFields[] = {
         "/:SpeedRankM",  "/:SpeedScoreM",  "/:RaceRankM",   "/:RaceScoreM",

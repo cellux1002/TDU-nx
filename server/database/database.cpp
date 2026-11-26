@@ -225,7 +225,22 @@ bool Database::migrate() {
                     "  joined_at INTEGER NOT NULL DEFAULT (strftime('%s'))"
                     ");" ) &&
            execute( "CREATE INDEX IF NOT EXISTS team_members_team ON "
-                    "team_members (team_id);" );
+                    "team_members (team_id);" ) &&
+           // Stats::r_stats_team_set_score / r_stats_member_set_score
+           execute( "CREATE TABLE IF NOT EXISTS club_team_scores ("
+                    "  team_id INTEGER PRIMARY KEY,"
+                    "  score INTEGER NOT NULL,"
+                    "  level INTEGER NOT NULL DEFAULT 0,"
+                    "  region INTEGER NOT NULL DEFAULT 0,"
+                    "  updated_at INTEGER NOT NULL DEFAULT (strftime('%s'))"
+                    ");" ) &&
+           execute( "CREATE TABLE IF NOT EXISTS club_member_scores ("
+                    "  user_id INTEGER PRIMARY KEY,"
+                    "  team_id INTEGER NOT NULL,"
+                    "  score INTEGER NOT NULL,"
+                    "  level INTEGER NOT NULL DEFAULT 0,"
+                    "  updated_at INTEGER NOT NULL DEFAULT (strftime('%s'))"
+                    ");" );
 }
 
 bool Database::findAccountByNick( const std::string &nick,
@@ -1209,7 +1224,7 @@ uint32_t Database::createTeam( const edNetTeam::TeamDetails &team,
     statement.bind( 2, team.Description );
     statement.bind( 3, team.Text2 );
     statement.bind( 4, team.Text3 );
-    statement.bind( 5, int64_t( team.Reputation ) );
+    statement.bind( 5, int64_t( 0 ) );
     statement.bind( 6, int64_t( team.Level ) );
     statement.bind( 7, int64_t( team.Field5C ) );
     statement.bind( 8, int64_t( team.Field60 ) );
@@ -1231,10 +1246,9 @@ uint32_t Database::createTeam( const edNetTeam::TeamDetails &team,
 
 bool Database::updateTeam( const edNetTeam::TeamDetails &team ) {
     Statement statement(
-        pDatabase,
-        "UPDATE teams SET description = ?2, text2 = ?3, text3 = ?4, "
-        "reputation = ?5, level = ?6, field5c = ?7, field60 = ?8, spot = ?9 "
-        "WHERE id = ?1;" );
+        pDatabase, "UPDATE teams SET description = ?2, text2 = ?3, text3 = ?4, "
+                   "level = ?6, field5c = ?7, field60 = ?8, spot = ?9 "
+                   "WHERE id = ?1;" );
     if ( !statement.isValid() ) {
         return false;
     }
@@ -1242,7 +1256,6 @@ bool Database::updateTeam( const edNetTeam::TeamDetails &team ) {
     statement.bind( 2, team.Description );
     statement.bind( 3, team.Text2 );
     statement.bind( 4, team.Text3 );
-    statement.bind( 5, int64_t( team.Reputation ) );
     statement.bind( 6, int64_t( team.Level ) );
     statement.bind( 7, int64_t( team.Field5C ) );
     statement.bind( 8, int64_t( team.Field60 ) );
@@ -1252,6 +1265,16 @@ bool Database::updateTeam( const edNetTeam::TeamDetails &team ) {
 }
 
 bool Database::deleteTeam( const uint32_t teamID ) {
+    Statement teamScores( pDatabase,
+                          "DELETE FROM club_team_scores WHERE team_id = ?1;" );
+    Statement memberScores(
+        pDatabase, "DELETE FROM club_member_scores WHERE team_id = ?1;" );
+    if ( teamScores.isValid() && memberScores.isValid() ) {
+        teamScores.bind( 1, int64_t( teamID ) );
+        memberScores.bind( 1, int64_t( teamID ) );
+        sqlite3_step( teamScores.get() );
+        sqlite3_step( memberScores.get() );
+    }
     Statement members( pDatabase,
                        "DELETE FROM team_members WHERE team_id = ?1;" );
     Statement team( pDatabase, "DELETE FROM teams WHERE id = ?1;" );
@@ -1310,6 +1333,12 @@ bool Database::updateTeamMember( const edNetTeam::TeamMemberDetails &member ) {
 }
 
 bool Database::removeTeamMember( const uint32_t userID ) {
+    Statement scores( pDatabase,
+                      "DELETE FROM club_member_scores WHERE user_id = ?1;" );
+    if ( scores.isValid() ) {
+        scores.bind( 1, int64_t( userID ) );
+        sqlite3_step( scores.get() );
+    }
     Statement statement( pDatabase,
                          "DELETE FROM team_members WHERE user_id = ?1;" );
     if ( !statement.isValid() ) {
@@ -1340,6 +1369,149 @@ Database::getTeamMembers( const uint32_t teamID, const uint32_t maxCount ) {
         members.push_back( member );
     }
     return members;
+}
+
+std::vector<edNetTeam::StatsTeamRow>
+Database::getClubTeamRanking( const edNetTeam::StatsTeamFilter &filter ) {
+    std::vector<edNetTeam::StatsTeamRow> rows;
+    Statement statement( pDatabase,
+                         "SELECT t.id, t.name, t.level, t.field60, "
+                         "COALESCE(s.score, ?1) AS score FROM teams t "
+                         "LEFT JOIN club_team_scores s ON s.team_id = t.id "
+                         "WHERE (?2 = 0 OR t.field60 = ?3) AND "
+                         "(?4 = 0 OR (t.level >= ?5 AND t.level <= ?6)) "
+                         "ORDER BY score DESC, t.id ASC;" );
+    if ( !statement.isValid() ) {
+        return rows;
+    }
+    statement.bind( 1, int64_t( edNetTeam::kDefaultClubScore ) );
+    statement.bind(
+        2, int64_t( ( filter.Mode & edNetTeam::StatsTeamFilter::kByCountry )
+                        ? 1
+                        : 0 ) );
+    statement.bind( 3, int64_t( filter.Country ) );
+    statement.bind(
+        4,
+        int64_t( ( filter.Mode & edNetTeam::StatsTeamFilter::kByLevel ) ? 1
+                                                                        : 0 ) );
+    statement.bind( 5, int64_t( filter.LevelMin ) );
+    statement.bind( 6, int64_t( filter.LevelMax ) );
+    while ( sqlite3_step( statement.get() ) == SQLITE_ROW ) {
+        edNetTeam::StatsTeamRow row;
+        row.TeamID = uint32_t( sqlite3_column_int64( statement.get(), 0 ) );
+        row.Name = statement.columnText( 1 );
+        row.Level = uint32_t( sqlite3_column_int64( statement.get(), 2 ) );
+        row.Country = uint32_t( sqlite3_column_int64( statement.get(), 3 ) );
+        row.Score = int32_t( sqlite3_column_int64( statement.get(), 4 ) );
+        row.Rank = uint32_t( rows.size() + 1u );
+        row.SortKey = row.Rank;
+        rows.push_back( row );
+    }
+    return rows;
+}
+
+std::vector<edNetTeam::StatsMemberRow>
+Database::getClubMemberScores( const uint32_t teamID,
+                               const uint32_t maxCount ) {
+    std::vector<edNetTeam::StatsMemberRow> rows;
+    Statement statement(
+        pDatabase,
+        "SELECT m.user_id, m.nick, COALESCE(s.level, 0), "
+        "COALESCE(s.score, ?2) AS score FROM team_members m "
+        "LEFT JOIN club_member_scores s ON s.user_id = m.user_id AND "
+        "s.team_id = m.team_id WHERE m.team_id = ?1 "
+        "ORDER BY score DESC, m.user_id ASC LIMIT ?3;" );
+    if ( !statement.isValid() ) {
+        return rows;
+    }
+    statement.bind( 1, int64_t( teamID ) );
+    statement.bind( 2, int64_t( edNetTeam::kDefaultClubScore ) );
+    statement.bind( 3, int64_t( maxCount ) );
+    while ( sqlite3_step( statement.get() ) == SQLITE_ROW ) {
+        edNetTeam::StatsMemberRow row;
+        row.UserID = uint32_t( sqlite3_column_int64( statement.get(), 0 ) );
+        row.Name = statement.columnText( 1 );
+        row.Level = uint32_t( sqlite3_column_int64( statement.get(), 2 ) );
+        row.Score = int32_t( sqlite3_column_int64( statement.get(), 3 ) );
+        rows.push_back( row );
+    }
+    return rows;
+}
+
+namespace {
+    int64_t ClampClubScore( const int64_t stored, const uint32_t rating ) {
+        return std::clamp( int64_t( rating ),
+                           stored - Database::kMaxClubScoreStep,
+                           stored + Database::kMaxClubScoreStep );
+    }
+} // namespace
+
+int64_t Database::setClubMemberScore(
+    const edNetTeam::StatsMemberScoreUpdate &update ) {
+    Statement current(
+        pDatabase, "SELECT score FROM club_member_scores WHERE user_id = ?1 "
+                   "AND team_id = ?2;" );
+    if ( !current.isValid() ) {
+        return -1;
+    }
+    current.bind( 1, int64_t( update.UserID ) );
+    current.bind( 2, int64_t( update.TeamID ) );
+    const int64_t stored = ( sqlite3_step( current.get() ) == SQLITE_ROW )
+                               ? sqlite3_column_int64( current.get(), 0 )
+                               : int64_t( edNetTeam::kDefaultClubScore );
+    const int64_t score = ClampClubScore( stored, update.Rating );
+    Statement upsert(
+        pDatabase,
+        "INSERT INTO club_member_scores (user_id, team_id, score, level) "
+        "VALUES (?1, ?2, ?3, ?4) ON CONFLICT(user_id) DO UPDATE SET "
+        "team_id = ?2, score = ?3, level = ?4, updated_at = strftime('%s');" );
+    if ( !upsert.isValid() ) {
+        return -1;
+    }
+    upsert.bind( 1, int64_t( update.UserID ) );
+    upsert.bind( 2, int64_t( update.TeamID ) );
+    upsert.bind( 3, score );
+    upsert.bind( 4, int64_t( update.Level ) );
+    return sqlite3_step( upsert.get() ) == SQLITE_DONE ? score : -1;
+}
+
+int64_t
+Database::setClubTeamScore( const edNetTeam::StatsTeamScoreUpdate &update ) {
+    Statement current(
+        pDatabase, "SELECT score FROM club_team_scores WHERE team_id = ?1;" );
+    if ( !current.isValid() ) {
+        return -1;
+    }
+    current.bind( 1, int64_t( update.TeamID ) );
+    const int64_t stored = ( sqlite3_step( current.get() ) == SQLITE_ROW )
+                               ? sqlite3_column_int64( current.get(), 0 )
+                               : int64_t( edNetTeam::kDefaultClubScore );
+    const int64_t score = ClampClubScore( stored, update.Rating );
+    Statement upsert(
+        pDatabase,
+        "INSERT INTO club_team_scores (team_id, score, level, region) "
+        "VALUES (?1, ?2, ?3, ?4) ON CONFLICT(team_id) DO UPDATE SET "
+        "score = ?2, level = ?3, region = ?4, updated_at = strftime('%s');" );
+    if ( !upsert.isValid() ) {
+        return -1;
+    }
+    upsert.bind( 1, int64_t( update.TeamID ) );
+    upsert.bind( 2, score );
+    upsert.bind( 3, int64_t( update.Level ) );
+    upsert.bind( 4, int64_t( update.Region ) );
+    if ( sqlite3_step( upsert.get() ) != SQLITE_DONE ) {
+        return -1;
+    }
+    if ( score > stored ) {
+        Statement win( pDatabase,
+                       "UPDATE teams SET reputation = reputation + 1 "
+                       "WHERE id = ?1;" );
+        if ( win.isValid() ) {
+            win.bind( 1, int64_t( update.TeamID ) );
+            sqlite3_step( win.get() );
+        }
+    }
+    return score;
 }
 
 uint32_t Database::countTeamMembers( const uint32_t teamID ) {

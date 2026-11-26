@@ -125,6 +125,7 @@ private:
     bool bLeaderboardsRequested;
     bool bClubRankRequested;
     bool bRankingsLoading;
+    edNetTeam::StatsTeamFilter clubRankFilter;
     bool bMissionsOpen;
     bool bForceListLength;
     int32_t backCounter;

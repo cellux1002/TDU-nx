@@ -498,6 +498,7 @@ public:
     inline float getFilteredSteer() const { return filteredSteer; }
     inline float getSteerDeadZone() const { return steerDeadZone; }
     inline bool isSteerControlUsed() const { return bUseSteerControl; }
+    inline float getGravityCoeff() const { return config.GravityCoeff; }
     inline void setSteerControlUsed( const bool bUsed ) {
         bUseSteerControl = bUsed;
     }

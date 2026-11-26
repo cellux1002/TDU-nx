@@ -8,6 +8,7 @@
 #include "online/net/ed_net_ebay.h"
 #include "online/net/ed_net_news.h"
 #include "online/net/ed_net_rpc.h"
+#include "online/p2p_game_service.h"
 #include "database/gs_database.h"
 #include "flash/mng_flash_localize.h"
 #include "flash/modal_message_box.h"
@@ -2028,4 +2029,36 @@ void GSOnline::onNewsDownloaded( const bool bSuccess ) {
 
     newsState = NS_Idle;
     gpPlayerData->requestSave( 2 );
+}
+
+void GSOnline::countClubSidePlayers( int32_t &outHostSide,
+                                     int32_t &outJoinSide ) const {
+    // FUN_0087b810
+    outHostSide = 0;
+    outJoinSide = 0;
+    const ClubChallengeContext &context = clubChallengeContext;
+    for ( int32_t slot = 0; slot < CP2PGameService::kMaxPlayers; slot++ ) {
+        P2PPlayer *pPlayer = gpCP2PGameService->getPlayer( slot );
+        if ( pPlayer == nullptr || !pPlayer->isActive() ) {
+            continue;
+        }
+        const uint32_t userID = pPlayer->getUserID();
+        bool bFound = false;
+        for ( const uint32_t id : context.HostSideUserIDs ) {
+            if ( id == userID ) {
+                outHostSide++;
+                bFound = true;
+                break;
+            }
+        }
+        if ( bFound ) {
+            continue;
+        }
+        for ( const uint32_t id : context.JoinSideUserIDs ) {
+            if ( id == userID ) {
+                outJoinSide++;
+                break;
+            }
+        }
+    }
 }

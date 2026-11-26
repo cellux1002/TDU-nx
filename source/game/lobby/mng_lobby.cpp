@@ -1333,8 +1333,10 @@ void MngLobby::onHostLaunch() {
     static constexpr bool bAllowSoloLaunch = false;
     bool bEnoughPlayers = true;
     if ( gpScenaric->getClubChallengeKind() == 2 ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (inter-club team counts
-                                 // FUN_0087b810, >= 2 per team)
+        int32_t hostSide = 0;
+        int32_t joinSide = 0;
+        gpOnline->countClubSidePlayers( hostSide, joinSide );
+        bEnoughPlayers = bAllowSoloLaunch || ( hostSide >= 2 && joinSide >= 2 );
     } else if ( !bAllowSoloLaunch &&
                 gpCP2PGameService->getSessionPlayerCount() < 2 ) {
         bEnoughPlayers = false;

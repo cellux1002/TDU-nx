@@ -32,6 +32,7 @@ MngClub::MngClub()
       membersList(),
       memberGamesList(),
       interGamesList(),
+      pActiveTable( nullptr ),
       pMngFlash( nullptr ),
       challengeName{},
       prefsList(),
@@ -49,9 +50,6 @@ MngClub::MngClub()
     prefsList.setOwner( this );
     prefParameters.add( &prefCollisionsSetting, MakeParameterID( "colf" ),
                         0x100, kPrefRulesCategory, 0x5ea1c5, 0, 0, 0xffff );
-    OTDU_UNIMPLEMENTED; // TODO: CLUBS (inter- and intra-club ranking tables
-                        // FUN_00779ca0 = FlashRankingTableOnline, prefs
-                        // parameters list FUN_0071bfc0)
 }
 
 MngClub::~MngClub() {}
@@ -74,19 +72,46 @@ void MngClub::reset() {
     interGamesList.setPlayer( pFlashPlayer, "/ss_menus/club_arrays/games" );
     prefsList.setPlayer( pFlashPlayer, "/ss_menus/prefs/array_para" );
     prefsList.setWidgetPlayer( pFlashPlayer );
-    OTDU_UNIMPLEMENTED; // TODO: CLUBS (ranking tables cbmb / cbin on
-                        // array_club_inter / array_club_intra (Stats team and
-                        // member requests))
+    static constexpr const char *kMembersTablePath =
+        "/ss_menus/club_arrays/array_club_inter";
+    static constexpr const char *kTeamsTablePath =
+        "/ss_menus/club_arrays/array_club_intra";
+    membersTable.bind( nullptr, &rankingsFilter, pFlashPlayer,
+                       kMembersTablePath, "cbmb", membersTable.getCategory() );
+    membersTable.setMngClub( this );
+    membersTable.setLabel( kMembersTablePath );
+    teamsTable.bind( nullptr, &rankingsFilter, pFlashPlayer, kTeamsTablePath,
+                     "cbin", teamsTable.getCategory() );
+    teamsTable.setMngClub( this );
+    teamsTable.setLabel( kTeamsTablePath );
     if ( pMngFlash != nullptr ) {
         pMngFlash->addWidget( "frnd", &friendsList );
         pMngFlash->addWidget( "play", &membersList );
         pMngFlash->addWidget( "mbga", &memberGamesList );
         pMngFlash->addWidget( "itcb", &interGamesList );
+        pMngFlash->addWidget( membersTable.getID(), &membersTable );
+        pMngFlash->addWidget( teamsTable.getID(), &teamsTable );
         pMngFlash->addWidget( "pref", &prefsList );
     }
 
     Spots &spots = gpScenaric->getSpotList();
     pSpot = spots.getWorldSpotChecked( gpScenaric->getCurrentSpotIndex() );
+}
+
+void MngClub::onFiltersChanged() {
+    // FUN_007a5340
+    const bool bLevel = pFlashPlayer->getVariableAsInt( "/:F_Level" ) == 1;
+    const bool bCountry = pFlashPlayer->getVariableAsInt( "/:F_Country" ) == 1;
+    const bool bFriends = pFlashPlayer->getVariableAsInt( "/:F_Friends" ) == 1;
+    const bool bChanged = bLevel != rankingsFilter.bLevel ||
+                          bCountry != rankingsFilter.bCountry ||
+                          bFriends != rankingsFilter.bFriends;
+    if ( pActiveTable != nullptr && bChanged ) {
+        rankingsFilter.bCountry = bCountry;
+        rankingsFilter.bLevel = bLevel;
+        rankingsFilter.bFriends = bFriends;
+        pActiveTable->onFilterChanged( bLevel, bCountry, bFriends );
+    }
 }
 
 void MngClub::onMemberGamesLoaded() {
@@ -272,8 +297,9 @@ void MngClub::pause() {
     if ( pMngFlash == nullptr ) {
         return;
     }
-    OTDU_UNIMPLEMENTED; // TODO: CLUBS (remove pref / cbin / cbmb)
     pMngFlash->removeWidget( &prefsList );
+    pMngFlash->removeWidget( &teamsTable );
+    pMngFlash->removeWidget( &membersTable );
     pMngFlash->removeWidget( &interGamesList );
     pMngFlash->removeWidget( &memberGamesList );
     pMngFlash->removeWidget( &membersList );

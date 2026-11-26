@@ -1451,11 +1451,25 @@ void GMLobby::onPlayerRemoved( const int32_t playerIndex ) {
     if ( gpCP2PGameService->getLocalPlayerIndex() != -1 ) {
         requestPlaceCar();
     }
-    if ( gpScenaric->getClubChallengeKind() == 2 ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (inter-club: team keys reset,
-                                 // /:ClubNameH /:ClubNameJ, Peer
-                                 // SetSessionState(0) FUN_00631250)
+    ClubChallengeContext &context = gpOnline->getClubChallengeContext();
+    if ( gpScenaric->getClubChallengeKind() != 2 || !context.bHostSide ) {
+        return;
     }
+    int32_t hostSide = 0;
+    int32_t joinSide = 0;
+    gpOnline->countClubSidePlayers( hostSide, joinSide );
+    if ( joinSide > 0 ) {
+        return;
+    }
+    pFlashPlayer->setVariableValueNonLinked(
+        "/:ClubNameH", gpPlayerData->getLoadedSave()->getDriver()->ClubName );
+    pFlashPlayer->setVariableValueNonLinked(
+        "/:ClubNameJ",
+        gpDatabase->getStringByHashcode( 0, kClubWaitingHashcode ) );
+    memset( context.OpponentClubName, 0, sizeof( context.OpponentClubName ) );
+    context.OpponentClubID = 0u;
+    memset( context.JoinSideUserIDs, 0, sizeof( context.JoinSideUserIDs ) );
+    gpEdNetGamespyManager->setClubStatus( 0 );
 }
 
 bool GMLobby::onInterClubInfo( const int32_t senderIndex,

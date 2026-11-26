@@ -173,6 +173,20 @@ public:
     getTeamMembers( const uint32_t teamID, const uint32_t maxCount );
     uint32_t countTeamMembers( const uint32_t teamID );
 
+    // Stats club rankings. Clubs / members without a score row rank with
+    // edNetTeam::kDefaultClubScore; rows go with the club / membership.
+    std::vector<edNetTeam::StatsTeamRow>
+    getClubTeamRanking( const edNetTeam::StatsTeamFilter &filter );
+    std::vector<edNetTeam::StatsMemberRow>
+    getClubMemberScores( const uint32_t teamID, const uint32_t maxCount );
+    // Store a client-computed rating, moved at most kMaxClubScoreStep from the
+    // stored one; returns the stored value (< 0 = failed). A team score going
+    // up counts as an inter-club win (reputation, server-owned).
+    static constexpr int64_t kMaxClubScoreStep = edNetTeam::kMaxClubRatingDelta;
+    int64_t
+    setClubMemberScore( const edNetTeam::StatsMemberScoreUpdate &update );
+    int64_t setClubTeamScore( const edNetTeam::StatsTeamScoreUpdate &update );
+
     // Returns the news id (0 on failure)
     uint32_t addNews( const NewsRow &row );
     std::vector<edNetNews::Entry> getNewsAfter( const uint32_t lastNewsID,

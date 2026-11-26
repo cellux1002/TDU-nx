@@ -574,6 +574,98 @@ bool OnlineServices::sendRankingReadGlobalByUsers(
                                edNetRPC::RankingAReadGlobal() );
 }
 
+bool OnlineServices::sendStatsRequest( RankingRequest &result,
+                                       const char *pName,
+                                       edStore &message,
+                                       const uint16_t replyID,
+                                       const uint16_t altReplyID ) {
+    result.reset();
+    if ( Stats.IP == 0u ) {
+        OTDU_LOG_DEBUG( "CSysMessageMgr::%s() =>FAILED Stats server not "
+                        "available\n",
+                        pName );
+        result.fail();
+        return false;
+    }
+
+    result.start();
+    gpCP2PGameService->getActionClient().callAction(
+        Stats, message, result.makeCallback( replyID, altReplyID ),
+        GetTickCountMs(),
+        uint32_t( gNetConfig.getFloat( "CLUB_STATS_TIMEOUT" ) * 1000.0f ),
+        uint32_t( gNetConfig.getInt( "CLUB_STATS_MAXTRETRY" ) ) );
+    return true;
+}
+
+bool OnlineServices::sendStatsMemberList( ClubMemberListResult &result,
+                                          const uint32_t teamID ) {
+    // FUN_00872ad0
+    edStore message;
+    message.updateCRC( edNetRPC::RStatsMemberList() );
+    message.writeInteger( int32_t( teamID ) );
+    return sendStatsRequest( result, "StatsMemberList", message,
+                             edNetRPC::AStatsMemberList(),
+                             edNetRPC::AStatsMemberListPlain() );
+}
+
+bool OnlineServices::sendStatsTeamAround(
+    ClubTeamListResult &result,
+    const uint32_t teamID,
+    const uint32_t count,
+    const edNetTeam::StatsTeamFilter &filter ) {
+    // FUN_00872ef0
+    edNetTeam::StatsTeamRequest request;
+    request.StartOrTeam = teamID;
+    request.Count = count;
+    request.Filter = filter;
+    edStore message;
+    message.updateCRC( edNetRPC::RStatsTeamAround() );
+    request.write( message );
+    return sendStatsRequest( result, "StatsTeamAround", message,
+                             edNetRPC::AStatsTeamAround(),
+                             edNetRPC::AStatsTeamList() );
+}
+
+bool OnlineServices::sendStatsTeamList(
+    ClubTeamListResult &result,
+    const uint32_t startRank,
+    const uint32_t count,
+    const edNetTeam::StatsTeamFilter &filter ) {
+    // FUN_00873000
+    edNetTeam::StatsTeamRequest request;
+    request.StartOrTeam = startRank;
+    request.Count = count;
+    request.Filter = filter;
+    edStore message;
+    message.updateCRC( edNetRPC::RStatsTeamList() );
+    request.write( message );
+    return sendStatsRequest( result, "StatsTeamList", message,
+                             edNetRPC::AStatsTeamList(),
+                             edNetRPC::AStatsTeamAround() );
+}
+
+bool OnlineServices::sendStatsMemberSetScore(
+    ClubScoreWriteStatus &status,
+    const edNetTeam::StatsMemberScoreUpdate &update ) {
+    // FUN_00872c10
+    edStore message;
+    message.updateCRC( edNetRPC::RStatsMemberSetScore() );
+    update.write( message );
+    return sendStatsRequest( status, "StatsMemberSetScore", message,
+                             edNetRPC::AStatsTeamSetScore(), 0u );
+}
+
+bool OnlineServices::sendStatsTeamSetScore(
+    ClubScoreWriteStatus &status,
+    const edNetTeam::StatsTeamScoreUpdate &update ) {
+    // FUN_00873180
+    edStore message;
+    message.updateCRC( edNetRPC::RStatsTeamSetScore() );
+    update.write( message );
+    return sendStatsRequest( status, "StatsTeamSetScore", message,
+                             edNetRPC::AStatsTeamSetScore(), 0u );
+}
+
 void FriendIDsStatus::reset() {
     bDone = false;
     bSuccess = false;

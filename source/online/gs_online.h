@@ -110,6 +110,21 @@ public:
         return rankingMultiWriteStatus;
     }
     inline RankingGlobalResult &getICERatingResult() { return iceRatingResult; }
+    inline ClubTeamListResult &getClubTeamAroundResult() {
+        return clubTeamAroundResult;
+    }
+    inline ClubMemberListResult &getClubMemberListResult() {
+        return clubMemberListResult;
+    }
+    inline ClubScoreWriteStatus &getClubMemberWriteStatus() {
+        return clubMemberWriteStatus;
+    }
+    inline ClubScoreWriteStatus &getClubTeamWriteStatus() {
+        return clubTeamWriteStatus;
+    }
+    inline void setClubMemberListListener( RankingListener *pListener ) {
+        clubMemberListResult.setListener( pListener ); // +0xa1e0
+    }
     inline const char *getORBAddress() const { return pORBAddress; }
     inline uint16_t getORBPort() const { return orbPort; }
     inline void setNewsReaderOpen( const bool bOpen ) {
@@ -123,6 +138,8 @@ public:
     inline ClubChallengeContext &getClubChallengeContext() {
         return clubChallengeContext;
     }
+    void countClubSidePlayers( int32_t &outHostSide,
+                               int32_t &outJoinSide ) const;
     inline SavegameRequest &getSavegameSave() { return savegameSave; }
     inline SavegameRequest &getSavegameCheck() { return savegameCheck; }
     inline edNetProxyHostInterfaceTDU &getProxyHostInterface() {
@@ -275,6 +292,10 @@ private:
     RankingWriteStatus rankingSoloWriteStatus;  // +0xa1e8
     RankingWriteStatus rankingMultiWriteStatus; // +0xa1f8
     RankingGlobalResult iceRatingResult;        // +0xa208
+    ClubTeamListResult clubTeamAroundResult;    // +0x9c00
+    ClubMemberListResult clubMemberListResult;  // +0x9f48
+    ClubScoreWriteStatus clubMemberWriteStatus; // +0x9f34
+    ClubScoreWriteStatus clubTeamWriteStatus;   // +0x9bec
     SpectatorController spectator;              // +0xa720
     SavegameRequest savegameCheck;              // +0xa6e4
     bool bLoggedIn;                             // +0xa711

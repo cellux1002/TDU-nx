@@ -32,6 +32,7 @@ public:
     inline void setParkedVehicle( AiVehicle *pVehicle ) {
         pParkedVehicle = pVehicle;
     }
+    inline eSpawnKind getSpawnKind() const { return SpawnKind; }
     inline int32_t getSpawnTag() const {
         return *reinterpret_cast<const int32_t *>( pData + 4 );
     }

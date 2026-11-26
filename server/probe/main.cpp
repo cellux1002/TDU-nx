@@ -163,6 +163,26 @@ static CmdLineArg CmdLineArgClubGameInter( "club_game_inter",
 // -club_lobby_host <teamID>: like -club_game (intra), but the probe also acts
 // as the P2P host of the game (answers r_p2plogin with session infos, keeps
 // peers alive), so a club member can join it from the INTRA CLUB list
+// -club_rating_selftest: edNetTeam::ComputeClubRatingDelta (FUN_00881160)
+// against hand-computed values (offline, no server needed)
+static bool gbClubRatingSelfTest = false;
+static CmdLineArg CmdLineArgClubRatingSelfTest( "club_rating_selftest",
+                                                []( const char * ) {
+                                                    gbClubRatingSelfTest = true;
+                                                } );
+// -club_stats <teamID>: Stats::r_stats_member_list / team_list / team_around
+// on that club (CL-M5 server reads)
+static uint32_t gClubStatsTeam = 0u;
+// -club_stats_write [-club_stats <other team>]: score writes on the probe's
+// own club (clamp, rank change, member score, rejected foreign writes)
+static bool gbClubStatsWrite = false;
+static CmdLineArg CmdLineArgClubStatsWrite( "club_stats_write",
+                                            []( const char * ) {
+                                                gbClubStatsWrite = true;
+                                            } );
+static CmdLineArg CmdLineArgClubStats( "club_stats", []( const char *pArg ) {
+    gClubStatsTeam = uint32_t( strtoul( pArg, nullptr, 10 ) );
+} );
 // -club_visit <N>: N probe visitors of one club ("VISIT CLUB") find the first
 // hosted inter-club game (or -club_visit_game <id>) and join it like a
 // visiting group (r_JoinFree, P2P login, e_inter_club_info); -club_visit_rival
@@ -339,6 +359,19 @@ static CmdLineArg CmdLineArgBotsSpread( "bots_spread", []( const char *pArg ) {
 } );
 // -bots_club <teamID>: the bots create-or-join that club's GMClub session
 // (Version "CLUB_<team> " + version, bbox {1000,1000,2000,2000}, FUN_007aa890)
+// -bots_race <seconds>: bots declare ready in the lobby, follow the race state
+// sync and report a finish (race over) that many seconds after the start
+static int32_t gBotsFinishAfterS = 0;
+// -bots_join_club_game: from the club house, the bots search the intra-club
+// games of -bots_club and join the first one (the main client hosts it)
+static bool gbBotsJoinClubGame = false;
+static CmdLineArg CmdLineArgBotsJoinClubGame( "bots_join_club_game",
+                                              []( const char * ) {
+                                                  gbBotsJoinClubGame = true;
+                                              } );
+static CmdLineArg CmdLineArgBotsRace( "bots_race", []( const char *pArg ) {
+    gBotsFinishAfterS = atoi( pArg );
+} );
 static uint32_t gBotsClubTeam = 0u;
 static CmdLineArg CmdLineArgBotsClub( "bots_club", []( const char *pArg ) {
     gBotsClubTeam = uint32_t( strtoul( pArg, nullptr, 10 ) );
@@ -2048,6 +2081,13 @@ namespace P2PBots {
         bool bInterClubInfoPending = false;
         bool bReplayStreamRequested = false;
         uint8_t StateFlags = 0u; // P2PPlayer flags (F_Master for a host)
+        uint64_t LastClubSearchMs = 0ull;
+        bool bIntraJoin = false;
+        uint32_t JoinedClubGameID = 0u;
+        bool bReadySent = false;
+        int32_t MirroredState = -1;
+        uint64_t RaceStartMs = 0ull;
+        bool bFinishSent = false;
     };
 
     static void
@@ -2281,6 +2321,89 @@ namespace P2PBots {
         bot.Peers.push_back( { index, address, name } );
     }
 
+    // Reliable P2P action to every known player (host included)
+    static void SendToOthers( Bot &bot, const edStore &message ) {
+        bool bHostIsPeer = false;
+        for ( const Peer &peer : bot.Peers ) {
+            bHostIsPeer |= peer.Address == bot.Host;
+            bot.Client.Actions.callAction(
+                peer.Address, message,
+                []( const edNetActionClient::Reply & ) {}, GetTimeMs() );
+        }
+        if ( !bHostIsPeer && bot.Host.isValid() ) {
+            bot.Client.Actions.callAction(
+                bot.Host, message, []( const edNetActionClient::Reply & ) {},
+                GetTimeMs() );
+        }
+    }
+
+    // CP2PGameService::declareEvent (FUN_0087fbe0)
+    static void DeclareLobbyEvent( Bot &bot,
+                                   const uint16_t eventID,
+                                   const uint32_t value ) {
+        uint8_t buffer[0x80];
+        edStore message;
+        message.bindExternalBuffer( buffer, sizeof( buffer ) );
+        message.updateCRC( edNetRPC::RDeclareEvent() );
+        message.writeUShort( uint16_t( bot.LocalIndex ) );
+        message.writeUShort( eventID );
+        message.writeInteger( int32_t( value ) );
+        for ( int32_t i = 1; i < 5; i++ ) {
+            message.writeInteger( 0 );
+        }
+        message.writeULongLong( 0ull );
+        message.writeULongLong( 0ull );
+        message.writeInteger( 0 );
+        SendToOthers( bot, message );
+    }
+
+    // GameSessionOnline::setLocalParticipantState (FUN_00806f60)
+    static void DeclarePlayerState( Bot &bot, const int32_t state ) {
+        uint8_t buffer[0x80];
+        edStore message;
+        message.bindExternalBuffer( buffer, sizeof( buffer ) );
+        message.updateCRC( edNetRPC::EDeclarePlayerState() );
+        message.writeInteger( bot.LocalIndex );
+        message.writeInteger( state );
+        SendToOthers( bot, message );
+    }
+
+    // GameMechanism finished message (FUN_00423640, type 0xb)
+    static void SendRaceFinished( Bot &bot, const float raceTimeS ) {
+        uint8_t buffer[0x80];
+        edStore message;
+        message.bindExternalBuffer( buffer, sizeof( buffer ) );
+        message.updateCRC( edNetRPC::EGMechanics() );
+        message.writeByte( 0xb );
+        message.writeInteger( bot.LocalIndex );
+        message.writeFloat( raceTimeS );
+        message.writeFloat( 0.0f );  // penalty ratio
+        message.writeInteger( 1 );   // player level
+        message.writeFloat( 16.0f ); // time-out duration (retail default)
+        message.writeFloat( 10.0f ); // countdown delay (retail default)
+        message.writeInteger( 2 );   // end reason: race over
+        SendToOthers( bot, message );
+    }
+
+    static void TickRace( Bot &bot, const uint64_t nowMs ) {
+        if ( !bot.bReadySent && bot.LocalIndex != -1 &&
+             nowMs > bot.PlayingSinceMs + 3000ull ) {
+            bot.bReadySent = true;
+            DeclareLobbyEvent( bot, 1u /* LE_PlayerIsReady */, 1u );
+            OTDU_LOG_ALWAYS( "[bot %d] ready in the lobby\n", bot.ID );
+        }
+        if ( bot.RaceStartMs != 0ull && !bot.bFinishSent &&
+             nowMs >
+                 bot.RaceStartMs + uint64_t( gBotsFinishAfterS ) * 1000ull ) {
+            bot.bFinishSent = true;
+            const float raceTimeS = float( nowMs - bot.RaceStartMs ) * 0.001f;
+            SendRaceFinished( bot, raceTimeS );
+            DeclarePlayerState( bot, 5 /* PS_Finished */ );
+            OTDU_LOG_ALWAYS( "[bot %d] finished the race in %.1f s\n", bot.ID,
+                             double( raceTimeS ) );
+        }
+    }
+
     static bool OnRequest( Bot &bot, edNetActionClient::Request &request ) {
         bot.ReceivedActions++;
         edStore &message = request.Message;
@@ -2325,6 +2448,36 @@ namespace P2PBots {
             request.Reply.writeByte( 1 );
             bot.FollowGameID = gameID;
             bot.LastFollowMs = 0ull;
+        } else if ( id == edNetRPC::RDeclareEvent() ) {
+            const uint16_t sender = message.readUShort();
+            const uint16_t eventID = message.readUShort();
+            const uint32_t value = message.readUInteger();
+            OTDU_LOG_ALWAYS( "[bot %d] lobby event %u (value %u) from %u\n",
+                             bot.ID, eventID, value, sender );
+            if ( eventID == 1u && value == 0u && bot.bReadySent &&
+                 bot.RaceStartMs == 0ull ) {
+                bot.bReadySent = false; // host reset the ready flags
+            }
+        } else if ( id == edNetRPC::EDeclarePlayerState() ) {
+            // GameSessionOnline state sync (FUN_00807020): mirror every state
+            // the others declare so the master can send the start signal
+            const int32_t sender = message.readInteger();
+            const int32_t state = message.readInteger();
+            if ( bot.LocalIndex != -1 && sender != bot.LocalIndex &&
+                 state != bot.MirroredState && !bot.bFinishSent ) {
+                bot.MirroredState = state;
+                DeclarePlayerState( bot, state );
+                OTDU_LOG_ALWAYS( "[bot %d] player %d is in state %d, "
+                                 "following\n",
+                                 bot.ID, sender, state );
+                if ( state == 7 /* PS_Racing */ && bot.RaceStartMs == 0ull ) {
+                    bot.RaceStartMs = GetTimeMs();
+                }
+            }
+        } else if ( id == edNetRPC::EStartSignal() ) {
+            OTDU_LOG_ALWAYS( "[bot %d] start signal from %u (state %d)\n",
+                             bot.ID, unsigned( message.readByte() ),
+                             bot.MirroredState );
         } else if ( id == edNetRPC::RP2PProbe() ) {
             // CP2PGameService r_p2pprobe (FUN_00859d30): answer to the sender
             if ( bot.LocalIndex == -1 ) {
@@ -2553,6 +2706,29 @@ namespace P2PBots {
         for ( std::vector<uint8_t> &data : bot.Client.Inbox ) {
             edStore message;
             message.bindExternalBuffer( data.data(), uint32_t( data.size() ) );
+            if ( gbBotsJoinClubGame && bot.FollowGameID == 0u &&
+                 bot.JoinedClubGameID == 0u &&
+                 message.getStreamCRC() == edNetRPC::ASearch() ) {
+                SearchReply search;
+                if ( !search.parse( message ) ) {
+                    continue;
+                }
+                for ( const SearchReply::Row &row : search.Rows ) {
+                    const edNetSessionTDU &session = row.Session;
+                    if ( session.ClubID != gBotsClubTeam ||
+                         session.GameID == bot.GameID ) {
+                        continue;
+                    }
+                    bot.FollowGameID = session.GameID;
+                    bot.LastFollowMs = 0ull;
+                    bot.bIntraJoin = true;
+                    OTDU_LOG_ALWAYS( "[bot %d] found intra-club game %u hosted "
+                                     "by '%s', joining\n",
+                                     bot.ID, session.GameID, session.HostName );
+                    break;
+                }
+                continue;
+            }
             if ( bot.FollowGameID != 0u &&
                  message.getStreamCRC() == edNetRPC::AJoinFree() ) {
                 // GMClub member: 0x27 found → 0x25 → 0x1e/0x1f join
@@ -2567,7 +2743,14 @@ namespace P2PBots {
                 bot.Peers.clear();
                 bot.LocalIndex = -1;
                 bot.InterGroup = 0u;
-                bot.bInterClubInfoPending = true;
+                bot.bInterClubInfoPending = !bot.bIntraJoin;
+                if ( bot.bIntraJoin ) {
+                    bot.JoinedClubGameID = bot.GameID;
+                    bot.bReadySent = false;
+                    bot.MirroredState = -1;
+                    bot.RaceStartMs = 0ull;
+                    bot.bFinishSent = false;
+                }
                 OTDU_LOG_ALWAYS( "[bot %d] joined game %u on the server, P2P "
                                  "login to %s\n",
                                  bot.ID, bot.GameID,
@@ -2623,6 +2806,24 @@ namespace P2PBots {
             bot.Client.Actions.callActionUnreliable(
                 bot.Client.Proxy.getCoreAddress(), message );
             return;
+        }
+        if ( gbBotsJoinClubGame && bot.State == S_Playing &&
+             bot.JoinedClubGameID == 0u &&
+             nowMs > bot.LastClubSearchMs + 2000ull ) {
+            bot.LastClubSearchMs = nowMs;
+            SearchRequest request;
+            request.Filter.Kind = edNetChallengeSearchFilter::SK_IntraClub;
+            request.Filter.RaceMode = edNetSessionTDU::RM_IntraClub;
+            request.Filter.ClubID = gBotsClubTeam;
+            request.Filter.bAnyCollisions = true;
+            strncpy( request.Filter.Protocol, "TestDriveV2.30",
+                     edNetSessionTDU::kStringLength );
+            strncpy( request.Filter.Version, "PC Beta - 2.41A",
+                     edNetSessionTDU::kStringLength );
+            request.MaxResults = 16u;
+            edStore message;
+            request.write( message );
+            ChallengeProbe::Send( bot.Client, message );
         }
         if ( bot.State == S_Playing && bot.bInterClubInfoPending ) {
             // GMClub 0x20 (kind 2): e_inter_club_info to the game host
@@ -2699,6 +2900,10 @@ namespace P2PBots {
                     }
                 },
                 GetTimeMs() );
+        }
+
+        if ( gBotsFinishAfterS > 0 ) {
+            TickRace( bot, nowMs );
         }
 
         if ( nowMs > bot.LastKeepAliveMs + kKeepAliveMs ) {
@@ -4847,6 +5052,279 @@ namespace ClubGameProbe {
         }
         return true;
     }
+
+    // -club_stats: Stats::r_stats_* club ranking reads
+    static bool StatsCall( Probe &probe,
+                           edStore &request,
+                           const uint16_t replyID,
+                           std::vector<uint8_t> &outStorage ) {
+        bool bDone = false;
+        outStorage.clear();
+        probe.Actions.callAction(
+            probe.Proxy.getCoreAddress(), request,
+            [&]( const edNetActionClient::Reply &result ) {
+                bDone = true;
+                if ( result.Result == edNetActionClient::CR_Success &&
+                     result.pReply != nullptr ) {
+                    const uint8_t *pData = result.pReply->getBuffer();
+                    outStorage.assign(
+                        pData, pData + result.pReply->getWrittenSize() );
+                }
+            },
+            GetTimeMs(), 1500, 7 );
+        if ( !probe.pumpUntil( "Stats call", [&]() { return bDone; } ) ||
+             outStorage.empty() ) {
+            return false;
+        }
+        edStore reply;
+        reply.bindExternalBuffer( outStorage.data(),
+                                  uint32_t( outStorage.size() ) );
+        return reply.getStreamCRC() == replyID;
+    }
+
+    static bool StatsTeams( Probe &probe,
+                            const bool bAround,
+                            const edNetTeam::StatsTeamRequest &request,
+                            edNetTeam::StatsTeamReply &outReply ) {
+        edStore message;
+        message.updateCRC( bAround ? edNetRPC::RStatsTeamAround()
+                                   : edNetRPC::RStatsTeamList() );
+        request.write( message );
+        std::vector<uint8_t> storage;
+        if ( !StatsCall( probe, message,
+                         bAround ? edNetRPC::AStatsTeamAround()
+                                 : edNetRPC::AStatsTeamList(),
+                         storage ) ) {
+            return false;
+        }
+        edStore reply;
+        reply.bindExternalBuffer( storage.data(), uint32_t( storage.size() ) );
+        reply.getStreamCRC();
+        return outReply.parse( reply );
+    }
+
+    static void PrintTeamRows( const edNetTeam::StatsTeamReply &reply ) {
+        for ( const edNetTeam::StatsTeamRow &row : reply.Rows ) {
+            OTDU_LOG_ALWAYS( "  #%u team %u '%s' level %u country %u score %d "
+                             "(sort %u)\n",
+                             row.Rank, row.TeamID, row.Name.c_str(), row.Level,
+                             row.Country, row.Score, row.SortKey );
+        }
+    }
+
+    static bool RunStats( const edNetAddress &serverAddress ) {
+        Probe probe;
+        if ( probe.Nick.empty() ) {
+            probe.Nick = "ClubStatsProbe";
+        }
+        if ( !FreeRidePair::Login( probe, serverAddress ) ) {
+            return false;
+        }
+        bool bSuccess = true;
+        const uint32_t teamID = gClubStatsTeam;
+
+        edStore members;
+        members.updateCRC( edNetRPC::RStatsMemberList() );
+        members.writeInteger( int32_t( teamID ) );
+        std::vector<uint8_t> storage;
+        edNetTeam::StatsMemberReply memberReply;
+        if ( StatsCall( probe, members, edNetRPC::AStatsMemberList(),
+                        storage ) ) {
+            edStore reply;
+            reply.bindExternalBuffer( storage.data(),
+                                      uint32_t( storage.size() ) );
+            reply.getStreamCRC();
+            memberReply.parse( reply );
+        }
+        OTDU_LOG_ALWAYS( "member list of team %u: %zu row(s)\n", teamID,
+                         memberReply.Rows.size() );
+        bool bSorted = true;
+        for ( size_t i = 0; i < memberReply.Rows.size(); i++ ) {
+            const edNetTeam::StatsMemberRow &row = memberReply.Rows[i];
+            OTDU_LOG_ALWAYS( "  user %u '%s' level %u score %d\n", row.UserID,
+                             row.Name.c_str(), row.Level, row.Score );
+            bSorted &= i == 0 || memberReply.Rows[i - 1].Score >= row.Score;
+        }
+        bSuccess &= ClubsProbe::Check(
+            !memberReply.Rows.empty() &&
+                memberReply.Rows.size() <= edNetTeam::kMaxStatsMemberRows &&
+                bSorted,
+            "member list: 1..16 rows, score descending" );
+
+        edNetTeam::StatsTeamRequest request;
+        request.StartOrTeam = 1u;
+        request.Count = edNetTeam::kMaxStatsTeamRows;
+        edNetTeam::StatsTeamReply list;
+        bSuccess &= ClubsProbe::Check(
+            StatsTeams( probe, false, request, list ) && !list.Rows.empty() &&
+                list.Rows.size() <= edNetTeam::kMaxStatsTeamRows &&
+                list.Rows[0].Rank == 1u,
+            "team list from rank 1: 1..20 rows starting at #1" );
+        OTDU_LOG_ALWAYS( "team list (first page):\n" );
+        PrintTeamRows( list );
+
+        request.StartOrTeam = teamID;
+        request.Count = 1u;
+        edNetTeam::StatsTeamReply around1;
+        bSuccess &= ClubsProbe::Check(
+            StatsTeams( probe, true, request, around1 ) &&
+                around1.Rows.size() == 1u && around1.Rows[0].TeamID == teamID,
+            "team around (count 1) returns exactly the team" );
+        PrintTeamRows( around1 );
+
+        request.Count = 5u;
+        edNetTeam::StatsTeamReply around5;
+        bool bContains = false;
+        if ( StatsTeams( probe, true, request, around5 ) ) {
+            for ( const edNetTeam::StatsTeamRow &row : around5.Rows ) {
+                bContains |= row.TeamID == teamID;
+            }
+        }
+        bSuccess &= ClubsProbe::Check(
+            bContains && around5.Rows.size() <= 5u,
+            "team around (count 5) contains the team, at most 5 rows" );
+        PrintTeamRows( around5 );
+
+        if ( !around1.Rows.empty() ) {
+            request.StartOrTeam = 1u;
+            request.Count = edNetTeam::kMaxStatsTeamRows;
+            request.Filter.Mode = edNetTeam::StatsTeamFilter::kByLevel;
+            request.Filter.LevelMin = around1.Rows[0].Level;
+            request.Filter.LevelMax = around1.Rows[0].Level;
+            edNetTeam::StatsTeamReply filtered;
+            bool bLevelsOk = StatsTeams( probe, false, request, filtered ) &&
+                             !filtered.Rows.empty();
+            for ( const edNetTeam::StatsTeamRow &row : filtered.Rows ) {
+                bLevelsOk &= row.Level == around1.Rows[0].Level;
+            }
+            bSuccess &= ClubsProbe::Check(
+                bLevelsOk, "level filter keeps only that level" );
+        }
+        return bSuccess;
+    }
+    // -club_stats_write: own club, clamped writes, rank change, rejections
+    static bool SetScoreCall( Probe &probe, edStore &request ) {
+        std::vector<uint8_t> storage;
+        return StatsCall( probe, request, edNetRPC::AStatsTeamSetScore(),
+                          storage );
+    }
+
+    static bool WriteTeamScore( Probe &probe,
+                                const uint32_t teamID,
+                                const uint32_t rating ) {
+        edNetTeam::StatsTeamScoreUpdate update;
+        update.Name = "STATS CLUB";
+        update.TeamID = teamID;
+        update.Level = 3u;
+        update.Rating = rating;
+        edStore request;
+        request.updateCRC( edNetRPC::RStatsTeamSetScore() );
+        update.write( request );
+        return SetScoreCall( probe, request );
+    }
+
+    static bool ReadOwnTeamRow( Probe &probe,
+                                const uint32_t teamID,
+                                edNetTeam::StatsTeamRow &outRow ) {
+        edNetTeam::StatsTeamRequest request;
+        request.StartOrTeam = teamID;
+        request.Count = 1u;
+        edNetTeam::StatsTeamReply reply;
+        if ( !StatsTeams( probe, true, request, reply ) ||
+             reply.Rows.size() != 1u ) {
+            return false;
+        }
+        outRow = reply.Rows[0];
+        return true;
+    }
+
+    static bool RunStatsWrite( const edNetAddress &serverAddress ) {
+        Probe probe;
+        if ( probe.Nick.empty() ) {
+            probe.Nick = "ClubStatsWriter";
+        }
+        if ( !FreeRidePair::Login( probe, serverAddress ) ) {
+            return false;
+        }
+        const uint32_t teamID = EnsureOwnClub( probe, "STATS CLUB" );
+        if ( teamID == 0u ) {
+            OTDU_LOG_ALWAYS( "could not create / find the probe club\n" );
+            return false;
+        }
+        bool bSuccess = true;
+        edNetTeam::StatsTeamRow before;
+        bSuccess &= ClubsProbe::Check( ReadOwnTeamRow( probe, teamID, before ),
+                                       "own club is ranked" );
+        OTDU_LOG_ALWAYS( "before: rank %u score %d\n", before.Rank,
+                         before.Score );
+
+        bSuccess &= ClubsProbe::Check(
+            WriteTeamScore( probe, teamID, uint32_t( before.Score + 5000 ) ),
+            "team set_score answered" );
+        edNetTeam::StatsTeamRow after;
+        bSuccess &= ClubsProbe::Check( ReadOwnTeamRow( probe, teamID, after ) &&
+                                           after.Score == before.Score + 2100,
+                                       "team score +5000 clamped to +2100" );
+        OTDU_LOG_ALWAYS( "after win: rank %u score %d\n", after.Rank,
+                         after.Score );
+        if ( before.Rank > 1u ) {
+            bSuccess &=
+                ClubsProbe::Check( after.Rank < before.Rank, "rank moved up" );
+        }
+
+        bSuccess &= ClubsProbe::Check(
+            WriteTeamScore( probe, teamID, uint32_t( after.Score - 50 ) ),
+            "team set_score (loss) answered" );
+        edNetTeam::StatsTeamRow lost;
+        bSuccess &= ClubsProbe::Check( ReadOwnTeamRow( probe, teamID, lost ) &&
+                                           lost.Score == after.Score - 50,
+                                       "loss stored unclamped (-50)" );
+
+        edNetTeam::StatsMemberScoreUpdate member;
+        member.TeamID = teamID;
+        member.UserID = probe.ProfileID;
+        member.Level = 7u;
+        member.Rating = uint32_t( edNetTeam::kDefaultClubScore + 111 );
+        edStore memberRequest;
+        memberRequest.updateCRC( edNetRPC::RStatsMemberSetScore() );
+        member.write( memberRequest );
+        bSuccess &= ClubsProbe::Check( SetScoreCall( probe, memberRequest ),
+                                       "member set_score answered" );
+        edStore members;
+        members.updateCRC( edNetRPC::RStatsMemberList() );
+        members.writeInteger( int32_t( teamID ) );
+        std::vector<uint8_t> storage;
+        edNetTeam::StatsMemberReply memberReply;
+        if ( StatsCall( probe, members, edNetRPC::AStatsMemberList(),
+                        storage ) ) {
+            edStore reply;
+            reply.bindExternalBuffer( storage.data(),
+                                      uint32_t( storage.size() ) );
+            reply.getStreamCRC();
+            memberReply.parse( reply );
+        }
+        bool bMemberStored = false;
+        for ( const edNetTeam::StatsMemberRow &row : memberReply.Rows ) {
+            bMemberStored |= row.UserID == probe.ProfileID && row.Level == 7u &&
+                             row.Score == edNetTeam::kDefaultClubScore + 111;
+        }
+        bSuccess &=
+            ClubsProbe::Check( bMemberStored, "member score + level stored" );
+
+        if ( gClubStatsTeam != 0u && gClubStatsTeam != teamID ) {
+            bSuccess &= ClubsProbe::Check(
+                !WriteTeamScore( probe, gClubStatsTeam, 30000000u ),
+                "score of another club rejected (unanswered)" );
+        }
+        member.UserID = probe.ProfileID + 1000u;
+        edStore otherRequest;
+        otherRequest.updateCRC( edNetRPC::RStatsMemberSetScore() );
+        member.write( otherRequest );
+        bSuccess &=
+            ClubsProbe::Check( !SetScoreCall( probe, otherRequest ),
+                               "score of another user rejected (unanswered)" );
+        return bSuccess;
+    }
 } // namespace ClubGameProbe
 
 namespace ReplayStreamProbe {
@@ -5125,6 +5603,58 @@ int main( int argc, char *argv[] ) {
     }
     if ( gbFriends ) {
         const bool bSuccess = FriendsProbe::Run( serverAddress );
+        OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
+        return bSuccess ? 0 : 1;
+    }
+    if ( gbClubRatingSelfTest ) {
+        struct Case {
+            bool bTheyWereBetter;
+            uint64_t Mine;
+            uint64_t Theirs;
+            uint64_t Expected;
+            const char *pWhat;
+        };
+        static constexpr Case kCases[] = {
+            {false, 20000000ull, 20000000ull, 111ull,  "equal ratings, win" },
+            {true,  20000000ull, 20000000ull, 111ull,  "equal ratings, loss"},
+            {false, 20000000ull, 22000000ull, 1111ull,
+             "beat a club rated 2,000,000 higher"                           },
+            {true,  20000000ull, 22000000ull, 10ull,
+             "lost to a club rated 2,000,000 higher (clamped to 10)"        },
+            {true,  22000000ull, 20000000ull, 1111ull,
+             "lost to a club rated 2,000,000 lower"                         },
+            {false, 22000000ull, 20000000ull, 10ull,
+             "beat a club rated 2,000,000 lower (clamped to 10)"            },
+            {false, 20100000ull, 20000000ull, 61ull,
+             "beat a club rated 100,000 lower"                              },
+            {true,  20000000ull, 20100000ull, 61ull,
+             "lost to a club rated 100,000 higher"                          },
+            {false, 20000000ull, 30000000ull, 2100ull,
+             "beat a club rated 10,000,000 higher (clamped to 2100)"        },
+            {true,  30000000ull, 20000000ull, 2100ull,
+             "lost to a club rated 10,000,000 lower (clamped to 2100)"      },
+        };
+        bool bSuccess = true;
+        for ( const Case &test : kCases ) {
+            const uint64_t delta = edNetTeam::ComputeClubRatingDelta(
+                test.bTheyWereBetter, test.Mine, test.Theirs );
+            const bool bOk = delta == test.Expected;
+            bSuccess &= bOk;
+            OTDU_LOG_ALWAYS( "[%s] %s: %llu (expected %llu)\n",
+                             bOk ? "OK" : "FAIL", test.pWhat,
+                             static_cast<unsigned long long>( delta ),
+                             static_cast<unsigned long long>( test.Expected ) );
+        }
+        OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
+        return bSuccess ? 0 : 1;
+    }
+    if ( gbClubStatsWrite ) {
+        const bool bSuccess = ClubGameProbe::RunStatsWrite( serverAddress );
+        OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
+        return bSuccess ? 0 : 1;
+    }
+    if ( gClubStatsTeam != 0u ) {
+        const bool bSuccess = ClubGameProbe::RunStats( serverAddress );
         OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
         return bSuccess ? 0 : 1;
     }

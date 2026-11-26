@@ -15,6 +15,8 @@ public:
         : bEnabled( true ), pOwner( pOwner ) {}
     virtual ~LobbyCamera() {}
 
+    inline void setEnabled( const bool bValue ) { bEnabled = bValue; }
+
     virtual bool init() = 0;
     virtual void update( float deltaTime ) = 0;
     virtual void term() = 0;

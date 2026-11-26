@@ -1,6 +1,8 @@
 #include "shared.h"
 #include "ed_net_team.h"
 
+#include <algorithm>
+
 #include "core/ed_store.h"
 #include "online/net/ed_net_rpc.h"
 
@@ -170,5 +172,149 @@ namespace edNetTeam {
             outTeams.push_back( entry );
         }
         return int32_t( outTeams.size() ) == count;
+    }
+
+    uint64_t ComputeClubRatingDelta( const bool bTheyWereBetter,
+                                     const uint64_t mine,
+                                     const uint64_t theirs ) {
+        // FUN_00881160
+        static constexpr int64_t kBaseDelta = 111;
+
+        const uint64_t gap = ( mine >= theirs ) ? mine - theirs : theirs - mine;
+        const int64_t scaled = int64_t( gap * 5ull / 10000ull );
+        const bool bUnexpected =
+            bTheyWereBetter ? theirs <= mine : mine < theirs;
+        const int64_t delta =
+            bUnexpected ? kBaseDelta + scaled : kBaseDelta - scaled;
+        return uint64_t(
+            std::clamp( delta, kMinClubRatingDelta, kMaxClubRatingDelta ) );
+    }
+
+    void StatsTeamFilter::write( edStore &out ) const {
+        out.writeByte( Mode );
+        out.writeInteger( int32_t( Country ) );
+        out.writeInteger( int32_t( LevelMin ) );
+        out.writeInteger( int32_t( LevelMax ) );
+    }
+
+    void StatsTeamFilter::parse( edStore &in ) {
+        Mode = in.readByte();
+        Country = in.readUInteger();
+        LevelMin = in.readUInteger();
+        LevelMax = in.readUInteger();
+    }
+
+    void StatsTeamRequest::write( edStore &out ) const {
+        out.writeInteger( int32_t( StartOrTeam ) );
+        out.writeInteger( int32_t( Count ) );
+        Filter.write( out );
+    }
+
+    void StatsTeamRequest::parse( edStore &in ) {
+        StartOrTeam = in.readUInteger();
+        Count = in.readUInteger();
+        Filter.parse( in );
+    }
+
+    void StatsTeamReply::write( edStore &out ) const {
+        out.writeByte( Header );
+        for ( const StatsTeamRow &row : Rows ) {
+            out.writeString( row.Name.substr( 0, 16 ).c_str() );
+            out.writeInteger( int32_t( row.TeamID ) );
+            out.writeInteger( int32_t( row.Level ) );
+            out.writeInteger( int32_t( row.Country ) );
+            out.writeInteger( row.Score );
+            out.writeInteger( int32_t( row.SortKey ) );
+            out.writeInteger( int32_t( row.Rank ) );
+        }
+    }
+
+    bool StatsTeamReply::parse( edStore &in ) {
+        Header = in.readByte();
+        Rows.clear();
+        while ( in.isWithinBounds() && Rows.size() < kMaxStatsTeamRows ) {
+            StatsTeamRow row;
+            char name[17] = {};
+            in.readStringNoAlloc( name, 16 );
+            row.Name = name;
+            row.TeamID = in.readUInteger();
+            row.Level = in.readUInteger();
+            row.Country = in.readUInteger();
+            row.Score = in.readInteger();
+            row.SortKey = in.readUInteger();
+            row.Rank = in.readUInteger();
+            if ( in.getStatus() != 0 ) {
+                return false;
+            }
+            Rows.push_back( row );
+        }
+        return in.getStatus() == 0;
+    }
+
+    void StatsMemberReply::write( edStore &out ) const {
+        out.writeInteger( int32_t( Header ) );
+        for ( const StatsMemberRow &row : Rows ) {
+            out.writeInteger( int32_t( row.UserID ) );
+            out.writeInteger( int32_t( row.Level ) );
+            out.writeInteger( row.Score );
+            out.writeString( row.Name.substr( 0, 16 ).c_str() );
+            out.writeInteger( int32_t( row.Unknown1C ) );
+            out.writeULongLong( row.Xuid );
+        }
+    }
+
+    bool StatsMemberReply::parse( edStore &in, const bool bWithXuid ) {
+        Header = in.readUInteger();
+        Rows.clear();
+        while ( in.isWithinBounds() && Rows.size() < kMaxStatsMemberRows ) {
+            StatsMemberRow row;
+            row.UserID = in.readUInteger();
+            row.Level = in.readUInteger();
+            row.Score = in.readInteger();
+            char name[17] = {};
+            in.readStringNoAlloc( name, 16 );
+            row.Name = name;
+            if ( bWithXuid ) {
+                row.Unknown1C = in.readUInteger();
+                row.Xuid = in.readULongLong();
+            }
+            if ( in.getStatus() != 0 ) {
+                return false;
+            }
+            Rows.push_back( row );
+        }
+        return in.getStatus() == 0;
+    }
+
+    void StatsMemberScoreUpdate::write( edStore &out ) const {
+        out.writeInteger( int32_t( TeamID ) );
+        out.writeInteger( int32_t( UserID ) );
+        out.writeInteger( int32_t( Level ) );
+        out.writeInteger( int32_t( Rating ) );
+    }
+
+    void StatsMemberScoreUpdate::parse( edStore &in ) {
+        TeamID = in.readUInteger();
+        UserID = in.readUInteger();
+        Level = in.readUInteger();
+        Rating = in.readUInteger();
+    }
+
+    void StatsTeamScoreUpdate::write( edStore &out ) const {
+        out.writeString( Name.c_str() );
+        out.writeInteger( int32_t( TeamID ) );
+        out.writeInteger( int32_t( Level ) );
+        out.writeInteger( int32_t( Region ) );
+        out.writeInteger( int32_t( Rating ) );
+    }
+
+    void StatsTeamScoreUpdate::parse( edStore &in ) {
+        char name[kMaxNameLength + 2] = {};
+        in.readStringNoAlloc( name, kMaxNameLength + 1 );
+        Name = name;
+        TeamID = in.readUInteger();
+        Level = in.readUInteger();
+        Region = in.readUInteger();
+        Rating = in.readUInteger();
     }
 } // namespace edNetTeam

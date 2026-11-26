@@ -3,6 +3,7 @@
 
 #include <algorithm>
 
+#include "core/time.h"
 #include "database/gs_database.h"
 #include "flash/mng_flash.h"
 #include "flash/implementation/flash_player.h"
@@ -20,6 +21,7 @@
 #include "player_data/saved_item_table.h"
 #include "player_data/saved_ranking.h"
 
+#include "game/club/mng_club.h"
 #include "mng_rankings.h"
 
 static constexpr float kMetersPerSecondToMph = 2.2374146f;   // DAT_00f419f4
@@ -1365,18 +1367,468 @@ void FlashRankingTableElo::onFilterChanged( const bool,
     refetchFiltered( bFriends );
 }
 
+static uint64_t GetClubPageTimeMs() {
+    return MonotonicToMs( GetTimeMonotonic() );
+}
+
+void ClubTeamPage::clear() {
+    // FUN_00779330
+    State = PS_Free;
+    FirstRank = 0u;
+    LastRank = 0u;
+    NumRows = 0u;
+    LastUsedMs = 0ull;
+    bAround = false;
+}
+
+bool ClubTeamPage::poll() {
+    // FUN_00779980
+    if ( State != PS_Pending ) {
+        return false;
+    }
+    if ( Result.isSuccess() ) {
+        const auto &rows = Result.getReply().Rows;
+        NumRows = uint32_t( rows.size() );
+        if ( NumRows > 0u ) {
+            FirstRank = rows.front().Rank;
+            LastRank = rows.back().Rank;
+        } else {
+            LastRank = FirstRank;
+        }
+        LastUsedMs = GetClubPageTimeMs();
+        State = PS_Ready;
+        return true;
+    }
+    if ( Result.isFailed() ) {
+        clear();
+    }
+    return false;
+}
+
+void ClubTeamPageCache::reset() {
+    // FUN_007796e0
+    TotalCount = -1;
+    for ( ClubTeamPage &page : Pages ) {
+        page.clear();
+    }
+}
+
+void ClubTeamPageCache::setListener( RankingListener *pListener ) {
+    for ( ClubTeamPage &page : Pages ) {
+        page.Result.setListener( pListener );
+    }
+}
+
+void ClubTeamPageCache::requestRank(
+    uint32_t rank, const edNetTeam::StatsTeamFilter &filter ) {
+    // FUN_00779d70
+    for ( const ClubTeamPage &page : Pages ) {
+        if ( page.State == ClubTeamPage::PS_Pending && !page.bAround &&
+             page.FirstRank <= rank && rank <= page.LastRank ) {
+            return;
+        }
+    }
+
+    uint32_t minFirstRank = 0u;
+    for ( const ClubTeamPage &page : Pages ) {
+        if ( page.State == ClubTeamPage::PS_Ready &&
+             ( minFirstRank == 0u || page.FirstRank < minFirstRank ) ) {
+            minFirstRank = page.FirstRank;
+        }
+    }
+    if ( minFirstRank != 0u && rank < minFirstRank ) {
+        const uint32_t start = ( minFirstRank < kRowsPerPage + 1u )
+                                   ? 1u
+                                   : minFirstRank - kRowsPerPage;
+        if ( start <= rank ) {
+            rank = start;
+        }
+    }
+
+    ClubTeamPage *pSlot = nullptr;
+    for ( ClubTeamPage &page : Pages ) {
+        if ( page.State == ClubTeamPage::PS_Free ) {
+            pSlot = &page;
+            break;
+        }
+        if ( pSlot == nullptr || page.LastUsedMs < pSlot->LastUsedMs ) {
+            pSlot = &page;
+        }
+    }
+    pSlot->State = ClubTeamPage::PS_Pending;
+    pSlot->FirstRank = rank;
+    pSlot->LastRank = rank + kRowsPerPage - 1u;
+    pSlot->LastUsedMs = GetClubPageTimeMs();
+    pSlot->bAround = false;
+    gpOnline->getServices().sendStatsTeamList( pSlot->Result, rank,
+                                               kRowsPerPage, filter );
+}
+
+void ClubTeamPageCache::requestAroundTeam(
+    const uint32_t teamID, const edNetTeam::StatsTeamFilter &filter ) {
+    // FUN_00779d20
+    ClubTeamPage &page = Pages[0];
+    if ( page.State == ClubTeamPage::PS_Pending && page.bAround &&
+         page.FirstRank == teamID ) {
+        return;
+    }
+    page.State = ClubTeamPage::PS_Pending;
+    page.FirstRank = teamID;
+    page.LastUsedMs = GetClubPageTimeMs();
+    page.bAround = true;
+    gpOnline->getServices().sendStatsTeamAround( page.Result, teamID,
+                                                 kRowsPerPage, filter );
+}
+
+bool ClubTeamPageCache::poll() {
+    // FUN_0077a0d0
+    bool bAnyCompleted = false;
+    for ( ClubTeamPage &page : Pages ) {
+        if ( page.poll() ) {
+            bAnyCompleted = true;
+        }
+        if ( page.State == ClubTeamPage::PS_Ready &&
+             page.NumRows < kRowsPerPage ) {
+            if ( int32_t( page.LastRank ) > TotalCount ) {
+                TotalCount = int32_t( page.LastRank );
+            }
+            if ( page.NumRows == 0u ) {
+                TotalCount = int32_t( page.FirstRank ) - 1;
+            }
+        }
+    }
+    return bAnyCompleted;
+}
+
+bool ClubTeamPageCache::isPending() const {
+    for ( const ClubTeamPage &page : Pages ) {
+        if ( page.State == ClubTeamPage::PS_Pending ) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ClubTeamPageCache::fetchRow( const uint32_t rank,
+                                  edNetTeam::StatsTeamRow &outRow,
+                                  const edNetTeam::StatsTeamFilter &filter ) {
+    // FUN_00779fd0
+    if ( ( TotalCount >= 0 && int32_t( rank ) > TotalCount ) || rank == 0u ) {
+        return false;
+    }
+    for ( ClubTeamPage &page : Pages ) {
+        if ( page.State == ClubTeamPage::PS_Free || rank < page.FirstRank ||
+             page.LastRank < rank ) {
+            continue;
+        }
+        if ( page.State == ClubTeamPage::PS_Pending ) {
+            return false;
+        }
+        const auto &rows = page.Result.getReply().Rows;
+        const uint32_t index = rank - page.FirstRank;
+        if ( index >= rows.size() ) {
+            return false;
+        }
+        page.LastUsedMs = GetClubPageTimeMs();
+        outRow = rows[index];
+        return true;
+    }
+    requestRank( rank, filter );
+    return false;
+}
+
+uint32_t ClubTeamPageCache::getMaxLastRank() const {
+    // FUN_00779280
+    uint32_t maxLastRank = 0u;
+    for ( const ClubTeamPage &page : Pages ) {
+        if ( page.State == ClubTeamPage::PS_Ready &&
+             page.LastRank > maxLastRank ) {
+            maxLastRank = page.LastRank;
+        }
+    }
+    return maxLastRank;
+}
+
+int32_t ClubTeamPageCache::findTeamRank( const uint32_t teamID ) const {
+    // FUN_007792c0
+    for ( const ClubTeamPage &page : Pages ) {
+        if ( page.State != ClubTeamPage::PS_Ready ) {
+            continue;
+        }
+        for ( const edNetTeam::StatsTeamRow &row :
+              page.Result.getReply().Rows ) {
+            if ( row.TeamID == teamID ) {
+                return int32_t( row.Rank );
+            }
+        }
+    }
+    return -1;
+}
+
+FlashRankingTableOnline::FlashRankingTableOnline()
+    : FlashRankingTable(),
+      listener( this ),
+      pages(),
+      currentRow(),
+      statsFilter(),
+      pMngClub( nullptr ) {
+    // FUN_00779ca0
+    label[0] = '\0';
+    statsFilter.LevelMax = 5u;
+}
+
+FlashRankingTableOnline::~FlashRankingTableOnline() {
+    if ( gpOnline != nullptr && isClubMembersTable() ) {
+        gpOnline->setClubMemberListListener( nullptr );
+    }
+    pages.setListener( nullptr );
+}
+
+bool FlashRankingTableOnline::isClubMembersTable() const {
+    // FUN_0042cb50
+    return pID[2] != 'i';
+}
+
+bool FlashRankingTableOnline::isInterClubTable() const {
+    // FUN_0042cb60
+    return pID[2] == 'i';
+}
+
+void FlashRankingTableOnline::setStatsListener( RankingListener *pListener ) {
+    // Inlined in FUN_0077d310 / FUN_0077e160
+    gpOnline->setClubMemberListListener( pListener );
+    pages.setListener( pListener );
+}
+
+int32_t FlashRankingTableOnline::getListLength() const {
+    // FUN_007796a0
+    if ( pOwner != nullptr && pOwner->isListLengthForced() ) {
+        return kForcedListLength;
+    }
+    return onlineLength;
+}
+
+void FlashRankingTableOnline::open() {
+    // FUN_0077d310
+    setStatsListener( &listener );
+    firstLineRank = 1;
+    FlashRankingTable::open();
+
+    statsFilter = edNetTeam::StatsTeamFilter();
+    statsFilter.LevelMax = 5u;
+    if ( isClubMembersTable() ) {
+        gpOnline->getServices().sendStatsMemberList(
+            gpOnline->getClubMemberListResult(), GetLocalDriver()->TeamID );
+    } else {
+        pages.reset();
+        pages.requestRank( 1u, statsFilter );
+    }
+
+    if ( pOwner != nullptr ) {
+        pOwner->setRankingsLoading( true );
+    }
+    if ( pMngClub != nullptr ) {
+        pMngClub->setActiveTable( this );
+    }
+    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (country flag widget FUN_00781260 /
+                             // FUN_007816a0)
+}
+
+void FlashRankingTableOnline::close() {
+    // FUN_0077e160
+    setStatsListener( nullptr );
+    FlashRankingTable::close();
+    bResultsDisplayed = false;
+    if ( pOwner != nullptr ) {
+        pOwner->setRankingsLoading( false );
+    }
+}
+
 void FlashRankingTableOnline::update( const int32_t absoluteIndex,
                                       const int32_t lineIndex ) {
-    if ( getListLength() <= absoluteIndex ) {
-        setLineState( eLineState::FLLS_Empty, lineIndex );
+    // FUN_0077a2f0
+    if ( !beginOnlineLine( absoluteIndex, lineIndex ) ) {
         return;
     }
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (club leaderboard rows)
+    char text[32];
+    if ( isInterClubTable() ) {
+        if ( firstLineRank == 0 ) {
+            firstLineRank = 1;
+        }
+        const int32_t baseRank =
+            bAroundPending ? int32_t( aroundRank ) : firstLineRank;
+        if ( pages.fetchRow( uint32_t( baseRank + absoluteIndex ), currentRow,
+                             statsFilter ) ) {
+            setLineCountry( lineIndex, int32_t( currentRow.Country ) );
+            snprintf( text, sizeof( text ), " %u", currentRow.Rank );
+            setLineFieldNonLinked( lineIndex, "col_2", text );
+            setLineFieldNonLinked( lineIndex, "col_3",
+                                   currentRow.Name.c_str() );
+            snprintf( text, sizeof( text ), "%u",
+                      uint32_t( currentRow.Score ) );
+            setLineFieldNonLinked( lineIndex, "col_4", text );
+            setLineFieldNonLinked(
+                lineIndex, "col_5",
+                GetLevelName( int32_t( currentRow.Level ) ) );
+            return;
+        }
+        setLineCountry( lineIndex, 0 );
+        setLineFieldNonLinked( lineIndex, "col_2", kNoRank );
+        setLineFieldNonLinked( lineIndex, "col_3", "" );
+        setLineFieldNonLinked( lineIndex, "col_4", kNoValue );
+        setLineFieldNonLinked( lineIndex, "col_5", kNoValue );
+        return;
+    }
+
+    const auto &rows = gpOnline->getClubMemberListResult().getReply().Rows;
+    if ( absoluteIndex < 0 || size_t( absoluteIndex ) >= rows.size() ) {
+        setLineCountry( lineIndex, 0 );
+        setLineFieldNonLinked( lineIndex, "col_1", kNoRank );
+        setLineFieldNonLinked( lineIndex, "col_2", "" );
+        setLineFieldNonLinked( lineIndex, "col_3", kNoValue );
+        setLineFieldNonLinked( lineIndex, "col_4", kNoValue );
+        return;
+    }
+
+    const edNetTeam::StatsMemberRow &row = rows[absoluteIndex];
+    setLineCountry( lineIndex, 0 );
+    snprintf( text, sizeof( text ), " %u", uint32_t( absoluteIndex + 1 ) );
+    setLineFieldNonLinked( lineIndex, "col_1", text );
+    setLineFieldNonLinked( lineIndex, "col_2", row.Name.c_str() );
+    snprintf( text, sizeof( text ), "%u", uint32_t( row.Score ) );
+    setLineFieldNonLinked( lineIndex, "col_3", text );
+    setLineFieldNonLinked( lineIndex, "col_4",
+                           GetLevelName( int32_t( row.Level ) ) );
 }
 
-void FlashRankingTableOnline::onFilterChanged( const bool,
-                                               const bool,
+void FlashRankingTableOnline::requestCurrentPage() {
+    // FUN_0077b120
+    if ( !isInterClubTable() ) {
+        return;
+    }
+    const int32_t baseRank =
+        bAroundPending ? int32_t( aroundRank ) : firstLineRank;
+    const int32_t rank = baseRank + firstLine + selectedLineIndex;
+    if ( !pages.fetchRow( uint32_t( rank ), currentRow, statsFilter ) ) {
+        setResultsDisplayed( false );
+    }
+}
+
+void FlashRankingTableOnline::scroll( int32_t delta ) {
+    // FUN_0077d2b0
+    firstLine += delta;
+    const int32_t lastFirstLine = getListLength() - numLines;
+    if ( lastFirstLine <= firstLine ) {
+        firstLine = lastFirstLine;
+    }
+    if ( firstLine < 0 ) {
+        firstLine = 0;
+    }
+    requestCurrentPage();
+    reset();
+}
+
+void FlashRankingTableOnline::selectedLineChanged() {
+    // FUN_0077d300
+    requestCurrentPage();
+}
+
+void FlashRankingTableOnline::onFilterChanged( const bool bLevel,
+                                               const bool bCountry,
                                                const bool ) {
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (club leaderboard filters)
+    // FUN_0077b000
+    if ( !isInterClubTable() ) {
+        return;
+    }
+    firstLineRank = 1;
+    bAroundPending = false;
+
+    IPlayerData *pSave = gpPlayerData->getLoadedSave();
+    const uint32_t level =
+        uint32_t( pSave->getAchievements()->getPlayerLevel() );
+    statsFilter.LevelMax = level;
+    statsFilter.LevelMin = level;
+    statsFilter.Country = pSave->getDriver()->getLocale();
+    statsFilter.Mode =
+        uint8_t( ( bLevel ? edNetTeam::StatsTeamFilter::kByLevel : 0u ) |
+                 ( bCountry ? edNetTeam::StatsTeamFilter::kByCountry : 0u ) );
+
+    pages.reset();
+    pages.requestRank( 1u, statsFilter );
+    setResultsDisplayed( false );
+    reset();
+}
+
+void FlashRankingTableOnline::refresh() {
+    // FUN_0077a260
+    if ( isInterClubTable() ) {
+        bAroundPending = false;
+        firstLineRank = 1;
+        bResultsDisplayed = false;
+        pages.reset();
+        pages.requestRank( 1u, statsFilter );
+    }
+    jumpToLine( 0, 0 );
+    reset();
+}
+
+void FlashRankingTableOnline::requestAroundPlayer() {
+    // FUN_0077a1d0
+    if ( !isInterClubTable() ) {
+        jumpToLine( 0, 0 );
+        reset();
+        return;
+    }
+    bAroundPending = true;
+    aroundRank = 0u;
+    bResultsDisplayed = false;
+    pages.reset();
+    pages.requestAroundTeam( GetLocalDriver()->TeamID, statsFilter );
+    reset();
+}
+
+void FlashRankingTableOnline::onPageRead() {
+    // FUN_0077af20
+    setResultsDisplayed( true );
+    if ( !isInterClubTable() ) {
+        firstLineRank = 1;
+        onlineLength = int32_t(
+            gpOnline->getClubMemberListResult().getReply().Rows.size() );
+        return;
+    }
+    onlineLength = ( pages.TotalCount >= 0 )
+                       ? pages.TotalCount
+                       : int32_t( pages.getMaxLastRank() ) + 12;
+    if ( !bAroundPending ) {
+        return;
+    }
+    bAroundPending = false;
+
+    const int32_t rank = pages.findTeamRank( GetLocalDriver()->TeamID );
+    if ( rank < 0 ) {
+        jumpToLine( 0, 0 );
+        return;
+    }
+    int32_t selectedLine = ( rank > numLines / 2 ) ? numLines / 2 : rank - 1;
+    if ( rank > onlineLength - selectedLine + 1 ) {
+        selectedLine = numLines - onlineLength + rank - 1;
+    }
+    jumpToLine( rank - 1, selectedLine );
+}
+
+void FlashRankingTableOnline::ClubStatsListener::onRankingResult(
+    RankingRequest & ) {
+    // FUN_0077a180
+    if ( pTable->isInterClubTable() ) {
+        if ( pTable->pages.poll() ) {
+            pTable->onPageRead();
+        } else if ( !pTable->pages.isPending() ) {
+            // OTDU: D4, retail leaves /:RankingLoading set when a page fails
+            pTable->setResultsDisplayed( true );
+        }
+    } else {
+        pTable->onPageRead();
+    }
+    pTable->reset();
 }

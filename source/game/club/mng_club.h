@@ -74,6 +74,11 @@ public:
     void loadSearchPrefs();
     void saveSearchPrefs();
     inline GameParameterList &getPrefParameters() { return prefParameters; }
+    inline FlashRankingTable *getActiveTable() const { return pActiveTable; }
+    inline void setActiveTable( FlashRankingTable *pTable ) {
+        pActiveTable = pTable;
+    }
+    void onFiltersChanged();
 
 private:
     MngClubFilter rankingsFilter;              // +0x20
@@ -83,6 +88,9 @@ private:
     FlashListClubMembers membersList;          // +0x218c
     FlashListClubMemberGames memberGamesList;  // +0x222c
     FlashListClubInterGames interGamesList;    // +0x22d0
+    FlashRankingTableOnline membersTable;      // +0x2378 "cbmb"
+    FlashRankingTableOnline teamsTable;        // +0x2fb8 "cbin"
+    FlashRankingTable *pActiveTable;           // +0x3bf8
     MngFlash *pMngFlash;                       // +0x3bfc
     char challengeName[0x80];                  // +0x3c00
     ClubListPrefs prefsList;                   // +0x3c80

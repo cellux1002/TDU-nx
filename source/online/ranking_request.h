@@ -5,6 +5,7 @@
 
 #include "online/net/ed_net_action.h"
 #include "online/net/ed_net_ranking.h"
+#include "online/net/ed_net_team.h"
 
 class RankingRequest;
 
@@ -34,16 +35,20 @@ public:
 
     void fail();
     void start();
-    edNetActionClient::Callback_t makeCallback( const uint16_t replyID );
+    edNetActionClient::Callback_t
+    makeCallback( const uint16_t replyID, const uint16_t altReplyID = 0u );
 
 protected:
     virtual bool parseReply( edStore &reply ) = 0;
+    inline uint16_t getReplyID() const { return replyID; }
 
 private:
     void complete( const edNetActionClient::Reply &reply,
-                   const uint16_t replyID );
+                   const uint16_t expectedID,
+                   const uint16_t altExpectedID );
 
 private:
+    uint16_t replyID;
     bool bDone;
     bool bSuccess;
     bool bInFlight;
@@ -76,6 +81,43 @@ protected:
 
 private:
     edNetRanking::SoloReply reply;
+};
+
+class ClubTeamListResult : public RankingRequest {
+public:
+    inline const edNetTeam::StatsTeamReply &getReply() const { return reply; }
+
+    void reset() override;
+
+protected:
+    bool parseReply( edStore &stream ) override;
+
+private:
+    edNetTeam::StatsTeamReply reply;
+};
+
+class ClubMemberListResult : public RankingRequest {
+public:
+    inline const edNetTeam::StatsMemberReply &getReply() const { return reply; }
+
+    void reset() override;
+
+protected:
+    bool parseReply( edStore &stream ) override;
+
+private:
+    edNetTeam::StatsMemberReply reply;
+};
+
+class ClubScoreWriteStatus : public RankingRequest {
+public:
+    void reset() override;
+
+protected:
+    bool parseReply( edStore &stream ) override;
+
+private:
+    uint32_t values[2];
 };
 
 class RankingGlobalResult : public RankingRequest {

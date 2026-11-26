@@ -58,7 +58,7 @@ private:
 
 private:
     bool isMultiChallenge() const;
-    bool areStatsRead() const;
+    bool areStatsRead();
     bool prepareWriteStats();
     bool writeStatsChallengeSolo( const int32_t score );
     bool writeStatsChallengeSoloTime();
@@ -70,35 +70,47 @@ private:
     void sortParticipantsByUserID();
     void copyParticipantInfos();
     bool computeMultiRanks();
+    uint64_t computeClubRating( const int32_t localSlot );
+    bool writeStatsClubIntra();
+    uint32_t getClubFinalScore( const int32_t mechTheme,
+                                const bool bEliminator,
+                                const bool bHostSide );
+    bool haveToWriteInterClubStats() const;
+    uint32_t computeClubRatingInter( const int32_t mechTheme );
+    bool writeStatsClubInter();
     bool writeLocalUserStats();
     void showWaitPopup();
     void queueWriter( const Writer_t writer );
     FlashRankingTable *getActiveTable();
 
 private:
-    LeaderboardsRankingsFilter filter;         // +0x0
-    MngFlash *pMngFlash;                       // +0x20c0
-    FlashRankingTableChallenge soloTimeTable;  // +0x20c8
-    FlashRankingTableChallenge soloRaceTable;  // +0x22b0
-    FlashRankingTableChallenge soloSpeedTable; // +0x2498
-    FlashRankingTableGlobal multiRaceTable;    // +0x2680
-    FlashRankingTableGlobal multiSpeedTable;   // +0x2868
-    eTable activeTable;                        // +0x2a50
-    int32_t theme;                             // +0x2a54
-    uint64_t spotHashcode;                     // +0x2a58
-    int32_t leaderboardID;                     // +0x2a60
-    GameMechanism *pOwner;                     // +0x2a64
-    std::array<Writer_t, 4> writerQueue;       // +0x2a68
-    uint32_t numWriters;                       // +0x2a9c
-    int32_t currentWriter;                     // +0x2aa0
-    int32_t writeStartIndex;                   // +0x2aa4
-    bool bAllWritten;                          // +0x2aa8
-    bool bQueueDone;                           // +0x2aa9
-    bool bWriteFailed;                         // +0x2aaa
-    uint32_t localUserID;                      // +0x2aac
-    bool bReadFailed;                          // +0x2ab1
-    bool bWaitPopupShown;                      // +0x2ab2
-    int32_t unknown0x2ab4;                     // +0x2ab4
+    LeaderboardsRankingsFilter filter;          // +0x0
+    MngFlash *pMngFlash;                        // +0x20c0
+    FlashRankingTableChallenge soloTimeTable;   // +0x20c8
+    FlashRankingTableChallenge soloRaceTable;   // +0x22b0
+    FlashRankingTableChallenge soloSpeedTable;  // +0x2498
+    FlashRankingTableGlobal multiRaceTable;     // +0x2680
+    FlashRankingTableGlobal multiSpeedTable;    // +0x2868
+    eTable activeTable;                         // +0x2a50
+    int32_t theme;                              // +0x2a54
+    uint64_t spotHashcode;                      // +0x2a58
+    int32_t leaderboardID;                      // +0x2a60
+    GameMechanism *pOwner;                      // +0x2a64
+    std::array<Writer_t, 4> writerQueue;        // +0x2a68
+    uint32_t numWriters;                        // +0x2a9c
+    int32_t currentWriter;                      // +0x2aa0
+    int32_t writeStartIndex;                    // +0x2aa4
+    bool bAllWritten;                           // +0x2aa8
+    bool bQueueDone;                            // +0x2aa9
+    bool bWriteFailed;                          // +0x2aaa
+    uint32_t localUserID;                       // +0x2aac
+    bool bReadFailed;                           // +0x2ab1
+    bool bWaitPopupShown;                       // +0x2ab2
+    int32_t unknown0x2ab4;                      // +0x2ab4
+    ClubTeamListResult localTeamAround;         // +0x2ab8
+    ClubTeamListResult remoteTeamAround;        // +0x2dec
+    bool bRemoteTeamRequested;                  // +0x3120
+    edNetTeam::StatsTeamFilter clubStatsFilter; // +0x3124 (all zero)
 
     struct Participants {
         static constexpr uint32_t kMax = 8u;

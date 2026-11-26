@@ -502,7 +502,8 @@ void GMClub::pause() {
     pAIPool->setTrafficPaused( false );
     pAIPool->setField0x7C( true );
     pAIPool->setField0x85( true );
-    OTDU_UNIMPLEMENTED; // TODO: CLUBS (DAT_013d1a77 = 0, GSOnline +0xa1e0 = 0)
+    gpOnline->setClubMemberListListener( nullptr );
+    gpAI->setPauseTraffic( false );
 }
 
 void GMClub::destroy() {
@@ -620,6 +621,22 @@ bool GMClub::onMessage( FlashMessage *pMessage, FlashPlayer * /*pPlayer*/ ) {
     case FlashMessage( "cpop" ):
         bQuickJoin = false;
         activeList = AL_InterClubGames;
+        return true;
+    case FlashMessage( "lead" ): // leaders
+        if ( mngClub.getActiveTable() != nullptr ) {
+            mngClub.getActiveTable()->refresh();
+        }
+        return true;
+    case FlashMessage( "your" ): // your stats
+        if ( mngClub.getActiveTable() != nullptr ) {
+            mngClub.getActiveTable()->requestAroundPlayer();
+        }
+        return true;
+    case FlashMessage( "rfio" ): // ranking filters changed
+        mngClub.onFiltersChanged();
+        return true;
+    case FlashMessage( "rfii" ):
+    case FlashMessage( "vgcd" ):
         return true;
     default:
         OTDU_UNIMPLEMENTED; // TODO: CLUBS (other club page messages before
@@ -744,7 +761,8 @@ void GMClub::tickWaitPopup() {
 void GMClub::tickStateMachine() {
     // FUN_007ad2f0
     if ( gpOnline->getServices().Team.IP == 0u ) {
-        OTDU_UNIMPLEMENTED; // TODO: CLUBS (LAB_007b0199)
+        errorPopupHashcode = kServerErrorHashcode;
+        bErrorPopupPending = true;
         return;
     }
 

@@ -80,6 +80,16 @@ namespace edNetRPC {
     uint16_t EdNetClientV3();
 
     // TEAM service (clubs) + News::r_createnews
+    uint16_t RStatsMemberList();
+    uint16_t AStatsMemberList();
+    uint16_t AStatsMemberListPlain();
+    uint16_t RStatsMemberSetScore();
+    uint16_t RStatsTeamAround();
+    uint16_t AStatsTeamAround();
+    uint16_t RStatsTeamList();
+    uint16_t AStatsTeamList();
+    uint16_t RStatsTeamSetScore();
+    uint16_t AStatsTeamSetScore();
     uint16_t RFriendsTeams();
     uint16_t AFriendsTeams();
     uint16_t RTeamMemberEnum();

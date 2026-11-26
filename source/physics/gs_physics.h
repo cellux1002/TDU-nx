@@ -305,6 +305,10 @@ public:
     inline PhysicsVehicle *getVehiclesEnd() const {
         return pPhysicsVehiclesEnd;
     }
+    inline PhysicsVehicle *getShownVehicle() const { return pShownVehicle; }
+    inline void setShownVehicle( PhysicsVehicle *pVehicle ) {
+        pShownVehicle = pVehicle;
+    }
     // PhysicsVehicle +0xa3c
     inline int32_t getVehicleSlotIndex( const PhysicsVehicle *pVehicle ) const {
         return static_cast<int32_t>( pVehicle - pPhysicsVehiclesBegin );
@@ -451,6 +455,7 @@ private:
     PhysicsVehicle *pPhysicsVehiclesEnd;
     int32_t numVehiclesInInstantReplay;
     void *field_0x2cc;
+    PhysicsVehicle *pShownVehicle = nullptr;
 
     std::array<PhysFactory, kMaxNumPhysicsFactory> pFactories;
     PhysFactory pmiFactory;

@@ -164,6 +164,22 @@ namespace edNetRPC {
         "CP2GameAction::e_closereplaystream_cmd(uint streamid)" )
     OTDU_NET_MESSAGE_ID( EdNetClientV3, "edNetClient::edNetClientV3()" )
 
+    // Stats club rankings (DAT_f1a648..DAT_f1a7dc)
+    OTDU_NET_MESSAGE_ID( RStatsMemberList, "Stats::r_stats_member_list(xuid)" )
+    OTDU_NET_MESSAGE_ID( AStatsMemberList, "Stats::a_stats_member_list(xuid)" )
+    OTDU_NET_MESSAGE_ID( AStatsMemberListPlain, "Stats::a_stats_member_list()" )
+    OTDU_NET_MESSAGE_ID( RStatsMemberSetScore,
+                         "Stats::r_stats_member_set_score()" )
+    OTDU_NET_MESSAGE_ID( RStatsTeamAround, "Stats::r_stats_team_around()" )
+    OTDU_NET_MESSAGE_ID( AStatsTeamAround, "Stats::a_stats_team_around()" )
+    OTDU_NET_MESSAGE_ID( RStatsTeamList, "Stats::r_stats_team_list()" )
+    OTDU_NET_MESSAGE_ID( AStatsTeamList, "Stats::a_stats_team_list()" )
+    OTDU_NET_MESSAGE_ID(
+        RStatsTeamSetScore,
+        "Stats::r_stats_team_set_score(char,int,int,int,long)" )
+    OTDU_NET_MESSAGE_ID( AStatsTeamSetScore,
+                         "Stats::a_stats_team_set_score(int,int)" )
+
     OTDU_NET_MESSAGE_ID( RFriendsTeams,
                          "coreresquests::club_r_friends_teams(uint user_id_in, "
                          "uint nb_friends, uint *friends_ids)" )

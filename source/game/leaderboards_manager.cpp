@@ -23,6 +23,8 @@
 #include "player_data/driver.h"
 #include "player_data/gs_playerdata.h"
 #include "player_data/player_data_interface.h"
+#include "player_data/achievement_checks.h"
+#include "player_data/saved_extra_challenges.h"
 #include "player_data/saved_garage.h"
 
 static constexpr int32_t kExtraChallengeTheme = 6;
@@ -66,7 +68,11 @@ LeaderboardsManager::LeaderboardsManager( GameMechanism *pOwnerMech,
       localUserID( 0u ),
       bReadFailed( false ),
       bWaitPopupShown( false ),
-      unknown0x2ab4( 0 ) {
+      unknown0x2ab4( 0 ),
+      localTeamAround(),
+      remoteTeamAround(),
+      bRemoteTeamRequested( false ),
+      clubStatsFilter() {
     // FUN_00882c40
 }
 
@@ -195,11 +201,28 @@ bool LeaderboardsManager::isActive() const {
            gpOnline->getServices().isRankingServerAvailable();
 }
 
-bool LeaderboardsManager::areStatsRead() const {
+bool LeaderboardsManager::areStatsRead() {
     // FUN_008817c0
-    if ( gpScenaric->getClubChallengeKind() != 0 ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (club Stats reads)
-        return false;
+    const int32_t clubKind = gpScenaric->getClubChallengeKind();
+    if ( clubKind == 2 ) {
+        localTeamAround.reset();
+        remoteTeamAround.reset();
+        bRemoteTeamRequested = false;
+        const uint32_t teamID =
+            gpPlayerData->getLoadedSave()->getDriver()->TeamID;
+        const bool bSent = gpOnline->getServices().sendStatsTeamAround(
+            localTeamAround, teamID, 1u, clubStatsFilter );
+        if ( !bSent ) {
+            OTDU_LOG_DEBUG( "CLeaderboardsManager::AreStatsRead(INTERCLUB) ==> "
+                            "could not read stats for local team: %u\n",
+                            teamID );
+        }
+        return bSent;
+    }
+    if ( clubKind == 1 ) {
+        return gpOnline->getServices().sendStatsMemberList(
+            gpOnline->getClubMemberListResult(),
+            gpPlayerData->getLoadedSave()->getDriver()->TeamID );
     }
     return true;
 }
@@ -210,11 +233,55 @@ bool LeaderboardsManager::areStatsReadInterclub() {
         return true;
     }
     const int32_t clubKind = gpScenaric->getClubChallengeKind();
-    if ( clubKind != 1 && clubKind != 2 ) {
+    if ( clubKind == 1 ) {
+        const ClubMemberListResult &members =
+            gpOnline->getClubMemberListResult();
+        if ( members.isSuccess() ) {
+            return true;
+        }
+        if ( !members.isFailed() ) {
+            return false;
+        }
+        bReadFailed = true;
         return true;
     }
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (club Stats reads)
-    return true;
+    if ( clubKind != 2 ) {
+        return true;
+    }
+
+    bool bDone = false;
+    if ( !localTeamAround.isSuccess() || bRemoteTeamRequested ) {
+        if ( localTeamAround.isFailed() ) {
+            OTDU_LOG_DEBUG( "CLeaderboardsManager::AreStatsRead(INTERCLUB) ==> "
+                            "Stat read for Local Team failed!\n" );
+            bReadFailed = true;
+            bDone = true;
+        }
+    } else {
+        const uint32_t opponentID =
+            gpOnline->getClubChallengeContext().OpponentClubID;
+        if ( opponentID != 0u &&
+             gpOnline->getServices().sendStatsTeamAround(
+                 remoteTeamAround, opponentID, 1u, clubStatsFilter ) ) {
+            bRemoteTeamRequested = true;
+        } else {
+            OTDU_LOG_DEBUG( "CLeaderboardsManager::AreStatsRead(INTERCLUB) ==> "
+                            "could not read stats for remote team: %u\n",
+                            opponentID );
+            bReadFailed = true;
+            bDone = true;
+        }
+    }
+    if ( remoteTeamAround.isSuccess() ) {
+        return true;
+    }
+    if ( remoteTeamAround.isFailed() ) {
+        OTDU_LOG_DEBUG( "CLeaderboardsManager::AreStatsRead(INTERCLUB) ==> "
+                        "Stat read for Remote Team failed!\n" );
+        bReadFailed = true;
+        bDone = true;
+    }
+    return bDone;
 }
 
 void LeaderboardsManager::onWaitingHUD() {
@@ -253,13 +320,21 @@ bool LeaderboardsManager::prepareWriteStats() {
     // FUN_00883540
     gpOnline->getRankingMultiWriteStatus().reset();
     gpOnline->getRankingSoloWriteStatus().reset();
+    gpOnline->getClubTeamWriteStatus().reset();
+    gpOnline->getClubMemberWriteStatus().reset();
 
     if ( !IsInstantChallengeVsHuman() ) {
         const int32_t clubKind = gpScenaric->getClubChallengeKind();
-        if ( clubKind == 2 || clubKind == 1 ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (club writers
-                                     // _WriteStatsClubInter /
-                                     // _WriteStatsClubIntra)
+        if ( clubKind == 2 ) {
+            OTDU_LOG_DEBUG(
+                "CLeaderboardsManager::_PrepareWriteStats() => InterClub\n" );
+            queueWriter( &LeaderboardsManager::writeStatsClubInter );
+            return true;
+        }
+        if ( clubKind == 1 ) {
+            OTDU_LOG_DEBUG(
+                "CLeaderboardsManager::_PrepareWriteStats() => IntraClub\n" );
+            queueWriter( &LeaderboardsManager::writeStatsClubIntra );
             return true;
         }
         if ( !isMultiChallenge() ) {
@@ -628,6 +703,346 @@ bool LeaderboardsManager::writeStatsChallengeMulti() {
         gpOnline->getRankingMultiWriteStatus(), request );
 }
 
+static uint64_t GetClubMemberRating( const P2PPlayer *pPlayer ) {
+    // FUN_008815b0
+    static constexpr uint64_t kDefaultRating = edNetTeam::kDefaultClubScore;
+    if ( gpScenaric->getClubChallengeKind() != 1 ) {
+        return kDefaultRating;
+    }
+    const ClubMemberListResult &members = gpOnline->getClubMemberListResult();
+    if ( !members.isSuccess() ) {
+        return kDefaultRating;
+    }
+    for ( const edNetTeam::StatsMemberRow &row : members.getReply().Rows ) {
+        if ( row.UserID == pPlayer->getUserID() ) {
+            return uint64_t( uint32_t( row.Score ) );
+        }
+    }
+    return kDefaultRating;
+}
+
+uint64_t LeaderboardsManager::computeClubRating( const int32_t localSlot ) {
+    // FUN_00881e70
+    static constexpr float kDisqualifiedPenalty = 100.0f; // DAT_00f41708
+
+    P2PPlayer *pLocal = gpCP2PGameService->getPlayer( localSlot );
+    const bool bLocalOut =
+        pLocal->getSessionParams().Penalty == kDisqualifiedPenalty;
+    CarState *pLocalCar = pLocal->getCarState();
+
+    bool bEliminator = pOwner != nullptr && pOwner->isEndlessLoopRace();
+    const bool bInstantChallenge = pOwner != nullptr &&
+                                   gpScenaric->isInstantChallenge() &&
+                                   !gpScenaric->getICEChallengers()[0].bBot;
+    const GameMechEliminator *pEliminator = nullptr;
+    int32_t localPosition = -1;
+    if ( bEliminator ) {
+        pEliminator = static_cast<GameMechEliminator *>(
+            pOwner->getComponent( GameMechanism::CS_Eliminator ) );
+        if ( pEliminator == nullptr ) {
+            bEliminator = false;
+        } else {
+            localPosition = pEliminator->getParticipantRank( localSlot );
+        }
+    }
+
+    bool bWinnerKnown = false;
+    CarState *pWinnerCar = nullptr;
+    if ( bInstantChallenge ) {
+        const GameMechRaceHUD *pRaceHud = static_cast<GameMechRaceHUD *>(
+            pOwner->getComponent( GameMechanism::CS_RaceHUD ) );
+        GameParticipant *pWinner =
+            ( pRaceHud != nullptr ) ? pRaceHud->getRankingHead() : nullptr;
+        if ( pWinner != nullptr ) {
+            pWinnerCar = pWinner->getCarState();
+            if ( pLocalCar != nullptr && pWinnerCar != nullptr ) {
+                bWinnerKnown = true;
+                pLocal->getSessionParams().FinalScore =
+                    ( pLocalCar != pWinnerCar ) ? 2u : 1u;
+            }
+        }
+    }
+
+    const uint64_t startRating = GetClubMemberRating( pLocal );
+    uint64_t rating = startRating;
+    for ( int32_t slot = 0; slot < CP2PGameService::kMaxPlayers; slot++ ) {
+        P2PPlayer *pOther = gpCP2PGameService->getPlayer( slot );
+        if ( slot == localSlot || pOther == nullptr || !pOther->isActive() ) {
+            continue;
+        }
+        GameParticipantOffline::SessionParams &other =
+            pOther->getSessionParams();
+        const bool bOtherIn = other.Penalty != kDisqualifiedPenalty;
+        bool bTheyWereBetter = false;
+        if ( bEliminator ) {
+            bTheyWereBetter =
+                pEliminator->getParticipantRank( slot ) < localPosition;
+        } else if ( bWinnerKnown ) {
+            const bool bOtherWon = pOther->getCarState() == pWinnerCar;
+            other.FinalScore = bOtherWon ? 1u : 2u;
+            bTheyWereBetter = bOtherWon;
+        } else if ( bOtherIn && bLocalOut ) {
+            bTheyWereBetter = true;
+        } else {
+            const uint32_t mine = pLocal->getSessionParams().FinalScore;
+            const bool bOtherScoredBetter = ( theme == GameMechanism::MT_Speed )
+                                                ? mine < other.FinalScore
+                                                : other.FinalScore < mine;
+            bTheyWereBetter = bOtherScoredBetter && bOtherIn;
+        }
+
+        if ( !bOtherIn && bLocalOut ) {
+            OTDU_LOG_DEBUG( "CLeaderboardsManager::_ComputeRatings() ==> both "
+                            "%s and me %s eliminated\n",
+                            pOther->getName(), pLocal->getName() );
+            continue;
+        }
+        if ( !bEliminator &&
+             other.FinalScore == pLocal->getSessionParams().FinalScore ) {
+            continue;
+        }
+        const uint64_t delta = edNetTeam::ComputeClubRatingDelta(
+            bTheyWereBetter, startRating, GetClubMemberRating( pOther ) );
+        if ( bTheyWereBetter ) {
+            rating -= delta;
+            OTDU_LOG_DEBUG( "CLeaderboardsManager::_ComputeRatings() ==> %s "
+                            "better than me %s, SUB %llu\n",
+                            pOther->getName(), pLocal->getName(),
+                            static_cast<unsigned long long>( delta ) );
+        } else {
+            rating += delta;
+            OTDU_LOG_DEBUG( "CLeaderboardsManager::_ComputeRatings() ==> %s "
+                            "worse than me %s, ADD %llu\n",
+                            pOther->getName(), pLocal->getName(),
+                            static_cast<unsigned long long>( delta ) );
+        }
+    }
+    return rating;
+}
+
+bool LeaderboardsManager::writeStatsClubIntra() {
+    // FUN_00882220
+    IPlayerData *pSave = gpPlayerData->getLoadedSave();
+    const int32_t level = pSave->getAchievements()->getPlayerLevel();
+    const Driver *pDriver = pSave->getDriver();
+    char nickname[16];
+    strncpy( nickname, pDriver->Nickname, sizeof( nickname ) - 1 );
+    nickname[sizeof( nickname ) - 1] = '\0';
+
+    gpOnline->getClubMemberWriteStatus().reset();
+    edNetTeam::StatsMemberScoreUpdate update;
+    update.Rating = uint32_t(
+        computeClubRating( gpCP2PGameService->getLocalPlayerIndex() ) );
+    update.UserID = pDriver->ID;
+    update.TeamID = pDriver->TeamID;
+    update.Level = uint32_t( level );
+    const bool bSent = gpOnline->getServices().sendStatsMemberSetScore(
+        gpOnline->getClubMemberWriteStatus(), update );
+    OTDU_LOG_DEBUG( "CLeaderboardsManager::_WriteStatsClubIntra(%s rating=%u "
+                    "team=%u level=%u)\n",
+                    nickname, update.Rating, update.TeamID, update.Level );
+    return bSent;
+}
+
+static const uint32_t *GetClubRoster( const bool bHostSide ) {
+    const ClubChallengeContext &context = gpOnline->getClubChallengeContext();
+    return bHostSide ? context.HostSideUserIDs : context.JoinSideUserIDs;
+}
+
+static bool IsInClubRoster( const uint32_t *pRoster, const uint32_t userID ) {
+    for ( int32_t i = 0; i < ClubChallengeContext::kMaxGroupUsers; i++ ) {
+        if ( pRoster[i] == userID ) {
+            return true;
+        }
+    }
+    return false;
+}
+
+uint32_t LeaderboardsManager::getClubFinalScore( const int32_t mechTheme,
+                                                 const bool bEliminator,
+                                                 const bool bHostSide ) {
+    // FUN_00881610
+    static constexpr float kDisqualifiedPenalty = 100.0f; // DAT_00f41708
+    static constexpr uint32_t kNoTime = 720000u;
+    static constexpr uint32_t kNoPosition = 16u;
+
+    const char *pSide = bHostSide ? "host" : "join";
+    const uint32_t *pRoster = GetClubRoster( bHostSide );
+    const GameMechEliminator *pEliminator =
+        bEliminator ? static_cast<GameMechEliminator *>(
+                          pOwner->getComponent( GameMechanism::CS_Eliminator ) )
+                    : nullptr;
+    uint32_t total = 0u;
+    uint32_t numScores = 0u;
+    for ( int32_t slot = 0; slot < CP2PGameService::kMaxPlayers; slot++ ) {
+        P2PPlayer *pPlayer = gpCP2PGameService->getPlayer( slot );
+        if ( pPlayer == nullptr || !pPlayer->isActive() ||
+             !IsInClubRoster( pRoster, pPlayer->getUserID() ) ) {
+            continue;
+        }
+        if ( !bEliminator ) {
+            const GameParticipantOffline::SessionParams &params =
+                pPlayer->getSessionParams();
+            const uint32_t score = params.FinalScore;
+            if ( score != 0xffffffffu &&
+                 params.Penalty != kDisqualifiedPenalty ) {
+                total += score;
+                numScores++;
+            }
+            OTDU_LOG_DEBUG( "CLeaderboardsManager::_GetClubFinalScore(SR, %s) "
+                            "==> player %u(%s) score %u\n",
+                            pSide, slot, pPlayer->getName(), score );
+        } else {
+            const int32_t position = pEliminator->getParticipantRank( slot );
+            if ( position != -1 ) {
+                total += uint32_t( position );
+                numScores++;
+            }
+            OTDU_LOG_DEBUG( "CLeaderboardsManager::_GetClubFinalScore(ELIM, "
+                            "%s) ==> player %u(%s) pos %d\n",
+                            pSide, slot, pPlayer->getName(), position );
+        }
+    }
+    OTDU_LOG_DEBUG(
+        "CLeaderboardsManager::_GetClubFinalScore(%s) ==> nb_scores = %u\n",
+        pSide, numScores );
+    if ( numScores == 0u ) {
+        if ( bEliminator ) {
+            return kNoPosition;
+        }
+        return ( mechTheme != GameMechanism::MT_Speed ) ? kNoTime : 0u;
+    }
+    return total / numScores;
+}
+
+bool LeaderboardsManager::haveToWriteInterClubStats() const {
+    // FUN_008814e0
+    OTDU_LOG_DEBUG( "CLeaderboardsManager::_HaveToWriteInterClubStats()\n" );
+    const uint32_t *pRoster =
+        GetClubRoster( gpOnline->getClubChallengeContext().bHostSide );
+    for ( int32_t slot = 0; slot < gpCP2PGameService->getLocalPlayerIndex();
+          slot++ ) {
+        P2PPlayer *pPlayer = gpCP2PGameService->getPlayer( slot );
+        if ( pPlayer != nullptr && pPlayer->isActive() &&
+             IsInClubRoster( pRoster, pPlayer->getUserID() ) ) {
+            OTDU_LOG_DEBUG( "CLeaderboardsManager::_HaveToWriteInterClubStats()"
+                            " ==> Someone else will write\n" );
+            return false;
+        }
+    }
+    OTDU_LOG_DEBUG( "CLeaderboardsManager::_HaveToWriteInterClubStats() ==> "
+                    "We have to write stats\n" );
+    return true;
+}
+
+static uint32_t GetAroundTeamScore( const ClubTeamListResult &result,
+                                    const uint32_t teamID ) {
+    const auto &rows = result.getReply().Rows;
+    if ( rows.size() == 1u && rows[0].TeamID == teamID ) {
+        return uint32_t( rows[0].Score );
+    }
+    return uint32_t( edNetTeam::kDefaultClubScore );
+}
+
+uint32_t
+LeaderboardsManager::computeClubRatingInter( const int32_t mechTheme ) {
+    // FUN_00883200
+    if ( !localTeamAround.isSuccess() || !remoteTeamAround.isSuccess() ) {
+        OTDU_LOG_DEBUG(
+            "\nCLeaderboardsManager::_ComputeRatingsInterClub() ==> "
+            "Stats have not been read so we do not write\n" );
+        return 0u;
+    }
+
+    IPlayerData *pSave = gpPlayerData->getLoadedSave();
+    const Driver *pDriver = pSave->getDriver();
+    const ClubChallengeContext &context = gpOnline->getClubChallengeContext();
+    uint32_t rating = GetAroundTeamScore( localTeamAround, pDriver->TeamID );
+    const uint32_t otherRating =
+        GetAroundTeamScore( remoteTeamAround, context.OpponentClubID );
+    OTDU_LOG_DEBUG( "CLeaderboardsManager::_ComputeRatingsInterClub() ==> "
+                    "my_team_last = %u other_team_last = %u\n",
+                    rating, otherRating );
+
+    const bool bEliminator =
+        pOwner != nullptr && pOwner->isEndlessLoopRace() &&
+        pOwner->getComponent( GameMechanism::CS_Eliminator ) != nullptr;
+    const uint32_t mine =
+        getClubFinalScore( mechTheme, bEliminator, context.bHostSide );
+    const uint32_t theirs =
+        getClubFinalScore( mechTheme, bEliminator, !context.bHostSide );
+    bool bTheyWereBetter = false;
+    if ( bEliminator ) {
+        bTheyWereBetter = theirs < mine;
+        OTDU_LOG_DEBUG( "CLeaderboardsManager::_ComputeRatingsInterClub() ==> "
+                        "my_pos = %u  other_pos = %u\n",
+                        mine, theirs );
+    } else if ( mechTheme == GameMechanism::MT_Speed ) {
+        bTheyWereBetter = mine < theirs;
+        OTDU_LOG_DEBUG( "CLeaderboardsManager::_ComputeRatingsInterClub() ==> "
+                        "my_speed = %u  other_speed = %u\n",
+                        mine, theirs );
+    } else {
+        bTheyWereBetter = theirs < mine;
+        OTDU_LOG_DEBUG( "CLeaderboardsManager::_ComputeRatingsInterClub() ==> "
+                        "my_time = %u  other_time = %u\n",
+                        mine, theirs );
+    }
+
+    SavedExtraChallenges *pCounters = pSave->getExtraChallenges();
+    if ( mine == theirs ) {
+        pCounters->addCounter( CounterIndex( 0xf1d4 ), 1 );
+        OTDU_LOG_DEBUG(
+            "\nCLeaderboardsManager::_ComputeRatingsInterClub() ==> "
+            "%s and us %s have same score\n",
+            context.OpponentClubName, pDriver->ClubName );
+    } else {
+        const uint32_t delta = uint32_t( edNetTeam::ComputeClubRatingDelta(
+            bTheyWereBetter, rating, otherRating ) );
+        if ( bTheyWereBetter ) {
+            pCounters->addCounter( CounterIndex( 0xf1d4 ), 1 );
+            rating -= delta;
+            OTDU_LOG_DEBUG( "\nCLeaderboardsManager::_ComputeRatingsInterClub()"
+                            " ==> %s better than us %s, SUB %u\n",
+                            context.OpponentClubName, pDriver->ClubName,
+                            delta );
+        } else {
+            pCounters->addCounter( CounterIndex( 0xf1d0 ), 1 );
+            rating += delta;
+            OTDU_LOG_DEBUG( "\nCLeaderboardsManager::_ComputeRatingsInterClub()"
+                            " ==> %s worse than us %s, ADD %u\n",
+                            context.OpponentClubName, pDriver->ClubName,
+                            delta );
+        }
+    }
+    pSave->getAchievements()->notify( ACF_Challenge | ACF_Road | ACF_Collection,
+                                      false );
+    return rating;
+}
+
+bool LeaderboardsManager::writeStatsClubInter() {
+    // FUN_00883480
+    const uint32_t rating = computeClubRatingInter( theme );
+    if ( !haveToWriteInterClubStats() || rating == 0u ) {
+        return false;
+    }
+    const Driver *pDriver = gpPlayerData->getLoadedSave()->getDriver();
+    const ClubChallengeContext &context = gpOnline->getClubChallengeContext();
+    gpOnline->getClubTeamWriteStatus().reset();
+    edNetTeam::StatsTeamScoreUpdate update;
+    update.Name = pDriver->ClubName;
+    update.TeamID = pDriver->TeamID;
+    update.Level = context.TeamLevel;
+    update.Region = context.TeamField60;
+    update.Rating = rating;
+    const bool bSent = gpOnline->getServices().sendStatsTeamSetScore(
+        gpOnline->getClubTeamWriteStatus(), update );
+    OTDU_LOG_DEBUG( "CLeaderboardsManager::_WriteStatsClubInter(%s rating=%u "
+                    "region=%u level=%u)\n",
+                    update.Name.c_str(), rating, update.Region, update.Level );
+    return bSent;
+}
+
 void LeaderboardsManager::onRaceStarted() {
     // FUN_00882bf0
     if ( !isActive() ) {
@@ -665,13 +1080,17 @@ bool LeaderboardsManager::writeLocalUserStats() {
     }
 
     const int32_t clubKind = gpScenaric->getClubChallengeKind();
-    if ( clubKind == 1 || clubKind == 2 ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (club Stats write status)
-        return false;
+    RankingRequest *pStatus = nullptr;
+    if ( clubKind == 2 ) {
+        pStatus = &gpOnline->getClubTeamWriteStatus();
+    } else if ( clubKind == 1 ) {
+        pStatus = &gpOnline->getClubMemberWriteStatus();
+    } else if ( isMultiChallenge() ) {
+        pStatus = &gpOnline->getRankingMultiWriteStatus();
+    } else {
+        pStatus = &gpOnline->getRankingSoloWriteStatus();
     }
-    RankingWriteStatus &status = isMultiChallenge()
-                                     ? gpOnline->getRankingMultiWriteStatus()
-                                     : gpOnline->getRankingSoloWriteStatus();
+    RankingRequest &status = *pStatus;
     if ( !status.isSuccess() ) {
         if ( status.isFailed() ) {
             bWriteFailed = true;

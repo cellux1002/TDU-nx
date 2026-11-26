@@ -163,6 +163,21 @@ public:
         RankingGlobalResult &result,
         const edNetRanking::GlobalUsersRequest &request );
     inline bool isRankingServerAvailable() const { return Ranking.IP != 0u; }
+    bool sendStatsMemberList( ClubMemberListResult &result,
+                              const uint32_t teamID );
+    bool sendStatsTeamAround( ClubTeamListResult &result,
+                              const uint32_t teamID,
+                              const uint32_t count,
+                              const edNetTeam::StatsTeamFilter &filter );
+    bool sendStatsTeamList( ClubTeamListResult &result,
+                            const uint32_t startRank,
+                            const uint32_t count,
+                            const edNetTeam::StatsTeamFilter &filter );
+    bool
+    sendStatsMemberSetScore( ClubScoreWriteStatus &status,
+                             const edNetTeam::StatsMemberScoreUpdate &update );
+    bool sendStatsTeamSetScore( ClubScoreWriteStatus &status,
+                                const edNetTeam::StatsTeamScoreUpdate &update );
     bool sendFriendsGetIDs( const std::vector<uint64_t> &xuids );
     bool sendTeamExist( std::shared_ptr<TeamRequestStatus> pStatus,
                         const uint32_t userID,
@@ -279,6 +294,11 @@ private:
                              const char *pName,
                              const Request_t &request,
                              const uint16_t replyID );
+    bool sendStatsRequest( RankingRequest &result,
+                           const char *pName,
+                           edStore &message,
+                           const uint16_t replyID,
+                           const uint16_t altReplyID );
     bool sendSavegameRequest( SavegameRequest &request,
                               const char *pName,
                               const uint16_t requestCRC,

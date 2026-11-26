@@ -61,6 +61,14 @@ public:
     inline void setWitnessedOffence( const float value ) {
         WitnessedOffence = value;
     }
+    inline float getMinTimeToStopSearch() const { return MinTimeToStopSearch; }
+    inline float getWitnessedOffence() const { return WitnessedOffence; }
+    inline float getSpeedLimitOffence() const { return SpeedLimit; }
+    inline float getStopOffence() const { return Stop; }
+    inline float getRedLightOffence() const { return RedLight; }
+    inline float getCollisionOffence() const { return Collision; }
+    inline float getOnComingLaneOffence() const { return OnComingLane; }
+    inline float getYieldOffence() const { return Yield; }
     inline float getMinTimeToStopSearchMalus() const {
         return MinTimeToStopSearchMalus;
     }

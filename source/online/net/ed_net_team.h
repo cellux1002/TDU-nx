@@ -69,4 +69,97 @@ namespace edNetTeam {
     bool ParseFriendTeams( edStore &in,
                            const int32_t count,
                            std::vector<FriendTeam> &outTeams );
+
+    static constexpr int32_t kDefaultClubScore = 20000000;
+    static constexpr int64_t kMinClubRatingDelta = 10;
+    static constexpr int64_t kMaxClubRatingDelta = 2100;
+
+    uint64_t ComputeClubRatingDelta( const bool bTheyWereBetter,
+                                     const uint64_t mine,
+                                     const uint64_t theirs );
+    static constexpr uint32_t kMaxStatsMemberRows = 16u;
+    static constexpr uint32_t kMaxStatsTeamRows = 20u;
+
+    struct StatsTeamFilter {
+        static constexpr uint8_t kByCountry = 1u << 0;
+        static constexpr uint8_t kByLevel = 1u << 1;
+
+        uint8_t Mode = 0u;
+        uint32_t Country = 0u;
+        uint32_t LevelMin = 0u;
+        uint32_t LevelMax = 0u;
+
+        void write( edStore &out ) const;
+        void parse( edStore &in );
+    };
+
+    // r_stats_team_list: u32 start rank, u32 count, filter
+    // r_stats_team_around: u32 team id, u32 count, filter
+    struct StatsTeamRequest {
+        uint32_t StartOrTeam = 0u;
+        uint32_t Count = 0u;
+        StatsTeamFilter Filter;
+
+        void write( edStore &out ) const;
+        void parse( edStore &in );
+    };
+
+    struct StatsTeamRow {
+        std::string Name; // string(16)
+        uint32_t TeamID = 0u;
+        uint32_t Level = 0u;
+        uint32_t Country = 0u;
+        int32_t Score = kDefaultClubScore;
+        uint32_t SortKey = 0u;
+        uint32_t Rank = 0u;
+    };
+
+    struct StatsTeamReply {
+        uint8_t Header = 0u;
+        std::vector<StatsTeamRow> Rows;
+
+        void write( edStore &out ) const;
+        bool parse( edStore &in );
+    };
+
+    struct StatsMemberRow {
+        uint32_t UserID = 0u;
+        uint32_t Level = 0u;
+        int32_t Score = kDefaultClubScore;
+        std::string Name; // string(16)
+        uint32_t Unknown1C = 0u;
+        uint64_t Xuid = 0ull;
+    };
+
+    // r_stats_member_set_score (FUN_00872c10)
+    struct StatsMemberScoreUpdate {
+        uint32_t TeamID = 0u;
+        uint32_t UserID = 0u;
+        uint32_t Level = 0u;
+        uint32_t Rating = 0u;
+
+        void write( edStore &out ) const;
+        void parse( edStore &in );
+    };
+
+    // r_stats_team_set_score (FUN_00873180)
+    struct StatsTeamScoreUpdate {
+        std::string Name;
+        uint32_t TeamID = 0u;
+        uint32_t Level = 0u;
+        uint32_t Region = 0u;
+        uint32_t Rating = 0u;
+
+        void write( edStore &out ) const;
+        void parse( edStore &in );
+    };
+
+    // a_stats_member_list(xuid)
+    struct StatsMemberReply {
+        uint32_t Header = 0u;
+        std::vector<StatsMemberRow> Rows;
+
+        void write( edStore &out ) const;
+        bool parse( edStore &in, const bool bWithXuid = true );
+    };
 } // namespace edNetTeam

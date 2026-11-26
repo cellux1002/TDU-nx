@@ -6,6 +6,7 @@
 
 class Entity;
 class FlashRankingTable;
+class MngClub;
 class MngFlash;
 class MngRankings;
 
@@ -139,10 +140,11 @@ public:
                                   const bool bFriends ) = 0;
     virtual void refresh();
     virtual void requestAroundPlayer();
+    virtual bool isClubMembersTable() const { return false; } // FUN_00630320
+    virtual bool isInterClubTable() const { return false; }   // FUN_00630320
+    virtual void onPageRead();
     virtual void nextSubPage();
     virtual void previousSubPage();
-
-    void onPageRead();
 
 protected:
     MngRankings *pOwner;          // +0xa0
@@ -278,12 +280,87 @@ private:
     GSOnline::eChallengeLeaderboard leaderboard;
 };
 
-// Club leaderboard tables (club_mbrs, club_inter); empty while offline
+// Inter-club ranking page
+struct ClubTeamPage {
+    enum eState : int32_t { PS_Free = 0, PS_Pending = 1, PS_Ready = 2 };
+
+    eState State = PS_Free;     // +0x000
+    ClubTeamListResult Result;  // +0x004
+    uint32_t FirstRank = 0u;    // +0x338
+    uint32_t LastRank = 0u;     // +0x33c
+    uint32_t NumRows = 0u;      // +0x340
+    uint64_t LastUsedMs = 0ull; // +0x348
+    bool bAround = false;       // +0x350
+
+    void clear();
+    bool poll();
+};
+
+struct ClubTeamPageCache {
+    static constexpr int32_t kNumPages = 3;
+    static constexpr uint32_t kRowsPerPage = edNetTeam::kMaxStatsTeamRows;
+
+    ClubTeamPage Pages[kNumPages];
+    int32_t TotalCount = -1; // +0xa08, -1 = unknown
+
+    void reset();
+    void setListener( RankingListener *pListener );
+    void requestRank( uint32_t rank, const edNetTeam::StatsTeamFilter &filter );
+    void requestAroundTeam( const uint32_t teamID,
+                            const edNetTeam::StatsTeamFilter &filter );
+    bool poll();
+    bool isPending() const;
+    bool fetchRow( const uint32_t rank,
+                   edNetTeam::StatsTeamRow &outRow,
+                   const edNetTeam::StatsTeamFilter &filter );
+    uint32_t getMaxLastRank() const;
+    int32_t findTeamRank( const uint32_t teamID ) const;
+};
+
+// Club leaderboard tables
 class FlashRankingTableOnline : public FlashRankingTable {
 public:
+    inline void setMngClub( MngClub *pClub ) { pMngClub = pClub; }
+
+public:
+    FlashRankingTableOnline();
+    ~FlashRankingTableOnline() override;
+
+    bool isClubMembersTable() const override;
+    bool isInterClubTable() const override;
+    int32_t getListLength() const override;
+    void open() override;
+    void close() override;
     void update( const int32_t absoluteIndex,
                  const int32_t lineIndex ) override;
+    void scroll( int32_t delta ) override;
+    void selectedLineChanged() override;
     void onFilterChanged( const bool bLevel,
                           const bool bCountry,
                           const bool bFriends ) override;
+    void refresh() override;
+    void requestAroundPlayer() override;
+    void onPageRead() override;
+
+private:
+    class ClubStatsListener : public RankingListener {
+    public:
+        explicit ClubStatsListener( FlashRankingTableOnline *pOwnerTable )
+            : pTable( pOwnerTable ) {}
+        void onRankingResult( RankingRequest &request ) override;
+
+    private:
+        FlashRankingTableOnline *pTable;
+    };
+
+private:
+    ClubStatsListener listener;             // +0x1e8
+    ClubTeamPageCache pages;                // +0x1f0
+    edNetTeam::StatsTeamRow currentRow;     // +0xc00
+    edNetTeam::StatsTeamFilter statsFilter; // +0xc28
+    MngClub *pMngClub;                      // +0xc38
+
+private:
+    void setStatsListener( RankingListener *pListener );
+    void requestCurrentPage();
 };
