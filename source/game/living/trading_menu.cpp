@@ -6,6 +6,7 @@
 
 #include "core/format.h"
 #include "database/gs_database.h"
+#include "filesystem/mod_installer.h"
 #include "flash/flash_callbacks_register.h"
 #include "flash/gs_flash.h"
 #include "flash/mng_flash.h"
@@ -70,10 +71,50 @@ static inline uint32_t ReadFlashUint( FlashPlayer *pPlayer,
     return uint32_t( StringToFloat( value ) );
 }
 
-static int32_t GetNumNetDownloads() {
+static int32_t GetNumInstalledContent() {
     // DAT_014c02fc
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (net resource download list)
-    return 0;
+    return int32_t( gpModInstaller->getInstalledContent().size() );
+}
+
+static void AppendContentTypeLabel( char *pDest,
+                                    const size_t destSize,
+                                    const uint64_t hashcode,
+                                    const char *pFallback,
+                                    bool &bSeparator ) {
+    const char *pLabel = gpDatabase->getStringByHashcode( 0, hashcode );
+    if ( pLabel == nullptr ) {
+        pLabel = pFallback;
+    }
+    if ( bSeparator ) {
+        strncat( pDest, "/", destSize );
+    }
+    strncat( pDest, pLabel, destSize );
+    bSeparator = true;
+}
+
+static void BuildContentTypeLabel( char *pDest,
+                                   const size_t destSize,
+                                   const uint32_t actionMask ) {
+    // FUN_008a3860
+    memset( pDest, 0, destSize );
+
+    bool bSeparator = false;
+    if ( ( actionMask & 1 ) != 0 ) {
+        AppendContentTypeLabel( pDest, destSize, 0x3a68d5a, "#CARS_VIEWONLY",
+                                bSeparator );
+    }
+    if ( ( actionMask & 2 ) != 0 ) {
+        AppendContentTypeLabel( pDest, destSize, 0x3974b1a, "#CARS",
+                                bSeparator );
+    }
+    if ( ( actionMask & 4 ) != 0 ) {
+        AppendContentTypeLabel( pDest, destSize, 0x38808da, "#RADIO",
+                                bSeparator );
+    }
+    if ( ( actionMask & 8 ) != 0 ) {
+        AppendContentTypeLabel( pDest, destSize, 0x3b5cf9a, "#OTHER",
+                                bSeparator );
+    }
 }
 
 TradingMenu::TradingMenu()
@@ -1167,7 +1208,7 @@ void TradingMenu::DownloadPager::reset() {
 
 void TradingMenu::DownloadPager::open( FlashPlayer *pPlayer ) {
     // FUN_00766650
-    NumDownloads = GetNumNetDownloads();
+    NumDownloads = GetNumInstalledContent();
     Page = 0;
     NumPages = Max( NumDownloads - 1, 0 ) / kNumDownloadsPerPage + 1;
     refresh( pPlayer );
@@ -1189,10 +1230,14 @@ void TradingMenu::DownloadPager::previousPage( FlashPlayer *pPlayer ) {
     refresh( pPlayer );
 }
 
-void TradingMenu::DownloadPager::refresh( FlashPlayer *pPlayer ) const {
+void TradingMenu::DownloadPager::refresh( FlashPlayer *pPlayer ) {
     // FUN_00766280
     pPlayer->setVariableValue( "/:num_page_download", Page + 1 );
     pPlayer->setVariableValue( "/:nb_pages_download", NumPages );
+
+    const std::vector<InstalledContent> &content =
+        gpModInstaller->getInstalledContent();
+    std::wstring_convert<std::codecvt_utf8<wchar_t>> converter;
 
     for ( int32_t line = 0; line < kNumDownloadsPerPage; line++ ) {
         char descriptionVar[32];
@@ -1205,8 +1250,20 @@ void TradingMenu::DownloadPager::refresh( FlashPlayer *pPlayer ) const {
         pPlayer->setVariableValueNonLinked( descriptionVar, "" );
         pPlayer->setVariableValueNonLinked( typeVar, "" );
 
-        if ( Page * kNumDownloadsPerPage + line < NumDownloads ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (download entry name/type)
+        const int32_t index = Page * kNumDownloadsPerPage + line;
+        if ( index < NumDownloads && index < int32_t( content.size() ) ) {
+            const InstalledContent &entry = content[index];
+            char ( &description )[0x180] = Descriptions[line];
+
+            memset( description, 0, sizeof( description ) );
+            const std::string name = converter.to_bytes( entry.DisplayName );
+            strncpy( description, name.c_str(), sizeof( description ) - 1 );
+            pPlayer->setVariableValue( descriptionVar, description );
+
+            char typeLabel[32] = {};
+            BuildContentTypeLabel( typeLabel, sizeof( typeLabel ) - 1,
+                                   entry.ActionMask );
+            pPlayer->setVariableValueNonLinked( typeVar, typeLabel );
         }
     }
 }

@@ -93,7 +93,7 @@ private:
         void open( FlashPlayer *pPlayer );
         void nextPage( FlashPlayer *pPlayer );
         void previousPage( FlashPlayer *pPlayer );
-        void refresh( FlashPlayer *pPlayer ) const;
+        void refresh( FlashPlayer *pPlayer );
     };
 
 private:
