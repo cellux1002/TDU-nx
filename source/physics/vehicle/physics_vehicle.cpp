@@ -5059,8 +5059,11 @@ void PhysicsVehicle::onWorldShifted( const Eigen::Vector3f &worldShift ) {
 
     translate( physicsMatrix, worldShift );
     translate( displayMatrix, worldShift );
-    translate( prevRenderPose.DisplayMatrix, worldShift );   // OTDU_ADDITION
-    translate( prevRenderPose.BikeRiderMatrix, worldShift ); // OTDU_ADDITION
+    // OTDU_ADDITION
+    translate( prevRenderPose.DisplayMatrix, worldShift );
+    translate( prevRenderPose.BikeRiderMatrix, worldShift );
+    translate( stepStartRenderPose.DisplayMatrix, worldShift );
+    translate( stepStartRenderPose.BikeRiderMatrix, worldShift );
     translate( keyframeMatrix, worldShift );
     invChassisMatrix = OrthoInvert( physicsMatrix );
 }

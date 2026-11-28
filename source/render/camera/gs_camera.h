@@ -247,7 +247,7 @@ public:
     void bindToRender();
 
     void applyCinematicOverride( CameraGame &camera );
-    void onWorldOriginStepped();
+    void onWorldOriginStepped( const Eigen::Vector3f &originDelta );
 
     void applyRenderInterpolation( float alpha );
     void setCinematicCameraOverride( const Eigen::Vector3f &position,
