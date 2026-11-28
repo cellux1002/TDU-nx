@@ -958,6 +958,7 @@ bool TestDriveGameInstance::initializeGameServices() {
     OTDU_INIT_SERVICE( registerService<GSDetails>() );
     OTDU_INIT_SERVICE( registerService<GSPhysicsFX>() );
     OTDU_INIT_SERVICE( registerService<GSParticles>() );
+    moveServiceToTickBack( gpWorld );
     OTDU_INIT_SERVICE( registerService<GSClothSystem>() );
     OTDU_INIT_SERVICE( registerService<GSAvatar>() );
     OTDU_INIT_SERVICE( registerService<GSPedestrians>() );
@@ -1105,6 +1106,17 @@ void TestDriveGameInstance::reorderService( GameSystem *pService,
     target = std::find( registeredServices.begin(), registeredServices.end(),
                         pTickBefore );
     registeredServices.insert( target, pService );
+}
+
+void TestDriveGameInstance::moveServiceToTickBack( GameSystem *pService ) {
+    auto it = std::find( registeredServices.begin(), registeredServices.end(),
+                         pService );
+    if ( it == registeredServices.end() ) {
+        return;
+    }
+
+    registeredServices.erase( it );
+    registeredServices.push_back( pService );
 }
 
 void TestDriveGameInstance::setNextGameMode( eGameMode nextGameMode ) {
