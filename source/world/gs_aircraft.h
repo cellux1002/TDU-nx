@@ -225,3 +225,7 @@ private:
 };
 
 extern GSAircraft *gpAircraft;
+
+// OpenTDU: scenaric aircraft get a kinematic collision body that follows
+// their path, so a plane taking off or taxiing pushes the cars it meets.
+extern bool gbScenaricPlanePhysics;

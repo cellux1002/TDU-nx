@@ -55,11 +55,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
 #include <vector>
 
 #include <Jolt/Physics/Collision/Shape/Shape.h>
 
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/MutableCompoundShape.h>
 #include <Jolt/Physics/Collision/SimShapeFilter.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
@@ -4565,6 +4567,106 @@ bool GSPhysics::isCharacterOnGround( CharacterController_t pCharacter ) {
     }
     return pCharacter->pCharacter->GetGroundState() ==
            JPH::CharacterVirtual::EGroundState::OnGround;
+}
+
+RigidBody_t GSPhysics::createKinematicHulls(
+    const void *pShapeKey,
+    const std::vector<std::vector<Eigen::Vector3f>> &hulls,
+    const Eigen::Vector4f &worldPosition,
+    const Eigen::Quaternionf &rotation ) {
+    if ( pPhysicsSystem == nullptr ) {
+        return nullptr;
+    }
+
+    static std::unordered_map<const void *, JPH::RefConst<JPH::Shape>> sShapes;
+    JPH::RefConst<JPH::Shape> shape;
+    auto it = sShapes.find( pShapeKey );
+    if ( it != sShapes.end() ) {
+        shape = it->second;
+    } else {
+        JPH::StaticCompoundShapeSettings compound;
+        uint32_t numHulls = 0;
+        for ( const std::vector<Eigen::Vector3f> &points : hulls ) {
+            if ( points.size() < 4 ) {
+                continue;
+            }
+            JPH::Array<JPH::Vec3> joltPoints;
+            joltPoints.reserve( points.size() );
+            for ( const Eigen::Vector3f &p : points ) {
+                joltPoints.push_back( JPH::Vec3( p.x(), p.y(), p.z() ) );
+            }
+            JPH::ConvexHullShapeSettings hullSettings( joltPoints, 0.05f );
+            JPH::ShapeSettings::ShapeResult hullResult = hullSettings.Create();
+            if ( !hullResult.IsValid() ) {
+                continue;
+            }
+            compound.AddShape( JPH::Vec3::sZero(), JPH::Quat::sIdentity(),
+                               hullResult.Get() );
+            numHulls++;
+        }
+        if ( numHulls == 0 ) {
+            return nullptr;
+        }
+        JPH::ShapeSettings::ShapeResult result = compound.Create();
+        if ( !result.IsValid() ) {
+            return nullptr;
+        }
+        shape = result.Get();
+        if ( pShapeKey != nullptr ) {
+            sShapes.emplace( pShapeKey, shape );
+        }
+    }
+
+    const Eigen::Vector4f origin = GetShiftOrigin();
+    const JPH::RVec3 position( worldPosition.x() - origin.x(),
+                               worldPosition.y() - origin.y(),
+                               worldPosition.z() - origin.z() );
+    const JPH::Quat quat =
+        JPH::Quat( rotation.x(), rotation.y(), rotation.z(), rotation.w() )
+            .Normalized();
+
+    JPH::BodyCreationSettings settings( shape, position, quat,
+                                        JPH::EMotionType::Kinematic,
+                                        TDUPhysLayers::MOVING );
+    settings.mFriction = 0.6f;
+    settings.mAllowSleeping = false;
+
+    PhysicsLock lock;
+    JPH::BodyInterface &bodyInterface = pPhysicsSystem->GetBodyInterface();
+    JPH::Body *pBody = bodyInterface.CreateBody( settings );
+    if ( pBody == nullptr ) {
+        return nullptr;
+    }
+    bodyInterface.AddBody( pBody->GetID(), JPH::EActivation::Activate );
+    return pBody;
+}
+
+void GSPhysics::moveKinematicBody( RigidBody_t body,
+                                   const Eigen::Vector4f &worldPosition,
+                                   const Eigen::Quaternionf &rotation,
+                                   float deltaTime,
+                                   bool bTeleport ) {
+    if ( body == nullptr || pPhysicsSystem == nullptr ) {
+        return;
+    }
+    const Eigen::Vector4f origin = GetShiftOrigin();
+    const JPH::RVec3 position( worldPosition.x() - origin.x(),
+                               worldPosition.y() - origin.y(),
+                               worldPosition.z() - origin.z() );
+    const JPH::Quat quat =
+        JPH::Quat( rotation.x(), rotation.y(), rotation.z(), rotation.w() )
+            .Normalized();
+
+    PhysicsLock lock;
+    JPH::BodyInterface &bodyInterface = pPhysicsSystem->GetBodyInterface();
+    if ( bTeleport || deltaTime <= 1.0e-5f ) {
+        bodyInterface.SetPositionAndRotation( body->GetID(), position, quat,
+                                              JPH::EActivation::Activate );
+        bodyInterface.SetLinearAndAngularVelocity(
+            body->GetID(), JPH::Vec3::sZero(), JPH::Vec3::sZero() );
+        return;
+    }
+    bodyInterface.MoveKinematic( body->GetID(), position, quat, deltaTime );
 }
 
 void GSPhysics::moveSphereBody( RigidBody_t body,

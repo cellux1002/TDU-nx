@@ -10,6 +10,9 @@
 #include "instance.h"
 #include "render_api.h"
 
+#include <algorithm>
+#include <cmath>
+
 inline float HalfToFloat( uint16_t half ) {
     const uint32_t sign = uint32_t( half >> 15 ) << 31;
     uint32_t exponent = ( half >> 10 ) & 0x1f;
@@ -244,6 +247,77 @@ void GatherInstance( Instance *pInstance, HierarchyTriangleSoup &outSoup ) {
                          outSoup );
         pSectionIt += ( (RenderFile::Section *)pSectionIt )->Size;
     }
+}
+
+static RenderObject *GetLOD0RenderObject( Instance *pInstance ) {
+    if ( pInstance == nullptr || pInstance->getNumLODs() == 0 ) {
+        return nullptr;
+    }
+    InstanceLOD &lod = pInstance->getLOD( 0 );
+    if ( lod.pHashcode == nullptr ) {
+        return nullptr;
+    }
+    RenderFile::Section *pSection = lod.pHashcode->pEntry;
+    if ( pSection == nullptr || pSection->Type == kHeightmapMagic ) {
+        return nullptr;
+    }
+    return (RenderObject *)( (uint8_t *)pSection + sizeof( *pSection ) );
+}
+
+const void *GetInstanceLOD0Object( Instance *pInstance ) {
+    return GetLOD0RenderObject( pInstance );
+}
+
+bool GatherInstancePrimitivePoints(
+    Instance *pInstance,
+    std::vector<std::vector<Eigen::Vector3f>> &outClouds,
+    uint32_t maxPoints ) {
+    outClouds.clear();
+    RenderObject *pObject = GetLOD0RenderObject( pInstance );
+    if ( pObject == nullptr || pObject->PrimitiveSection == nullptr ||
+         maxPoints == 0 ) {
+        return false;
+    }
+
+    uint8_t *pSectionIt = (uint8_t *)pObject->PrimitiveSection;
+    for ( uint32_t i = 0; i < pObject->NumPrimitives; i++ ) {
+        const Primitive *pPrimitive = (const Primitive *)( pSectionIt + 0x10 );
+        pSectionIt += ( (RenderFile::Section *)pSectionIt )->Size;
+
+        const PrimtiveVertexAttributes &streams = pPrimitive->VertexStreams;
+        if ( pPrimitive->NumVertex == 0 || streams.Position.Number == 0 ) {
+            continue;
+        }
+        const uint8_t *pVertexData = GetVertexData( pPrimitive );
+        const uint32_t positionStride =
+            GetVertexAttributeSize( streams.Position.Format );
+        if ( pVertexData == nullptr || positionStride == 0 ) {
+            continue;
+        }
+        const uint8_t *pPositions =
+            pVertexData + pPrimitive->VertexAttributeOffsets[0];
+        const uint32_t step =
+            std::max<uint32_t>( 1u, pPrimitive->NumVertex / maxPoints );
+
+        std::vector<Eigen::Vector3f> cloud;
+        cloud.reserve( pPrimitive->NumVertex / step + 1 );
+        for ( uint32_t v = 0; v < pPrimitive->NumVertex; v += step ) {
+            Eigen::Vector3f p;
+            if ( !ReadPosition( pPositions + v * positionStride,
+                                streams.Position.Format, p ) ) {
+                cloud.clear();
+                break;
+            }
+            if ( std::isfinite( p.x() ) && std::isfinite( p.y() ) &&
+                 std::isfinite( p.z() ) ) {
+                cloud.push_back( p );
+            }
+        }
+        if ( cloud.size() >= 4 ) {
+            outClouds.push_back( std::move( cloud ) );
+        }
+    }
+    return !outClouds.empty();
 }
 
 bool GatherHierarchyTriangles( HiearchyNode *pRoot,
