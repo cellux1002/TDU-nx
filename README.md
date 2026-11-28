@@ -13,7 +13,7 @@ Regular updates/screenshots can be found in this [thread](https://github.com/ope
 
 ## Status
 - Offline: fully playable/feature complete since v0.1.
-- Online: work in progress. Partially working (freeride, races). Only available with nightly binaries (see below).
+- Online: work in progress. Only available with nightly binaries (see below).
 
 You can share online feedback in this [thread](https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited/discussions/570).
 
@@ -66,38 +66,3 @@ Extract the archive to your TestDriveUnlimited folder.
 - F1 - Engine debug menu (services + managers)
 - F2 - Pause simulation
 - F3 - Active game mode debug menu
-
-## Project progress
-Progress is tracked on a game mode basis:
-| GameMode ID  | GameMode  | Status |
-| -----------  | ----------- | ----------- |
-| 1| FreeRide|**Done**|
-| 2| Map|**Done**|
-| 3| Home|**Done**|
-| 4| Shop|**Done**|
-| 5| Mission|**Done**|
-| 6| GameModeEdit|**Done**|
-| 7| CarShowCase|**Done**|
-| 8| InstantChallenge|**Done**|
-| 9| TestCar|**Done**|
-| 10| Garage|**Done**|
-| 11| Living|**Done**|
-| 12| Sandbox|**Done**|
-| 13| Goodies|**Done**|
-| 14| AvatarShowcase|**Done**|
-| 15| DriveIn|**In Progress**|
-| 16| Dressing|**Done**|
-| 17| Aftermarket|**Done**|
-| 18| VideoBumper|**Done**|
-| 19| AITrainer|**Done**|
-| 20| CinViewer|**Done**|
-| 21| Estates|**Done**|
-| 22| Club|**In Progress**|
-| 23| Lobby|**Done**|
-| 24| Login|**Done**|
-| 25| OnlineReplay|**Done**|
-| 26| Intro|**Done**|
-| 27| OutroDemo|**Done**|
-| 28| BoatTour|**Done**|
-| 29| Jail|**Done**|
-| 30| IntroDemo|**Done**|

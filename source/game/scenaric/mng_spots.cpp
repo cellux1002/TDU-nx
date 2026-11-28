@@ -2228,8 +2228,9 @@ void MngSpots::refreshSpotInfoPanel() {
             }
         } break;
         case kSpotTypeDriveIn:
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
-            pMapPlayer->setVariableValue( "/:IsSpotLocked", 1 );
+            pMapPlayer->setVariableValue(
+                "/:IsSpotLocked",
+                gpOnline->getServices().isDriveInAvailable() ? 0 : 1 );
             break;
         case kSpotTypeChallenge:
             refreshChallengeInfoPanel( true );
@@ -3036,8 +3037,8 @@ uint32_t MngSpots::computeIconColor( const MapSpotRecord *pRecord ) const {
              pSave->getAchievements()->isRewardLocked( kRewardBikeDealer ) ) {
             return kColorDimmed;
         }
-        if ( pSpot->Type == 6 ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+        if ( pSpot->Type == 6 &&
+             !gpOnline->getServices().isDriveInAvailable() ) {
             return kColorDimmed;
         }
         if ( pSpot->Type == 8 && pSpot->SubType == 9 &&

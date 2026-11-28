@@ -1,5 +1,7 @@
 #include "shared.h"
 #include "gs_scenaric.h"
+
+#include "core/hash/crc32.h"
 #include "ige_file.h"
 #include "mng_actor.h"
 
@@ -748,6 +750,7 @@ void GSScenaric::terminate() {
     // FUN_00805c80
     unloadBank( &avatarManager.getBank() );
     releaseIGEBuffer();
+    releaseCustomChallengeIGEBuffer(); // OTDU_ADDITION
     terminateWoosh();
     unloadBank( &cinematicPackBank );
     unloadBank( &worldScenaricBank );
@@ -1113,6 +1116,33 @@ void GSScenaric::releaseICIGEBuffer() {
     if ( pICIGEBuffer != nullptr ) {
         TestDrive::FreeAligned( pICIGEBuffer );
         pICIGEBuffer = nullptr;
+    }
+}
+
+bool GSScenaric::setCustomChallengeIGE( const uint8_t *pData,
+                                        const uint32_t size ) {
+    // FUN_008030b0
+    customChallengeIGESize = size;
+    releaseCustomChallengeIGEBuffer();
+    pCustomChallengeIGEBuffer =
+        static_cast<uint8_t *>( TestDrive::AllocAligned( size, 16 ) );
+    memcpy( pCustomChallengeIGEBuffer, pData, size );
+    return true;
+}
+
+uint32_t GSScenaric::getCustomChallengeIGECRC() const {
+    // FUN_00803120
+    if ( pCustomChallengeIGEBuffer == nullptr ) {
+        return 0xffffffffu;
+    }
+    return TestDriveCRC32Unfolded( pCustomChallengeIGEBuffer,
+                                   customChallengeIGESize );
+}
+
+void GSScenaric::releaseCustomChallengeIGEBuffer() {
+    if ( pCustomChallengeIGEBuffer != nullptr ) {
+        TestDrive::FreeAligned( pCustomChallengeIGEBuffer );
+        pCustomChallengeIGEBuffer = nullptr;
     }
 }
 

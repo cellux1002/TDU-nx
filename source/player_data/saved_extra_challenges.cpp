@@ -382,6 +382,18 @@ void SavedExtraChallenges::addCounter( const int32_t index,
     writeCounter( index, readCounter( index ) + value );
 }
 
+void SavedExtraChallenges::countCustomChallenge( const bool bWon ) {
+    // FUN_00888100
+    if ( !bWon ) {
+        addCounter( CounterIndex( 0xf1dc ), 1 );
+        return;
+    }
+    addCounter( CounterIndex( 0xf1d8 ), 1 );
+    addCounter( CounterIndex( 0xf1dc ), -1 );
+    writeCounter( CounterIndex( 0xf1dc ),
+                  Max( readCounter( CounterIndex( 0xf1dc ) ), 0 ) );
+}
+
 void SavedExtraChallenges::countClubMembership( const bool bCreated ) {
     // FUN_00887bb0
     const bool bJoined = !bCreated;

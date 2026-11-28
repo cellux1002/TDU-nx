@@ -269,8 +269,10 @@ bool IsSpotHidden( const uint64_t spotHashcode ) {
         }
         break;
     case ST_DriveIn:
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
-        return true;
+        if ( !gpOnline->getServices().isDriveInAvailable() ) {
+            return true;
+        }
+        break;
     case ST_Challenge: {
         static constexpr const char *kHiddenChallenges[] = {
             "RMFE0076", "TSFE0049", "RSFE0044",
@@ -573,8 +575,8 @@ bool IsSpotIconVisible( const SpotIconInfo &info, const bool bMinimap ) {
         flags = info.SpotFlags;
         numGroups = 1;
         groupMasks[0] = 0xffffffffu;
-        if ( ( flags & 0x200u ) != 0 ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+        if ( ( flags & 0x200u ) != 0 &&
+             !gpOnline->getServices().isDriveInAvailable() ) {
             return false;
         }
         if ( ( flags & 0x400u ) != 0 &&

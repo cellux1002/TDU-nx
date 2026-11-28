@@ -8,6 +8,8 @@ struct ServerConfig {
     std::string PublicAddress = "127.0.0.1";
     bool bVerbose = false;
     std::string DatabasePath = "opentdu_server.db";
+    // ednetresourceorb uploads (<dir>/<facility>/<user id>/<file name>)
+    std::string FileStorePath = "opentdu_files";
     std::string NetConfigPath;
     std::string SpotTablePath = "opentdu_data/levels/Hawai/spot_table.bin";
     // Unknown nicks are registered on their first login (otherwise the client

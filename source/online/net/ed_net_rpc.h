@@ -129,6 +129,36 @@ namespace edNetRPC {
     uint16_t AOpenFile();
     uint16_t RGetFile();
     uint16_t AGetFile();
+    uint16_t RPutFile();
+    uint16_t APutFile();
+    uint16_t RFileExists();
+    uint16_t AFileExists();
+    uint16_t RRenameFile();
+    uint16_t ARenameFile();
+
+    uint16_t RCustomChallengeRequestCP();
+    uint16_t ACustomChallengeRequestCP();
+    uint16_t RCustomChallengeCheck();
+    uint16_t ACustomChallengeCheck();
+    uint16_t RCustomChallengeList();
+    uint16_t ACustomChallengeList();
+    uint16_t RCustomChallengeCount();
+    uint16_t ACustomChallengeCount();
+    uint16_t RCustomChallengeIsValid();
+    uint16_t ACustomChallengeIsValid();
+    uint16_t ECustomChallengeParticipate();
+    uint16_t ECustomChallengeClear();
+    uint16_t RCustomChallengeSetCP();
+    uint16_t ACustomChallengeSetCP();
+    uint16_t RCustomChallengeSetTime();
+    uint16_t ACustomChallengeSetTime();
+    uint16_t ECustomChallengeSet();
+    uint16_t RGetDriverInfos();
+    uint16_t AGetDriverInfos();
+    uint16_t RLoginChanged();
+    uint16_t ALoginChanged();
+    uint16_t CheckRCheckString();
+    uint16_t CheckACheckString();
 
     // Stats / Savegame (sent right after login, never waited on)
     uint16_t EUserStatisticsUpdateV2();

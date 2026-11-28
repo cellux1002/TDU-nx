@@ -187,6 +187,9 @@ public:
     inline void requestReplayExit() { bReplayExitPending = true; }
     inline bool getUnknown75C() const { return bUnknown75C; }
     inline EntityCinematic *getCinematic() const { return pCinematic; }
+    inline LeaderboardsManager *getLeaderboards() const {
+        return pLeaderboards;
+    }
     inline GameMechComponent *getComponent( const eComponentSlot slot ) const {
         return pComponents[slot];
     }
@@ -275,6 +278,7 @@ protected:
     void gotoResultsFrame();
     void showExtraChallengeResults();
     void showResults();
+    void sendDriveInResults();
     void recordTestScore( const int32_t score );
     void settleInstantChallengeStake( const int32_t cup );
     void startEndCinematic( const Matrix4x4f_t &pose );

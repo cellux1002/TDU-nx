@@ -10,6 +10,7 @@
 #include "game/mission/mng_blck_rds.h"
 #include "game/mission/mng_nav_path_display.h"
 #include "game/mng_ingame_menu.h"
+#include "online/lobby_network_service.h"
 #include "online/mng_chat.h"
 #include "render/mng_font_players.h"
 
@@ -85,7 +86,8 @@ private:
 
 class GMMission : public GameModeWorld,
                   public AiRaceDescriptor,
-                  public PopupCallback {
+                  public PopupCallback,
+                  public IDatabaseListener {
 public:
     static constexpr int32_t kPopupSessionError = 1;
     static constexpr int32_t kPopupLastPlayer = 2;
@@ -93,6 +95,12 @@ public:
     // +0x103230 popup callback (vtable 0xf37224): session error (user data 1)
     // and last player left (user data 2) prompts
     void onClose( ePopupAnswer answer, void *pData, int32_t userData ) override;
+
+    // +0x103234 (vtable 0xf3721c): drive-in result answers
+    void onActionComplete( const uint16_t replyID,
+                           const uint8_t status,
+                           const int32_t requestID ) override;
+    void onRequestFailed( const int32_t requestID ) override;
 
     inline const Matrix4x4f_t &getSpawnFrame() const { return spawnFrame; }
     inline bool getSavedFreeRideBool3() const { return bSavedFreeRideBool3; }

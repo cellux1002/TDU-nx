@@ -93,21 +93,26 @@ struct WooshVoice {
 };
 
 // Drive-in challenge selected from a drive-in spot.
-struct DriveInData {
-    bool bIsValid = false;
-    bool bIsValidToo = false;
-    SpotMap *pSpot = nullptr;
-    int32_t ID = -1;
-    int32_t Fee = 0;
-    char pName[65] = {};
-    int32_t Pop = 0;
-    uint32_t Duration = 0u;
-    uint32_t Score = 0u;
-    uint32_t CurrentScore = 0u;
-    uint32_t Car = 0u;
-    uint32_t Driver = 0u;
-    uint32_t Theme = 0u;
-    uint32_t pCheckpoints[100] = {};
+struct DriveInData { // DAT_012162c8
+    static constexpr uint32_t kMaxCheckpoints = 100u;
+
+    bool bOwnValid = false;     // +0x00 a_custom_challenge_is_valid
+    bool bOwnAnswered = false;  // +0x01
+    SpotMap *pSpot = nullptr;   // +0x04
+    int32_t ID = -1;            // +0x08 challenge id
+    int32_t Fee = 0;            // +0x0c race fee
+    char pName[65] = {};        // +0x10 own challenge name
+    uint32_t Popularity = 0u;   // +0x54 own
+    uint32_t TimeLeft = 0u;     // +0x58 own, seconds
+    uint32_t BestScore = 0u;    // +0x5c
+    uint32_t CurrentScore = 0u; // +0x60
+    uint32_t BestCarID = 0u;    // +0x64
+    uint32_t BestDriverID = 0u; // +0x68
+    uint32_t GameType = 0u;     // +0x6c
+    uint32_t OwnFee = 0u;       // +0x70
+    uint32_t OwnReward = 0u;    // +0x74
+    uint32_t OwnGameType = 0u;  // +0x78
+    uint32_t pCheckpoints[kMaxCheckpoints] = {}; // +0x7c best driver's splits
 };
 
 class GSScenaric : public GameSystem {
@@ -336,6 +341,12 @@ public:
     }
     inline const uint8_t *getTestIGEBuffer() const { return pTestIGEBuffer; }
     inline uint32_t getTestIGESize() const { return testIGESize; }
+    inline const uint8_t *getCustomChallengeIGEBuffer() const {
+        return pCustomChallengeIGEBuffer;
+    }
+    inline uint32_t getCustomChallengeIGESize() const {
+        return customChallengeIGESize;
+    }
     inline int32_t getTestedScore() const { return testedScore; }
     inline void setTestedScore( const int32_t score ) { testedScore = score; }
     inline int32_t getClubChallengeKind() const { return clubChallengeKind; }
@@ -361,6 +372,9 @@ public:
     void requestTestIGE( MngActor *pMngActor );
     void requestICIGE( MngActor *pMngActor );
     void releaseICIGEBuffer();
+    bool setCustomChallengeIGE( const uint8_t *pData, const uint32_t size );
+    void releaseCustomChallengeIGEBuffer();
+    uint32_t getCustomChallengeIGECRC() const;
     void pushObjectivesToCompass( MngHud *pHud );
 
 private:
@@ -404,6 +418,8 @@ private:
     int32_t testedScore = 0;                 // DAT_0121474c
     uint32_t icIGESize = 0u;                 // DAT_0120bde4
     uint8_t *pICIGEBuffer = nullptr;         // DAT_0120bde8
+    uint32_t customChallengeIGESize = 0u;           // DAT_012164d4
+    uint8_t *pCustomChallengeIGEBuffer = nullptr;   // DAT_012164d8
     int32_t iceLocalPlayerIndex = -1;        // DAT_01214920
     NextIntroInfo nextIntro;
     Entity *pActiveExtraChallenge; // DAT_01214948

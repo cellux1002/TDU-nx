@@ -511,8 +511,7 @@ void PlayerSave::unStart() {
     newsList.clear();
     nextCarUniqueID = 1u;
     itemTable.clear();
-    // Retail also zeroes a 48 bytes block at +0x4da58; its only reader is
-    // vtable slot 42 (FUN_00415cf0), which nothing calls.
+    driverInfos = edNetCustomChallenge::DriverInfos();
     avatar.clear();
     roadDiscovery.clear();
     stringTable.clear();

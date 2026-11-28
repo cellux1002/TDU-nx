@@ -124,6 +124,18 @@ void AchievementsData::countETradeTransaction() {
                             getNumETradeTransactions() + 1u );
 }
 
+void AchievementsData::countCustomChallengeUploaded() {
+    // FUN_0042c2b0
+    TestDriveTEAWriteDword( pNumCustomChallengesUploaded,
+                            getNumCustomChallengesUploaded() + 1u );
+}
+
+void AchievementsData::countCustomChallengeWon() {
+    // FUN_00416730
+    TestDriveTEAWriteDword( pNumCustomChallengesWon,
+                            getNumCustomChallengesWon() + 1u );
+}
+
 int32_t AchievementsData::getTotalRoadLength() {
     // FUN_0089d240
     if ( totalRoadLength < 0 && gpAI != nullptr ) {

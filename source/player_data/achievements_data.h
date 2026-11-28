@@ -59,6 +59,8 @@ public:
     uint32_t getNumCustomChallengesWon() const;
     uint32_t getNumETradeTransactions() const;
     void countETradeTransaction();
+    void countCustomChallengeUploaded();
+    void countCustomChallengeWon();
     int32_t getTotalRoadLength();
     int32_t getExploredRoadLength();
 

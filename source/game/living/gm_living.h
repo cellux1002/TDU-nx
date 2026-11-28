@@ -7,6 +7,7 @@
 #include "flash/entities/flash_panel.h"
 #include "game/first_person_mode.h"
 #include "game/mng_logo_display.h"
+#include "game/mng_net_resource.h"
 #include "online/online_services.h"
 #include "render/mng_reflection.h"
 
@@ -99,4 +100,5 @@ private:
     std::shared_ptr<NewsPostStatus> pClubNewsPost;              // +0x11beec
     int32_t clubMailIndex;                                      // +0x11bf04
     bool bClubPromptPending;                                    // +0x11bf08
+    MngNetResource mngNetResource;                              // +0x11bf10
 };

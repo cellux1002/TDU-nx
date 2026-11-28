@@ -284,6 +284,75 @@ namespace edNetRPC {
         AGetFile,
         "ednetresourceorb::a_getfile(byte errcode,uint fileid,uint "
         "offset,ushort nexttimewait,buffer datas=NULL)" )
+    OTDU_NET_MESSAGE_ID(
+        RPutFile,
+        "ednetresourceorb::r_putfile(uint fileid,uint offset,buffer datas)" )
+    OTDU_NET_MESSAGE_ID(
+        APutFile,
+        "ednetresourceorb::a_putfile(byte errcode,uint fileid,uint offset)" )
+    OTDU_NET_MESSAGE_ID( RFileExists,
+                         "ednetresourceorb::r_fileexists(byte facility,uint "
+                         "user_id,string filename)" )
+    OTDU_NET_MESSAGE_ID( AFileExists,
+                         "ednetresourceorb::a_fileexists(byte errcode)" )
+    OTDU_NET_MESSAGE_ID( RRenameFile,
+                         "ednetresourceorb::r_renamefile(byte facility,uint "
+                         "user_id,string filename_currrent_name,string "
+                         "filename_new_name)" )
+    OTDU_NET_MESSAGE_ID( ARenameFile,
+                         "ednetresourceorb::a_renamefile(byte errcode)" )
+
+    OTDU_NET_MESSAGE_ID( RCustomChallengeRequestCP,
+                         "Database::r_custom_challenge_requestcp()" )
+    OTDU_NET_MESSAGE_ID( ACustomChallengeRequestCP,
+                         "Database::a_custom_challenge_requestcp()" )
+    OTDU_NET_MESSAGE_ID( RCustomChallengeCheck,
+                         "Database::r_custom_challenge_check(uint)" )
+    OTDU_NET_MESSAGE_ID(
+        ACustomChallengeCheck,
+        "Database::a_custom_challenge_check(uint,string,unique)" )
+    OTDU_NET_MESSAGE_ID(
+        RCustomChallengeList,
+        "Database::r_custom_challenge_list(startat,popularity,xuid,hc)" )
+    OTDU_NET_MESSAGE_ID( ACustomChallengeList,
+                         "Database::a_custom_challenge_list(uint*,name,car,"
+                         "theme,event,popularity,nresult,xuid,xuid,byte)" )
+    OTDU_NET_MESSAGE_ID( RCustomChallengeCount,
+                         "Database::r_custom_challenge_count()" )
+    OTDU_NET_MESSAGE_ID( ACustomChallengeCount,
+                         "Database::a_custom_challenge_count()" )
+    OTDU_NET_MESSAGE_ID( RCustomChallengeIsValid,
+                         "Database::r_custom_challenge_is_valid(uint,uint,"
+                         "char)" )
+    OTDU_NET_MESSAGE_ID( ACustomChallengeIsValid,
+                         "Database::a_custom_challenge_is_valid(bool,uint,"
+                         "uint,char)" )
+    OTDU_NET_MESSAGE_ID( ECustomChallengeParticipate,
+                         "Database::e_custom_challenge_participate(uint,"
+                         "uint)" )
+    OTDU_NET_MESSAGE_ID( ECustomChallengeClear,
+                         "Database::e_custom_challenge_clear(uint)" )
+    OTDU_NET_MESSAGE_ID( RCustomChallengeSetCP,
+                         "Database::r_custom_challenge_setcp(uint,uint)" )
+    OTDU_NET_MESSAGE_ID( ACustomChallengeSetCP,
+                         "Database::a_custom_challenge_setcp(uint,uint)" )
+    OTDU_NET_MESSAGE_ID( RCustomChallengeSetTime,
+                         "Database::r_custom_challenge_settime(uint,uint,uint,"
+                         "uint)" )
+    OTDU_NET_MESSAGE_ID( ACustomChallengeSetTime,
+                         "Database::a_custom_challenge_settime(uint,uint,uint,"
+                         "uint)" )
+    OTDU_NET_MESSAGE_ID( ECustomChallengeSet,
+                         "Database::e_custom_challenge_set(uint,uint,uint,"
+                         "uint,uint,string,uint)" )
+    OTDU_NET_MESSAGE_ID( RGetDriverInfos,
+                         "Database::r_getdriverinfos(uint)WithTeamSpotHash" )
+    OTDU_NET_MESSAGE_ID( AGetDriverInfos,
+                         "Database::a_getdriverinfos(byte,uint,string,uint)" )
+    OTDU_NET_MESSAGE_ID( RLoginChanged, "Database::r_loginchanged(char*)" )
+    OTDU_NET_MESSAGE_ID( ALoginChanged, "Database::a_loginchanged()" )
+    OTDU_NET_MESSAGE_ID( CheckRCheckString, "Check::r_check_string(char*)" )
+    OTDU_NET_MESSAGE_ID( CheckACheckString, "Check::a_check_string(char*)" )
 
     OTDU_NET_MESSAGE_ID(
         EUserStatisticsUpdateV2,

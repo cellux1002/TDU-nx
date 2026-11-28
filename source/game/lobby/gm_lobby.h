@@ -1,6 +1,7 @@
 #pragma once
 
 #include "game/gm_world.h"
+#include "gm_lobby_base.h"
 
 #include "core/popup_callback.h"
 #include "game/map/map_screenshot_bank.h"
@@ -22,7 +23,7 @@ class FlashPlayer;
 struct Material;
 
 // Challenge spot lobby
-class GMLobby : public GameModeWorldBase,
+class GMLobby : public GMLobbyBase,
                 public PopupCallback,
                 public IP2PSessionListener {
 public:
@@ -55,14 +56,11 @@ public:
     };
 
 public:
-    inline bool isSpectatorMode() const { return bSpectatorMode; }
-    inline void setSpectatorMode( const bool value ) { bSpectatorMode = value; }
     inline bool isReturningToSession() const { return bReturningToSession; }
     inline void setReturningToSession( const bool value ) {
         bReturningToSession = value;
     }
     inline MngFade &getFade() { return mngFade; }
-    inline SpotMap *getSpot() const { return pSpot; }
     inline MngTracRoadMap &getTracRoadMap() { return mngTracRoadMap; }
     inline float getRouteDistanceKm() const { return routeDistanceKm; }
     inline void setInfoSpot( SpotMap *pInfoSpot ) {
@@ -125,9 +123,8 @@ public:
     void tickDebugSession();
     void leaveLobbySession();
 
-    void showPlayersView();
-    void showTrackPreview();
-    void snapStreamingToPlayerSpawn();
+    void showPlayersView() override;
+    void showTrackPreview() override;
     void quitLobby();
     void onMapSpotChanged();
     void changeSpot();
@@ -194,8 +191,6 @@ private:
     int32_t nextState;
     float stateInitTime;
 
-    SpotMap *pSpot;
-    bool bSpectatorMode;
     LobbyCamera *pPreviewCamera;
     LobbyCameraRoutePreview routePreviewCamera;
     LobbyCameraStartOrbit startOrbitCamera;

@@ -163,6 +163,20 @@ public:
         RankingGlobalResult &result,
         const edNetRanking::GlobalUsersRequest &request );
     inline bool isRankingServerAvailable() const { return Ranking.IP != 0u; }
+    // FUN_00876830
+    inline bool arePUSStoragesAvailable() const {
+        for ( const edNetAddress &storage : PUSStorage ) {
+            if ( storage.IP == 0u ) {
+                return false;
+            }
+        }
+        return true;
+    }
+    // Drive-in spots: the PUS files + Database (FUN_00747850 / 0x748a60 /
+    // 0x746e10)
+    inline bool isDriveInAvailable() const {
+        return arePUSStoragesAvailable() && UserDatabase.IP != 0u;
+    }
     bool sendStatsMemberList( ClubMemberListResult &result,
                               const uint32_t teamID );
     bool sendStatsTeamAround( ClubTeamListResult &result,

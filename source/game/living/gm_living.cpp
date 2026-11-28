@@ -73,7 +73,8 @@ GMLiving::GMLiving()
       bClubTeamDetailsPending( false ),
       pClubNewsPost( std::make_shared<NewsPostStatus>() ),
       clubMailIndex( -1 ),
-      bClubPromptPending( false ) {
+      bClubPromptPending( false ),
+      mngNetResource() {
     // FUN_0076a6f0
     registerManager( &mngReflection );
     registerManager( &tradingMenu.getScene().getShowcaseControl() );
@@ -444,7 +445,7 @@ void GMLiving::tick( float deltaTime, float totalTime ) {
         }
     }
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (MngNetResource tick)
+    mngNetResource.tick( deltaTime, totalTime );
 
     GameModeScene::tick( deltaTime, totalTime );
 
@@ -829,7 +830,7 @@ void GMLiving::destroy() {
     // FUN_00769bd0
     firstPerson.leave();
 
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (MngNetResource terminate)
+    mngNetResource.terminate();
 
     gpPlayerData->getLoadedSave()->getMailbox()->detachPictures();
 

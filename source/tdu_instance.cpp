@@ -93,6 +93,7 @@
 #include "game/aftermarket/gm_aftermarket.h"
 #include "game/club/gm_club.h"
 #include "game/estates/gm_estates.h"
+#include "game/drive_in/gm_drive_in.h"
 #include "game/goodies/gm_goodies.h"
 #include "game/living/gm_living.h"
 #include "game/intro/gm_intro.h"
@@ -591,6 +592,11 @@ void TestDriveGameInstance::mainLoop() {
             pGameModeAlloc = TestDrive::AllocAligned( sizeof( GMEstates ),
                                                       alignof( GMEstates ) );
             pGVar6 = new ( pGameModeAlloc ) GMEstates();
+            break;
+        case GM_DriveIn:
+            pGameModeAlloc = TestDrive::AllocAligned( sizeof( GMDriveIn ),
+                                                      alignof( GMDriveIn ) );
+            pGVar6 = new ( pGameModeAlloc ) GMDriveIn();
             break;
         case GM_Club:
             pGameModeAlloc =

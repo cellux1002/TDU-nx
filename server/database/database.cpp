@@ -2,6 +2,7 @@
 #include "database.h"
 
 #include "core/hash/sha256.h"
+#include "online/net/ed_net_custom_challenge.h"
 
 #include <sqlite3.h>
 
@@ -32,6 +33,9 @@ namespace {
         }
         void bind( const int32_t index, const int64_t value ) {
             sqlite3_bind_int64( pStatement, index, value );
+        }
+        void bindBlob( const int32_t index, const void *pData, const int32_t size ) {
+            sqlite3_bind_blob( pStatement, index, pData, size, SQLITE_TRANSIENT );
         }
 
         std::string columnText( const int32_t index ) const {
@@ -240,6 +244,46 @@ bool Database::migrate() {
                     "  score INTEGER NOT NULL,"
                     "  level INTEGER NOT NULL DEFAULT 0,"
                     "  updated_at INTEGER NOT NULL DEFAULT (strftime('%s'))"
+                    ");" ) &&
+           // Drive-in: one challenge per creator, its IGE is the creator's
+           // CUSTCHA file in the ResourceORB store
+           execute( "CREATE TABLE IF NOT EXISTS custom_challenges ("
+                    "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                    "  creator_id INTEGER NOT NULL UNIQUE,"
+                    "  name TEXT NOT NULL DEFAULT '',"
+                    "  fee INTEGER NOT NULL DEFAULT 0,"
+                    "  reward INTEGER NOT NULL DEFAULT 0,"
+                    "  game_type INTEGER NOT NULL DEFAULT 0,"
+                    "  field4 INTEGER NOT NULL DEFAULT 0,"
+                    "  field7 INTEGER NOT NULL DEFAULT 0,"
+                    "  created_at INTEGER NOT NULL,"
+                    "  expires_at INTEGER NOT NULL,"
+                    "  popularity INTEGER NOT NULL DEFAULT 0,"
+                    "  best_score INTEGER NOT NULL DEFAULT 0,"
+                    "  best_user INTEGER NOT NULL DEFAULT 0,"
+                    "  best_car INTEGER NOT NULL DEFAULT 0"
+                    ");" ) &&
+           execute( "CREATE TABLE IF NOT EXISTS custom_challenge_results ("
+                    "  challenge_id INTEGER NOT NULL,"
+                    "  user_id INTEGER NOT NULL,"
+                    "  score INTEGER NOT NULL DEFAULT 0,"
+                    "  car_id INTEGER NOT NULL DEFAULT 0,"
+                    "  checkpoints BLOB,"
+                    "  updated_at INTEGER NOT NULL DEFAULT (strftime('%s')),"
+                    "  PRIMARY KEY (challenge_id, user_id)"
+                    ");" ) &&
+           execute( "CREATE TABLE IF NOT EXISTS custom_challenge_settlements ("
+                    "  challenge_id INTEGER PRIMARY KEY"
+                    ");" ) &&
+           execute( "CREATE TABLE IF NOT EXISTS custom_challenge_payouts ("
+                    "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                    "  user_id INTEGER NOT NULL,"
+                    "  kind INTEGER NOT NULL,"
+                    "  challenge_id INTEGER NOT NULL,"
+                    "  best_score INTEGER NOT NULL DEFAULT 0,"
+                    "  amount INTEGER NOT NULL DEFAULT 0,"
+                    "  plays INTEGER NOT NULL DEFAULT 0,"
+                    "  name TEXT NOT NULL DEFAULT ''"
                     ");" );
 }
 
@@ -1525,4 +1569,384 @@ uint32_t Database::countTeamMembers( const uint32_t teamID ) {
         return 0u;
     }
     return uint32_t( sqlite3_column_int64( statement.get(), 0 ) );
+}
+
+namespace {
+    static constexpr const char *kCustomChallengeColumns =
+        "id, creator_id, name, fee, reward, game_type, field4, field7, "
+        "created_at, expires_at, popularity, best_score, best_user, best_car";
+
+    void ReadCustomChallenge( const Statement &statement,
+                              CustomChallengeRow &outRow ) {
+        sqlite3_stmt *pStatement = statement.get();
+        outRow.ID = uint32_t( sqlite3_column_int64( pStatement, 0 ) );
+        outRow.CreatorID = uint32_t( sqlite3_column_int64( pStatement, 1 ) );
+        outRow.Name = statement.columnText( 2 );
+        outRow.Fee = uint32_t( sqlite3_column_int64( pStatement, 3 ) );
+        outRow.Reward = uint32_t( sqlite3_column_int64( pStatement, 4 ) );
+        outRow.GameType = uint32_t( sqlite3_column_int64( pStatement, 5 ) );
+        outRow.Field4 = uint32_t( sqlite3_column_int64( pStatement, 6 ) );
+        outRow.Field7 = uint32_t( sqlite3_column_int64( pStatement, 7 ) );
+        outRow.CreatedAt = sqlite3_column_int64( pStatement, 8 );
+        outRow.ExpiresAt = sqlite3_column_int64( pStatement, 9 );
+        outRow.Popularity = uint32_t( sqlite3_column_int64( pStatement, 10 ) );
+        outRow.BestScore = uint32_t( sqlite3_column_int64( pStatement, 11 ) );
+        outRow.BestUserID = uint32_t( sqlite3_column_int64( pStatement, 12 ) );
+        outRow.BestCarID = uint32_t( sqlite3_column_int64( pStatement, 13 ) );
+    }
+} // namespace
+
+uint32_t Database::setCustomChallenge( const CustomChallengeRow &row ) {
+    settleExpiredCustomChallenges( row.CreatedAt );
+    if ( !execute( "BEGIN;" ) ) {
+        return 0u;
+    }
+    if ( !deleteCustomChallengeOf( row.CreatorID ) ) {
+        execute( "ROLLBACK;" );
+        return 0u;
+    }
+    Statement statement(
+        pDatabase,
+        "INSERT INTO custom_challenges (creator_id, name, fee, reward, "
+        "game_type, field4, field7, created_at, expires_at) VALUES (?1, ?2, "
+        "?3, ?4, ?5, ?6, ?7, ?8, ?9);" );
+    if ( !statement.isValid() ) {
+        execute( "ROLLBACK;" );
+        return 0u;
+    }
+    statement.bind( 1, int64_t( row.CreatorID ) );
+    statement.bind( 2, row.Name );
+    statement.bind( 3, int64_t( row.Fee ) );
+    statement.bind( 4, int64_t( row.Reward ) );
+    statement.bind( 5, int64_t( row.GameType ) );
+    statement.bind( 6, int64_t( row.Field4 ) );
+    statement.bind( 7, int64_t( row.Field7 ) );
+    statement.bind( 8, row.CreatedAt );
+    statement.bind( 9, row.ExpiresAt );
+    if ( sqlite3_step( statement.get() ) != SQLITE_DONE ) {
+        execute( "ROLLBACK;" );
+        return 0u;
+    }
+    const uint32_t challengeID =
+        uint32_t( sqlite3_last_insert_rowid( pDatabase ) );
+    return execute( "COMMIT;" ) ? challengeID : 0u;
+}
+
+bool Database::findActiveCustomChallengeOf( const uint32_t creatorID,
+                                            const int64_t nowSeconds,
+                                            CustomChallengeRow &outRow ) {
+    Statement statement(
+        pDatabase, ( std::string( "SELECT " ) + kCustomChallengeColumns +
+                     " FROM custom_challenges WHERE creator_id = ?1 AND "
+                     "expires_at > ?2;" )
+                       .c_str() );
+    if ( !statement.isValid() ) {
+        return false;
+    }
+    statement.bind( 1, int64_t( creatorID ) );
+    statement.bind( 2, nowSeconds );
+    if ( sqlite3_step( statement.get() ) != SQLITE_ROW ) {
+        return false;
+    }
+    ReadCustomChallenge( statement, outRow );
+    return true;
+}
+
+bool Database::findActiveCustomChallenge( const uint32_t challengeID,
+                                          const int64_t nowSeconds,
+                                          CustomChallengeRow &outRow ) {
+    Statement statement(
+        pDatabase, ( std::string( "SELECT " ) + kCustomChallengeColumns +
+                     " FROM custom_challenges WHERE id = ?1 AND "
+                     "expires_at > ?2;" )
+                       .c_str() );
+    if ( !statement.isValid() ) {
+        return false;
+    }
+    statement.bind( 1, int64_t( challengeID ) );
+    statement.bind( 2, nowSeconds );
+    if ( sqlite3_step( statement.get() ) != SQLITE_ROW ) {
+        return false;
+    }
+    ReadCustomChallenge( statement, outRow );
+    return true;
+}
+
+bool Database::settleExpiredCustomChallenges( const int64_t nowSeconds ) {
+    // Payout rule (server design, docs/drivein_scope.md): the winner gets the
+    // reward (the client credits 90 %), the creator the entry fees (the client
+    // credits 10 %), or the reward + fees when nobody set a score.
+    std::vector<CustomChallengeRow> expired;
+    {
+        Statement select(
+            pDatabase,
+            ( std::string( "SELECT " ) + kCustomChallengeColumns +
+              " FROM custom_challenges WHERE expires_at <= ?1 AND id NOT IN "
+              "(SELECT challenge_id FROM custom_challenge_settlements);" )
+                .c_str() );
+        if ( !select.isValid() ) {
+            return false;
+        }
+        select.bind( 1, nowSeconds );
+        while ( sqlite3_step( select.get() ) == SQLITE_ROW ) {
+            CustomChallengeRow row;
+            ReadCustomChallenge( select, row );
+            expired.push_back( row );
+        }
+    }
+
+    for ( const CustomChallengeRow &row : expired ) {
+        Statement payout(
+            pDatabase,
+            "INSERT INTO custom_challenge_payouts (user_id, kind, "
+            "challenge_id, best_score, amount, plays, name) VALUES (?1, ?2, "
+            "?3, ?4, ?5, ?6, ?7);" );
+        Statement settled( pDatabase,
+                           "INSERT OR IGNORE INTO custom_challenge_settlements "
+                           "(challenge_id) VALUES (?1);" );
+        if ( !payout.isValid() || !settled.isValid() ) {
+            return false;
+        }
+        const bool bSpeed = row.GameType == edNetCustomChallenge::GT_Speed;
+        const uint64_t fees = uint64_t( row.Fee ) * row.Popularity;
+        const uint64_t creatorAmount =
+            ( row.BestUserID != 0u ) ? fees : fees + row.Reward;
+
+        auto addPayout = [&]( const uint32_t userID, const uint8_t kind,
+                              const uint64_t amount ) {
+            sqlite3_reset( payout.get() );
+            payout.bind( 1, int64_t( userID ) );
+            payout.bind( 2, int64_t( kind ) );
+            payout.bind( 3, int64_t( row.ID ) );
+            payout.bind( 4, int64_t( row.BestScore ) );
+            payout.bind( 5, int64_t( Min( amount, uint64_t( 0x7fffffff ) ) ) );
+            payout.bind( 6, int64_t( row.Popularity ) );
+            payout.bind( 7, row.Name );
+            return sqlite3_step( payout.get() ) == SQLITE_DONE;
+        };
+        if ( !addPayout( row.CreatorID, bSpeed ? 3u : 1u, creatorAmount ) ) {
+            return false;
+        }
+        if ( row.BestUserID != 0u &&
+             !addPayout( row.BestUserID, bSpeed ? 4u : 2u, row.Reward ) ) {
+            return false;
+        }
+        settled.bind( 1, int64_t( row.ID ) );
+        if ( sqlite3_step( settled.get() ) != SQLITE_DONE ) {
+            return false;
+        }
+        OTDU_LOG_INFO( "custom challenge %u '%s' settled: creator %u gets %llu "
+                       "(x10%%), winner %u gets %u (x90%%)\n",
+                       row.ID, row.Name.c_str(), row.CreatorID,
+                       (unsigned long long)creatorAmount, row.BestUserID,
+                       row.BestUserID != 0u ? row.Reward : 0u );
+    }
+    return true;
+}
+
+std::vector<CustomChallengePayout>
+Database::takeCustomChallengePayouts( const uint32_t userID ) {
+    std::vector<CustomChallengePayout> payouts;
+    Statement select( pDatabase,
+                      "SELECT kind, challenge_id, best_score, amount, plays, "
+                      "name FROM custom_challenge_payouts WHERE user_id = ?1 "
+                      "ORDER BY id;" );
+    Statement remove( pDatabase,
+                      "DELETE FROM custom_challenge_payouts WHERE user_id = ?1;" );
+    if ( !select.isValid() || !remove.isValid() ) {
+        return payouts;
+    }
+    select.bind( 1, int64_t( userID ) );
+    while ( sqlite3_step( select.get() ) == SQLITE_ROW ) {
+        CustomChallengePayout payout;
+        sqlite3_stmt *pStatement = select.get();
+        payout.Kind = uint8_t( sqlite3_column_int64( pStatement, 0 ) );
+        payout.ChallengeID = uint32_t( sqlite3_column_int64( pStatement, 1 ) );
+        payout.BestScore = uint32_t( sqlite3_column_int64( pStatement, 2 ) );
+        payout.Amount = uint32_t( sqlite3_column_int64( pStatement, 3 ) );
+        payout.Plays = uint32_t( sqlite3_column_int64( pStatement, 4 ) );
+        payout.Name = select.columnText( 5 );
+        payouts.push_back( payout );
+    }
+    remove.bind( 1, int64_t( userID ) );
+    sqlite3_step( remove.get() );
+    return payouts;
+}
+
+bool Database::deleteCustomChallengeOf( const uint32_t creatorID ) {
+    Statement results(
+        pDatabase,
+        "DELETE FROM custom_challenge_results WHERE challenge_id IN (SELECT "
+        "id FROM custom_challenges WHERE creator_id = ?1);" );
+    Statement challenge( pDatabase,
+                         "DELETE FROM custom_challenges WHERE creator_id = ?1;" );
+    if ( !results.isValid() || !challenge.isValid() ) {
+        return false;
+    }
+    results.bind( 1, int64_t( creatorID ) );
+    challenge.bind( 1, int64_t( creatorID ) );
+    return sqlite3_step( results.get() ) == SQLITE_DONE &&
+           sqlite3_step( challenge.get() ) == SQLITE_DONE;
+}
+
+uint32_t Database::countActiveCustomChallenges( const int64_t nowSeconds ) {
+    Statement statement(
+        pDatabase,
+        "SELECT COUNT(*) FROM custom_challenges WHERE expires_at > ?1;" );
+    if ( !statement.isValid() ) {
+        return 0u;
+    }
+    statement.bind( 1, nowSeconds );
+    if ( sqlite3_step( statement.get() ) != SQLITE_ROW ) {
+        return 0u;
+    }
+    return uint32_t( sqlite3_column_int64( statement.get(), 0 ) );
+}
+
+std::vector<CustomChallengeRow>
+Database::listActiveCustomChallenges( const int64_t nowSeconds,
+                                      const uint32_t startAt,
+                                      const uint32_t maxCount ) {
+    std::vector<CustomChallengeRow> rows;
+    Statement statement(
+        pDatabase, ( std::string( "SELECT " ) + kCustomChallengeColumns +
+                     " FROM custom_challenges WHERE expires_at > ?1 ORDER BY "
+                     "popularity DESC, id ASC LIMIT ?2 OFFSET ?3;" )
+                       .c_str() );
+    if ( !statement.isValid() ) {
+        return rows;
+    }
+    statement.bind( 1, nowSeconds );
+    statement.bind( 2, int64_t( maxCount ) );
+    statement.bind( 3, int64_t( startAt ) );
+    while ( sqlite3_step( statement.get() ) == SQLITE_ROW ) {
+        CustomChallengeRow row;
+        ReadCustomChallenge( statement, row );
+        rows.push_back( row );
+    }
+    return rows;
+}
+
+bool Database::addCustomChallengeParticipation( const uint32_t challengeID ) {
+    Statement statement( pDatabase,
+                         "UPDATE custom_challenges SET popularity = popularity "
+                         "+ 1 WHERE id = ?1;" );
+    if ( !statement.isValid() ) {
+        return false;
+    }
+    statement.bind( 1, int64_t( challengeID ) );
+    return sqlite3_step( statement.get() ) == SQLITE_DONE &&
+           sqlite3_changes( pDatabase ) > 0;
+}
+
+bool Database::submitCustomChallengeScore( const uint32_t challengeID,
+                                           const uint32_t userID,
+                                           const uint32_t score,
+                                           const uint32_t carID,
+                                           const bool bLowerIsBetter,
+                                           bool *pOutImproved,
+                                           bool *pOutNewBest ) {
+    if ( pOutImproved != nullptr ) {
+        *pOutImproved = false;
+    }
+    if ( pOutNewBest != nullptr ) {
+        *pOutNewBest = false;
+    }
+    const char *pBetter = bLowerIsBetter ? "<" : ">";
+    if ( !execute( "BEGIN;" ) ) {
+        return false;
+    }
+    Statement own(
+        pDatabase,
+        ( std::string( "INSERT INTO custom_challenge_results (challenge_id, "
+                       "user_id, score, car_id) VALUES (?1, ?2, ?3, ?4) ON "
+                       "CONFLICT (challenge_id, user_id) DO UPDATE SET score "
+                       "= excluded.score, car_id = excluded.car_id, "
+                       "updated_at = strftime('%s') WHERE score = 0 OR "
+                       "excluded.score " ) +
+          pBetter + " score;" )
+            .c_str() );
+    Statement best(
+        pDatabase,
+        ( std::string( "UPDATE custom_challenges SET best_score = ?2, "
+                       "best_user = ?3, best_car = ?4 WHERE id = ?1 AND "
+                       "(best_score = 0 OR ?2 " ) +
+          pBetter + " best_score);" )
+            .c_str() );
+    if ( !own.isValid() || !best.isValid() ) {
+        execute( "ROLLBACK;" );
+        return false;
+    }
+    own.bind( 1, int64_t( challengeID ) );
+    own.bind( 2, int64_t( userID ) );
+    own.bind( 3, int64_t( score ) );
+    own.bind( 4, int64_t( carID ) );
+    best.bind( 1, int64_t( challengeID ) );
+    best.bind( 2, int64_t( score ) );
+    best.bind( 3, int64_t( userID ) );
+    best.bind( 4, int64_t( carID ) );
+    if ( sqlite3_step( own.get() ) != SQLITE_DONE ) {
+        execute( "ROLLBACK;" );
+        return false;
+    }
+    const bool bImproved = sqlite3_changes( pDatabase ) > 0;
+    if ( sqlite3_step( best.get() ) != SQLITE_DONE ) {
+        execute( "ROLLBACK;" );
+        return false;
+    }
+    const bool bNewBest = sqlite3_changes( pDatabase ) > 0;
+    if ( !execute( "COMMIT;" ) ) {
+        return false;
+    }
+    if ( pOutImproved != nullptr ) {
+        *pOutImproved = bImproved;
+    }
+    if ( pOutNewBest != nullptr ) {
+        *pOutNewBest = bNewBest;
+    }
+    return true;
+}
+
+bool Database::setCustomChallengeCheckpoints(
+    const uint32_t challengeID,
+    const uint32_t userID,
+    const std::vector<uint32_t> &times ) {
+    Statement statement(
+        pDatabase,
+        "INSERT INTO custom_challenge_results (challenge_id, user_id, "
+        "checkpoints) VALUES (?1, ?2, ?3) ON CONFLICT (challenge_id, user_id) "
+        "DO UPDATE SET checkpoints = excluded.checkpoints, updated_at = "
+        "strftime('%s');" );
+    if ( !statement.isValid() ) {
+        return false;
+    }
+    statement.bind( 1, int64_t( challengeID ) );
+    statement.bind( 2, int64_t( userID ) );
+    statement.bindBlob( 3, times.data(),
+                        int32_t( times.size() * sizeof( uint32_t ) ) );
+    return sqlite3_step( statement.get() ) == SQLITE_DONE;
+}
+
+std::vector<uint32_t>
+Database::getCustomChallengeCheckpoints( const uint32_t challengeID,
+                                         const uint32_t userID ) {
+    std::vector<uint32_t> times;
+    Statement statement( pDatabase,
+                         "SELECT checkpoints FROM custom_challenge_results "
+                         "WHERE challenge_id = ?1 AND user_id = ?2;" );
+    if ( !statement.isValid() ) {
+        return times;
+    }
+    statement.bind( 1, int64_t( challengeID ) );
+    statement.bind( 2, int64_t( userID ) );
+    if ( sqlite3_step( statement.get() ) != SQLITE_ROW ) {
+        return times;
+    }
+    const void *pBlob = sqlite3_column_blob( statement.get(), 0 );
+    const int32_t size = sqlite3_column_bytes( statement.get(), 0 );
+    if ( pBlob != nullptr && size > 0 ) {
+        times.resize( size_t( size ) / sizeof( uint32_t ) );
+        memcpy( times.data(), pBlob, times.size() * sizeof( uint32_t ) );
+    }
+    return times;
 }

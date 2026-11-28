@@ -2070,8 +2070,19 @@ bool GameMechanism::setupHUD() {
             }
         } else {
             clip.setProperty( eFlashProperty::FP_Visible, true );
-            OTDU_UNIMPLEMENTED; // TODO: SCENARIC (drive-in best score text,
-                                // "%.2f %s" or FUN_009af790)
+            const uint32_t bestScore = gpScenaric->getDriveInData().BestScore;
+            if ( mechType == MT_Speed ) {
+                const bool bImperial = gpPlayerData->isUsingImperialUnits();
+                const float speed = float( bestScore ) * 0.001f *
+                                    ( bImperial ? 2.2374146f : 3.6f );
+                snprintf( referenceText, sizeof( referenceText ), "%.2f %s",
+                          double( speed ),
+                          gpDatabase->getCommonDB()
+                              .CommonStrings[bImperial ? 0 : 1] );
+            } else {
+                FormatCentiseconds( referenceText, bestScore / 10u );
+            }
+            pHud->setVariableValueNonLinked( "/:TimeRef_IG", referenceText );
         }
     }
 
@@ -2650,6 +2661,96 @@ bool GameMechanism::processRunning( const eStateProcess process ) {
     }
 }
 
+static uint32_t ToDriveInScore( const float value ) {
+    // DAT_00f41718 then FUN_00674eb4
+    return uint32_t( int64_t( value * 1000.0f ) );
+}
+
+void GameMechanism::sendDriveInResults() {
+    // FUN_00732110
+    if ( !gpScenaric->isFromDriveIn() ) {
+        return;
+    }
+    rankingStartTick = uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
+
+    DriveInData &data = gpScenaric->getDriveInData();
+    const uint32_t challengeID = uint32_t( data.ID );
+    const CarDesc *pCurrentCar = gpPlayerData->getCurrentCar();
+    const uint32_t carID =
+        ( pCurrentCar != nullptr ) ? pCurrentCar->getCarConfigID() : 0u;
+    const bool bEnoughMoney =
+        gpPlayerData->getLoadedSave()->getDriver()->getMoney() >
+        uint32_t( data.Fee );
+
+    FlashPlayer *pHud =
+        ( gpMngHud != nullptr ) ? gpMngHud->getHudPlayer() : nullptr;
+    if ( pHud != nullptr ) {
+        pHud->setVariableValueNonLinked( "/:IsDriveInChallenge", "1" );
+        pHud->setVariableValueNonLinked( "/:msg_drive_in", "" );
+        pHud->setVariableValueNonLinked( "/:best_driver", "" );
+        pHud->setVariableValueNonLinked( "/:best_score", "" );
+        pHud->setVariableValueNonLinked( "/:best_car", "" );
+        pHud->setVariableValueNonLinked( "/:IsEnoughMoney",
+                                         bEnoughMoney ? "1" : "0" );
+    }
+
+    switch ( mechType ) {
+    case MT_TimeAttack:
+    case MT_Race: {
+        const GameMechTime *pTime =
+            static_cast<const GameMechTime *>( pComponents[CS_Time] );
+        const float finalTime =
+            ( pTime != nullptr ) ? pTime->getFinalTime() : 0.0f;
+        const uint32_t score =
+            ( finalTime > 0.0f ) ? ToDriveInScore( finalTime ) : 0u;
+        data.CurrentScore = score;
+
+        const GameMechRaceHUD *pRaceHUD =
+            static_cast<const GameMechRaceHUD *>( pComponents[CS_RaceHUD] );
+        if ( pRaceHUD == nullptr ) {
+            gpOnline->sendCustomChallengeSetTime(
+                challengeID, score, carID,
+                gpScenaric->getCustomChallengeIGECRC() );
+            break;
+        }
+
+        uint32_t checkpoints[edNetCustomChallenge::kMaxCheckpoints] = {};
+        const int32_t numCheckpoints = Min(
+            pRaceHUD->getNumSteps(),
+            int32_t( edNetCustomChallenge::kMaxCheckpoints ) - 1 );
+        for ( int32_t i = 0; i < numCheckpoints; i++ ) {
+            checkpoints[i] = pRaceHUD->getCurrentTimes()[i];
+        }
+        gpOnline->sendCustomChallengeSetCheckpoints(
+            challengeID, score, carID, checkpoints,
+            gpScenaric->getCustomChallengeIGECRC() );
+        break;
+    }
+    case MT_Speed: {
+        float speed = 0.0f;
+        if ( pOwner->getMissionDescription()->getStartChallenge().getValue() !=
+             0 ) {
+            const GameMechSpeedRadar *pRadar =
+                static_cast<const GameMechSpeedRadar *>(
+                    pComponents[CS_SpeedRadar] );
+            speed = ( pRadar != nullptr ) ? pRadar->getFinalScore() : 0.0f;
+        } else {
+            const GameMechSpeedGauge *pGauge =
+                static_cast<const GameMechSpeedGauge *>(
+                    pComponents[CS_SpeedGauge] );
+            speed = ( pGauge != nullptr ) ? pGauge->getTopSpeed() : 0.0f;
+        }
+        const uint32_t score = ( speed > 0.0f ) ? ToDriveInScore( speed ) : 0u;
+        data.CurrentScore = score;
+        gpOnline->sendCustomChallengeSetTime(
+            challengeID, score, carID, gpScenaric->getCustomChallengeIGECRC() );
+        break;
+    }
+    default:
+        break;
+    }
+}
+
 bool GameMechanism::processRanking( const eStateProcess process ) {
     // FUN_00735e10
     switch ( process ) {
@@ -2681,7 +2782,7 @@ bool GameMechanism::processRanking( const eStateProcess process ) {
             }
         }
         pOwner->setBlockPauseByStart( true );
-        OTDU_UNIMPLEMENTED; // TODO: SCENARIC (FUN_00732110 drive-in results)
+        sendDriveInResults();
         bDriveInMessageShown = false;
         if ( gpScenaric->isTrainingLevel() ) {
             bAutopilotRequested = true;

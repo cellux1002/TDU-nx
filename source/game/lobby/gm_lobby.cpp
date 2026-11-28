@@ -1,6 +1,8 @@
 #include "shared.h"
 #include "gm_lobby.h"
 
+#include "game/drive_in/drive_in_challenge_list.h"
+
 #include "gs_timer.h"
 #include "tdu_instance.h"
 #include "ai/ai_pool.h"
@@ -210,23 +212,6 @@ static void PauseLocalPlayerCarPhysics() {
     }
 }
 
-static bool IsSpotRoadUnreachable( const SpotMap *pSpot ) {
-    // FUN_0088e2c0
-    if ( pSpot == nullptr ) {
-        return false;
-    }
-
-    SavedRoadDiscovery *pRoads =
-        gpPlayerData->getLoadedSave()->getRoadDiscovery();
-    if ( pSpot->Type == 8 && pSpot->SubType > 4 && pSpot->SubType < 9 ) {
-        // NOP: unreachable, no shipped spot uses these subtypes
-        return false;
-    }
-
-    return pRoads->isRoadLocked( pSpot->RoadID, pSpot->RoadSegment ) ||
-           !IsRoadAvailable( pSpot->RoadID );
-}
-
 static Matrix4x4f_t ComputeGridSlotTransform( const Matrix4x4f_t &start,
                                               const int32_t gridSize,
                                               const int32_t slot,
@@ -252,14 +237,12 @@ static Matrix4x4f_t ComputeGridSlotTransform( const Matrix4x4f_t &start,
 }
 
 GMLobby::GMLobby()
-    : GameModeWorldBase(),
+    : GMLobbyBase(),
       PopupCallback(),
       curState( LS_None ),
       prevState( LS_None ),
       nextState( LS_None ),
       stateInitTime( 0.0f ),
-      pSpot( nullptr ),
-      bSpectatorMode( false ),
       pPreviewCamera( nullptr ),
       routePreviewCamera( this ),
       startOrbitCamera( this ),
@@ -367,8 +350,15 @@ void GMLobby::initialize() {
         OTDU_UNIMPLEMENTED; // TODO: ONLINE (instant challenge IGE buffer)
         break;
     case EventParameters::ES_CustomChallenge:
-        OTDU_UNIMPLEMENTED; // TODO: SCENARIC (drive-in custom challenge IGE
-                            // buffer)
+        gpScenaric->loadPackBank( "Scenarics/Packs", "pack_cp_virtual",
+                                  pCheckpointBank );
+        ParseIGEFile( &eventParameters,
+                      gpScenaric->getCustomChallengeIGEBuffer(),
+                      &gIGEFileRequest, &mngActor,
+                      gpScenaric->getCustomChallengeIGESize(), false );
+        eventParameters.setSource( EventParameters::ES_CustomChallenge );
+        gameType = eventParameters.getGameType();
+        spotType = eventParameters.getSpotType();
         break;
     default:
         break;
@@ -471,7 +461,12 @@ void GMLobby::reset() {
 
     if ( gpScenaric->isFromDriveIn() ) {
         pFlashPlayer->setVariableValueNonLinked( "/:IsDriveInChallenge", "1" );
-        OTDU_UNIMPLEMENTED; // TODO: SCENARIC (DriveInData best score)
+        const DriveInData &data = gpScenaric->getDriveInData();
+        char bestScoreText[0x20];
+        FormatDriveInScore( bestScoreText, sizeof( bestScoreText ),
+                            data.GameType, data.BestScore );
+        pFlashPlayer->setVariableValueNonLinked( "/:best_score",
+                                                 bestScoreText );
     }
 
     loadPlayerCar();
@@ -782,15 +777,6 @@ void GMLobby::OnTrackPreviewFadeOut( void *pData, void *pSource ) {
     pLobby->mngFade.startTransition(
         ( pLobby->mngFade.getTransitionFlags() & ~8u ) | 5u,
         kViewFadeDuration );
-}
-
-void GMLobby::snapStreamingToPlayerSpawn() {
-    // FUN_0075f850
-    const Matrix4x4f_t spawnTransform = mngActor.placePlayerVehicle( 1, false );
-    Eigen::Vector4f spawnPosition = spawnTransform.row( 3 ).transpose();
-    gpScenaric->getLocalPlayer().setLastPosition( spawnPosition );
-    gpWorld->setPreviousTransform( spawnTransform );
-    gpWorld->setStreamingPosition( &spawnPosition );
 }
 
 void GMLobby::quitLobby() {

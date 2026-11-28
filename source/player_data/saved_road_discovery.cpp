@@ -166,6 +166,23 @@ bool IsRoadAvailable( const uint32_t roadID ) {
     }
 }
 
+bool IsSpotRoadUnreachable( const SpotMap *pSpot ) {
+    // FUN_0088e2c0
+    if ( pSpot == nullptr ) {
+        return false;
+    }
+
+    SavedRoadDiscovery *pRoads =
+        gpPlayerData->getLoadedSave()->getRoadDiscovery();
+    if ( pSpot->Type == 8 && pSpot->SubType > 4 && pSpot->SubType < 9 ) {
+        // NOP: unreachable, no shipped spot uses these subtypes
+        return false;
+    }
+
+    return pRoads->isRoadLocked( pSpot->RoadID, pSpot->RoadSegment ) ||
+           !IsRoadAvailable( pSpot->RoadID );
+}
+
 float GetRoadNetworkLength( const AiRoadMap *pRoadMap,
                             const bool bIncludeLockedRoads ) {
     // FUN_0088d660
