@@ -378,7 +378,9 @@ public:
     // Moving scenery (scenaric aircraft): kinematic compound of convex hulls,
     // one per point cloud (local space). pShapeKey caches the built shape so
     // every instance of a model shares it. Driven by moveKinematicBody, whose
-    // velocity is what pushes dynamic bodies (cars) on contact.
+    // velocity is what pushes dynamic bodies (cars) on contact. hulls may be
+    // empty when hasKinematicShape( pShapeKey ) is true.
+    bool hasKinematicShape( const void *pShapeKey ) const;
     RigidBody_t createKinematicHulls(
         const void *pShapeKey,
         const std::vector<std::vector<Eigen::Vector3f>> &hulls,

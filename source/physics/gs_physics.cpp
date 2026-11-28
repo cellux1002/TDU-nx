@@ -4569,6 +4569,13 @@ bool GSPhysics::isCharacterOnGround( CharacterController_t pCharacter ) {
            JPH::CharacterVirtual::EGroundState::OnGround;
 }
 
+static std::unordered_map<const void *, JPH::RefConst<JPH::Shape>>
+    gKinematicShapes;
+
+bool GSPhysics::hasKinematicShape( const void *pShapeKey ) const {
+    return gKinematicShapes.find( pShapeKey ) != gKinematicShapes.end();
+}
+
 RigidBody_t GSPhysics::createKinematicHulls(
     const void *pShapeKey,
     const std::vector<std::vector<Eigen::Vector3f>> &hulls,
@@ -4578,10 +4585,9 @@ RigidBody_t GSPhysics::createKinematicHulls(
         return nullptr;
     }
 
-    static std::unordered_map<const void *, JPH::RefConst<JPH::Shape>> sShapes;
     JPH::RefConst<JPH::Shape> shape;
-    auto it = sShapes.find( pShapeKey );
-    if ( it != sShapes.end() ) {
+    auto it = gKinematicShapes.find( pShapeKey );
+    if ( it != gKinematicShapes.end() ) {
         shape = it->second;
     } else {
         JPH::StaticCompoundShapeSettings compound;
@@ -4613,7 +4619,7 @@ RigidBody_t GSPhysics::createKinematicHulls(
         }
         shape = result.Get();
         if ( pShapeKey != nullptr ) {
-            sShapes.emplace( pShapeKey, shape );
+            gKinematicShapes.emplace( pShapeKey, shape );
         }
     }
 

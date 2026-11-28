@@ -1057,7 +1057,8 @@ void UpdateAircraftBodies( GSAircraft &aircraft, float deltaTime ) {
             }
             std::vector<std::vector<Eigen::Vector3f>> hulls;
             RigidBody_t body = nullptr;
-            if ( BuildAircraftHulls( pInstance, scale, hulls ) ) {
+            if ( gpPhysics->hasKinematicShape( pKey ) ||
+                 BuildAircraftHulls( pInstance, scale, hulls ) ) {
                 body = gpPhysics->createKinematicHulls( pKey, hulls,
                                                         worldPosition, rotation );
             }
