@@ -54,7 +54,7 @@ namespace edNetCustomChallenge {
     struct TimeRequest {
         uint32_t UserID = 0u;
         uint32_t ChallengeID = 0u;
-        uint32_t Score = 0u; // ms, or speed * 1000
+        uint32_t Score = 0u;  // ms, or speed * 1000
         uint32_t CarID = 0u;  // current car config id
         uint32_t IGECRC = 0u; // CRC32 of the raced IGE (FUN_00803120)
 
@@ -102,21 +102,22 @@ namespace edNetCustomChallenge {
 
     // a_custom_challenge_list record (GMDriveIn FUN_0079cea0, 0x90 bytes)
     struct ListRecord {
-        uint32_t CreatorID = 0u;   // +0x64, owner of the CUSTCHA file
-        uint32_t TimeLeft = 0u;    // +0x50, seconds
-        uint32_t Fee = 0u;         // +0x48
-        uint32_t Reward = 0u;      // +0x4c, the client shows 90 %
-        uint32_t BestScore = 0u;   // +0x54
+        uint32_t CreatorID = 0u;    // +0x64, owner of the CUSTCHA file
+        uint32_t TimeLeft = 0u;     // +0x50, seconds
+        uint32_t Fee = 0u;          // +0x48
+        uint32_t Reward = 0u;       // +0x4c, the client shows 90 %
+        uint32_t BestScore = 0u;    // +0x54
         uint32_t BestDriverID = 0u; // +0x58
-        std::string Name;          // +0x00
-        uint32_t BestCarID = 0u;   // +0x5c
-        uint32_t GameType = 0u;    // +0x60
-        uint32_t ChallengeID = 0u; // +0x44
-        bool bFileByID = false;    // +0x68: download "CC%05d" instead
-        uint32_t Popularity = 0u;  // +0x6c
+        std::string Name;           // +0x00
+        uint32_t BestCarID = 0u;    // +0x5c
+        uint32_t GameType = 0u;     // +0x60
+        uint32_t ChallengeID = 0u;  // +0x44
+        bool bFileByID = false;     // +0x68: download "CC%05d" instead
+        uint32_t Popularity = 0u;   // +0x6c
         uint64_t CreatorXUID = 0ull;
         uint64_t BestDriverXUID = 0ull;
-        uint8_t Hardcore = 0u; // +0x88: 1 = no Hardcore players, 2 = Hardcore only
+        uint8_t Hardcore =
+            0u; // +0x88: 1 = no Hardcore players, 2 = Hardcore only
 
         void write( edStore &out ) const;
         bool parse( edStore &in );

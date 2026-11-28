@@ -58,8 +58,7 @@ bool Server::initialize() {
     RegisterEbayRequests( *this, pProxyService->getActionService() );
     RegisterNewsRequests( *this, pProxyService->getActionService() );
     RegisterTeamRequests( *this, pProxyService->getActionService() );
-    RegisterCustomChallengeRequests( *this,
-                                     pProxyService->getActionService() );
+    RegisterCustomChallengeRequests( *this, pProxyService->getActionService() );
     RegisterClubStatsRequests( *this, pProxyService->getActionService() );
     RegisterCarDealerRequests( *this, pProxyService->getActionService() );
     RegisterResourceORBRequests( *this, pProxyService->getActionService() );

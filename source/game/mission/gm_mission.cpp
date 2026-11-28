@@ -1400,8 +1400,8 @@ void GMMission::onActionComplete( const uint16_t replyID,
     if ( replyID == edNetRPC::ACustomChallengeRequestCP() ) {
         GameMechRaceHUD *pRaceHUD =
             ( pGameMech != nullptr )
-                ? static_cast<GameMechRaceHUD *>( pGameMech->getComponent(
-                      GameMechanism::CS_RaceHUD ) )
+                ? static_cast<GameMechRaceHUD *>(
+                      pGameMech->getComponent( GameMechanism::CS_RaceHUD ) )
                 : nullptr;
         uint32_t *pRecordTimes =
             ( pRaceHUD != nullptr ) ? pRaceHUD->getRecordTimes() : nullptr;

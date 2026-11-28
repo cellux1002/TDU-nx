@@ -658,6 +658,17 @@ namespace edNetRPC {
         "session_id_in,ushort "
         "request_crc_in[COREREQUESTS_MAX_GETRPC_HANDLERS_EX],object "
         "context=NULL)" )
+    OTDU_NET_MESSAGE_ID( RGetServerTime, "Stats::r_getservertime()" )
+    OTDU_NET_MESSAGE_ID( AGetServerTime,
+                         "Stats::a_getservertime(uint timesec,uint "
+                         "timesecgmt)" )
+    OTDU_NET_MESSAGE_ID(
+        RLogStat,
+        "coreresquests::r_logstat(string "
+        "clientname[LOGSTAT_MAX_CLIENT_NAME],string "
+        "application_name[LOGSTAT_MAX_APP_NAME],string "
+        "section[LOGSTAT_MAX_SECTION_NAME],string "
+        "event[LOGSTAT_MAX_EVENT_NAME],ushort status,uint count)" )
     OTDU_NET_MESSAGE_ID(
         AGetRequestHandlersEx,
         "coreresquests::a_get_request_handlers_ex((ushort request_crc_in,uint "

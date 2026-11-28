@@ -471,6 +471,23 @@ void GMLiving::tick( float deltaTime, float totalTime ) {
     OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
 }
 
+bool GMLiving::uploadPhoto( const char *pTitle,
+                            const char *pResourceName,
+                            const char *pFileName,
+                            uint8_t *pBuffer,
+                            const uint32_t size,
+                            const bool bOwnsBuffer ) {
+    // FUN_00769710
+    if ( mngNetResource.isPopupOpen() ) {
+        return false;
+    }
+    mngNetResource.setDownloadTitle( pTitle );
+    mngNetResource.setResourceName( pResourceName );
+    mngNetResource.setOwnsBuffer( bOwnsBuffer );
+    mngNetResource.setPopupMinDuration( 3000u );
+    return mngNetResource.startUpload( pFileName, pBuffer, size, false );
+}
+
 static constexpr uint64_t kClubServerUnavailableHashcode = 0x5d5114ull;
 static constexpr uint64_t kClubRequestFailedHashcode = 0x522d84ull;
 static constexpr uint64_t kClubLevelTooLowHashcode = 0x54eca4ull;

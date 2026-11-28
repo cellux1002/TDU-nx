@@ -22,6 +22,11 @@ namespace edNetRPC {
     // coreresquests service discovery
     uint16_t RGetRequestHandlersEx();
     uint16_t AGetRequestHandlersEx();
+    uint16_t RLogStat();
+
+    // Stats server time (photo upload frequency)
+    uint16_t RGetServerTime();
+    uint16_t AGetServerTime();
 
     // Database (USERDATABASE handler): login
     uint16_t RLoginPC();

@@ -53,6 +53,12 @@ public:
                         void *param_3,
                         void *pData = nullptr ) override;
     void restartLoopCinematic();
+    bool uploadPhoto( const char *pTitle,
+                      const char *pResourceName,
+                      const char *pFileName,
+                      uint8_t *pBuffer,
+                      const uint32_t size,
+                      const bool bOwnsBuffer );
     bool isDrawnInFakeDOF() override {
         // FUN_0042cf80
         return sceneLiving.getContent()->isDrawnInDOFPass();

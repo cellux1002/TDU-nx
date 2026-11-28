@@ -236,6 +236,11 @@ static CmdLineArg CmdLineArgClubSearch( "club_search", []( const char *pArg ) {
 static CmdLineArg CmdLineArgChallenge( "challenge", []( const char *pArg ) {
     gbChallenge = true;
 } );
+// -logstat: sends coreresquests::r_logstat (unreliable, no answer: check the
+// server log) and checks Stats::r_getservertime
+static bool gbLogStat = false;
+static CmdLineArg CmdLineArgLogStat( "logstat",
+                                     []( const char * ) { gbLogStat = true; } );
 // -news: News::r_getlastnewsbuffer (the server needs -debug_rpcs)
 static CmdLineArg CmdLineArgNews( "news",
                                   []( const char * ) { gbNews = true; } );
@@ -3865,6 +3870,72 @@ namespace EbayProbe {
     }
 } // namespace EbayProbe
 
+namespace LogStatProbe {
+    static bool Run( const edNetAddress &serverAddress ) {
+        Probe probe;
+        probe.Nick = "LogStat" + std::to_string( time( nullptr ) % 100000u );
+        if ( !FreeRidePair::Login( probe, serverAddress ) ) {
+            return false;
+        }
+
+        edStore message;
+        message.updateCRC( edNetRPC::RLogStat() );
+        message.writeString( probe.Nick.c_str() );
+        message.writeString( "TDU" );
+        message.writeString( "CARSELECT" );
+        message.writeString( "Probe Car" );
+        message.writeUShort( 200 );
+        message.writeInteger( 1 );
+        probe.Actions.callActionUnreliable( probe.Proxy.getCoreAddress(),
+                                            message );
+
+        const auto deadline =
+            std::chrono::steady_clock::now() + std::chrono::milliseconds( 500 );
+        while ( std::chrono::steady_clock::now() < deadline ) {
+            probe.pumpOnce();
+            std::this_thread::sleep_for( std::chrono::milliseconds( 1 ) );
+        }
+        OTDU_LOG_ALWAYS( "r_logstat sent (check the server log)\n" );
+
+        edStore timeRequest;
+        timeRequest.updateCRC( edNetRPC::RGetServerTime() );
+        bool bReplied = false;
+        bool bValid = false;
+        probe.Actions.callAction(
+            probe.Proxy.getCoreAddress(), timeRequest,
+            [&]( const edNetActionClient::Reply &reply ) {
+                bReplied = true;
+                edStore *pReply = reply.pReply;
+                if ( reply.Result != edNetActionClient::CR_Success ||
+                     pReply == nullptr ||
+                     pReply->getStreamCRC() != edNetRPC::AGetServerTime() ) {
+                    return;
+                }
+                const uint32_t timeSec = pReply->readUInteger();
+                for ( int32_t i = 0; i < 4; i++ ) {
+                    pReply->readByte();
+                }
+                pReply->readUInteger();
+                for ( int32_t i = 0; i < 4; i++ ) {
+                    pReply->readByte();
+                }
+                const uint32_t timeSecGMT = pReply->readUInteger();
+                const uint32_t now = uint32_t( time( nullptr ) );
+                bValid = pReply->getStatus() == 0 && timeSecGMT + 5u >= now &&
+                         timeSecGMT <= now + 5u;
+                OTDU_LOG_ALWAYS( "a_getservertime: timesec %u timesecgmt %u "
+                                 "(now %u)\n",
+                                 timeSec, timeSecGMT, now );
+            },
+            GetTimeMs(), 1500, 3 );
+        if ( !probe.pumpUntil( "r_getservertime",
+                               [&]() { return bReplied; } ) ) {
+            return false;
+        }
+        return bValid;
+    }
+} // namespace LogStatProbe
+
 namespace NewsProbe {
     using FreeRidePair::Check;
 
@@ -4757,9 +4828,8 @@ namespace DriveInProbe {
         return true;
     }
 
-    static bool FileExists( Probe &probe,
-                            const uint32_t userID,
-                            const char *pFileName ) {
+    static bool
+    FileExists( Probe &probe, const uint32_t userID, const char *pFileName ) {
         edStore request;
         request.updateCRC( edNetRPC::RFileExists() );
         request.writeByte( kFacility );
@@ -4811,9 +4881,9 @@ namespace DriveInProbe {
                 bDone = true;
             },
             GetTimeMs() );
-        return probe.pumpUntil( "CUSTCHA client upload",
-                                [&]() { return bDone; } ) &&
-               bOk;
+        return probe.pumpUntil( "CUSTCHA client upload", [&]() {
+            return bDone;
+        } ) && bOk;
     }
 
     static std::vector<uint8_t> MakeIGE( const uint32_t size ) {
@@ -4880,28 +4950,27 @@ namespace DriveInProbe {
         badIGE[0] = 'X';
         bSuccess &= Check( !Upload( creator, kFileName, badIGE ),
                            "CUSTCHA without an IGE header refused" );
-        bSuccess &= Check( !Upload( creator, kFileName,
-                                    MakeIGE( kMaxFileSize + 1u ) ),
-                           "CUSTCHA over 0x1fa0 bytes refused" );
+        bSuccess &=
+            Check( !Upload( creator, kFileName, MakeIGE( kMaxFileSize + 1u ) ),
+                   "CUSTCHA over 0x1fa0 bytes refused" );
         std::vector<uint8_t> downloaded;
         bSuccess &= Check( Download( racer, creator.ProfileID, downloaded ) &&
                                downloaded == ige,
                            "racer downloads the creator's CUSTCHA" );
 
         const std::vector<uint8_t> clientIGE = MakeIGE( 4000u );
-        bSuccess &= Check( ClientUpload( creator, clientIGE ) &&
-                               Download( racer, creator.ProfileID,
-                                         downloaded ) &&
-                               downloaded == clientIGE,
-                           "client edNetResourceORB upload (4 x 1200 B "
-                           "chunks) round trip" );
+        bSuccess &=
+            Check( ClientUpload( creator, clientIGE ) &&
+                       Download( racer, creator.ProfileID, downloaded ) &&
+                       downloaded == clientIGE,
+                   "client edNetResourceORB upload (4 x 1200 B "
+                   "chunks) round trip" );
         std::vector<uint8_t> badClientIGE = clientIGE;
         badClientIGE[1] = 'X';
         bSuccess &= Check( !ClientUpload( creator, badClientIGE ),
                            "client upload of a bad IGE fails" );
 
-        bSuccess &= Check( Count( racer ) == baseCount + 1,
-                           "count + 1" );
+        bSuccess &= Check( Count( racer ) == baseCount + 1, "count + 1" );
         ListRecord record;
         uint32_t total = 0u;
         bSuccess &= Check(
@@ -4921,13 +4990,12 @@ namespace DriveInProbe {
                                creator.Nick == infos.Infos.pName,
                            "r_getdriverinfos names the creator" );
 
-        bSuccess &= Check( SendUserEvent( racer,
-                                          edNetRPC::ECustomChallengeParticipate(),
-                                          challengeID, true ) &&
-                               FindListed( racer, creator.ProfileID, record,
-                                           total ) &&
-                               record.Popularity == 1u,
-                           "participate -> popularity 1" );
+        bSuccess &= Check(
+            SendUserEvent( racer, edNetRPC::ECustomChallengeParticipate(),
+                           challengeID, true ) &&
+                FindListed( racer, creator.ProfileID, record, total ) &&
+                record.Popularity == 1u,
+            "participate -> popularity 1" );
 
         TimeReply time;
         bSuccess &= Check( SetTime( racer, challengeID, 60000u, time ) &&
@@ -4974,8 +5042,8 @@ namespace DriveInProbe {
             "setcp scores the run, requestcp returns the best driver's "
             "splits" );
         bSuccess &= Check(
-            sendCheckpoints( 52000u, setcpReply ) &&
-                setcpReply.Status == 0u && setcpReply.BestScore == 50000u &&
+            sendCheckpoints( 52000u, setcpReply ) && setcpReply.Status == 0u &&
+                setcpReply.BestScore == 50000u &&
                 RequestCheckpoints( racer, challengeID, times ) &&
                 times.size() == kMaxCheckpoints && times[4] == 50000u,
             "slower setcp keeps the best splits" );
@@ -4984,24 +5052,24 @@ namespace DriveInProbe {
         check.updateCRC( edNetRPC::RCustomChallengeCheck() );
         check.writeInteger( int32_t( creator.ProfileID ) );
         Result checkResult;
-        bSuccess &= Check( Call( creator, check,
-                                 edNetRPC::ACustomChallengeCheck(),
-                                 checkResult ) &&
-                               !checkResult.Reply.isWithinBounds(),
-                           "check answers (no creator results yet)" );
+        bSuccess &=
+            Check( Call( creator, check, edNetRPC::ACustomChallengeCheck(),
+                         checkResult ) &&
+                       !checkResult.Reply.isWithinBounds(),
+                   "check answers (no creator results yet)" );
 
-        bSuccess &= Check(
-            SendUserEvent( racer, edNetRPC::ECustomChallengeClear(), 0u,
-                           false ) &&
-                IsValid( creator, valid ) && valid.bValid,
-            "clear from another user leaves it alone" );
-        bSuccess &= Check(
-            SendUserEvent( creator, edNetRPC::ECustomChallengeClear(), 0u,
-                           false ) &&
-                IsValid( creator, valid ) && !valid.bValid &&
-                !FileExists( racer, creator.ProfileID, kFileName ) &&
-                Count( racer ) == baseCount,
-            "creator clears: challenge + CUSTCHA gone" );
+        bSuccess &=
+            Check( SendUserEvent( racer, edNetRPC::ECustomChallengeClear(), 0u,
+                                  false ) &&
+                       IsValid( creator, valid ) && valid.bValid,
+                   "clear from another user leaves it alone" );
+        bSuccess &=
+            Check( SendUserEvent( creator, edNetRPC::ECustomChallengeClear(),
+                                  0u, false ) &&
+                       IsValid( creator, valid ) && !valid.bValid &&
+                       !FileExists( racer, creator.ProfileID, kFileName ) &&
+                       Count( racer ) == baseCount,
+                   "creator clears: challenge + CUSTCHA gone" );
 
         auto takeChecks = [&]( Probe &probe,
                                std::vector<CheckRecord> &outRecords ) {
@@ -5028,20 +5096,20 @@ namespace DriveInProbe {
         checkString.writeInteger( int32_t( creator.ProfileID ) );
         checkString.writeString( "PROBE CC.briefing" );
         Result checkStringResult;
-        bSuccess &= Check( Call( creator, checkString,
-                                 edNetRPC::CheckACheckString(),
-                                 checkStringResult ) &&
-                               checkStringResult.Reply.readByte() == 0u,
-                           "r_check_string accepts the upload text" );
+        bSuccess &=
+            Check( Call( creator, checkString, edNetRPC::CheckACheckString(),
+                         checkStringResult ) &&
+                       checkStringResult.Reply.readByte() == 0u,
+                   "r_check_string accepts the upload text" );
 
         SetRequest shortSet = set;
         shortSet.Duration = 1u;
         shortSet.Name = "PROBE CC SHORT " + std::to_string( suffix );
         ListRecord shortRecord;
-        bSuccess &= Check( Set( creator, shortSet ) &&
-                               FindListed( racer, creator.ProfileID,
-                                           shortRecord, total ),
-                           "1 s challenge posted" );
+        bSuccess &= Check(
+            Set( creator, shortSet ) &&
+                FindListed( racer, creator.ProfileID, shortRecord, total ),
+            "1 s challenge posted" );
         const uint32_t shortID = shortRecord.ChallengeID;
         bSuccess &= Check(
             SendUserEvent( racer, edNetRPC::ECustomChallengeParticipate(),
@@ -5052,14 +5120,13 @@ namespace DriveInProbe {
         std::this_thread::sleep_for( std::chrono::milliseconds( 2100 ) );
 
         std::vector<CheckRecord> records;
-        bSuccess &= Check( takeChecks( creator, records ) &&
-                               records.size() == 1u && records[0].Kind == 1u &&
-                               records[0].Field1 == shortID &&
-                               records[0].Field2 == 40000u &&
-                               records[0].Field4 == shortSet.Fee &&
-                               records[0].Field5 == 2u &&
-                               records[0].Text == shortSet.Name,
-                           "expired: creator record = fees x plays" );
+        bSuccess &= Check(
+            takeChecks( creator, records ) && records.size() == 1u &&
+                records[0].Kind == 1u && records[0].Field1 == shortID &&
+                records[0].Field2 == 40000u &&
+                records[0].Field4 == shortSet.Fee && records[0].Field5 == 2u &&
+                records[0].Text == shortSet.Name,
+            "expired: creator record = fees x plays" );
         bSuccess &= Check( takeChecks( racer, records ) &&
                                records.size() == 1u && records[0].Kind == 2u &&
                                records[0].Field4 == shortSet.Reward,
@@ -6133,6 +6200,11 @@ int main( int argc, char *argv[] ) {
     if ( gNewsClubTarget >= 0 ) {
         const bool bSuccess =
             NewsProbe::RunClub( serverAddress, uint32_t( gNewsClubTarget ) );
+        OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
+        return bSuccess ? 0 : 1;
+    }
+    if ( gbLogStat ) {
+        const bool bSuccess = LogStatProbe::Run( serverAddress );
         OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
         return bSuccess ? 0 : 1;
     }

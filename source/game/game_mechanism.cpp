@@ -2715,9 +2715,9 @@ void GameMechanism::sendDriveInResults() {
         }
 
         uint32_t checkpoints[edNetCustomChallenge::kMaxCheckpoints] = {};
-        const int32_t numCheckpoints = Min(
-            pRaceHUD->getNumSteps(),
-            int32_t( edNetCustomChallenge::kMaxCheckpoints ) - 1 );
+        const int32_t numCheckpoints =
+            Min( pRaceHUD->getNumSteps(),
+                 int32_t( edNetCustomChallenge::kMaxCheckpoints ) - 1 );
         for ( int32_t i = 0; i < numCheckpoints; i++ ) {
             checkpoints[i] = pRaceHUD->getCurrentTimes()[i];
         }

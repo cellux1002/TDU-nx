@@ -90,6 +90,21 @@ struct NewsPostStatus {
     uint32_t NewsID = 0u;  // +0x8
 };
 
+// The reply carries more fields than its signature names; only TimeSec is read
+struct ServerTimeStatus {
+    bool bDone = false;       // +0x4
+    bool bSuccess = false;    // +0x5
+    uint32_t TimeSec = 0u;    // +0xc
+    uint8_t Field10 = 0u;     // +0x10
+    uint8_t Field14[3] = {};  // +0x14
+    uint32_t Field18 = 0u;    // +0x18
+    uint8_t Field1C[4] = {};  // +0x1c
+    uint32_t TimeSecGMT = 0u; // +0x20
+
+    inline bool hasSucceeded() const { return bDone && bSuccess; }
+    inline bool hasFailed() const { return bDone && !bSuccess; }
+};
+
 struct TeamRequestStatus {
     bool bDone = false;    // +0x4
     bool bSuccess = false; // +0x5
@@ -243,6 +258,11 @@ public:
     bool sendCarDealerFilterCars( const uint64_t spotHashcode,
                                   const int32_t *pCarIDs );
     void sendCarDealerBuy( const int32_t carID, const uint64_t spotHashcode );
+    bool sendGetServerTime( std::shared_ptr<ServerTimeStatus> pStatus );
+    bool sendLogStat( const char *pSection,
+                      const char *pEvent,
+                      const uint16_t status,
+                      const uint32_t count );
     inline const CarDealerFilterStatus &getCarDealerFilter() const {
         return carDealerFilter;
     }
@@ -287,6 +307,9 @@ private:
 
 private:
     void onNetConfigDownloaded( const bool bSuccess );
+    void reportMissingHandler( const edNetAddress &handler,
+                               const char *pHandlerName,
+                               const char *pLogMessage );
     void onFriendIDsReply( const edNetActionClient::Reply &reply );
     void onCarDealerFilterReply( const edNetActionClient::Reply &reply );
 

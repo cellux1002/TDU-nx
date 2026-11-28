@@ -150,8 +150,8 @@ void RegisterCheckRequests( Server &server, ActionService &actions ) {
     // Client: CSysMessageMgr::CheckStringForProfanity FUN_00871940 (drive-in
     // upload, challenge name + briefing). OpenTDU has no word filter: every
     // string is accepted.
-    actions.registerRPC( edNetRPC::CheckRCheckString(),
-                         "Check::r_check_string", []( RPCCall &call ) {
+    actions.registerRPC( edNetRPC::CheckRCheckString(), "Check::r_check_string",
+                         []( RPCCall &call ) {
                              call.Request.readUInteger();
                              if ( call.Request.getStatus() != 0 ) {
                                  return false;

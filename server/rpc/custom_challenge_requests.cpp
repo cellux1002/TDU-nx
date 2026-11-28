@@ -132,8 +132,9 @@ namespace {
             return false;
         }
         call.Reply.updateCRC( edNetRPC::ACustomChallengeCount() );
-        call.Reply.writeInteger( int32_t(
-            server.getDatabase().countActiveCustomChallenges( NowSeconds() ) ) );
+        call.Reply.writeInteger(
+            int32_t( server.getDatabase().countActiveCustomChallenges(
+                NowSeconds() ) ) );
         return true;
     }
 
@@ -315,8 +316,8 @@ namespace {
             return true;
         }
         const std::vector<uint32_t> times =
-            server.getDatabase().getCustomChallengeCheckpoints( challengeID,
-                                                                row.BestUserID );
+            server.getDatabase().getCustomChallengeCheckpoints(
+                challengeID, row.BestUserID );
         for ( size_t i = 0; i < times.size() && i < kMaxCheckpoints; i++ ) {
             call.Reply.writeInteger( int32_t( times[i] ) );
         }
@@ -359,24 +360,25 @@ void RegisterCustomChallengeRequests( Server &server, ActionService &actions ) {
     };
     const Entry entries[] = {
         {edNetRPC::RCustomChallengeIsValid(),
-         "Database::r_custom_challenge_is_valid",                            OnIsValid           },
-        { edNetRPC::ECustomChallengeSet(),         "Database::e_custom_challenge_set",
-         OnSet                                                                                   },
-        { edNetRPC::ECustomChallengeClear(),       "Database::e_custom_challenge_clear",
-         OnClear                                                                                 },
-        { edNetRPC::RCustomChallengeCount(),       "Database::r_custom_challenge_count",
-         OnCount                                                                                 },
-        { edNetRPC::RCustomChallengeList(),        "Database::r_custom_challenge_list",
-         OnList                                                                                  },
-        { edNetRPC::ECustomChallengeParticipate(),
-         "Database::e_custom_challenge_participate",                         OnParticipate       },
-        { edNetRPC::RCustomChallengeSetTime(),
-         "Database::r_custom_challenge_settime",                             OnSetTime           },
-        { edNetRPC::RCustomChallengeSetCP(),       "Database::r_custom_challenge_setcp",
-         OnSetCheckpoints                                                                        },
-        { edNetRPC::RCustomChallengeRequestCP(),
-         "Database::r_custom_challenge_requestcp",                           OnRequestCheckpoints},
-        { edNetRPC::RGetDriverInfos(), "Database::r_getdriverinfos", OnGetDriverInfos },
+         "Database::r_custom_challenge_is_valid",                                      OnIsValid           },
+        {edNetRPC::ECustomChallengeSet(),         "Database::e_custom_challenge_set",
+         OnSet                                                                                             },
+        {edNetRPC::ECustomChallengeClear(),
+         "Database::e_custom_challenge_clear",                                         OnClear             },
+        {edNetRPC::RCustomChallengeCount(),
+         "Database::r_custom_challenge_count",                                         OnCount             },
+        {edNetRPC::RCustomChallengeList(),        "Database::r_custom_challenge_list",
+         OnList                                                                                            },
+        {edNetRPC::ECustomChallengeParticipate(),
+         "Database::e_custom_challenge_participate",                                   OnParticipate       },
+        {edNetRPC::RCustomChallengeSetTime(),
+         "Database::r_custom_challenge_settime",                                       OnSetTime           },
+        {edNetRPC::RCustomChallengeSetCP(),
+         "Database::r_custom_challenge_setcp",                                         OnSetCheckpoints    },
+        {edNetRPC::RCustomChallengeRequestCP(),
+         "Database::r_custom_challenge_requestcp",                                     OnRequestCheckpoints},
+        {edNetRPC::RGetDriverInfos(),             "Database::r_getdriverinfos",
+         OnGetDriverInfos                                                                                  },
     };
     for ( const Entry &entry : entries ) {
         auto pHandler = entry.pHandler;
@@ -385,9 +387,7 @@ void RegisterCustomChallengeRequests( Server &server, ActionService &actions ) {
                                  return pHandler( server, call );
                              } );
     }
-    actions.registerRPC( edNetRPC::RCustomChallengeCheck(),
-                         "Database::r_custom_challenge_check",
-                         [&server]( RPCCall &call ) {
-                             return OnCheck( server, call );
-                         } );
+    actions.registerRPC(
+        edNetRPC::RCustomChallengeCheck(), "Database::r_custom_challenge_check",
+        [&server]( RPCCall &call ) { return OnCheck( server, call ); } );
 }

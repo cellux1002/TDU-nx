@@ -418,8 +418,8 @@ private:
     int32_t testedScore = 0;                 // DAT_0121474c
     uint32_t icIGESize = 0u;                 // DAT_0120bde4
     uint8_t *pICIGEBuffer = nullptr;         // DAT_0120bde8
-    uint32_t customChallengeIGESize = 0u;           // DAT_012164d4
-    uint8_t *pCustomChallengeIGEBuffer = nullptr;   // DAT_012164d8
+    uint32_t customChallengeIGESize = 0u;    // DAT_012164d4
+    uint8_t *pCustomChallengeIGEBuffer = nullptr; // DAT_012164d8
     int32_t iceLocalPlayerIndex = -1;        // DAT_01214920
     NextIntroInfo nextIntro;
     Entity *pActiveExtraChallenge; // DAT_01214948

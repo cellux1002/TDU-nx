@@ -154,6 +154,16 @@ bool OnlineServices::sendGetRPCHandlersEx( const uint32_t userID,
     return true;
 }
 
+void OnlineServices::reportMissingHandler( const edNetAddress &handler,
+                                           const char *pHandlerName,
+                                           const char *pLogMessage ) {
+    if ( handler.IP != 0u ) {
+        return;
+    }
+    sendLogStat( "RPCHANDLER", pHandlerName, 404, 1 );
+    OTDU_LOG_WARN( "%s", pLogMessage );
+}
+
 void OnlineServices::onDiscoveryComplete(
     const edNetActionClient::Reply &reply ) {
     // FUN_00879500
@@ -217,10 +227,35 @@ void OnlineServices::onDiscoveryComplete(
 
             OTDU_LOG_INFO( "===> Starting application : GetRPCHandlersEx() "
                            "Complete\n" );
-            if ( CarDealer.IP == 0u ) {
-                OTDU_LOG_WARN( "===>  CARDEALER NOT AVAILABLE ... USING LOCAL "
-                               "DEALER\n" );
+            reportMissingHandler( GameMaster, "GAMEMASTER",
+                                  "===>  GAMEMASTER NOT AVAILABLE\n" );
+            reportMissingHandler( UserMap, "USERMAP",
+                                  "===>  USERMAP NOT AVAILABLE\n" );
+            reportMissingHandler( GPSTracker, "GPSTRACKER",
+                                  "===>  GPSTRACKER NOT AVAILABLE\n" );
+            reportMissingHandler( UserDatabase, "USERDATABASE",
+                                  "===>  USERDATABASE NOT AVAILABLE\n" );
+            reportMissingHandler( Team, "TEAM", "===>  TEAM NOT AVAILABLE\n" );
+            reportMissingHandler( News, "NEWS", "===>  NEWS NOT AVAILABLE\n" );
+            reportMissingHandler( Replay, "REPLAY",
+                                  "===>  REPLAY NOT AVAILABLE\n" );
+            reportMissingHandler(
+                CarDealer, "CARDEALER",
+                "===>  CAR DEALER NOT AVAILABLE, USING LOCAL DEALER\n" );
+            for ( const edNetAddress &storage : PUSStorage ) {
+                reportMissingHandler( storage, "PUS_STORAGE",
+                                      "===>  PUS_STORAGE NOT AVAILABLE\n" );
             }
+            reportMissingHandler( PTSStorage, "PTS_STORAGE",
+                                  "===>  PTS_STORAGE NOT AVAILABLE\n" );
+            reportMissingHandler( Stats, "STATS_SERVER",
+                                  "===>  STATS_SERVER NOT AVAILABLE\n" );
+            reportMissingHandler( Ranking, "RANKING_SERVER",
+                                  "===>  RANKING_SERVER NOT AVAILABLE\n" );
+            reportMissingHandler( Check, "CHECK_SERVER",
+                                  "===>  CHECK_SERVER NOT AVAILABLE\n" );
+            reportMissingHandler( Savegame, "SAVEGAME_SERVER",
+                                  "===>  SAVEGAME_SERVER NOT AVAILABLE\n" );
             return;
         }
     }
@@ -1074,6 +1109,81 @@ void OnlineServices::sendCarDealerBuy( const int32_t carID,
     gpCP2PGameService->getActionClient().callAction(
         CarDealer, message, []( const edNetActionClient::Reply & ) {},
         GetTickCountMs(), 500, 2 );
+}
+
+bool OnlineServices::sendGetServerTime(
+    std::shared_ptr<ServerTimeStatus> pStatus ) {
+    // FUN_00875f30
+    *pStatus = ServerTimeStatus();
+    if ( Stats.IP == 0u ) {
+        OTDU_LOG_WARN( "CSysMessageMgr::GetTime() =>IsStatsServerAvailable = "
+                       "False\n" );
+        pStatus->bDone = true;
+        return false;
+    }
+
+    edStore message;
+    message.updateCRC( edNetRPC::RGetServerTime() );
+    gpCP2PGameService->getActionClient().callAction(
+        Stats, message,
+        [pStatus]( const edNetActionClient::Reply &reply ) {
+            // FUN_00875e70
+            pStatus->bDone = true;
+            pStatus->bSuccess = reply.Result == edNetActionClient::CR_Success;
+            if ( !pStatus->bSuccess ) {
+                return;
+            }
+
+            edStore *pReply = reply.pReply;
+            if ( pReply == nullptr ||
+                 pReply->getStreamCRC() != edNetRPC::AGetServerTime() ) {
+                pStatus->bSuccess = false;
+                return;
+            }
+
+            pStatus->TimeSec = pReply->readUInteger();
+            pStatus->Field10 = pReply->readByte();
+            for ( uint8_t &value : pStatus->Field14 ) {
+                value = pReply->readByte();
+            }
+            pStatus->Field18 = pReply->readUInteger();
+            for ( uint8_t &value : pStatus->Field1C ) {
+                value = pReply->readByte();
+            }
+            pStatus->TimeSecGMT = pReply->readUInteger();
+        },
+        GetTickCountMs() );
+    return true;
+}
+
+bool OnlineServices::sendLogStat( const char *pSection,
+                                  const char *pEvent,
+                                  const uint16_t status,
+                                  const uint32_t count ) {
+    // FUN_008726c0
+    if ( Log.IP == 0u ) {
+        return false;
+    }
+
+    char pClientName[Driver::kNicknameLength + 1] = "tdu_noname";
+    IPlayerData *pLoadedSave = gpPlayerData->getLoadedSave();
+    Driver *pDriver =
+        ( pLoadedSave != nullptr ) ? pLoadedSave->getDriver() : nullptr;
+    if ( pDriver != nullptr ) {
+        strncpy( pClientName, pDriver->Nickname, Driver::kNicknameLength );
+        pClientName[Driver::kNicknameLength] = '\0';
+    }
+
+    edStore message;
+    message.updateCRC( edNetRPC::RLogStat() );
+    message.writeString( pClientName );
+    message.writeString( "TDU" );
+    message.writeString( pSection );
+    message.writeString( pEvent );
+    message.writeUShort( status );
+    message.writeInteger( int32_t( count ) );
+    gpCP2PGameService->getActionClient().callActionUnreliable( Log, message );
+    return true;
 }
 
 bool OnlineServices::sendFriendsGetIDs( const std::vector<uint64_t> &xuids ) {

@@ -2116,8 +2116,7 @@ bool GSOnline::sendCheckString( const uint32_t driverID, const char *pText ) {
         services.Check, request,
         [this]( const edNetActionClient::Reply &reply ) {
             // FUN_00871a30
-            const bool bSuccess =
-                reply.Result == edNetActionClient::CR_Success;
+            const bool bSuccess = reply.Result == edNetActionClient::CR_Success;
             stringCheck.bAnswered = false;
             stringCheck.bProfane = false;
             stringCheck.bDone = true;

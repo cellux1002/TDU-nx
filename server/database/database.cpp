@@ -34,8 +34,10 @@ namespace {
         void bind( const int32_t index, const int64_t value ) {
             sqlite3_bind_int64( pStatement, index, value );
         }
-        void bindBlob( const int32_t index, const void *pData, const int32_t size ) {
-            sqlite3_bind_blob( pStatement, index, pData, size, SQLITE_TRANSIENT );
+        void
+        bindBlob( const int32_t index, const void *pData, const int32_t size ) {
+            sqlite3_bind_blob( pStatement, index, pData, size,
+                               SQLITE_TRANSIENT );
         }
 
         std::string columnText( const int32_t index ) const {
@@ -1635,11 +1637,11 @@ uint32_t Database::setCustomChallenge( const CustomChallengeRow &row ) {
 bool Database::findActiveCustomChallengeOf( const uint32_t creatorID,
                                             const int64_t nowSeconds,
                                             CustomChallengeRow &outRow ) {
-    Statement statement(
-        pDatabase, ( std::string( "SELECT " ) + kCustomChallengeColumns +
-                     " FROM custom_challenges WHERE creator_id = ?1 AND "
-                     "expires_at > ?2;" )
-                       .c_str() );
+    Statement statement( pDatabase,
+                         ( std::string( "SELECT " ) + kCustomChallengeColumns +
+                           " FROM custom_challenges WHERE creator_id = ?1 AND "
+                           "expires_at > ?2;" )
+                             .c_str() );
     if ( !statement.isValid() ) {
         return false;
     }
@@ -1655,11 +1657,11 @@ bool Database::findActiveCustomChallengeOf( const uint32_t creatorID,
 bool Database::findActiveCustomChallenge( const uint32_t challengeID,
                                           const int64_t nowSeconds,
                                           CustomChallengeRow &outRow ) {
-    Statement statement(
-        pDatabase, ( std::string( "SELECT " ) + kCustomChallengeColumns +
-                     " FROM custom_challenges WHERE id = ?1 AND "
-                     "expires_at > ?2;" )
-                       .c_str() );
+    Statement statement( pDatabase,
+                         ( std::string( "SELECT " ) + kCustomChallengeColumns +
+                           " FROM custom_challenges WHERE id = ?1 AND "
+                           "expires_at > ?2;" )
+                             .c_str() );
     if ( !statement.isValid() ) {
         return false;
     }
@@ -1751,8 +1753,8 @@ Database::takeCustomChallengePayouts( const uint32_t userID ) {
                       "SELECT kind, challenge_id, best_score, amount, plays, "
                       "name FROM custom_challenge_payouts WHERE user_id = ?1 "
                       "ORDER BY id;" );
-    Statement remove( pDatabase,
-                      "DELETE FROM custom_challenge_payouts WHERE user_id = ?1;" );
+    Statement remove(
+        pDatabase, "DELETE FROM custom_challenge_payouts WHERE user_id = ?1;" );
     if ( !select.isValid() || !remove.isValid() ) {
         return payouts;
     }
@@ -1778,8 +1780,8 @@ bool Database::deleteCustomChallengeOf( const uint32_t creatorID ) {
         pDatabase,
         "DELETE FROM custom_challenge_results WHERE challenge_id IN (SELECT "
         "id FROM custom_challenges WHERE creator_id = ?1);" );
-    Statement challenge( pDatabase,
-                         "DELETE FROM custom_challenges WHERE creator_id = ?1;" );
+    Statement challenge(
+        pDatabase, "DELETE FROM custom_challenges WHERE creator_id = ?1;" );
     if ( !results.isValid() || !challenge.isValid() ) {
         return false;
     }

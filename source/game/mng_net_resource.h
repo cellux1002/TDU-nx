@@ -18,6 +18,7 @@ public:
     }
     inline void setOwnsBuffer( const bool bOwns ) { bOwnsBuffer = bOwns; }
     inline const char *getResourceName() const { return pResourceName; }
+    inline bool isPopupOpen() const { return bPopupOpen; }
 
 public:
     MngNetResource();

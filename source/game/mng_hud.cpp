@@ -42,6 +42,7 @@
 #include "system/system_shared.h"
 #include "tdu_instance.h"
 #include "gs_timer.h"
+#include "online/gs_online.h"
 #include "core/maths_helper.h"
 #include "physics/gs_physics.h"
 #include "physics/vehicle/physics_vehicle.h"
@@ -2539,7 +2540,7 @@ void MngHud::FUN_006e6a00( CarState *param_2 ) {
     pTruncatedName[0x20] = '\0';
     setCarName( pTruncatedName );
 
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (FUN_008726c0 "CARSELECT" r_logstat)
+    gpOnline->getServices().sendLogStat( "CARSELECT", pFullName, 200, 1 );
 }
 
 void MngHud::initializeFlash() {

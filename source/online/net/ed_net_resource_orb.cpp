@@ -220,8 +220,8 @@ void edNetResourceORB::onPutFileReply( const edNetActionClient::Reply &reply,
     const uint8_t error = answer.readByte();
     const uint32_t answerFileID = answer.readUInteger();
     const uint32_t offset = answer.readUInteger();
-    if ( error != E_None || answer.getStatus() != 0 ||
-         answerFileID != fileID || offset != received ) {
+    if ( error != E_None || answer.getStatus() != 0 || answerFileID != fileID ||
+         offset != received ) {
         finish( false );
         return;
     }

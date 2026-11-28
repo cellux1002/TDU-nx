@@ -48,8 +48,8 @@ namespace {
             return false;
         }
         for ( const char c : name ) {
-            if ( !std::isalnum( static_cast<unsigned char>( c ) ) &&
-                 c != '_' && c != '-' && c != '.' ) {
+            if ( !std::isalnum( static_cast<unsigned char>( c ) ) && c != '_' &&
+                 c != '-' && c != '.' ) {
                 return false;
             }
         }
@@ -61,8 +61,7 @@ namespace {
                                          const uint32_t userID,
                                          const std::string &fileName ) {
         return std::filesystem::path( server.getConfig().FileStorePath ) /
-               std::to_string( facility ) / std::to_string( userID ) /
-               fileName;
+               std::to_string( facility ) / std::to_string( userID ) / fileName;
     }
 
     // Uploads with a known format are checked before they are stored
@@ -76,12 +75,11 @@ namespace {
     }
 
     bool WriteStoredFile( const Server &server, const OpenFile &file ) {
-        const std::filesystem::path path = GetStoredPath(
-            server, file.Facility, file.UserID, file.FileName );
+        const std::filesystem::path path =
+            GetStoredPath( server, file.Facility, file.UserID, file.FileName );
         std::error_code error;
         std::filesystem::create_directories( path.parent_path(), error );
-        const std::filesystem::path temporary =
-            path.string() + ".part";
+        const std::filesystem::path temporary = path.string() + ".part";
         {
             std::ofstream out( temporary, std::ios::binary | std::ios::trunc );
             if ( !out.is_open() ) {
@@ -151,10 +149,9 @@ namespace {
                                 userID == kNetConfigUserID &&
                                 strcmp( fileName, kNetConfigFileName ) == 0;
         std::vector<uint8_t> stored;
-        if ( !bNetConfig &&
-             ( !IsSafeFileName( fileName ) ||
-               !ReadStoredFile( server, facility, userID, fileName,
-                                stored ) ) ) {
+        if ( !bNetConfig && ( !IsSafeFileName( fileName ) ||
+                              !ReadStoredFile( server, facility, userID,
+                                               fileName, stored ) ) ) {
             OTDU_LOG_WARN( "r_open_file: '%s' (facility %u, user %08X, "
                            "upload %u) not available\n",
                            fileName, facility, userID, bUpload );
@@ -253,8 +250,7 @@ namespace {
             WritePutReply( call, OE_None, fileID, offset );
             return true;
         }
-        if ( offset != file.Content.size() ||
-             offset + size > file.TotalSize ) {
+        if ( offset != file.Content.size() || offset + size > file.TotalSize ) {
             WritePutReply( call, OE_NotFound, fileID, offset );
             return true;
         }
@@ -265,7 +261,8 @@ namespace {
             return true;
         }
 
-        const bool bStored = IsValidUpload( file ) && WriteStoredFile( server, file );
+        const bool bStored =
+            IsValidUpload( file ) && WriteStoredFile( server, file );
         OTDU_LOG_INFO( "r_putfile: '%s' of user %u (%u bytes) %s\n",
                        file.FileName.c_str(), file.UserID, file.TotalSize,
                        bStored ? "stored" : "REJECTED" );
@@ -297,7 +294,8 @@ namespace {
         const uint32_t userID = call.Request.readUInteger();
         char currentName[0x200] = {};
         char newName[0x200] = {};
-        call.Request.readStringNoAlloc( currentName, sizeof( currentName ) - 1 );
+        call.Request.readStringNoAlloc( currentName,
+                                        sizeof( currentName ) - 1 );
         call.Request.readStringNoAlloc( newName, sizeof( newName ) - 1 );
         if ( call.Request.getStatus() != 0 ) {
             return false;
@@ -334,8 +332,7 @@ edNetConfig LoadServerNetConfig( const Server &server ) {
         }
     }
     // The server's -relay setting wins over the file.
-    config.setValue( "P2P_RELAY_MODE",
-                     double( server.getConfig().RelayMode ) );
+    config.setValue( "P2P_RELAY_MODE", double( server.getConfig().RelayMode ) );
     return config;
 }
 
