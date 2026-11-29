@@ -10,6 +10,8 @@
 #include "render/camera/gs_camera.h"
 #include "render/camera/camera_game.h"
 
+#include <cfloat>
+
 static constexpr float kFreeSlotSortKey = 3.0e38f;        // DAT_00f41bd4
 static constexpr float kNonPlayerAvatarSortKey = FLT_MAX; // DAT_00f4171c
 

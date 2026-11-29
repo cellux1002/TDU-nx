@@ -5,6 +5,8 @@
 #include "render/gs_render_helper.h"
 #include "system/ed_sys.h"
 
+#include <unordered_map>
+
 struct DeviceAction;
 
 enum class eFullscreenMode { FM_Auto = 0, FM_Manual, FM_Desktop };
