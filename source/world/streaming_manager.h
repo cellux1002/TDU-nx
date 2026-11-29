@@ -98,8 +98,6 @@ public:
     void onWorldOriginStepped( const Eigen::Vector4f &newOrigin );
     void requestDebugJump( const Eigen::Vector4f &worldPos );
 
-    void refreshSectorSpots();
-    void refreshSectorProps();
 
     void gatherSectorEnvImpostors( Sector &sector,
                                    RenderScene *pScene,

@@ -213,7 +213,6 @@ public:
         return selectedEventParameters;
     }
 
-    void prepareWorldEntityTemplates();
     void installLevelWorldSpots();
 
     bool placeDriver( CarState *pCarState, EntityDriver *pDriver );

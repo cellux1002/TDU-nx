@@ -205,6 +205,15 @@ bool GSScenaric::initialize( TestDriveGameInstance *pInstance ) {
 
     avatarManager.initialize();
 
+    if ( worldScenaricBank.isLoaded() ) {
+        worldScenaricBank.activate( nullptr );
+    }
+    for ( ScenaricBank *pBank : registeredBanks ) {
+        if ( pBank != nullptr && pBank->isLoaded() ) {
+            pBank->activate( nullptr );
+        }
+    }
+
     ResetDriveInListRefreshTime();
 
     return true;
@@ -1455,47 +1464,6 @@ void GSScenaric::installLevelWorldSpots() {
     spotList.installWorldSpots( pSpotResource );
 }
 
-void GSScenaric::prepareWorldEntityTemplates() {
-    if ( worldScenaricBank.isLoaded() ) {
-        worldScenaricBank.activate( nullptr );
-    }
-    for ( ScenaricBank *pBank : registeredBanks ) {
-        if ( pBank == nullptr || !pBank->isLoaded() ) {
-            continue;
-        }
-        pBank->activate( nullptr );
-    }
-    if ( gpWorld != nullptr && gpWorld->getStreamingManager() != nullptr ) {
-        installLevelWorldSpots();
-        introTutorial.resolveSpots( spotList );
-
-        // The initial sectors streamed in before gpScenaric existed, so they
-        // never installed their per-sector spot lists; do it now.
-        gpWorld->getStreamingManager()->refreshSectorSpots();
-        gpWorld->getStreamingManager()->refreshSectorProps();
-    }
-
-    OTDU_UNIMPLEMENTED;
-}
-
-// TEMPORARY - Make sure world bank lookup always resolve to a valid entity.
-// Can be removed once we confirm this is NOP/never hits
-template <typename LookupFn>
-static auto FindInUnregisteredWorldBank( ScenaricBank *pWorldBank,
-                                         const char *pWhat,
-                                         uint64_t hashcode,
-                                         LookupFn lookup )
-    -> decltype( lookup( pWorldBank ) ) {
-    auto pResult = lookup( pWorldBank );
-    if ( pResult != nullptr ) {
-        OTDU_TRIGGER_BREAKPOINT;
-        OTDU_LOG_WARN( "%s %016llx resolved from the world scenaric bank, "
-                       "which retail leaves unregistered\n",
-                       pWhat, (unsigned long long)hashcode );
-    }
-    return pResult;
-}
-
 Entity *GSScenaric::findEntityByHashcode( uint64_t hashcode ) const {
     // FUN_00425b90
     for ( ScenaricBank *pBank : registeredBanks ) {
@@ -1507,11 +1475,7 @@ Entity *GSScenaric::findEntityByHashcode( uint64_t hashcode ) const {
             return pEntity;
         }
     }
-    return FindInUnregisteredWorldBank(
-        getWorldScenaricBank(), "entity", hashcode,
-        [hashcode]( ScenaricBank *pBank ) {
-            return pBank->getEntityByHashcode( hashcode );
-        } );
+    return nullptr;
 }
 
 SoundBinary *GSScenaric::getSCTDSound( uint64_t hashcode ) const {
@@ -1529,11 +1493,7 @@ SoundBinary *GSScenaric::getSCTDSound( uint64_t hashcode ) const {
             return pSound;
         }
     }
-    return FindInUnregisteredWorldBank(
-        getWorldScenaricBank(), "SCTDSound", hashcode,
-        [hashcode]( ScenaricBank *pBank ) {
-            return pBank->getSoundByHashcode( hashcode );
-        } );
+    return nullptr;
 }
 
 void *GSScenaric::findWavData( uint64_t hashcode, int32_t *pOutSize ) const {
@@ -1549,11 +1509,7 @@ void *GSScenaric::findWavData( uint64_t hashcode, int32_t *pOutSize ) const {
             return pData;
         }
     }
-    return FindInUnregisteredWorldBank(
-        getWorldScenaricBank(), "wav", hashcode,
-        [hashcode, pOutSize]( ScenaricBank *pBank ) {
-            return pBank->getWavData( hashcode, pOutSize );
-        } );
+    return nullptr;
 }
 
 Entity *GSScenaric::getSCVolume( uint64_t hashcode ) const {
@@ -1570,11 +1526,7 @@ Entity *GSScenaric::getSCVolume( uint64_t hashcode ) const {
             return pVolume;
         }
     }
-    return FindInUnregisteredWorldBank(
-        getWorldScenaricBank(), "SCVolume", hashcode,
-        [hashcode]( ScenaricBank *pBank ) {
-            return pBank->getVolumeByHashcode( hashcode );
-        } );
+    return nullptr;
 }
 
 Path *GSScenaric::getSCPath( uint64_t hashcode ) const {
@@ -1591,11 +1543,7 @@ Path *GSScenaric::getSCPath( uint64_t hashcode ) const {
             return pPath;
         }
     }
-    return FindInUnregisteredWorldBank(
-        getWorldScenaricBank(), "SCPath", hashcode,
-        [hashcode]( ScenaricBank *pBank ) {
-            return pBank->getPathByHashcode( hashcode );
-        } );
+    return nullptr;
 }
 
 void GSScenaric::registerBank( ScenaricBank *pBank ) {
@@ -1628,11 +1576,7 @@ Render3DD *GSScenaric::findRender3DD( uint64_t hashcode ) {
             return pResult;
         }
     }
-    return FindInUnregisteredWorldBank( getWorldScenaricBank(), "3DD", hashcode,
-                                        [hashcode]( ScenaricBank *pBank ) {
-                                            return pBank->getRender3DD(
-                                                hashcode );
-                                        } );
+    return nullptr;
 }
 
 Render3DG *GSScenaric::findRender3DG( uint64_t hashcode ) {
@@ -1648,11 +1592,7 @@ Render3DG *GSScenaric::findRender3DG( uint64_t hashcode ) {
             return pResult;
         }
     }
-    return FindInUnregisteredWorldBank( getWorldScenaricBank(), "3DG", hashcode,
-                                        [hashcode]( ScenaricBank *pBank ) {
-                                            return pBank->getRender3DG(
-                                                hashcode );
-                                        } );
+    return nullptr;
 }
 
 Render2DM *GSScenaric::findRender2DM( uint64_t hashcode ) {
@@ -1668,11 +1608,7 @@ Render2DM *GSScenaric::findRender2DM( uint64_t hashcode ) {
             return pResult;
         }
     }
-    return FindInUnregisteredWorldBank( getWorldScenaricBank(), "2DM", hashcode,
-                                        [hashcode]( ScenaricBank *pBank ) {
-                                            return pBank->getRender2DM(
-                                                hashcode );
-                                        } );
+    return nullptr;
 }
 
 Render2DB *GSScenaric::findRender2DB( uint64_t hashcode ) {
@@ -1688,11 +1624,7 @@ Render2DB *GSScenaric::findRender2DB( uint64_t hashcode ) {
             return pResult;
         }
     }
-    return FindInUnregisteredWorldBank( getWorldScenaricBank(), "2DB", hashcode,
-                                        [hashcode]( ScenaricBank *pBank ) {
-                                            return pBank->getRender2DB(
-                                                hashcode );
-                                        } );
+    return nullptr;
 }
 
 SkeletonInstance *GSScenaric::findSkeleton( uint64_t hashcode ) {
@@ -1708,11 +1640,7 @@ SkeletonInstance *GSScenaric::findSkeleton( uint64_t hashcode ) {
             return pResult;
         }
     }
-    return FindInUnregisteredWorldBank(
-        getWorldScenaricBank(), "skeleton", hashcode,
-        [hashcode]( ScenaricBank *pBank ) {
-            return pBank->getSkeleton( hashcode );
-        } );
+    return nullptr;
 }
 
 SkeletonInstance *GSScenaric::resolveSkeleton( ScenaricBank *pBank,
@@ -1749,11 +1677,7 @@ ClipInstance *GSScenaric::findClip( uint64_t hashcode ) {
             return pResult;
         }
     }
-    return FindInUnregisteredWorldBank( getWorldScenaricBank(), "clip",
-                                        hashcode,
-                                        [hashcode]( ScenaricBank *pBank ) {
-                                            return pBank->getClip( hashcode );
-                                        } );
+    return nullptr;
 }
 
 AnimStateInstance *GSScenaric::findAnimState( uint64_t hashcode ) {
@@ -1768,11 +1692,7 @@ AnimStateInstance *GSScenaric::findAnimState( uint64_t hashcode ) {
             return pResult;
         }
     }
-    return FindInUnregisteredWorldBank(
-        getWorldScenaricBank(), "animState", hashcode,
-        [hashcode]( ScenaricBank *pBank ) {
-            return pBank->getAnimState( hashcode );
-        } );
+    return nullptr;
 }
 
 AnimStateInstance *GSScenaric::resolveAnimState( ScenaricBank *pBank,

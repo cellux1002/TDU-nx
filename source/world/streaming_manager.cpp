@@ -2852,27 +2852,6 @@ void StreamingManager::debugRecenter( const Eigen::Vector4f &worldPos ) {
     spotStream.updateCenter( worldPos );
 }
 
-void StreamingManager::refreshSectorSpots() {
-    if ( gpScenaric == nullptr ) {
-        return;
-    }
-    for ( Sector &sector : sectorManager.sectors ) {
-        if ( sector.state == 1 ) {
-            gpScenaric->getSpotList().installSectorSpots( &sector,
-                                                          &level.spotsBank );
-        }
-    }
-    gpScenaric->getSpotList().spawnPendingSectorSpotMeshes();
-}
-
-void StreamingManager::refreshSectorProps() {
-    for ( Sector &sector : sectorManager.sectors ) {
-        if ( sector.state == 1 ) {
-            sector.geometry.mngActor.refreshMissingModels();
-        }
-    }
-}
-
 bool StreamingManager::updateSectorStreaming(
     const Eigen::Vector4f &streamPosition, bool bForce ) {
     // FUN_007055b0

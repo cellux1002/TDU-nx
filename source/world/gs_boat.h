@@ -124,8 +124,6 @@ public:
     void draw( float deltaTime ) override;
     void terminate() override;
 
-    void spawnBoats();
-
     BoatPathEntry *allocatePathElement();
     Entity *pickBoatModel( int32_t groupIndex );
     void setEcumeEnabled( bool bEnabled );
@@ -160,7 +158,6 @@ private:
 
     float timeSinceLastHorn;
     float hornInterval;
-    bool bBoatsSpawned;
 
     DrawList *pDebugDrawList;
 };

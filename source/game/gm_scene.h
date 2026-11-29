@@ -165,9 +165,6 @@ protected:
     uint8_t bVerifyGameFreeze : 1;
     uint8_t bFrontEndMusicLaunched : 1;
     uint8_t bScenarioTutorialMustReactivateFlash : 1;
-
-    // TODO: HACK: Temporary for entity test (to be removed)
-    uint8_t bWorldEntitiesInstanciated : 1;
 };
 
 extern GameModeScene *gpActiveGMScene;
