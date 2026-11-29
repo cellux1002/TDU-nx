@@ -442,7 +442,6 @@ bool OnlineServices::sendUpdateUser( const uint32_t userID,
     strncpy( event.Gamertag, pGamertag,
              edNetGPSTracker::UpdateUserEvent::kGamertagLength );
     event.NatType = natType;
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (xuid)
     event.XUID = 0ull;
     event.ClientType = clientType;
     event.X = x;

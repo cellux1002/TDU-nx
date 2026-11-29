@@ -15,6 +15,14 @@
 #include "game/scenaric/event_parameters.h"
 #include "game/scenaric/gs_scenaric.h"
 #include "tdu_instance.h"
+#include "database/gs_database.h"
+#include "game/map/gm_map.h"
+#include "game/scenaric/spots.h"
+#include "player_data/gs_playerdata.h"
+#include "player_data/player_data_interface.h"
+#include "world/gs_world.h"
+#include "world/gs_world_streaming.h"
+#include "world/streaming_manager.h"
 
 CLobbyNetworkService gLobbyNetworkService;
 
@@ -304,6 +312,9 @@ CLobbyNetworkService::CLobbyNetworkService()
     : pDatabaseListener( nullptr ),
       bInitialized( false ),
       joinState( JS_None ),
+      inviteMaxPlayers( 0 ),
+      inviteGameID( 0u ),
+      inviteSpotHashcode( 0ull ),
       pSessionListener( nullptr ),
       bWaitingPopupShown( false ),
       bServicesActive( false ),
@@ -335,9 +346,25 @@ void CLobbyNetworkService::initialize() {
 void CLobbyNetworkService::refresh() {
     // FUN_00880cf0
     if ( joinState == JS_Requested ) {
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (game invite join: JoinState 1 is
-                            // only set by the GameSpy buddy invite flow,
-                            // needs friends / frre)
+        joinState = JS_JoinPending;
+        launchInviteSpot();
+    } else if ( joinState == JS_JoinAsync ) {
+        OTDU_LOG_DEBUG( "CLobbyNetworkService::Refresh(JoinAsync)->"
+                        "GetSessionState()== e_SessionState_Joined\n" );
+        gpCP2PGameService->setGameID( inviteGameID );
+        gpCP2PGameService->setMaxPlayers( inviteMaxPlayers );
+        gpCP2PGameService->setHostAddress( inviteHostAddress );
+        gpCP2PGameService->changeSessionMode( CP2PGameService::SM_JoinP2P );
+        joinState = JS_JoinP2P;
+    } else if ( joinState == JS_JoinP2P &&
+                !gpActiveGameMode->isMessageBoxVisible() ) {
+        FlashPlayer *pGeneral = gpFlash->getFlashPlayer( "GENERAL" );
+        if ( pGeneral != nullptr ) {
+            bWaitingPopupShown = true;
+            pGeneral->setVariableValue(
+                "/:msg", gpDatabase->getStringByHashcode( 0, 0x3b863c2 ) );
+            pGeneral->showFrame( "waiting_more", "/waiting", true );
+        }
     }
 
     if ( bServicesActive ) {
@@ -351,6 +378,56 @@ void CLobbyNetworkService::refresh() {
     if ( lobbyClient.isBusy() ) {
         lobbyClient.poll();
     }
+}
+
+void CLobbyNetworkService::launchInviteSpot() {
+    // FUN_00880cf0 (JoinRequested)
+    Spots &spots = gpScenaric->getSpotList();
+    SpotMap *pSpot = spots.getWorldSpotChecked(
+        spots.getSpotMapIndex( inviteSpotHashcode ) );
+    if ( pSpot == nullptr ) {
+        OTDU_LOG_WARN( "CLobbyNetworkService::Refresh(JoinRequested) ==> spot "
+                       "is NULL\n" );
+        return;
+    }
+
+    gpScenaric->setClubChallengeKind( 0 );
+    IPlayerData *pSave = gpPlayerData->getLoadedSave();
+    if ( pSave != nullptr && pSave->getAvatar() != nullptr ) {
+        TestDrive::RebakePlayerAvatar();
+    }
+
+    if ( gpActiveGameMode != nullptr &&
+         gpActiveGameMode->getCurrentGameMode() == GM_Map ) {
+        static_cast<GMMap *>( gpActiveGameMode )->startSpotExit( pSpot );
+        return;
+    }
+
+    Eigen::Vector4f position( pSpot->X, pSpot->Y, pSpot->Z, 1.0f );
+    OTDU_LOG_DEBUG( "CLobbyNetworkService::Refresh(JoinRequested) ==> "
+                    "Launching spot at pos x:%.2f y:%.2f z:%.2f\n",
+                    pSpot->X, pSpot->Y, pSpot->Z );
+    if ( gpWorld->isAreaStreamingEnabled() ) {
+        gpWorld->setStreamingPositionPtr( nullptr );
+        if ( gpWorldStreaming->isStreamingActive() ) {
+            gpWorldStreaming->setStreamCenter( nullptr );
+        }
+    }
+    gpWorld->setStreamingPosition( &position );
+    if ( gpWorldStreaming->isStreamingActive() ) {
+        gpWorldStreaming->setStreamCenter( nullptr );
+        gpWorldStreaming->setStreamCenterPosition( position );
+        gpWorldStreaming->updateStreaming();
+    }
+
+    StreamingManager *pStreaming = gpWorld->getStreamingManager();
+    pStreaming->sectorManager.bNeedStreamUpdate = true;
+    pStreaming->sectorManager.bDrawSector = false;
+    pStreaming->sectorManager.bStreamSector = true;
+    gpWorldStreaming->updateStreaming();
+
+    gpScenaric->setCurrentSpotIndex( spots.getSpotMapIndex( pSpot->Hashcode ) );
+    LaunchSpotLevel( pSpot, true );
 }
 
 void CLobbyNetworkService::terminate() {

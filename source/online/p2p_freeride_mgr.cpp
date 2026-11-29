@@ -3,6 +3,7 @@
 
 #include "core/ed_store.h"
 #include "core/locale.h"
+#include "system/ed_sys.h"
 #include "core/time.h"
 #include "game/mng_ingame_menu.h"
 #include "game/scenaric/gs_scenaric.h"
@@ -11,6 +12,7 @@
 #include "game/vehicle/car_state.h"
 #include "online/gs_online.h"
 #include "online/net/ed_net_config.h"
+#include "online/net/ed_net_replay_stream.h"
 #include "online/net/ed_net_rpc.h"
 #include "p2p_game_service.h"
 #include "physics/vehicle/physics_vehicle.h"
@@ -1055,8 +1057,7 @@ void CP2PFreeRideMgr::onGetSessionInfos(
                         freeRideState != FRS_Scanning ) ) {
         return;
     }
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (ShowCursor(1) until the count is
-                        // >= 0, max 100 tries)
+    gEdSys.showCursor( true );
     if ( gameID == 0u ) {
         OTDU_LOG_DEBUG( "in OnGetSessionInfos() ...FAILED - ID Not found\n" );
         setFreeRideState( FRS_Scanning );
@@ -1131,9 +1132,72 @@ bool CP2PFreeRideMgr::onIncomingAction( const edNetAddress &sender,
     if ( messageID == edNetRPC::EFreeRideElectCreateFromThisSession() ) {
         return onCreateFromThisSessionMessage( sender, senderIndex, message );
     }
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (e_p2pinvite log, e_queryp2p ->
-                        // e_p2pinvite)
+    if ( messageID == edNetRPC::EP2PInvite() ) {
+        const uint32_t inviteGameID = message.readUInteger();
+        OTDU_LOG_DEBUG( "CRC_COREREQUESTS_E_P2PINVITE()=>from %s for "
+                        "GameID=%u\n",
+                        edNetReplayStream::FormatNetClient( sender ).c_str(),
+                        inviteGameID );
+        return true;
+    }
+    if ( messageID == edNetRPC::EQueryP2P() ) {
+        return onQueryP2P( message );
+    }
     return false;
+}
+
+bool CP2PFreeRideMgr::onQueryP2P( edStore &message ) {
+    // FUN_008631d0 (e_queryp2p)
+    if ( gpCP2PGameService->getGameState() != 0 ) {
+        OTDU_LOG_DEBUG( "CRC_COREREQUESTS_E_QUERYP2P=> GetGameState() != "
+                        "P2PGame_Ready , not accepting QUERYP2P\n" );
+        return true;
+    }
+    const uint32_t gameID = gpCP2PGameService->getGameID();
+    if ( !gpCP2PGameService->isLocalGameMaster() || gameID == 0u ) {
+        OTDU_LOG_DEBUG( "CRC_COREREQUESTS_E_QUERYP2P=> not IsMaster() or "
+                        "GetGameID() = 0, not accepting QUERYP2P\n" );
+        return true;
+    }
+    const uint32_t sessionID = message.readUInteger();
+    if ( sessionID != gameID ) {
+        OTDU_LOG_DEBUG( "CRC_COREREQUESTS_E_QUERYP2P=> not the right "
+                        "gameID(asked=%u) here I own %u , not accepting "
+                        "QUERYP2P\n",
+                        sessionID, gameID );
+        return true;
+    }
+    if ( gpCP2PGameService->getLocalPlayer() == nullptr ) {
+        OTDU_LOG_DEBUG( "CRC_COREREQUESTS_E_QUERYP2P=> no localplayer ???? , "
+                        "not accepting QUERYP2P\n" );
+        return true;
+    }
+
+    OTDU_LOG_DEBUG( "CRC_COREREQUESTS_E_QUERYP2P=> Got a valid QUERYP2P\n" );
+
+    uint8_t clientBuffer[0x100] = {};
+    edStore clientDesc;
+    clientDesc.bindExternalBuffer( clientBuffer, sizeof( clientBuffer ) );
+    if ( !message.popObjectNoAlloc( clientDesc ) ) {
+        return true;
+    }
+    edNetAddress client;
+    if ( !edNetReplayStream::ParseNetClient( clientDesc, client ) ) {
+        return true;
+    }
+
+    uint8_t sessionBuffer[edNetSessionFreeRide::kMaxExtraSize];
+    edStore session;
+    session.bindExternalBuffer( sessionBuffer, sizeof( sessionBuffer ) );
+    currentSession.write( session );
+
+    edStore invite;
+    invite.updateCRC( edNetRPC::EP2PInvite() );
+    invite.writeInteger( int32_t( gameID ) );
+    invite.writeByte( gpCP2PGameService->findFreeSlot() != -1 ? 1u : 0u );
+    invite.writeObject( session );
+    gpCP2PGameService->getActionClient().callActionUnreliable( client, invite );
+    return true;
 }
 
 bool CP2PFreeRideMgr::readSessionGameID( const edNetAddress &sender,

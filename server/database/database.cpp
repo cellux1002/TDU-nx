@@ -274,6 +274,14 @@ bool Database::migrate() {
                     "  updated_at INTEGER NOT NULL DEFAULT (strftime('%s')),"
                     "  PRIMARY KEY (challenge_id, user_id)"
                     ");" ) &&
+           // Last e_user_statistics_update_v2 summary of each account
+           execute( "CREATE TABLE IF NOT EXISTS user_statistics ("
+                    "  user_id INTEGER PRIMARY KEY,"
+                    "  level INTEGER NOT NULL DEFAULT 0,"
+                    "  car_id INTEGER NOT NULL DEFAULT 0,"
+                    "  extra_datas BLOB,"
+                    "  updated_at INTEGER NOT NULL DEFAULT (strftime('%s'))"
+                    ");" ) &&
            execute( "CREATE TABLE IF NOT EXISTS custom_challenge_settlements ("
                     "  challenge_id INTEGER PRIMARY KEY"
                     ");" ) &&
@@ -700,6 +708,28 @@ bool Database::hasFriendRequest( const uint32_t from, const uint32_t to ) {
     statement.bind( 1, int64_t( from ) );
     statement.bind( 2, int64_t( to ) );
     return sqlite3_step( statement.get() ) == SQLITE_ROW;
+}
+
+bool Database::storeUserStatistics( const uint32_t userID,
+                                    const uint32_t level,
+                                    const uint32_t carID,
+                                    const uint8_t *pExtraDatas,
+                                    const uint32_t extraSize ) {
+    Statement statement(
+        pDatabase,
+        "INSERT INTO user_statistics (user_id, level, car_id, extra_datas, "
+        "updated_at) VALUES (?1, ?2, ?3, ?4, strftime('%s')) "
+        "ON CONFLICT (user_id) DO UPDATE SET level = excluded.level, "
+        "car_id = excluded.car_id, extra_datas = excluded.extra_datas, "
+        "updated_at = excluded.updated_at;" );
+    if ( !statement.isValid() ) {
+        return false;
+    }
+    statement.bind( 1, int64_t( userID ) );
+    statement.bind( 2, int64_t( level ) );
+    statement.bind( 3, int64_t( carID ) );
+    statement.bindBlob( 4, pExtraDatas, int32_t( extraSize ) );
+    return sqlite3_step( statement.get() ) == SQLITE_DONE;
 }
 
 bool Database::addFriendRequest( const uint32_t from, const uint32_t to ) {

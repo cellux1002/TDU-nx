@@ -502,6 +502,10 @@ namespace edNetRPC {
         "CP2GameAction::e_viewpoint_update(byte index,edVector3 pos)" )
     OTDU_NET_MESSAGE_ID( EPlayerHonking,
                          "CP2GameAction::e_player_honking(byte index)" )
+    OTDU_NET_MESSAGE_ID( EVoicePacket, "CP2GameAction::e_voice_packet()V1" )
+    OTDU_NET_MESSAGE_ID(
+        EWeatherSync,
+        "CP2GameAction::e_weather_sync(float time,float speed_coef)" )
     OTDU_NET_MESSAGE_ID(
         EPlayerWindows,
         "CP2GameAction::e_player_windows(byte index,byte direction)" )
@@ -625,6 +629,12 @@ namespace edNetRPC {
     OTDU_NET_MESSAGE_ID( AGetDensityMapByLevelEx2Plus,
                          "gpstracker::a_get_density_map_by_level_ex2_plus("
                          "buffer map,uint players)" )
+    OTDU_NET_MESSAGE_ID( EP2PInvite,
+                         "coreresquests::e_p2pinvite(uint gameid,byte err,"
+                         "object serverdesc)" )
+    OTDU_NET_MESSAGE_ID( EQueryP2P,
+                         "coreresquests::e_queryp2p(uint sessionid,uint "
+                         "userid,object clientdesc)" )
     OTDU_NET_MESSAGE_ID( ERequestNatForward,
                          "coreresquests::e_request_nat_forward(uint gameid, "
                          "uint userid, int index, int cookie)" )

@@ -143,6 +143,7 @@ private:
                             edStore &message );
     void pushGroupUserID( const uint32_t userID );
     bool onElectConfirmMessage( const int32_t senderIndex, edStore &message );
+    bool onQueryP2P( edStore &message );
     bool onCreateFromThisSessionMessage( const edNetAddress &sender,
                                          const int32_t senderIndex,
                                          edStore &message );

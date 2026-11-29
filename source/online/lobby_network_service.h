@@ -44,6 +44,7 @@ public:
     bool startGame();
     void setSpectatorOrPlayerOnJoin();
     void resetCreateJoinRequestState();
+    void launchInviteSpot();
     void declareEvent( const uint16_t eventID,
                        const CP2PGameService::LobbyEventParams &params );
     void onNetworkEvent( const uint16_t eventID,
@@ -64,13 +65,17 @@ public:
     }
 
 private:
-    IDatabaseListener *pDatabaseListener; // +0x8
-    bool bInitialized;                    // +0x8258
-    int32_t joinState;                    // +0x825c
+    IDatabaseListener *pDatabaseListener;  // +0x8
+    bool bInitialized;                     // +0x8258
+    int32_t joinState;                     // +0x825c
+    edNetAddress inviteHostAddress;        // +0x8270
+    int32_t inviteMaxPlayers;              // +0x82c0
+    uint32_t inviteGameID;                 // +0x82d8
+    uint64_t inviteSpotHashcode;           // +0x84d8
     IP2PSessionListener *pSessionListener; // +0x8560
     bool bWaitingPopupShown;               // +0x8564
-    bool bServicesActive;                 // +0x85cc
-    bool bP2PInit;                        // +0x85cd
+    bool bServicesActive;                  // +0x85cc
+    bool bP2PInit;                         // +0x85cd
 };
 
 extern CLobbyNetworkService gLobbyNetworkService;

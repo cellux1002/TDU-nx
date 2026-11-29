@@ -749,6 +749,7 @@ public:
     void reportStuckClutch( float dt );
     void updateTyreHeat( float dt );
     float getWheelBurn( int32_t index ) const;
+    void clearTireHeat();
     void applyImpactWheelDamage();
     bool isInWater() const;
     void updatePhantomMode( float dt );

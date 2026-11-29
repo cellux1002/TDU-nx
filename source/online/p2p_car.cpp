@@ -115,12 +115,6 @@ MakeRotationEulerXYZ( const float x, const float y, const float z ) {
     return matrix;
 }
 
-static void ClearWheelSpin( PhysicsVehicle &vehicle ) {
-    // FUN_00828810
-    (void)vehicle;
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (zeroes +0x94 of every Havok wheel)
-}
-
 static void ClampRemoteToStreaming( PhysicsVehicle &vehicle,
                                     const Eigen::Vector4f &position,
                                     const uint8_t flags ) {
@@ -1733,7 +1727,7 @@ void P2PCarReceiver::forwardInput( PhysicsVehicle &vehicle,
     vehicle.setHonkRequest( p2pCar.isHonking() );
     if ( !p2pCar.isPhysicsEnabled() && !vehicle.isPaused() ) {
         vehicle.setPostponedPause( 1 );
-        ClearWheelSpin( vehicle );
+        vehicle.clearTireHeat();
     }
 
     P2PCorrectionRecord &record = service.getCorrection( argument );
@@ -1828,7 +1822,7 @@ void P2PCarReceiver::forwardInput( PhysicsVehicle &vehicle,
         }
     } else if ( !vehicle.isPaused() ) {
         vehicle.setPostponedPause( 1 );
-        ClearWheelSpin( vehicle );
+        vehicle.clearTireHeat();
     }
 }
 

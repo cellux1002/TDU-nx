@@ -4115,6 +4115,14 @@ float PhysicsVehicle::getWheelBurn( int32_t index ) const {
     return ( heat - kTireBurnThreshold ) / ( 1.0f - kTireBurnThreshold );
 }
 
+void PhysicsVehicle::clearTireHeat() {
+    // FUN_00828810
+    for ( int32_t i = 0;
+          i < vehicle.NumWheels && i < PhysicsVehicleState::kMaxWheels; i++ ) {
+        wheelTyreHeat[i] = 0.0f;
+    }
+}
+
 void PhysicsVehicle::pushCollisionEvent( const CollisionEvent &event ) {
     // FUN_00827c80
     ScopedMutexLock lock( &gCollisionEventMutex );

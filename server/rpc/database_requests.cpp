@@ -89,7 +89,7 @@ namespace {
         return true;
     }
 
-    bool OnUserStatisticsUpdate( RPCCall &call ) {
+    bool OnUserStatisticsUpdate( Server &server, RPCCall &call ) {
         // Client: FUN_0087cc40. The retail client ignores the answer.
         uint8_t summaryBuffer[0x578];
         edStore summary;
@@ -115,10 +115,23 @@ namespace {
             extraSize = extraDatas.getWrittenSize();
         }
 
-        OTDU_LOG_INFO( "user_statistics_v1: user %u, level %u, car %u, "
-                       "extra datas %u bytes\n",
-                       userID, playerLevel, currentCar, extraSize );
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (store user_statistics_v1)
+        if ( summary.getStatus() != 0 || call.Session.AccountID == 0u ||
+             call.Session.AccountID != userID ) {
+            OTDU_LOG_WARN( "user_statistics_v1 refused for user %u (session "
+                           "%08X)\n",
+                           userID, call.Session.SessionID );
+            return true;
+        }
+
+        OTDU_LOG_DEBUG( "user_statistics_v1: user %u, level %u, car %u, "
+                        "extra datas %u bytes\n",
+                        userID, playerLevel, currentCar, extraSize );
+        if ( !server.getDatabase().storeUserStatistics(
+                 userID, playerLevel, currentCar, extraDatas.getBuffer(),
+                 extraSize ) ) {
+            OTDU_LOG_WARN( "user_statistics_v1: failed to store user %u\n",
+                           userID );
+        }
         return true;
     }
 
@@ -199,7 +212,9 @@ void RegisterDatabaseRequests( Server &server, ActionService &actions ) {
                          OnNewGame );
     actions.registerRPC( edNetRPC::EUserStatisticsUpdateV2(),
                          "Stats::e_user_statistics_update_v2",
-                         OnUserStatisticsUpdate );
+                         [&server]( RPCCall &call ) {
+                             return OnUserStatisticsUpdate( server, call );
+                         } );
     actions.registerRPC( edNetRPC::SavegameRCheck(), "Savegame::r_check",
                          OnSavegameCheck );
     actions.registerRPC( edNetRPC::SavegameRSave(), "Savegame::r_save",

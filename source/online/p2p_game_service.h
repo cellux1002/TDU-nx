@@ -850,6 +850,7 @@ private:
     bool onPlayerLights( edStore &message ); // OTDU_ADDITION
     bool onChatMessage( edStore &message );
     bool onPlayerWindows( edStore &message );
+    bool onWeatherSync( edStore &message );
     bool onViewpointUpdate( edStore &message, const int32_t senderIndex );
     void sendViewpointUpdate( P2PPlayer &local );
     void refreshViewpoint();

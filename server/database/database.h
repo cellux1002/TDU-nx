@@ -158,6 +158,11 @@ public:
     bool areFriends( const uint32_t a, const uint32_t b );
     bool hasFriendRequest( const uint32_t from, const uint32_t to );
     bool addFriendRequest( const uint32_t from, const uint32_t to );
+    bool storeUserStatistics( const uint32_t userID,
+                              const uint32_t level,
+                              const uint32_t carID,
+                              const uint8_t *pExtraDatas,
+                              const uint32_t extraSize );
     bool removeFriendRequest( const uint32_t from, const uint32_t to );
     // Also drops the pending requests between the two accounts.
     bool addFriendship( const uint32_t a, const uint32_t b );

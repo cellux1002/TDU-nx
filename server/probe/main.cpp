@@ -241,6 +241,12 @@ static CmdLineArg CmdLineArgChallenge( "challenge", []( const char *pArg ) {
 static bool gbLogStat = false;
 static CmdLineArg CmdLineArgLogStat( "logstat",
                                      []( const char * ) { gbLogStat = true; } );
+// -user_stats: sends Stats::e_user_statistics_update_v2 for the probe account
+// and for another user id (refused); check the server user_statistics table
+static bool gbUserStats = false;
+static CmdLineArg CmdLineArgUserStats( "user_stats", []( const char * ) {
+    gbUserStats = true;
+} );
 // -news: News::r_getlastnewsbuffer (the server needs -debug_rpcs)
 static CmdLineArg CmdLineArgNews( "news",
                                   []( const char * ) { gbNews = true; } );
@@ -3936,6 +3942,65 @@ namespace LogStatProbe {
     }
 } // namespace LogStatProbe
 
+namespace UserStatsProbe {
+    static void Send( Probe &probe,
+                      const uint32_t userID,
+                      const uint32_t level,
+                      const uint32_t carID,
+                      bool &bOutReplied ) {
+        uint8_t extraBuffer[0x40];
+        edStore extraDatas;
+        extraDatas.bindExternalBuffer( extraBuffer, sizeof( extraBuffer ) );
+        extraDatas.updateCRC( edNetRPC::UserStatisticsExtraDatasV1() );
+        extraDatas.writeInteger( 0x1234 );
+
+        uint8_t statisticsBuffer[0x100];
+        edStore statistics;
+        statistics.bindExternalBuffer( statisticsBuffer,
+                                       sizeof( statisticsBuffer ) );
+        statistics.updateCRC( edNetRPC::UserStatisticsV1() );
+        statistics.writeInteger( int32_t( userID ) );
+        statistics.writeInteger( int32_t( level ) );
+        statistics.writeInteger( int32_t( carID ) );
+        statistics.writeObject( extraDatas );
+
+        uint8_t requestBuffer[0x200];
+        edStore request;
+        request.bindExternalBuffer( requestBuffer, sizeof( requestBuffer ) );
+        request.updateCRC( edNetRPC::EUserStatisticsUpdateV2() );
+        request.writeObject( statistics );
+        probe.Actions.callAction(
+            probe.Proxy.getCoreAddress(), request,
+            [&bOutReplied]( const edNetActionClient::Reply & ) {
+                bOutReplied = true;
+            },
+            GetTimeMs(), 1500, 3 );
+    }
+
+    static bool Run( const edNetAddress &serverAddress ) {
+        Probe probe;
+        probe.Nick = "UserStats" + std::to_string( time( nullptr ) % 100000u );
+        if ( !FreeRidePair::Login( probe, serverAddress ) ) {
+            return false;
+        }
+        const uint32_t userID = uint32_t( probe.ProfileID );
+        bool bOwnReplied = false;
+        bool bOtherReplied = false;
+        Send( probe, userID, 7u, 1234u, bOwnReplied );
+        Send( probe, userID + 1000u, 9u, 4321u, bOtherReplied );
+        if ( !probe.pumpUntil( "e_user_statistics_update_v2", [&]() {
+                 return bOwnReplied && bOtherReplied;
+             } ) ) {
+            return false;
+        }
+        OTDU_LOG_ALWAYS( "user_statistics sent for user %u (level 7, car "
+                         "1234) and user %u (must be refused): check the "
+                         "server user_statistics table\n",
+                         userID, userID + 1000u );
+        return true;
+    }
+} // namespace UserStatsProbe
+
 namespace NewsProbe {
     using FreeRidePair::Check;
 
@@ -6200,6 +6265,11 @@ int main( int argc, char *argv[] ) {
     if ( gNewsClubTarget >= 0 ) {
         const bool bSuccess =
             NewsProbe::RunClub( serverAddress, uint32_t( gNewsClubTarget ) );
+        OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
+        return bSuccess ? 0 : 1;
+    }
+    if ( gbUserStats ) {
+        const bool bSuccess = UserStatsProbe::Run( serverAddress );
         OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
         return bSuccess ? 0 : 1;
     }

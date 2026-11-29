@@ -212,6 +212,8 @@ namespace edNetRPC {
     uint16_t ECarHasChanged();
     uint16_t EPlayerHonking();
     uint16_t EViewpointUpdate();
+    uint16_t EVoicePacket();
+    uint16_t EWeatherSync();
     uint16_t EPlayerWindows();
     uint16_t EPlayerLights(); // OTDU_ADDITION
     uint16_t RMessage();
@@ -277,6 +279,8 @@ namespace edNetRPC {
     uint16_t RSessionDensity();
     uint16_t ASessionDensity();
     uint16_t EUpdateSpotDensityByID();
+    uint16_t EP2PInvite();
+    uint16_t EQueryP2P();
     uint16_t ERequestNatForward();
     uint16_t EUpdateGameSessionPlayerInfosEx();
     uint16_t SessionFreeRide();

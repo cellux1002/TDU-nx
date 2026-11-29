@@ -847,6 +847,11 @@ bool CP2PGameService::onIncomingAction( edNetActionClient::Request &request ) {
     }
 
     const uint16_t messageID = message.getStreamCRC();
+    if ( messageID == edNetRPC::EVoicePacket() ) {
+        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_008673b0 voice playback,
+                                 // no voice chat yet)
+        return true;
+    }
     if ( messageID == edNetRPC::ATrackUsers() ) {
         return onTrackUsers( message );
     }
@@ -873,6 +878,9 @@ bool CP2PGameService::onIncomingAction( edNetActionClient::Request &request ) {
     }
     if ( messageID == edNetRPC::EP2PPlayerState() ) {
         return onPlayerState( message, senderIndex );
+    }
+    if ( messageID == edNetRPC::EWeatherSync() ) {
+        return onWeatherSync( message );
     }
     if ( messageID == edNetRPC::ENewConfig() ) {
         return onNewConfig( message, senderIndex );
@@ -954,7 +962,6 @@ bool CP2PGameService::onIncomingAction( edNetActionClient::Request &request ) {
         return true;
     }
 
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (remaining handlers of FUN_00859d30)
     if ( pSessionListener != nullptr && senderIndex != -1 &&
          pSessionListener->onGameModeAction( senderIndex, message,
                                              request.Reply ) ) {
@@ -4930,6 +4937,27 @@ bool CP2PGameService::onPlayerWindows( edStore &message ) {
         pCarState->getPhysicsVehicle()->setWindowsDirection(
             ( direction == 0xff ) ? int8_t( -1 ) : int8_t( direction ) );
     }
+    return true;
+}
+
+bool CP2PGameService::onWeatherSync( edStore &message ) {
+    // FUN_00859d30 (e_weather_sync)
+    const float time = message.readFloat();
+    const float speedCoef = message.readFloat();
+
+    TimeOfDay tod;
+    TimeOfDay::ToStdUnit( time, tod );
+    if ( gpWeather == nullptr ||
+         gpWeather->getCurrentWeatherDesc() == nullptr ) {
+        OTDU_LOG_WARN( "e_weather_sync: cannot get WeatherDesc\n" );
+        return true;
+    }
+
+    OTDU_LOG_DEBUG( "e_weather_sync: weather hour is %dh%dmn%ds\n",
+                    int32_t( tod.Hours ), int32_t( tod.Minutes ),
+                    int32_t( tod.Seconds ) );
+    gpWeather->setTimeScale( speedCoef );
+    gpWeather->setTime( true, &tod );
     return true;
 }
 
