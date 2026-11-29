@@ -218,7 +218,7 @@ public:
     const char *retrieveVFSRoot();
     void parseWeatherAndFXInis();
     void parseLeaderboardIni();
-    void parseDeviceIni();
+    void parseDeviceIni( const int32_t padConfig );
 
     bool onConfigurationChanged( const int32_t eventCode ) override;
 
@@ -277,7 +277,7 @@ private:
     void registerCommandUInt( const char *pCommandName, uint16_t *pVariable );
     void parseSyncToVBL( const char *pArg );
 
-    bool parseIniFile( const char *pPath );
+    bool parseIniFile( const char *pPath, const char *pSection = nullptr );
 
     void parseAudioIni();
 

@@ -1096,7 +1096,7 @@ void MngOptions::commitPlayerOptions() {
 
     SetPadConfig( uint32_t( pPlayer->getVariableAsInt( "/:PadConfig" ) ) );
     if ( gpConfig != nullptr ) {
-        gpConfig->parseDeviceIni();
+        gpConfig->parseDeviceIni( int32_t( localPlayerData.PadConfig ) );
     }
 
     localPlayerData.VoicesVolume = voicesVolumeSlider.getValue();

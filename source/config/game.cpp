@@ -32,6 +32,8 @@
 
 #include "gs_pub.h"
 
+static int32_t gIntroState5Param = 0; // INT_010e7d0c
+
 // GamePC.ini
 void GSConfig::registerGameCommands() {
     registerCommand( "SETPROTOCOLVERSION", [&]( const char *pArg ) {
@@ -155,7 +157,7 @@ void GSConfig::registerGameCommands() {
 
     registerCommand( "BOOTMENULIST", [&]( const char *pArg ) {
         // FUN_00984d40
-        OTDU_UNIMPLEMENTED
+        // Deadcode
     } );
 
     registerCommand( "ADDFLASHMOVIE", [&]( const char *pArg ) {
@@ -734,18 +736,20 @@ void GSConfig::registerGameCommands() {
     registerCommand( "INTROSTATE", [&]( const char *pArg ) {
         // FUN_00986910
         int32_t state = 0;
-        int32_t secondValue = 0;
-        const int32_t numValues = sscanf( pArg, "%d %d", &state, &secondValue );
+        int32_t stateParam = 0;
+        int32_t avatarIndex = 0;
+        const int32_t numValues =
+            sscanf( pArg, "%d %d %d", &state, &stateParam, &avatarIndex );
         if ( state == 0 ) {
             return;
         }
 
         gIntroStartState = state;
         if ( state == 5 ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: GM_INTRO (INT_010e7d0c)
+            gIntroState5Param = stateParam;
         }
-        if ( numValues > 1 && secondValue > 0 ) {
-            gIntroCmdAvatarIndex = secondValue;
+        if ( numValues > 2 && avatarIndex > 0 ) {
+            gIntroCmdAvatarIndex = avatarIndex;
         }
     } );
 

@@ -1,6 +1,8 @@
 #include "shared.h"
 #include "gs_config.h"
 
+#include "core/maths_helper.h"
+
 #include "world/weather/gs_weather.h"
 #include "world/otdu_lights.h"
 
@@ -177,8 +179,27 @@ void GSConfig::registerWeatherCommands() {
 
     registerCommand( "SUNDIRT2ANGLE", [&]( const char *pArg ) {
         // FUN_00989110
-        OTDU_UNIMPLEMENTED // TODO: Unused so not bothering decompiling this one
-                           // (for now)
+        if ( gpParsingWeatherConfig == nullptr ) {
+            return;
+        }
+
+        std::string argStr( pArg );
+        size_t it = 0ull;
+        const float angleX = ParseFloat( argStr, it ) * kDegToRad;
+        const float angleY = ParseFloat( argStr, it ) * kDegToRad;
+        const float angleZ = ParseFloat( argStr, it ) * kDegToRad;
+
+        Matrix4x4f_t rotation = Matrix4x4f_t::Identity();
+        MatrixRotateX( rotation, angleX );
+        MatrixRotateY( rotation, angleY );
+        MatrixRotateZ( rotation, angleZ );
+
+        Eigen::Vector4f direction = Mat4x4fTransform(
+            rotation, Eigen::Vector4f( 0.0f, 0.0f, -1.0f, 0.0f ) );
+        direction.normalize();
+
+        gpParsingWeatherConfig->setSunDirection( Eigen::Vector4f(
+            direction.x(), direction.z(), 0.0f - direction.y(), 0.0f ) );
     } );
 
     registerCommand( "OCEANAMPLITUDE", [&]( const char *pArg ) {
