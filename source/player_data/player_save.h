@@ -21,9 +21,20 @@
 static constexpr int32_t kPlayerSaveMagic = 0x5d;
 
 extern int32_t gSaveStreamRevision;
+
+struct NetResourceData {
+    uint16_t IDNum;
+    char pName[32];
+    char pURL[50];
+    char pFilename[50];
+};
+OTDU_SIZE_MUST_MATCH( NetResourceData, 134 );
 extern int32_t gSaveStreamTrailer;
 
 class PlayerSave : public IPlayerData {
+public:
+    static constexpr int32_t kNumNetResources = 10;
+
 public:
     Driver *getDriver() override { return &driver; }
     AchievementsData *getAchievements() override { return &achievements; }
@@ -103,9 +114,18 @@ private:
     AchievementsData achievements;
     SavedExtraChallenges extraChallenges;
     SavedExtraChallengesNotifier extraChallengesNotifier;
+    int32_t unknownInt57a20;
     int32_t numPendingOperations;
     bool bInitialized;
     bool bProfilePromptPending;
     uint32_t serverTime;
     int32_t saveIndex;
+    int32_t unknownInt66be8;
+    bool bUnknownBool66bec;
+    bool bUnknownBool66bed;
+    CarDesc ebayCar;
+    int32_t ebayQueryCount;
+    std::array<NetResourceData, kNumNetResources> radioResources;
+    std::array<NetResourceData, kNumNetResources> advertisingResources;
+    int32_t unknownInt676e8;
 };

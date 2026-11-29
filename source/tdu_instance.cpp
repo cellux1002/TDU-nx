@@ -434,6 +434,7 @@ int32_t TestDrive::InitAndRun( const char **pCmdLineArgs,
         if ( bCheckSuccessful ) {
             gameInstance.mainLoop();
             gameInstance.terminate();
+            gSavegameManager.destroy();
             if ( gbRestartRequested ) {
                 TestDrive::ReleaseRunLock();
                 if ( !TestDrive::RelaunchProcess( gpCmdLineArgs,

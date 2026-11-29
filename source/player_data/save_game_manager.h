@@ -2,6 +2,9 @@
 
 #include "core/event.h"
 #include "core/mutex.h"
+#include "core/thread.h"
+
+#include <atomic>
 
 struct LocalPlayerData;
 class edStore;
@@ -28,6 +31,7 @@ public:
     ~SavegameManager();
 
     void create();
+    void destroy();
     void refreshService();
 
     bool doSaveBlocking( LocalPlayerData *pPlayerData = nullptr );
@@ -46,25 +50,29 @@ public:
     void increaseNumSaveCount();
 
 private:
+    static TestDriveThread::ThreadReturnType_t
+    SaveThreadRoutine( void *pParam );
+
     bool buildPlayerSaveBuffer();
+    void writeQueuedSave( LocalPlayerData *pPlayerData );
 
 private:
     TestDriveEvent event;
     TestDriveMutex mutex;
+    TestDriveThread saveThread;
 
-    uint32_t pendingSaveCount;
-    uint32_t unknownDword;
-    uint32_t unknownDword2;
+    std::atomic<uint32_t> pendingSaveCount;
+    std::atomic<uint32_t> unknownDword;
+    std::atomic<uint32_t> unknownDword2;
+    std::atomic<bool> bProfileChange;
+    std::atomic<bool> bUnknownBool2;
+    std::atomic<bool> bUnknownBool4;
 
-    uint8_t bProfileChange : 1;
     uint8_t bUnknownBool1 : 1;
-    uint8_t bUnknownBool2 : 1;
     uint8_t bUnknownBool3 : 1;
-    uint8_t bUnknownBool4 : 1;
-    uint8_t bSaveRequeued : 1;
 };
 
 extern SavegameManager gSavegameManager;
 extern PlayerSaveDescriptor gPlayerSaveDescriptor;
-extern bool BOOL_010e7364; // DAT_010e7364
+extern bool gbUseSaveThread;
 extern int32_t gPreviousSaveStreamRevision;

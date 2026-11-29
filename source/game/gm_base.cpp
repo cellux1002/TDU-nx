@@ -206,7 +206,7 @@ void GameMode::mainLoop( TestDriveGameInstance *param_1 ) {
 
         DAT_016914a0 = iVar6;
         DAT_01691498[iVar6] = 0;
-        if ( BOOL_010e7364 == false ) {
+        if ( !gbUseSaveThread ) {
             gSavegameManager.doSaveBlocking();
         }
         if ( gbRequestedExit != false ) {
