@@ -20,6 +20,7 @@ namespace JPH {
     class BodyInterface;
 } // namespace JPH
 
+class DrawList;
 struct DBEntryCarPhysicsData;
 struct DBEntryAftermarketPack;
 class PhysicsVehicle;
@@ -486,6 +487,22 @@ public:
                                float lengthFactor,
                                float widthFactor,
                                float heightFactor ) const;
+    void drawDebugForces( DrawList &list ) const;
+    void drawDebugWheelCrosses( DrawList &list ) const;
+    void drawDebugCameraDome( DrawList &list ) const;
+    void drawDebugPanel2D( DrawList &list, bool bCompact );
+    void drawDebugSuspension2D( DrawList &list );
+    void setDebugHideDisplay( const bool bHide ) { bDebugHideDisplay = bHide; }
+    bool applyPendingDebugHideDisplayChange() {
+        // FUN_0083bbd0 (inlined)
+        if ( bDebugHideDisplay == bDebugHideDisplayPending ) {
+            return false;
+        }
+        bDebugHideDisplayPending = bDebugHideDisplay;
+        return true;
+    }
+    bool isDebugDisplayHidden() const { return bDebugHideDisplay; }
+    const JPH::Body *getBikeRiderBody() const { return pBikeRiderBody; }
     bool updatePhantomAlpha( float dt, bool bForceOpaque, float &outAlpha );
     void setBackOnTrackPlaced( bool bPlaced ) { bBackOnTrackPlaced = bPlaced; }
     void requestRollLimitRestore() {
@@ -943,13 +960,13 @@ private:
     Matrix4x4f_t postponedMatrix = Matrix4x4f_t::Identity(); // +0x870
     Eigen::Vector3f postponedLinearVelocity = Eigen::Vector3f::Zero();
     Eigen::Vector3f postponedAngularVelocity = Eigen::Vector3f::Zero();
-    int32_t postponedVelocityGear = 0;      // +0x8d0
+    int32_t postponedVelocityGear = 0; // +0x8d0
     bool bPostponedReset = false;
     bool bPostponedCastGround = false;
-    bool bPostponedMatrix = false;          // +0x8d6
-    bool bPostponedVelocity = false;        // +0x8d7
-    bool bPostponedAngularVelocity = false; // +0x8d8
-    bool bPostponedVelocitySync = false;    // +0x8d9
+    bool bPostponedMatrix = false;                  // +0x8d6
+    bool bPostponedVelocity = false;                // +0x8d7
+    bool bPostponedAngularVelocity = false;         // +0x8d8
+    bool bPostponedVelocitySync = false;            // +0x8d9
     const void *pGroundContactCollidable = nullptr; // +0xbd8
     const void *pGroundContactShape = nullptr;      // +0xbdc
     bool bDeferredChassisPose = false;
@@ -963,6 +980,8 @@ private:
     uint8_t postponedPause = 0;                     // +0x8da: 1 pause, 2 resume
     bool bBikeCrashRecovery = false;                // +0xbf0
     JPH::Body *pBikeRiderBody = nullptr;            // +0x4368
+    bool bDebugHideDisplay = false;                 // +0xd2e
+    bool bDebugHideDisplayPending = false;          // +0xd2f
     JPH::MutableCompoundShape *pChassisCompound = nullptr; // +0x4378
     JPH::Vec3 chassisCompoundCOM = JPH::Vec3::sZero();
     int32_t numBikeCollisionBoxes = 0;
@@ -1002,7 +1021,7 @@ private:
     float inputHandbrake;
     bool bHoldHandbrake = false;    // +0x2a4
     float holdHandbrakeTime = 0.0f; // +0x2a8
-    float inputLean = 0.0f; // Driving::Lean (+0xe14)
+    float inputLean = 0.0f;
     float prevInputLean = 0.0f;
     uint8_t drivingMode;
     PhysicsDrivingControl *pDrivingControl = nullptr;

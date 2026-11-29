@@ -89,6 +89,7 @@
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Geometry/RayAABox.h>
 #include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/ShapeCast.h>
 #include <Jolt/Physics/Collision/GroupFilterTable.h>
 #include <Jolt/Physics/Constraints/FixedConstraint.h>
 #include <Jolt/Physics/Collision/ContactListener.h>
@@ -907,7 +908,8 @@ bool gDrawCollisionVisTerrain = false;
 bool gDrawVehicleCollisionVis = false;
 bool gDrawVehicleCoMVis = false;
 
-static DebugGraph gPhysicsGraph; // DAT_00fa951c
+static DebugGraph gPhysicsGraph;          // DAT_00fa951c
+static bool gbDrawSuspensionMode = false; // DAT_010e762c
 
 ePhysicsThreadMode gPhysicsThreadPriority = PTM_Off; // DAT_010e765c
 int32_t gPhysicsThreadFrequency = 0x64;              // DAT_00f87ffc
@@ -951,6 +953,10 @@ static constexpr float kPhysicsMaxDt =
 
 // Fixed-step cap in GSPhysics::Tick's no-physics-thread path.
 static constexpr int32_t kMaxPhysicsSubSteps = 5;
+
+static constexpr uint32_t kPhysDebugListPrimitives = 10000; // DAT_00fab534
+static constexpr uint32_t kPhysDebugListVertices = 50000;   // DAT_00fab530
+static constexpr uint32_t kPhysDebugListIndices = 5000;     // DAT_00fab52c
 
 constexpr uint32_t kSR20Magic = 0x30325253; // "SR20"
 constexpr uint32_t kER20Magic = 0x30325245; // "ER20"
@@ -1229,6 +1235,7 @@ GSPhysics::GSPhysics()
       bSectorsInit( false ),
       bHavokDebugEnabled( false ),
       bDrawDebugInfos( false ),
+      bDrawDebug( false ),
       debugDrawFlags( 0x200 ) {
     // FUN_008471e0
     // Original: initializes factories, Havok memory masters,
@@ -1406,7 +1413,15 @@ bool GSPhysics::initialize( TestDriveGameInstance *param_2 ) {
     createGraph();
 
     if ( bDrawDebugInfos ) {
-        OTDU_UNIMPLEMENTED;
+        OTDU_LOG_INFO( "Init Render List\n" ); // DAT_00f27870
+        pPhysDebugList = new DrawList();
+        if ( !pPhysDebugList->initialize(
+                 kPhysDebugListPrimitives, kPhysDebugListVertices,
+                 kPhysDebugListIndices, true, nullptr, "Phys", false ) ) {
+            pPhysDebugList->destroy();
+            delete pPhysDebugList;
+            pPhysDebugList = nullptr;
+        }
     }
 
     if ( gRPLRatioCamOutCamOnCar != 0 && gRPLRatioCamCarOutInGame != 0 ) {
@@ -1437,6 +1452,12 @@ void GSPhysics::terminate() {
     }
 
     gReplay.release();
+
+    if ( pPhysDebugList != nullptr ) {
+        pPhysDebugList->destroy();
+        delete pPhysDebugList;
+        pPhysDebugList = nullptr;
+    }
 
     gPhysicsGraph.release();
     if ( pGraphDrawList != nullptr ) {
@@ -2055,7 +2076,7 @@ void GSPhysics::tickCarTester( const float deltaTime ) {
     const bool bIdle = gCarTesterState == 4;
     switch ( gCarTesterSequence ) {
     case 0:
-        bDrawDebugInfos = true;
+        bDrawDebug = true;
         break;
     case 1: // Accel test
         if ( bIdle ) {
@@ -2228,7 +2249,7 @@ void GSPhysics::tickCarTester( const float deltaTime ) {
         const Eigen::Vector4f position =
             gCarTesterReturnMatrix.row( 3 ).transpose();
         if ( gpWorld->isStreamedAround( &position, false, false ) ) {
-            bDrawDebugInfos = false;
+            bDrawDebug = false;
             ResetCarTesterVehicle( pVehicle, gCarTesterReturnMatrix );
             SetCarTesterPostponedPause( pVehicle, 2 );
             gCarTesterState = 0;
@@ -3145,18 +3166,17 @@ void GSPhysics::draw( float deltaTime ) {
 #endif
     }
 
-    if ( ( debugDrawFlags & 0xc00 ) != 0 ) {
-        drawGraph();
-    }
-
-    if ( !bHavokDebugEnabled || !bDrawDebugInfos )
-        return;
-
 #ifdef JPH_DEBUG_RENDERER
-    if ( pJoltDebugRenderer != nullptr ) {
+    if ( bHavokDebugEnabled && pJoltDebugRenderer != nullptr ) {
         pJoltDebugRenderer->submit( GetDebugNoDepthMaterial() );
     }
 #endif
+
+    if ( !bDrawDebug || !bDrawDebugInfos ) {
+        return;
+    }
+
+    drawDebugOverlay();
 }
 
 void GSPhysics::createGraph() {
@@ -3184,22 +3204,288 @@ void GSPhysics::createGraph() {
     gPhysicsGraph.setBounds( 0.0f, 0.5f, 1.0f, 0.95f );
 }
 
-void GSPhysics::drawGraph() {
-    // FUN_0084b650 (graph draw)
+static constexpr uint32_t kPhysDebugShapeAlpha = 0x40; // DAT_00fab504
+static constexpr float kCameraProbeLength = 20.0f;     // DAT_00f03ee0
+static constexpr float kCameraProbeRadius = 0.5f;
+static constexpr int32_t kCameraProbeMaxHits = 64;
+static constexpr float kCameraProbeNoHit = -99999.99f; // DAT_00f418fc
+
+static uint32_t PhysDebugArgb( const uint32_t argb ) {
+    return ColorRGBA( argb & 0xff, ( argb >> 8 ) & 0xff, ( argb >> 16 ) & 0xff,
+                      argb >> 24 )
+        .Color;
+}
+
+static uint32_t PhysDebugColor( const uint32_t rgb ) {
+    return PhysDebugArgb( ( kPhysDebugShapeAlpha << 24 ) | rgb );
+}
+
+static void DrawPhysDebugShape( DrawList &list,
+                                const JPH::Shape &shape,
+                                const JPH::RMat44 &comTransform,
+                                const uint32_t color ) {
+    static std::vector<JPH::Float3> vertices;
+    vertices.clear();
+
+    JPH::Shape::GetTrianglesContext context;
+    shape.GetTrianglesStart(
+        context, JPH::AABox::sBiggest(), comTransform.GetTranslation(),
+        comTransform.GetQuaternion(), JPH::Vec3::sReplicate( 1.0f ) );
+    constexpr int32_t kBatch = 64;
+    JPH::Float3 triangles[3 * kBatch];
+    for ( ;; ) {
+        const int32_t count =
+            shape.GetTrianglesNext( context, kBatch, triangles );
+        if ( count == 0 ||
+             vertices.size() + count * 3 > kPhysDebugListVertices / 4 ) {
+            break;
+        }
+        vertices.insert( vertices.end(), triangles, triangles + count * 3 );
+    }
+    if ( vertices.empty() ) {
+        return;
+    }
+
+    list.setDiffuse( 0, ColorRGBA( color ) );
+    if ( !list.beginPrimitive( ePrimitiveType::PT_Triangle,
+                               static_cast<int32_t>( vertices.size() ) ) ) {
+        return;
+    }
+    for ( const JPH::Float3 &vertex : vertices ) {
+        list.pushVertex( vertex.x, vertex.y, vertex.z );
+    }
+    list.commitPrimitive();
+}
+
+static void DrawPhysDebugBody( DrawList &list,
+                               const JPH::BodyInterface &bodies,
+                               const JPH::BodyID id,
+                               const uint32_t color ) {
+    const JPH::RefConst<JPH::Shape> shape = bodies.GetShape( id );
+    if ( shape.GetPtr() != nullptr ) {
+        DrawPhysDebugShape( list, *shape, bodies.GetCenterOfMassTransform( id ),
+                            color );
+    }
+}
+
+void GSPhysics::drawDebugCameraProbe( DrawList &list ) {
+    // FUN_0084b650 (flag 0x100)
+    CameraGame *pCamera =
+        gpCamera != nullptr ? gpCamera->getActiveCamera() : nullptr;
+    if ( pCamera == nullptr ) {
+        return;
+    }
+
+    const Eigen::Vector3f start = pCamera->getWorldPositionOffset();
+    const Eigen::Vector3f direction =
+        ( pCamera->getTargetOffset() - start ).normalized();
+    const Eigen::Vector3f end = start + direction * kCameraProbeLength;
+
+    // FUN_008474d0
+    const JPH::SphereShape sphere( kCameraProbeRadius );
+    const JPH::Vec3 joltStart( start.x(), start.y(), start.z() );
+    const JPH::Vec3 joltDelta( end.x() - start.x(), end.y() - start.y(),
+                               end.z() - start.z() );
+    const JPH::RShapeCast cast( &sphere, JPH::Vec3::sReplicate( 1.0f ),
+                                JPH::RMat44::sTranslation( joltStart ),
+                                joltDelta );
+    JPH::ShapeCastSettings settings;
+    JPH::AllHitCollisionCollector<JPH::CastShapeCollector> collector;
+    pPhysicsSystem->GetNarrowPhaseQuery().CastShape(
+        cast, settings, JPH::RVec3::sZero(), collector );
+
+    const int32_t numHits = std::min(
+        static_cast<int32_t>( collector.mHits.size() ), kCameraProbeMaxHits );
+    float fraction = kCameraProbeNoHit;
+    if ( numHits > 0 ) {
+        const float length = joltDelta.Length();
+        const JPH::Vec3 rayDirection = joltDelta / length;
+        float minDistance = 99999.0f; // DAT_00f41df8
+        for ( int32_t i = 0; i < numHits; i++ ) {
+            const float distance =
+                ( collector.mHits[i].mContactPointOn2 - joltStart )
+                    .Dot( rayDirection );
+            minDistance = std::min( minDistance, distance );
+        }
+        fraction = minDistance / length;
+    }
+
+    gEdDebugText.setPosition( 10, 10 );
+    gEdDebugText.drawText( " nb obj %d - fraction = %f", numHits,
+                           static_cast<double>( fraction ) );
+
+    const JPH::BodyInterface &bodies = pPhysicsSystem->GetBodyInterfaceNoLock();
+    for ( int32_t i = 0; i < numHits; i++ ) {
+        const JPH::BodyID id = collector.mHits[i].mBodyID2;
+        const JPH::RVec3 position = bodies.GetPosition( id );
+        gEdDebugText.drawText( " %d - %f %f %f ", i,
+                               static_cast<double>( position.GetX() ),
+                               static_cast<double>( position.GetY() ),
+                               static_cast<double>( position.GetZ() ) );
+        DrawPhysDebugBody( list, bodies, id, PhysDebugColor( 0x0000ff ) );
+    }
+
+    if ( numHits <= 0 ) {
+        return;
+    }
+
+    const Eigen::Vector3f hit = start + ( end - start ) * fraction;
+    const Eigen::Vector3f side =
+        Eigen::Vector3f::UnitY().cross( direction ).normalized();
+    const Eigen::Vector3f up = direction.cross( side ).normalized();
+    const Eigen::Vector3f corners[4] = { hit - side + up, hit + side + up,
+                                         hit - side - up, hit + side - up };
+    list.setDiffuse( 0, ColorRGBA( PhysDebugColor( 0xff0000 ) ) );
+    if ( list.beginPrimitive( ePrimitiveType::PT_TriangleStrip, 4 ) ) {
+        for ( const Eigen::Vector3f &corner : corners ) {
+            list.pushVertex( corner.x(), corner.y(), corner.z() );
+        }
+        list.commitPrimitive();
+    }
+}
+
+void GSPhysics::drawDebugBodies( DrawList &list ) {
+    // FUN_0084b650 (flag 0x02)
+    const JPH::BodyInterface &bodies = pPhysicsSystem->GetBodyInterfaceNoLock();
+    for ( PhysicsVehicle *it = pPhysicsVehiclesBegin; it < pPhysicsVehiclesEnd;
+          ++it ) {
+        if ( !it->isActive() ) {
+            continue;
+        }
+
+        uint32_t color = 0x00ff00;
+        if ( it->isPaused() ) {
+            color = 0xff0000;
+        } else if ( it->isKeyframed() ) {
+            color = 0xffff00;
+        } else if ( !bodies.IsActive( it->getChassisBody()->GetID() ) ) {
+            color = 0x0000ff;
+        }
+        color = PhysDebugColor( color );
+
+        if ( !it->getAttachedParts().empty() ) {
+            for ( const PhysicsVehicle::AttachedPart &part :
+                  it->getAttachedParts() ) {
+                if ( part.pBody != nullptr ) {
+                    DrawPhysDebugBody( list, bodies, part.pBody->GetID(),
+                                       color );
+                }
+            }
+        } else {
+            DrawPhysDebugBody( list, bodies, it->getChassisBody()->GetID(),
+                               color );
+        }
+        if ( it->getBikeRiderBody() != nullptr ) {
+            DrawPhysDebugBody( list, bodies, it->getBikeRiderBody()->GetID(),
+                               color );
+        }
+    }
+}
+
+void GSPhysics::drawDebugReplayCurves( DrawList &list ) {
+    // FUN_0084b650 (replay playback)
+    static constexpr int32_t kCurveSamples = 100;
+    static constexpr float kCurveStep = 1.0f / 99.0f; // DAT_00f42174
+    static constexpr uint32_t kCurveColors[2] = { 0xff00ff00, 0xffff0000 };
+
+    const Eigen::Vector4f origin = GetShiftOrigin();
+    for ( PhysicsVehicle *it = pPhysicsVehiclesBegin; it < pPhysicsVehiclesEnd;
+          ++it ) {
+        if ( !it->isActive() || !it->isInInstantReplay() ) {
+            continue;
+        }
+        if ( !list.beginPrimitive( ePrimitiveType::PT_LineStrip,
+                                   kCurveSamples * 2 ) ) {
+            continue;
+        }
+        const PhysicsVehicle::ReplayPlayback &replay = it->getReplayPlayback();
+        for ( int32_t c = 0; c < 2; c++ ) {
+            list.setDiffuse( 0, ColorRGBA( PhysDebugArgb( kCurveColors[c] ) ) );
+            for ( int32_t i = 0; i < kCurveSamples; i++ ) {
+                // FUN_0043c850
+                const float t = static_cast<float>( i ) * kCurveStep;
+                const float u = 1.0f - t;
+                const Eigen::Vector4f point =
+                    replay.Curves[c][0] * ( u * u * u ) +
+                    replay.Curves[c][1] * ( 3.0f * t * u * u ) +
+                    replay.Curves[c][2] * ( 3.0f * t * t * u ) +
+                    replay.Curves[c][3] * ( t * t * t );
+                list.pushVertex( point.x() - origin.x(), point.y() - origin.y(),
+                                 point.z() - origin.z() );
+            }
+        }
+        list.commitPrimitive();
+    }
+}
+
+void GSPhysics::drawDebugOverlay() {
+    // FUN_0084b650
+    if ( pPhysDebugList != nullptr && pPhysicsSystem != nullptr ) {
+        DrawList &list = *pPhysDebugList;
+        list.reset();
+        list.setIdentityTransform();
+        list.setActiveMaterial( GetDebugNoDepthMaterial() );
+
+        PhysicsLock lock;
+        if ( ( debugDrawFlags & 0x100 ) != 0 ) {
+            drawDebugCameraProbe( list );
+        }
+        if ( ( debugDrawFlags & 0x2 ) != 0 ) {
+            drawDebugBodies( list );
+        }
+
+        for ( PhysicsVehicle *it = pPhysicsVehiclesBegin;
+              it < pPhysicsVehiclesEnd; ++it ) {
+            if ( !it->isActive() ) {
+                continue;
+            }
+            if ( ( debugDrawFlags & 0x8 ) != 0 ) {
+                it->drawDebugForces( list );
+            }
+            it->setDebugHideDisplay( ( debugDrawFlags >> 4 & 1 ) != 0 );
+            if ( ( debugDrawFlags & 0x80 ) != 0 ) {
+                it->drawDebugCameraDome( list );
+            }
+            if ( ( debugDrawFlags & 0x2 ) != 0 ) {
+                it->drawDebugWheelCrosses( list );
+            }
+        }
+
+        if ( gReplay.isPlayingBack() ) {
+            drawDebugReplayCurves( list );
+        }
+        // bDrawCamRaycast (+0x866a, FUN_0084ac90) is never set in retail.
+
+        if ( list.getNumPrimitives() != 0 ) {
+            gpRender->getRenderPass<eRenderPass::RP_Near>()
+                .pScene->enqueueDynamicDrawList( &list );
+        }
+    }
+
     if ( pGraphDrawList == nullptr ) {
         return;
     }
 
     pGraphDrawList->reset();
-    lockMutex();
-    gPhysicsGraph.draw( gpTimer->SystemTotalTime );
-    unlockMutex();
-
-    if ( pGraphDrawList->getNumPrimitives() == 0 ) {
-        return;
+    PhysicsVehicle *pShown = pShownVehicle;
+    const bool bShownActive = pShown != nullptr && pShown->isActive();
+    if ( gbDrawSuspensionMode ||
+         ( bShownActive && ( debugDrawFlags & 0x200 ) != 0 &&
+           ( pShown->drawDebugPanel2D( *pGraphDrawList, false ),
+             gbDrawSuspensionMode ) ) ) {
+        if ( bShownActive ) {
+            pShown->drawDebugSuspension2D( *pGraphDrawList );
+        }
     }
-    gpRender->getRenderPass<eRenderPass::RP_2D>()
-        .pScene->enqueueDynamicDrawList( pGraphDrawList );
+    if ( ( debugDrawFlags & 0xc00 ) != 0 ) {
+        lockMutex();
+        gPhysicsGraph.draw( gpTimer->GameTotalTime );
+        unlockMutex();
+    }
+    if ( pGraphDrawList->getNumPrimitives() != 0 ) {
+        gpRender->getRenderPass<eRenderPass::RP_2D>()
+            .pScene->enqueueDynamicDrawList( pGraphDrawList );
+    }
 }
 
 void GSPhysics::FUN_00843b40() {

@@ -494,7 +494,8 @@ private:
     uint8_t bHeightfieldInit : 1;
     uint8_t bSectorsInit : 1;
     uint8_t bHavokDebugEnabled : 1;
-    uint8_t bDrawDebugInfos : 1;
+    uint8_t bDrawDebugInfos : 1; // +0x8677 (PHYSICSDEBUGINFO)
+    uint8_t bDrawDebug : 1;
 
     bool bForcePlayerSlowDown = false;  // +0x8674
     bool bForcePlayerParked = false;    // +0x8675
@@ -533,6 +534,7 @@ private:
     PhysFactory *pSceneryFactory = nullptr;
 
     DrawList *pGraphDrawList = nullptr;
+    DrawList *pPhysDebugList = nullptr; // DAT_0168bf70
 
 #if OTDU_DEVBUILD
     DrawList *pCollisionDebugList = nullptr;
@@ -554,7 +556,10 @@ private:
     void updateReplayVehicleModes();
     void updateForceFeedback( float dt );
     void createGraph();
-    void drawGraph();
+    void drawDebugOverlay();
+    void drawDebugCameraProbe( DrawList &list );
+    void drawDebugBodies( DrawList &list );
+    void drawDebugReplayCurves( DrawList &list );
     void drawCollisionShapes();
     void drawVehicleShapes();
     void updateGMeterToggle();
