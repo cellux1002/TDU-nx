@@ -1,6 +1,5 @@
 #pragma once
 
-#include "shared.h"
 #include "logger.h"
 
 #include <atomic>

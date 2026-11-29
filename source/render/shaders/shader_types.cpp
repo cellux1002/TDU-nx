@@ -4,6 +4,7 @@
 #include "render/ed_render.h"
 #include "render/gs_render_helper.h"
 #include "render/render_context.h"
+#include "render/render_device.h"
 #include "render/state_cache.h"
 
 #include "shader_binary_cache.h"

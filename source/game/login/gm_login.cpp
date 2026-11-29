@@ -35,6 +35,7 @@
 #include "player_data/user_profile.h"
 #include "render/ed_render.h"
 #include "render/gs_render.h"
+#include "render/render_device.h"
 #include "system/ed_sys.h"
 #include "system/gs_pc_options.h"
 #include "game/scenaric/game_intro_tutorial.h"

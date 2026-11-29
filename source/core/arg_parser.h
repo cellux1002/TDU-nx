@@ -1,6 +1,8 @@
 #pragma once
 
-#include "shared.h"
+#include <cstdint>
+#include <functional>
+#include <string>
 
 class ArgParserRegister {
 public:

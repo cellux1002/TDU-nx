@@ -8,6 +8,10 @@
 #include "world/mng_background.h"
 #endif
 
+#ifdef OTDU_USE_IMGUI
+#include "imgui.h"
+#endif
+
 GSWeather *gpWeather = nullptr;
 
 static constexpr const char *kDefaultWeatherCfgName = "DEFAULT";

@@ -28,6 +28,10 @@
 
 #include "flash/implementation/flash_resource.h"
 
+#ifdef OTDU_USE_IMGUI
+#include "imgui.h"
+#endif
+
 static constexpr const char *kCommonFlashBankName = "common.bnk";
 
 static constexpr int32_t kNumFontBanks = 4;

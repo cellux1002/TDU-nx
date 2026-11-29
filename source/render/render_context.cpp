@@ -17,6 +17,8 @@
 #include "material.h"
 #include "render/camera/gs_camera.h"
 #include "render/postfx/postfx_renderer.h"
+#include "render/render_device.h"
+#include "render/shaders/shader_binary_cache.h"
 #include "render/shaders/shader_table_entry.h"
 #include "render/shaders/shader_table_master.h"
 #include "render/text_renderer.h"

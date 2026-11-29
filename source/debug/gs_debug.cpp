@@ -7,6 +7,10 @@
 #include "game/gm_base.h"
 #include "tdu_instance.h"
 
+#ifdef OTDU_USE_IMGUI
+#include "imgui.h"
+#endif
+
 GSDebug::GSDebug() {}
 
 GSDebug::~GSDebug() {}

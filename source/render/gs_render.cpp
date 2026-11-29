@@ -36,6 +36,7 @@
 #include "geometry_buffer.h"
 #include "heightmap_renderer.h"
 #include "instance.h"
+#include "render/render_device.h"
 #include "render_buckets.h"
 #include "render_context.h"
 #include "scene_renderer.h"
@@ -48,6 +49,10 @@
 #include "world/mng_ocean.h"
 
 #include "tdu_instance.h"
+
+#ifdef OTDU_USE_IMGUI
+#include "imgui.h"
+#endif
 
 GSRender gRender = {};
 GSRender *gpRender = nullptr;

@@ -8,6 +8,7 @@
 #include "render/render_context.h"
 #include "render/gs_render_helper.h"
 #include "render/postfx/postfx_renderer.h"
+#include "render/render_device.h"
 #include "render/render_target.h"
 #include "render/state_cache.h"
 

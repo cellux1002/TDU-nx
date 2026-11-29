@@ -47,6 +47,10 @@
 
 #include "gs_timer.h"
 
+#ifdef OTDU_USE_IMGUI
+#include "imgui.h"
+#endif
+
 GSCamera gCamera = {};        // DAT_013a6750
 GSCamera *gpCamera = nullptr; // DAT_010e747c
 

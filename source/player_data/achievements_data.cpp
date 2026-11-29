@@ -21,6 +21,10 @@
 #include "saved_road_discovery.h"
 #include "tdu_instance.h"
 
+#ifdef OTDU_USE_IMGUI
+#include "imgui.h"
+#endif
+
 static bool gbForceAchievementUnlock = false; // DAT_016a2d2f
 
 static constexpr uint64_t kRewardUnknown0x5912a0 = 0x5912a0ull;

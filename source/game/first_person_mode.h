@@ -3,7 +3,7 @@
 #include "first_person_pointer.h"
 #include "flash/implementation/flash_transform.h"
 #include "interior_interactors.h"
-#include "physics/gs_physics.h"
+#include "physics/physics_types.h"
 
 #include <functional>
 

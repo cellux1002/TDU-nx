@@ -3,8 +3,12 @@
 #include "core/color.h"
 #include "render_api.h"
 
-struct GPUTexture;
+class RenderDevice;
 class RenderTarget;
+struct GPUBuffer;
+struct GPUShader;
+struct GPUTexture;
+struct GPUVertexLayout;
 
 struct GPUAdapterDesc {
     std::string AdapterName = "";
@@ -151,9 +155,3 @@ private:
 // TODO: Not sure who's supposed to own this...
 extern eViewFormat gDepthStencilFormat; // DAT_00fac8e4
 extern GPUTexture *gpMainDepthBuffer;   // DAT_00f47920
-
-#if defined( OTDU_VULKAN )
-#include "vulkan/render_device.h"
-#else
-static_assert( false, "Unimplemented API/missing preprocessor!" );
-#endif

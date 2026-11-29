@@ -17,6 +17,10 @@
 #include "render/camera/gs_camera.h"
 #include "core/binary_helpers.h"
 
+#ifdef OTDU_USE_IMGUI
+#include "imgui.h"
+#endif
+
 GSAmbiance *gpAmbiance = nullptr;
 
 static constexpr int32_t kGPSCameraMode = 3;

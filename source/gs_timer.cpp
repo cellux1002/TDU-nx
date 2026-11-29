@@ -6,6 +6,10 @@
 #include "core/time.h"
 #include "system/ed_sys.h"
 
+#ifdef OTDU_USE_IMGUI
+#include "imgui.h"
+#endif
+
 GSTimer *gpTimer = nullptr;       // DAT_00fa3f90
 static uint32_t DAT_016a2c18 = 0; // DAT_016a2c18
 

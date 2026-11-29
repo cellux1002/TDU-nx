@@ -18,7 +18,7 @@
 #include "physics/vehicle/physics_vehicle.h"
 #include "render/camera/gs_camera.h"
 #include "render/ed_render.h"
-#include "render/vulkan/render_device.h"
+#include "render/render_device.h"
 #include "world/gs_world.h"
 #include "world/weather/gs_weather.h"
 #include "world/sector_manager.h"

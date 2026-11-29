@@ -3,6 +3,7 @@
 
 #include "ed_render.h"
 #include "gs_render.h"
+#include "render/render_device.h"
 #include "state_cache.h"
 
 void *GeometryBuffer::lock( const uint32_t startOffset,

@@ -22,6 +22,10 @@
 #include "render/material.h"
 #include "render/serialized_skinned_model.h"
 
+#ifdef OTDU_USE_IMGUI
+#include "imgui.h"
+#endif
+
 static constexpr uint16_t kAircraftMapViewOT = 0x26;
 static constexpr uint16_t kAircraftDefaultOT = 0x8;
 static constexpr uint64_t kAircraftMapViewMaterialHashcode = 0x183157b81c6cff57;

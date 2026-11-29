@@ -12,6 +12,7 @@
 #include "render/material.h"
 #include "render/render_buckets.h"
 #include "render/render_context.h"
+#include "render/render_device.h"
 #include "render/render_scene.h"
 #include "render/render_target.h"
 #include "render/shaders/shader_binary_cache.h"

@@ -5,6 +5,7 @@
 #include "ai/ai_road_shape.h"
 #include "ai/gs_ai.h"
 #include "game/game_object.h"
+#include "physics/road_phantom_manager.h"
 
 AiRoadBuckets::AiRoadBuckets()
     : pRoadMap( nullptr ),

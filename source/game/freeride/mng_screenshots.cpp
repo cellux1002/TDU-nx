@@ -7,7 +7,7 @@
 #include "render/camera/gs_camera.h"
 #include "render/ed_render.h"
 #include "render/material.h"
-#include "render/vulkan/render_device.h"
+#include "render/render_device.h"
 #include "tdu_instance.h"
 
 bool gCubemapShooting = false;        // DAT_010e7254

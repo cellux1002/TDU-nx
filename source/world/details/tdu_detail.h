@@ -1,7 +1,5 @@
 #pragma once
 
-#include "shared.h"
-
 #include "core/maths_helper.h"
 #include "filesystem/bank.h"
 #include "render/2db.h"

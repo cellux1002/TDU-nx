@@ -5,6 +5,7 @@
 #include "render/2dm.h"
 #include "render/ed_render.h"
 #include "render/gs_render.h"
+#include "render/render_device.h"
 
 PostFXStack gPostFXStack = {};
 

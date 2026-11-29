@@ -26,6 +26,7 @@
 #include "render/ed_render.h"
 #include "online/p2p_game_service.h"
 #include "render/gs_render.h"
+#include "render/render_device.h"
 #include "system/ed_sys.h"
 
 #include "tdu_instance.h"

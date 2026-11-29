@@ -110,6 +110,10 @@
 
 #include <filesystem>
 
+#ifdef OTDU_USE_IMGUI
+#include "imgui.h"
+#endif
+
 static constexpr const char *kDefaultORBAddress = "159.173.143.178";
 
 const char **gpCmdLineArgs = nullptr;

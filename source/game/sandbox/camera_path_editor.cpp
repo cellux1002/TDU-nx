@@ -10,6 +10,10 @@
 #include "render/camera/gs_camera.h"
 #include "world/gs_world_streaming.h"
 
+#ifdef OTDU_USE_IMGUI
+#include "imgui.h"
+#endif
+
 static constexpr float kDefaultKeySpacing = 3.0f; // seconds
 static constexpr float kKeyTargetDistance = 100.0f;
 static constexpr float kDefaultCarPlacementDistance = 10.0f;

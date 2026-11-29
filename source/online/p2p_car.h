@@ -2,7 +2,7 @@
 
 #include "core/color.h"
 #include "core/ed_store.h"
-#include "physics/vehicle/physics_vehicle.h"
+#include "physics/vehicle/physics_driving_control.h"
 
 #include <mutex>
 

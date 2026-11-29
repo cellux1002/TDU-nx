@@ -6,7 +6,7 @@
 #include "core/ed_store.h"
 #include "render/gs_render.h"
 #include "render/ed_render.h"
-#include "render/vulkan/render_device.h"
+#include "render/render_device.h"
 #include "system/ed_sys.h"
 
 void LocalPlayerData::clear() {

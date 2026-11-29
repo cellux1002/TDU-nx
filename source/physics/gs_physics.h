@@ -7,6 +7,7 @@
 #include "filesystem/bank.h"
 
 #include "physics_factory.h"
+#include "physics_types.h"
 #include "road_phantom_manager.h"
 
 #include "world/gs_world_streaming.h"
@@ -19,7 +20,6 @@ namespace JPH {
     class PhysicsSystem;
     class TempAllocatorImpl;
     class JobSystemThreadPool;
-    class Body;
     class ContactListener;
 } // namespace JPH
 
@@ -39,10 +39,6 @@ struct PhysicsSHK;
 struct PhysicsSHKRoad;
 struct DBEntryCarPhysicsData;
 struct DBEntryAftermarketPack;
-class PhysicsCharacter;
-
-using RigidBody_t = JPH::Body *;
-using CharacterController_t = PhysicsCharacter *;
 
 namespace TDUSurface {
     enum Class : uint32_t {

@@ -12,6 +12,7 @@
 #include "render/gs_render.h"
 #include "render/mng_env_map.h"
 #include "render/postfx/effects/postfx_hdri.h"
+#include "render/render_device.h"
 #include "system/ed_sys.h"
 #include "system/mng_options.h"
 

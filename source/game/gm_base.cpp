@@ -30,6 +30,7 @@
 #include "input/ed_dev.h"
 #include "input/gs_device.h"
 #include "physics/vehicle/physics_vehicle.h"
+#include "render/render_device.h"
 
 GameMode *gpActiveGameMode = nullptr; // DAT_010e72f0
 

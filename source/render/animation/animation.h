@@ -2,7 +2,6 @@
 
 #include <vector>
 
-#include "shared.h"
 #include "anim_state.h"
 
 struct BinaryReader;

@@ -32,6 +32,10 @@
 #include "physics/vehicle/physics_vehicle.h"
 #include "filesystem/bank.h"
 
+#ifdef OTDU_USE_IMGUI
+#include "imgui.h"
+#endif
+
 GSAI *gpAI = nullptr;
 
 std::vector<std::string> gForcedCarModels; // DAT_010c4018

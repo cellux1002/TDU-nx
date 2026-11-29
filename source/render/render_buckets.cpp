@@ -12,6 +12,7 @@
 #include "render/hiearchy_node.h"
 #include "render/material.h"
 #include "render/render_context.h"
+#include "render/render_device.h"
 #include "render/scene_renderer.h"
 #include "render/setup_node.h"
 #include "render/shaders/shader_binary_cache.h"

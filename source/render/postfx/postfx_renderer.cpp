@@ -6,6 +6,7 @@
 #include "render/gs_render_helper.h"
 #include "render/material.h"
 #include "render/render_context.h"
+#include "render/render_device.h"
 #include "render/render_scene.h"
 #include "render/scene_renderer.h"
 #include "render/shaders/shader_binary_cache.h"

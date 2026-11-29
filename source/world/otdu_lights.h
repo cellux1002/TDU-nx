@@ -6,8 +6,6 @@
 // and the nearest ones are handed to the rebuilt world shaders each frame
 // (see RenderContext, kLampRegisterPS).
 
-#include "shared.h"
-
 #include <string>
 
 struct ImpostorGrid;

@@ -35,6 +35,10 @@
 #include "render/camera/camera_first_person.h"
 #include "render/camera/gs_camera.h"
 
+#ifdef OTDU_USE_IMGUI
+#include "imgui.h"
+#endif
+
 bool gbEnteringLivingHub = false;                       // BOOL_00f94778
 static constexpr float kArrestedTimeReset = -144000.0f; // DAT_00f41a00
 

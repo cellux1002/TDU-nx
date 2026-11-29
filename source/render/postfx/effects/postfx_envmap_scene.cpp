@@ -8,6 +8,7 @@
 #include "render/postfx/postfx_renderer.h"
 #include "render/postfx/postfx_stack.h"
 #include "render/render_context.h"
+#include "render/render_device.h"
 #include "render/render_target.h"
 
 PostFXNodeEnvMapScene::PostFXNodeEnvMapScene()

@@ -2,7 +2,7 @@
 
 #include "ai/ai_fsm.h"
 #include "ai/pid_ctrl.h"
-#include "physics/vehicle/physics_vehicle.h"
+#include "physics/vehicle/physics_driving_control.h"
 
 class AiVehicle;
 class DrawList;

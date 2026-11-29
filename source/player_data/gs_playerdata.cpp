@@ -36,6 +36,10 @@
 
 #include "tdu_instance.h"
 
+#ifdef OTDU_USE_IMGUI
+#include "imgui.h"
+#endif
+
 // DAT_010e753c
 float gSeatPosition[2] = { 0.0f, 0.0f };
 

@@ -7,6 +7,7 @@
 #include "instance.h"
 #include "material.h"
 #include "render/render_context.h"
+#include "render/render_device.h"
 #include "render_buckets.h"
 #include "render_scene.h"
 #include "setup_node.h"

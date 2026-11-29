@@ -3,6 +3,7 @@
 
 #include "ed_render.h"
 #include "gs_render_helper.h"
+#include "render/render_device.h"
 
 // https://learn.microsoft.com/en-us/windows/win32/direct3d9/d3drenderstatetype
 typedef enum D3DRENDERSTATETYPE {

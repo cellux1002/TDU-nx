@@ -63,6 +63,10 @@
 #include "player_data/saved_road_discovery.h"
 #include "render/camera/camera_vehicle.h"
 
+#ifdef OTDU_USE_IMGUI
+#include "imgui.h"
+#endif
+
 static bool gbGPSFlyUpDone = false;     // DAT_010e7c90
 static int32_t gGPSFlyUpTargetMode = 0; // DAT_010dfe00
 

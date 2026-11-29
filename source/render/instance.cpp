@@ -6,6 +6,7 @@
 #include "render/ed_render.h"
 #include "render/gs_render.h"
 #include "render/render_buckets.h"
+#include "render/render_device.h"
 #include "render/state_cache.h"
 
 #include "core/maths_helper.h"

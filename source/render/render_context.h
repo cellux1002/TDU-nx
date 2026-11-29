@@ -3,7 +3,6 @@
 #include "gs_render_helper.h"
 #include "material.h"
 #include "render/shaders/shader_types.h"
-#include "render/shaders/shader_binary_cache.h"
 
 struct RenderBucket;
 class RenderScene;

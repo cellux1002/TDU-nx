@@ -21,6 +21,7 @@
 #include "render/ed_render.h"
 #include "render/gs_render.h"
 #include "render/material.h"
+#include "render/render_device.h"
 #include "render/scene_renderer.h"
 #include "render/render_buckets.h"
 #include "render/render_scene.h"

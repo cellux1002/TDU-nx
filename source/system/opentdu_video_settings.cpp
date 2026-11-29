@@ -10,6 +10,7 @@
 #include "render/gs_render.h"
 #include "render/mng_env_map.h"
 #include "render/postfx/effects/postfx_hdri.h"
+#include "render/render_device.h"
 
 static constexpr int32_t kFrameRateCaps[] = { 0, 30, 60, 120, 144, 240 };
 // kAutoHDRPeakNits first

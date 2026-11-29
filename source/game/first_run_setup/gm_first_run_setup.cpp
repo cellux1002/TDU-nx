@@ -5,6 +5,7 @@
 #include "filesystem/gs_file.h"
 #include "render/ed_render.h"
 #include "render/gs_render.h"
+#include "render/render_device.h"
 #include "render/text_renderer.h"
 
 #include <chrono>

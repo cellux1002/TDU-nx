@@ -18,6 +18,10 @@
 #include "render/camera/camera_game.h"
 #include "render/camera/gs_camera.h"
 
+#ifdef OTDU_USE_IMGUI
+#include "imgui.h"
+#endif
+
 GSAudio *gpAudio = nullptr;
 
 #ifdef OTDU_USE_IMGUI

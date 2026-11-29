@@ -3,6 +3,7 @@
 
 #include "render/render_context.h"
 #include "render/ed_render.h"
+#include "render/render_device.h"
 #include "render/render_target.h"
 #include "render/postfx/postfx_renderer.h"
 #include "render/shaders/shader_types.h"

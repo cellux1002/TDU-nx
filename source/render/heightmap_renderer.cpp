@@ -4,6 +4,7 @@
 #include "ed_render.h"
 #include "gs_render.h"
 #include "gs_render_helper.h"
+#include "render/render_device.h"
 
 // DAT_00f4766c
 static VertexLayoutAttribute gHeightmapVertexDeclaration[] = {

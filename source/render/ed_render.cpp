@@ -14,6 +14,7 @@
 #include "material.h"
 #include "postfx/postfx_renderer.h"
 #include "postfx/postfx_stack.h"
+#include "render/render_device.h"
 #include "render_buckets.h"
 #include "render_context.h"
 #include "render_target.h"

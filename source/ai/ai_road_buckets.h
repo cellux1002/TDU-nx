@@ -1,9 +1,10 @@
 #pragma once
 
-#include "physics/road_phantom_manager.h"
+#include "physics/road_phantom_callback.h"
 
 class AiRoadMap;
 class GameObject;
+class RoadPhantomManager;
 
 // Road phantom listener
 class AiRoadBuckets : public RoadPhantomCallback {

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "game/mng_base.h"
-#include "physics/vehicle/physics_vehicle.h"
+#include "physics/vehicle/physics_driving_control.h"
 
 class VehicleBase;
 class VehicleCar;

@@ -13,6 +13,10 @@
 #include "debug/debug_object_picker.h"
 #endif
 
+#ifdef OTDU_USE_IMGUI
+#include "imgui.h"
+#endif
+
 GSWorld gWorld = {}; // DAT_00fa47a0
 GSWorld *gpWorld = nullptr;
 

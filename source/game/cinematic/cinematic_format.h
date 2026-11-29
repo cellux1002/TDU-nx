@@ -1,7 +1,5 @@
 #pragma once
 
-#include "shared.h"
-
 constexpr uint32_t kCinematicMagic = 0x214e4943;      // "CIN!"
 constexpr uint32_t kCinematicSceneMagic = 0x21454353; // "SCE!"
 constexpr uint32_t kCinematicDataMagic = 0x41544144;  // "DATA"

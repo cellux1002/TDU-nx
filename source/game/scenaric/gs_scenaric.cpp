@@ -12,6 +12,7 @@
 #include "audio/implementation/ed_audio_sample.h"
 #include "config/gs_config.h"
 #include "filesystem/gs_file.h"
+#include "physics/vehicle/physics_vehicle.h"
 #include "render/camera/gs_camera.h"
 #include "filesystem/gs_boot_datas.h"
 #include "game/scenaric/scenaric_bank.h"

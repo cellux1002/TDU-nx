@@ -1,7 +1,5 @@
 #pragma once
 
-#include "shared.h"
-
 #include "game/mng_base.h"
 
 #include "render/2db.h"

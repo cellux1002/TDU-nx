@@ -20,6 +20,10 @@
 #include "game/scenaric/entity/entity_boat_path.h"
 #include "game/scenaric/entity/entity_factory.h"
 
+#ifdef OTDU_USE_IMGUI
+#include "imgui.h"
+#endif
+
 GSBoat *gpBoat = nullptr;
 
 static constexpr float kCurveHandleFactor = 1.0f / 3.0f; // DAT_00f41764

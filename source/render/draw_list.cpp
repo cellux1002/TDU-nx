@@ -3,6 +3,7 @@
 #include "ed_render.h"
 #include "geometry_buffer.h"
 #include "gs_render.h"
+#include "render/render_device.h"
 
 RenderPool<DrawList> gDrawListPool; // DAT_00fad4d8
 

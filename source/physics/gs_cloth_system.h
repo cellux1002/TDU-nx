@@ -1,7 +1,5 @@
 #pragma once
 
-#include "shared.h"
-
 #include "core/maths_helper.h"
 #include "game/gs_base.h"
 #include "render/draw_list.h"
