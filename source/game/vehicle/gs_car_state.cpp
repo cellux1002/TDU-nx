@@ -387,6 +387,8 @@ void GSCarState::tick( float totalTime, float deltaTime ) {
         const float interpolationAlpha =
             gpPhysics->getRenderInterpolationAlpha(); // OTDU_ADDITION
 
+        gpPhysics->forwardDrivingControls( deltaTime, 1 );
+
         for ( uint32_t i = 0; i < kMaxNumVehicles; i++ ) {
             CarState &carState = carStates[i];
             const EntityDriver *pDriver = carState.getDriver();

@@ -1656,10 +1656,60 @@ Sector::~Sector() {
     }
 }
 
+SectorListener::~SectorListener() {
+    // FUN_00414350
+    if ( pListenedSector != nullptr ) {
+        detachFromSector();
+    }
+}
+
+void SectorListener::attachToSector( Sector *pSector ) {
+    // FUN_00705780
+    if ( pSector == nullptr || pListenedSector == pSector ) {
+        return;
+    }
+    if ( pListenedSector != nullptr ) {
+        detachFromSector();
+    }
+
+    pNextListener = pSector->pListenerHead;
+    if ( pSector->pListenerHead != nullptr ) {
+        pSector->pListenerHead->pPrevListener = this;
+    }
+    pSector->pListenerHead = this;
+    pListenedSector = pSector;
+}
+
+void SectorListener::detachFromSector() {
+    // FUN_00705730
+    if ( pListenedSector == nullptr ) {
+        return;
+    }
+
+    if ( pPrevListener == nullptr ) {
+        pListenedSector->pListenerHead = pNextListener;
+    } else {
+        pPrevListener->pNextListener = pNextListener;
+    }
+    if ( pNextListener != nullptr ) {
+        pNextListener->pPrevListener = pPrevListener;
+    }
+
+    pListenedSector = nullptr;
+    pPrevListener = nullptr;
+    pNextListener = nullptr;
+}
+
 void Sector::reset() {
     // FUN_00705cb0
     if ( gpMngTallGrass != nullptr ) {
         gpMngTallGrass->uninstallSector( this );
+    }
+
+    for ( SectorListener *pListener = pListenerHead; pListener != nullptr; ) {
+        SectorListener *pNext = pListener->pNextListener;
+        pListener->onSectorReset();
+        pListener = pNext;
     }
 
     if ( gpAmbiance != nullptr ) {

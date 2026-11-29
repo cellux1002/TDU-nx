@@ -112,8 +112,13 @@ if ( ${OTDU_USE_JOLT} )
     set(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF)
     set(FLOATING_POINT_EXCEPTIONS_ENABLED OFF)
 
+    # Enable Jolt debug renderer in debug builds only.
+    set(DEBUG_RENDERER_IN_DEBUG_AND_RELEASE OFF)
+    set(DEBUG_RENDERER_IN_DISTRIBUTION OFF)
+
     if ( NOT OTDU_SERVER_ONLY )
         add_subdirectory( "${OTDU_THIRDPARTY_FOLDER}/JoltPhysics/Build" EXCLUDE_FROM_ALL )
+        target_compile_definitions( Jolt PUBLIC "$<$<CONFIG:Debug>:JPH_DEBUG_RENDERER>" )
     endif()
 endif()
 
@@ -551,6 +556,7 @@ file( GLOB OTDU_SRC "${OTDU_SRC_FOLDER}/tdu_instance.cpp"
                     "${OTDU_SRC_FOLDER}/online/net/ed_net_gps_tracker.cpp"
                     "${OTDU_SRC_FOLDER}/core/crypto/blowfish.cpp"
                     "${OTDU_SRC_FOLDER}/physics/gs_physics.cpp"
+                    "${OTDU_SRC_FOLDER}/physics/jolt_debug_renderer.cpp"
                     "${OTDU_SRC_FOLDER}/physics/gs_physicsfx.cpp"
                     "${OTDU_SRC_FOLDER}/physics/physics_config.cpp"
                     "${OTDU_SRC_FOLDER}/physics/physics_dynamic_controller.cpp"
@@ -1215,6 +1221,7 @@ file( GLOB OTDU_INC "${OTDU_SRC_FOLDER}/tdu_instance.h"
                     "${OTDU_SRC_FOLDER}/physics/physics_dynamic_controller.h"
                     "${OTDU_SRC_FOLDER}/physics/physics_factory.h"
                     "${OTDU_SRC_FOLDER}/physics/gs_physics.h"
+                    "${OTDU_SRC_FOLDER}/physics/jolt_debug_renderer.h"
                     "${OTDU_SRC_FOLDER}/physics/replay.h"
                     "${OTDU_SRC_FOLDER}/physics/gs_physicsfx.h"
                     "${OTDU_SRC_FOLDER}/physics/physics_config.h"

@@ -29,6 +29,7 @@ class TDUObjectLayerPairFilter;
 
 class PhysicsVehicle;
 class DrawList;
+class JoltDebugRenderer;
 struct HavokFactoryData;
 
 namespace HavokToJolt {
@@ -223,6 +224,7 @@ public:
     void forwardInput( PhysicsVehicle &vehicle,
                        float deltaTime,
                        int32_t argument ) override;
+    void forwardDrivingControls( float deltaTime, uint8_t phase );
 
     void addSectorCollision( const void *pKey,
                              void *pBlob,
@@ -536,6 +538,7 @@ private:
     DrawList *pCollisionDebugList = nullptr;
     DrawList *pVehicleDebugList = nullptr;
 #endif
+    JoltDebugRenderer *pJoltDebugRenderer = nullptr; // OTDU_ADDITION
 
     std::vector<std::pair<const void *, RigidBody_t>> sceneryInstanceBodies;
     std::vector<std::pair<const void *, RigidBody_t>> staticMeshBodies;

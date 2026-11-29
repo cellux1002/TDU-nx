@@ -3029,7 +3029,7 @@ void GameMechanism::startEndCinematic( const Matrix4x4f_t &pose ) {
         PhysicsVehicle *pVehicle = pLocalCar->getPhysicsVehicle();
         if ( pLocalCar->getAIController() == nullptr && pVehicle != nullptr ) {
             PhysicsLock lock;
-            pVehicle->resetToTransform( frame, true );
+            pVehicle->requestPostponedMatrix( frame, true );
         }
     }
 

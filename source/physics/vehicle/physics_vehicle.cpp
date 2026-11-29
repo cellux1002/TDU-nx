@@ -78,16 +78,20 @@ static constexpr float kPedalCurveC2 = 0.5f;        // FLOAT_00f41674
 static constexpr float kPedalCurveC3 = 1.0f / 3.0f; // DAT_00f41764
 static constexpr float kThrottleCurveK = 0.0f;      // DAT_00f8a22c
 static constexpr float kBrakeCurveK = 50.0f;
-static constexpr float kPedalGain = 0.7f;                 // DAT_00fab730
-static constexpr float kPedalFlooredThreshold = 0.99f;    // DAT_00fab72c
-static constexpr float kAutoGbxPedal = 0.1f;              // DAT_00fab720
-static constexpr float kAutoGbxInput = 0.1f;              // FLOAT_00f41668
-static constexpr float kIgnitionThrottleThreshold = 0.1f; // FLOAT_00f41668
-static constexpr float kAutoGbxPedalIdle = 0.01f;         // DAT_00f416d4
-static constexpr float kAutoGbxHoldBrake = 0.5f;          // FLOAT_00f41674
-static constexpr float kAutoGbxMovingSpeed = 0.2777778f;  // DAT_00f41868, 1km/h
-static constexpr float kAutoGbxMoveOffThrottle = 0.2f;    // DAT_00f41730
-static constexpr float kAutoGbxReverseExitSpeed = 2.0f;   // DAT_00f416b0
+static constexpr float kPedalGain = 0.7f;                    // DAT_00fab730
+static constexpr float kPedalFlooredThreshold = 0.99f;       // DAT_00fab72c
+static constexpr float kAutoGbxPedal = 0.1f;                 // DAT_00fab720
+static constexpr float kAutoGbxInput = 0.1f;                 // FLOAT_00f41668
+static constexpr float kIgnitionThrottleThreshold = 0.1f;    // FLOAT_00f41668
+static constexpr float kAutoGbxPedalIdle = 0.01f;            // DAT_00f416d4
+static constexpr float kAutoGbxHoldBrake = 0.5f;             // FLOAT_00f41674
+static constexpr float kHoldHandbrakeInput = 0.75f;          // FLOAT_00f416a4
+static constexpr float kHoldHandbrakeDelay = 2.0f;           // FLOAT_00f416b0
+static constexpr float kHoldHandbrakeReleaseThrottle = 0.5f; // FLOAT_00f41674
+static constexpr float kHoldHandbrakeResetTime = 2.1f;       // DAT_00f42108
+static constexpr float kAutoGbxMovingSpeed = 0.2777778f; // DAT_00f41868, 1km/h
+static constexpr float kAutoGbxMoveOffThrottle = 0.2f;   // DAT_00f41730
+static constexpr float kAutoGbxReverseExitSpeed = 2.0f;  // DAT_00f416b0
 static constexpr float kAutoGbxCoastLockSpeed =
     2.7777779f;                                      // DAT_00f41bf4, 10km/h
 static constexpr float kManualClutchCurveK = 500.0f; // DAT_00fab728
@@ -725,7 +729,7 @@ PhysicsVehicle::ComputeAxleSuspension( const PhysicsConfig &config,
 
 void PhysicsVehicle::initialize() {
     // FUN_00828a50
-    OTDU_UNIMPLEMENTED;
+    // NOP (pcode allocs Havok objs)
 }
 
 bool PhysicsVehicle::create( JPH::PhysicsSystem *pSystem,
@@ -793,7 +797,12 @@ bool PhysicsVehicle::create( JPH::PhysicsSystem *pSystem,
     bPausePhysics = false;
     bVirtual = false;
     bWheelsActive = true;
+    bVirtualVelocityKick = false;
+    bHoldHandbrake = false;
+    holdHandbrakeTime = 0.0f;
     virtualSpeed = 0.0f;
+    bPostponedReset = false;
+    bPostponedCastGround = false;
     bNetInterpolated = false;
     bKeyframed = false;
     bForceKeyframeMatrix = false;
@@ -1270,10 +1279,7 @@ bool PhysicsVehicle::create( JPH::PhysicsSystem *pSystem,
     en.IgnitionOn = false;
     en.Throttle = 0.0f;
     en.bApplyIdleThrottleFloor = false;
-    en.CrankDuration =
-        ( db.IgnitionTimeIgnite > 0.05f && db.IgnitionTimeIgnite < 3.0f )
-            ? db.IgnitionTimeIgnite
-            : 0.5f;
+    en.CrankDuration = db.IgnitionTimeIgnite;
 
     const float bhp = ( db.BHP > 0 ? (float)db.BHP : 200.0f ) * pack.BHP;
 
@@ -2000,7 +2006,7 @@ void PhysicsVehicle::declutchForDrivingMode() {
     vehicle.Clutch.bManualControl = true;
 }
 
-void PhysicsVehicle::applyDrivingMode() {
+void PhysicsVehicle::applyDrivingMode( const float dt ) {
     // FUN_0083db70
     switch ( drivingMode ) {
     case DM_HoldBrake:
@@ -2046,6 +2052,19 @@ void PhysicsVehicle::applyDrivingMode() {
     prevInputBrake = rawInputBrake;
     prevInputSteer = inputSteer;
     prevInputLean = inputLean;
+
+    if ( !bIsAI ) {
+        if ( inputHandbrake > kHoldHandbrakeInput ) {
+            holdHandbrakeTime += dt;
+        }
+        if ( !bHoldHandbrake && holdHandbrakeTime > kHoldHandbrakeDelay ) {
+            bHoldHandbrake = true;
+        }
+        if ( vehicle.Engine.Throttle > kHoldHandbrakeReleaseThrottle ) {
+            bHoldHandbrake = false;
+            holdHandbrakeTime = 0.0f;
+        }
+    }
 
     for ( int i = 0; i < vehicle.NumWheels; ++i ) {
         vehicle.Wheels[i].bFreeRoll = true;
@@ -3540,18 +3559,24 @@ void PhysicsVehicle::updateGripModulation( float chassisSpeed ) {
 }
 
 void PhysicsVehicle::forwardDrivingInput( const float deltaTime ) {
-    // FUN_0081c7b0 (inlined)
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE
     bGearUpRequest = bPendingGearUpRequest;
     bGearDownRequest = bPendingGearDownRequest;
     bPendingGearUpRequest = false;
     bPendingGearDownRequest = false;
+    forwardDrivingControls( deltaTime, 0 );
+}
+
+void PhysicsVehicle::forwardDrivingControls( const float deltaTime,
+                                             const uint8_t phase ) {
+    // FUN_0081c7b0 (inlined)
     tpDrivingControlVehicle = this;
-    if ( pDrivingControl != nullptr && !gReplay.isPlayingBack() ) {
+    if ( pDrivingControl != nullptr && !gReplay.isPlayingBack() &&
+         pDrivingControl->getPhase() == phase ) {
         pDrivingControl->forwardInput( *this, deltaTime,
                                        drivingControlArgument );
     }
-    if ( pSecondaryDrivingControl != nullptr ) {
+    if ( pSecondaryDrivingControl != nullptr &&
+         pSecondaryDrivingControl->getPhase() == phase ) {
         pSecondaryDrivingControl->forwardInput(
             *this, deltaTime, secondaryDrivingControlArgument );
     }
@@ -3610,17 +3635,17 @@ void PhysicsVehicle::OnStep(
     retailReplayBeginStep( dt );
     if ( bKeyframed ) {
         if ( drivingMode == DM_Parked ) {
-            applyDrivingMode();
+            applyDrivingMode( dt );
             arbitrateAutomaticGearbox( dt, 0.0f );
-            StepPowertrain( vehicle, inputThrottle, inputBrake, inputHandbrake,
-                            dt );
+            StepPowertrain( vehicle, inputThrottle, inputBrake,
+                            getAppliedHandbrake(), dt );
         }
         updateKeyframedWheels( dt );
         updateTyreHeat( dt );
         return;
     }
 
-    applyDrivingMode();
+    applyDrivingMode( dt );
     {
         const JPH::Vec3 v = chassis.GetLinearVelocity();
         arbitrateAutomaticGearbox(
@@ -3661,8 +3686,8 @@ void PhysicsVehicle::OnStep(
         electronics.bSimuMode = bSimuMode;
         electronics.bBike = bIsBike;
         StepElectronics( vehicle, electronics );
-        vehicle.HandbrakeAbsInput = inputHandbrake;
-        ApplyHandbrakeAbsOverride( vehicle, inputHandbrake, bSimuMode );
+        vehicle.HandbrakeAbsInput = getAppliedHandbrake();
+        ApplyHandbrakeAbsOverride( vehicle, getAppliedHandbrake(), bSimuMode );
     }
     if ( !bSimuMode ) {
         updateGripModulation( chassisVel.Length() );
@@ -3708,7 +3733,7 @@ void PhysicsVehicle::OnStep(
         VehicleSolveInput solveInput;
         solveInput.Throttle = inputThrottle;
         solveInput.Brake = inputBrake;
-        solveInput.Handbrake = inputHandbrake;
+        solveInput.Handbrake = getAppliedHandbrake();
         solveInput.bEspEnabled = gVehicleESPEnabled;
         StepVehicleSolve( vehicle, vehicleMatrix, solveInput, dt );
     }
@@ -3872,9 +3897,18 @@ void PhysicsVehicle::stepVirtual( float dt ) {
         part.pBody->SetLinearVelocity( forward * virtualSpeed );
     }
 
-    applyDrivingMode();
+    applyDrivingMode( dt );
+
+    // FUN_0043c000
     for ( int i = 0; i < vehicle.NumWheels; ++i ) {
         vehicle.Wheels[i].bFreeRoll = false;
+    }
+    bWheelsActive = bVirtualVelocityKick;
+    bVirtualVelocityKick = false;
+    for ( int i = 0; i < vehicle.NumWheels; ++i ) {
+        if ( vehicle.Wheels[i].bTireSlipping ) {
+            bWheelsActive = true;
+        }
     }
     arbitrateAutomaticGearbox( dt, std::fabs( virtualSpeed ) );
 
@@ -3903,7 +3937,7 @@ void PhysicsVehicle::stepVirtual( float dt ) {
         VehicleSolveInput solveInput;
         solveInput.Throttle = inputThrottle;
         solveInput.Brake = inputBrake;
-        solveInput.Handbrake = inputHandbrake;
+        solveInput.Handbrake = getAppliedHandbrake();
         solveInput.bEspEnabled = gVehicleESPEnabled;
         StepVehicleSolve( vehicle, vehicleMatrix, solveInput, dt );
     }
@@ -3922,9 +3956,6 @@ void PhysicsVehicle::stepVirtual( float dt ) {
                         virtualSpeed * std::fabs( virtualSpeed );
     }
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: FUN_0043c000 / wheel +0x2b4 (grounded
-                             // test), assumed always grounded
-    bWheelsActive = true;
     virtualSpeed = bWheelsActive
                        ? virtualSpeed + ( bodyForceLong + wheelLongForce ) /
                                             vehicle.Mass * dt
@@ -4018,17 +4049,22 @@ void PhysicsVehicle::setChassisPose( const JPH::RMat44 &world,
             : JPH::EActivation::DontActivate );
 }
 
-void PhysicsVehicle::setPostponedMatrix( const Matrix4x4f_t &worldTransform ) {
+void PhysicsVehicle::setPostponedMatrix( const Matrix4x4f_t &worldTransform,
+                                         const bool bCastToGround ) {
     // FUN_0083a1a0
     if ( pPhysicsSystem == nullptr || pChassisBody == nullptr ) {
         return;
     }
 
+    Matrix4x4f_t placed = worldTransform;
+    if ( bCastToGround ) {
+        castToGround( worldTransform, placed );
+    }
+
     JPH::Mat44 world = JPH::Mat44::sIdentity();
     for ( int c = 0; c < 4; ++c ) {
-        world.SetColumn3( c, JPH::Vec3( worldTransform( c, 0 ),
-                                        worldTransform( c, 1 ),
-                                        worldTransform( c, 2 ) ) );
+        world.SetColumn3(
+            c, JPH::Vec3( placed( c, 0 ), placed( c, 1 ), placed( c, 2 ) ) );
     }
     const Eigen::Vector4f origin = GSPhysics::GetShiftOrigin();
     world.SetTranslation( world.GetTranslation() -
@@ -4154,12 +4190,31 @@ void PhysicsVehicle::requestPhantomMode( uint8_t mode, float duration ) {
     phantomRequestDuration = duration;
 }
 
+void PhysicsVehicle::castCurrentMatrixToGround() {
+    // FUN_0083dac0
+    Matrix4x4f_t current = getPhysicsMatrix();
+    const Eigen::Vector4f origin = GSPhysics::GetShiftOrigin();
+    current( 3, 0 ) += origin.x();
+    current( 3, 1 ) += origin.y();
+    current( 3, 2 ) += origin.z();
+    setPostponedMatrix( current, true );
+}
+
 void PhysicsVehicle::applyPostponedRequests() {
     // FUN_0083fcb0
     if ( bPostponedMatrix ) {
-        OTDU_UNIMPLEMENTED; // TODO: PHYSICS
-        setPostponedMatrix( postponedMatrix );
+        const bool bCastToGround = bPostponedCastGround;
+        if ( bPostponedReset ) {
+            resetToTransform( postponedMatrix, bCastToGround );
+        } else {
+            setPostponedMatrix( postponedMatrix, bCastToGround );
+        }
+        bPostponedReset = false;
+        bPostponedCastGround = false;
         bPostponedMatrix = false;
+    } else if ( bPostponedCastGround ) {
+        castCurrentMatrixToGround();
+        bPostponedCastGround = false;
     }
     if ( bPostponedVelocity ) {
         setVelocity( postponedLinearVelocity,
@@ -5478,7 +5533,10 @@ void PhysicsVehicle::resetToTransform( const Matrix4x4f_t &transform,
     setVelocity( Eigen::Vector3f::Zero(), true, -1 );
     vehicle.GearBox.CurrentGear = 1;
     resetAutomaticGearbox();
-    OTDU_UNIMPLEMENTED; // TODO: Handbrake hold for manual gearbox
+    if ( !vehicle.GearBox.bAutomatic ) {
+        bHoldHandbrake = true;
+        holdHandbrakeTime = kHoldHandbrakeResetTime;
+    }
 
     publishStepPose();
     snapRenderInterpolation(); // OTDU_ADDITION
@@ -5652,6 +5710,8 @@ void PhysicsVehicle::setVelocity( const Eigen::Vector3f &linearVelocity,
     gearbox.ShiftState = PhysicsGearboxSim::SS_Settle;
     gearbox.ShiftTimer = 1.0f;
     autoGearboxState = AGS_Forward;
+    bVirtualVelocityKick = true;
+    virtualSpeed = linearVelocity.norm();
 }
 
 void PhysicsVehicle::moveKeyframed( const Matrix4x4f_t &worldTransform,

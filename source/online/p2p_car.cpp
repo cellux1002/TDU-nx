@@ -1226,7 +1226,7 @@ static void HardSetRemoteCar( PhysicsVehicle &vehicle,
     // FUN_0086c620
     vehicle.setPostponedMatrix( received );
     vehicle.setVelocity( Eigen::Vector3f::Zero(), nullptr, false, -1 );
-    vehicle.requestPostponedMatrix( received );
+    vehicle.requestPostponedMatrix( received, false );
     vehicle.requestPostponedAngularVelocity( Eigen::Vector3f::Zero() );
 }
 
@@ -1267,7 +1267,7 @@ static void RetimeLinear( PhysicsVehicle &vehicle,
     current.row( 2 ) = received.row( 2 );
     vehicle.setPostponedMatrix( current );
     vehicle.setVelocity( linearVelocity, &angularVelocity, false, -1 );
-    vehicle.requestPostponedMatrix( current );
+    vehicle.requestPostponedMatrix( current, false );
 }
 
 static void RetimeHermite( PhysicsVehicle &vehicle,
@@ -1311,7 +1311,7 @@ static void RetimeHermite( PhysicsVehicle &vehicle,
     ClampRemoteToStreaming( vehicle, GetRow( current, 3 ), flags );
     vehicle.setPostponedMatrix( current );
     vehicle.setVelocity( linearVelocity, &angularVelocity, false, -1 );
-    vehicle.requestPostponedMatrix( current );
+    vehicle.requestPostponedMatrix( current, false );
     vehicle.requestPostponedAngularVelocity( angularVelocity );
 }
 
@@ -1488,7 +1488,7 @@ static void ApplyMinimalUpdate( edStore &message,
     ClampRemoteToStreaming( *pVehicle, position, flags );
     ClearReplicatedLeanWheeling( *pVehicle,
                                  pPeer->getReplication().StateBlock );
-    pVehicle->requestPostponedMatrix( pose );
+    pVehicle->requestPostponedMatrix( pose, false );
     pVehicle->requestPostponedVelocity( Eigen::Vector3f::Zero() );
 }
 
@@ -1621,7 +1621,7 @@ void P2PCarReceiver::forwardInput( PhysicsVehicle &vehicle,
             }
             ClampRemoteToStreaming( vehicle, GetRow( pose, 3 ), flags );
             if ( record.isBlending() ) {
-                vehicle.requestPostponedMatrix( pose );
+                vehicle.requestPostponedMatrix( pose, false );
             }
             break;
         }

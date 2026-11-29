@@ -390,9 +390,14 @@ public:
     bool isInInstantReplay() const { return bInInstantReplay; }
     void setPostponedPause( uint8_t request ) { postponedPause = request; }
     uint8_t getPostponedPause() const { return postponedPause; }
-    void requestPostponedMatrix( const Matrix4x4f_t &worldTransform ) {
+    void requestPostponedMatrix( const Matrix4x4f_t &worldTransform,
+                                 const bool bCastToGround ) {
+        // FUN_00827e50
         postponedMatrix = worldTransform;
         bPostponedMatrix = true;
+        if ( !bPostponedCastGround ) {
+            bPostponedCastGround = bCastToGround;
+        }
     }
     void requestPostponedVelocity( const Eigen::Vector3f &linearVelocity ) {
         postponedLinearVelocity = linearVelocity;
@@ -588,7 +593,10 @@ public:
     float getBikeHeadLean() const { return bikeHeadLean; }
     float getBikeLeanSmoothed() const { return bikeLeanSmoothed; }
     void setIgnition( bool bKeyOn, bool bCutEdge );
-    void applyDrivingMode();
+    void applyDrivingMode( float dt );
+    float getAppliedHandbrake() const {
+        return bHoldHandbrake ? 1.0f : inputHandbrake;
+    }
     void declutchForDrivingMode();
     void tick( float deltaTime );
     void setDrivingHelpLevel( int32_t level );
@@ -658,11 +666,14 @@ public:
     void pauseSimulation();
     void resumeSimulation();
     void setChassisPose( const JPH::RMat44 &world, bool bActivate );
-    void setPostponedMatrix( const Matrix4x4f_t &worldTransform );
+    void setPostponedMatrix( const Matrix4x4f_t &worldTransform,
+                             const bool bCastToGround = false );
+    void castCurrentMatrixToGround();
     float computeGroundToOriginOffset() const;
 
     void OnStep( const JPH::PhysicsStepListenerContext &inContext ) override;
     void forwardDrivingInput( const float deltaTime );
+    void forwardDrivingControls( const float deltaTime, const uint8_t phase );
     void updateReplayDriving();
 
     Matrix4x4f_t getChassisWorldMatrix() const;
@@ -933,6 +944,8 @@ private:
     Eigen::Vector3f postponedLinearVelocity = Eigen::Vector3f::Zero();
     Eigen::Vector3f postponedAngularVelocity = Eigen::Vector3f::Zero();
     int32_t postponedVelocityGear = 0;      // +0x8d0
+    bool bPostponedReset = false;
+    bool bPostponedCastGround = false;
     bool bPostponedMatrix = false;          // +0x8d6
     bool bPostponedVelocity = false;        // +0x8d7
     bool bPostponedAngularVelocity = false; // +0x8d8
@@ -987,6 +1000,8 @@ private:
     float inputBrake;
     float inputSteer;
     float inputHandbrake;
+    bool bHoldHandbrake = false;    // +0x2a4
+    float holdHandbrakeTime = 0.0f; // +0x2a8
     float inputLean = 0.0f; // Driving::Lean (+0xe14)
     float prevInputLean = 0.0f;
     uint8_t drivingMode;
@@ -1026,6 +1041,7 @@ private:
     bool bPausePhysics;
     bool bVirtual;
     bool bWheelsActive;
+    bool bVirtualVelocityKick = false; // +0xdd5
     float virtualSpeed;
     bool bNetInterpolated = false; // +0xae4
     bool bKeyframed;

@@ -277,7 +277,7 @@ void GameMode::stepLogic( float param_1, float deltaTime, float totalTime ) {
         gEdDev.readFromReplayBuffer( reinterpret_cast<uint8_t *>( frame.data() ),
                                      sizeof( Matrix4x4f_t ) );
         if ( pVehicle != nullptr ) {
-            pVehicle->requestPostponedMatrix( frame );
+            pVehicle->requestPostponedMatrix( frame, false );
         }
         gGSAI.unserializeForReplay();
     }

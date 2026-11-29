@@ -105,8 +105,8 @@ void AiVehLocomotion::attach( AiVehicle *pOwner ) {
             const Matrix4x4f_t matrix = ComputePhysicsMatrix( *pVehicle );
             const Eigen::Vector4f velocity =
                 matrix.row( 2 ) * pVehicle->getInfos().Speed;
-            pPhysics->resetToTransform( matrix, true );
-            pPhysics->setVelocity( velocity.head<3>(), true, -1 );
+            pPhysics->requestPostponedMatrix( matrix, true );
+            pPhysics->requestPostponedSyncedVelocity( velocity.head<3>(), -1 );
             pPhysics->setEngineState( eEngineState::ES_Running );
             pPhysics->setVirtualSpeed( pVehicle->getInfos().Speed );
             pCarState->getBody()->LinearVelocity = velocity;
@@ -350,7 +350,7 @@ void AiVehLocomotion::netRead( edStore &store ) {
     pCarState->getWorldMatrix() = frame;
     pPhysics->requestPostponedSyncedVelocity( velocity.head<3>(), -1 );
     pPhysics->setEngineState( eEngineState::ES_Running );
-    pPhysics->requestPostponedMatrix( frame );
+    pPhysics->requestPostponedMatrix( frame, false );
     pPhysics->setVirtualSpeed( infos.Speed );
 }
 

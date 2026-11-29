@@ -152,7 +152,7 @@ static void PlaceLocalCarOnRoad( const Eigen::Vector4f &position ) {
     AiRoadLocation location;
     ProjectOnRoad( position, nullptr, nullptr, false, &location );
     PhysicsLock lock;
-    pVehicle->requestPostponedMatrix( location.Frame );
+    pVehicle->requestPostponedMatrix( location.Frame, false );
 }
 
 static bool IsJoiningClubGameState( const int32_t state ) {

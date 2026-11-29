@@ -50,6 +50,7 @@
 #include "online/net/ed_net_check.h"
 #include "audio/vehicle/gs_vehicle_sound.h"
 #include "debug/ed_debug_text.h"
+#include "physics/jolt_debug_renderer.h"
 
 #include "imgui.h"
 
@@ -1376,9 +1377,11 @@ bool GSPhysics::initialize( TestDriveGameInstance *param_2 ) {
     }
 
     if ( bHavokDebugEnabled ) {
-        // TODO: I think this is the logic to init/enable Havok Remote debugger
-        // We could swap this with whatever debug features Jolt offers
-        OTDU_UNIMPLEMENTED;
+#ifdef JPH_DEBUG_RENDERER
+        if ( pJoltDebugRenderer == nullptr ) {
+            pJoltDebugRenderer = new JoltDebugRenderer();
+        }
+#endif
     }
 
     field_0x31a0[0] = 0;
@@ -1441,6 +1444,11 @@ void GSPhysics::terminate() {
         delete pGraphDrawList;
         pGraphDrawList = nullptr;
     }
+
+#ifdef JPH_DEBUG_RENDERER
+    delete pJoltDebugRenderer;
+#endif
+    pJoltDebugRenderer = nullptr;
 
 #if OTDU_DEVBUILD
     if ( pCollisionDebugList != nullptr ) {
@@ -1618,8 +1626,9 @@ void GSPhysics::tick( float totalTime, float deltaTime ) {
         }
     }
 
-    // Input device wizard (FUN_00846590, "DevicePCNew.ini")
     if ( DAT_010e7668 != 0 ) {
+        // Input device wizard (FUN_00846590)
+        // Not sure there is a point implementing this for now..
         OTDU_UNIMPLEMENTED;
     }
 
@@ -1636,7 +1645,20 @@ void GSPhysics::tick( float totalTime, float deltaTime ) {
     updateGMeterToggle();
 
     if ( bHavokDebugEnabled ) {
-        OTDU_UNIMPLEMENTED;
+#ifdef JPH_DEBUG_RENDERER
+        if ( pJoltDebugRenderer != nullptr && pPhysicsSystem != nullptr ) {
+            Eigen::Vector4f cameraPosition = Eigen::Vector4f::Zero();
+            if ( gpCamera != nullptr &&
+                 gpCamera->getActiveCamera() != nullptr ) {
+                cameraPosition.head<3>() =
+                    gpCamera->getActiveCamera()->getWorldPosition();
+            }
+            cameraPosition -= GetShiftOrigin();
+
+            PhysicsLock lock;
+            pJoltDebugRenderer->capture( *pPhysicsSystem, cameraPosition );
+        }
+#endif
     }
 
     updateSecretIslandTeleporter();
@@ -1942,22 +1964,21 @@ void GSPhysics::updateCarTester3DToggle() {
             SetCarTesterServicesPaused( true );
             gpActiveGameMode->setDrawEnabled( false );
             if ( pStreaming != nullptr ) {
+                pStreaming->areaGrid.bDrawArea = true;
                 pStreaming->sectorManager.bDrawSector = true;
                 pStreaming->setActiveRenderLayers( 0 );
             }
-            OTDU_UNIMPLEMENTED; // TODO: sector 6 actor flag (+0x245) and
-                                // WorldStreaming +0x8a3b4
         }
     } else if ( !gpActiveGameMode->isDrawEnabled() ) {
         SetCarTesterServicesPaused( false );
         gpActiveGameMode->setDrawEnabled( true );
         if ( pStreaming != nullptr ) {
+            pStreaming->areaGrid.bNeedStreamUpdate = true;
+            pStreaming->areaGrid.bDrawArea = false;
             pStreaming->sectorManager.bNeedStreamUpdate = true;
             pStreaming->sectorManager.bDrawSector = false;
             pStreaming->setActiveRenderLayers( 1 );
         }
-        OTDU_UNIMPLEMENTED; // TODO: sector 6 actor flags (+0x244 / +0x245)
-                            // and WorldStreaming +0x8a3b4
     }
 }
 
@@ -3131,7 +3152,11 @@ void GSPhysics::draw( float deltaTime ) {
     if ( !bHavokDebugEnabled || !bDrawDebugInfos )
         return;
 
-    OTDU_UNIMPLEMENTED;
+#ifdef JPH_DEBUG_RENDERER
+    if ( pJoltDebugRenderer != nullptr ) {
+        pJoltDebugRenderer->submit( GetDebugNoDepthMaterial() );
+    }
+#endif
 }
 
 void GSPhysics::createGraph() {
@@ -3416,31 +3441,49 @@ PhysicsVehicle *GSPhysics::installVehicle( VehicleInstallRequest &request ) {
 
     if ( request.InstallType == VIT_Player ) {
         pVehicle->setDrivingControl( this );
+        pVehicle->setDrivingControlArgument( getVehicleSlotIndex( pVehicle ) );
+        setPhase( 1 );
+        pShownVehicle = pVehicle;
     }
 
     pVehicle->setPostponedPause( 0 );
     pVehicle->setPhysicsPaused( request.bAddPhysicsPaused );
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: PHYSICS
-
     {
         PhysicsLock lock;
+        if ( request.InstallType == VIT_Traffic ||
+             request.InstallType == VIT_Opponent ) {
+            pVehicle->setSteerControlUsed( false );
+            pVehicle->setAutoReverseAllowed( false );
+            pVehicle->setDrivingMode( PhysicsVehicle::DM_Parked );
+        }
+
+        Matrix4x4f_t placed = request.Transform;
         if ( request.bSetPosition ) {
             if ( request.bResetCar ) {
                 pVehicle->resetToTransform( request.Transform,
                                             request.bCastToGround );
             } else {
-                pVehicle->setPostponedMatrix( request.Transform );
+                pVehicle->setPostponedMatrix( request.Transform,
+                                              request.bCastToGround );
+            }
+            if ( request.bCastToGround ) {
+                pVehicle->castToGround( request.Transform, placed );
             }
         }
+
+        const Eigen::Vector4f origin = GetShiftOrigin();
+        placed( 3, 0 ) -= origin.x();
+        placed( 3, 1 ) -= origin.y();
+        placed( 3, 2 ) -= origin.z();
+        pVehicle->getReplayPlayback().SourceMatrix = placed;
+
         pVehicle->requestPhantomMode( uint8_t( request.PhantomMode ), 1.0f );
         if ( request.bKeyframed ) {
             pVehicle->setKeyframed( true, false );
         }
         pVehicle->setCinematicMode( request.bCinematicMode );
     }
-
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: PHYSICS
 
     return pVehicle;
 }
@@ -4826,6 +4869,17 @@ void GSPhysics::forwardInput( PhysicsVehicle &vehicle,
         drivingMode = PhysicsVehicle::DM_Parked;
     }
     vehicle.setDrivingMode( drivingMode );
+}
+
+void GSPhysics::forwardDrivingControls( const float deltaTime,
+                                        const uint8_t phase ) {
+    // FUN_0081c7b0
+    for ( PhysicsVehicle *it = pPhysicsVehiclesBegin; it < pPhysicsVehiclesEnd;
+          ++it ) {
+        if ( it->isActive() ) {
+            it->forwardDrivingControls( deltaTime, phase );
+        }
+    }
 }
 
 float GSPhysics::castWorldRay( const Eigen::Vector4f &origin,

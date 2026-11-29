@@ -201,6 +201,7 @@ void Papers::updatePapers( float deltaTime ) {
                 pCloth->State = 0;
                 pCloth->bVisible = 0;
                 pCloth->pMaterial = nullptr;
+                pCloth->unbindSector();
                 paper.pCloth = nullptr;
                 pCloth = nullptr;
             }
@@ -364,6 +365,7 @@ void Papers::releasePapers() {
             pCloth->State = 0;
             pCloth->bVisible = 0;
             pCloth->pMaterial = nullptr;
+            pCloth->unbindSector();
             paper.pCloth = nullptr;
         }
     }
