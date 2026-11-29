@@ -22,6 +22,25 @@
 #include "p2p_transport.h"
 
 class CP2PGameService;
+
+inline void ReadMatrix( edStore &store, Matrix4x4f_t &matrix ) {
+    // FUN_00418ec0
+    for ( int32_t row = 0; row < 4; row++ ) {
+        for ( int32_t column = 0; column < 4; column++ ) {
+            matrix( row, column ) = store.readFloat();
+        }
+    }
+}
+
+inline void WriteMatrix( edStore &store, const Matrix4x4f_t &matrix ) {
+    // FUN_00418f60
+    for ( int32_t row = 0; row < 4; row++ ) {
+        for ( int32_t column = 0; column < 4; column++ ) {
+            store.writeFloat( matrix( row, column ) );
+        }
+    }
+}
+
 struct TimeOfDay;
 
 // DAT_f85bc8
@@ -618,6 +637,7 @@ public:
     static double GetTimeSeconds();
     float getPeerRoundTripSeconds( const int32_t index ) const;
     float getPeerRoundTripDeviation( const int32_t index ) const;
+    float getPeerRoundTripMean( const int32_t index ) const;
 
     void sendPosToOthers( const bool bLobby );
     void attachLocalCar( CarState *pCarState );
@@ -745,13 +765,23 @@ private:
     uint32_t installStartTick;                            // +0x3f4bc
     bool bCheckInvalidPack;                               // +0x3f4c0
     uint32_t checkKickTick;                               // +0x3f4c4
-    int32_t speedSampleCarID;                             // +0x30c00
-    float speedSamplePeaks[3];                            // +0x30c54
-    bool bSpeedSamplesReady;                              // +0x30c70
-    bool bTrackUsersDirty;                                // +0x3f4b8
-    double lastTrackUsersSeconds;                         // DAT_016a2d38
-    double lastSessionDensitySeconds;                     // DAT_016a2d3c
-    double lastDensityMapSeconds;                         // DAT_016a2d40
+    static constexpr uint32_t kNumSpeedSamples = 6;
+    Eigen::Vector4f speedSamplePrevPosition;     // +0x30be0
+    Eigen::Vector4f speedSamplePosition;         // +0x30bf0
+    int32_t speedSampleCarID;                    // +0x30c00
+    uint32_t speedSampleLastTick;                // +0x30c04
+    uint32_t speedSampleStartTick;               // +0x30c08
+    float speedSampleSpeeds[kNumSpeedSamples];   // +0x30c0c
+    float speedSampleHeights[kNumSpeedSamples];  // +0x30c24
+    uint32_t speedSampleTicks[kNumSpeedSamples]; // +0x30c3c
+    float speedSamplePeaks[3];                   // +0x30c54
+    float speedSampleSessionPeaks[3];            // +0x30c60
+    uint32_t speedSampleIndex;                   // +0x30c6c
+    bool bSpeedSamplesReady;                     // +0x30c70
+    bool bTrackUsersDirty;                       // +0x3f4b8
+    double lastTrackUsersSeconds;                // DAT_016a2d38
+    double lastSessionDensitySeconds;            // DAT_016a2d3c
+    double lastDensityMapSeconds;                // DAT_016a2d40
 
 private:
     // A message built on the physics thread, sent by refresh()
@@ -854,6 +884,7 @@ private:
                              const int32_t mode,
                              const int32_t withAddonKey );
     void refreshCheckKick();
+    void refreshSpeedSamples();
     void dropOffline();
     void sendCheckThisPlayer( const int32_t index );
     void snapUnreachablePlayer( const int32_t index,

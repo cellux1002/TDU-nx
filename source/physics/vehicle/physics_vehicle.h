@@ -550,6 +550,9 @@ public:
     float getWheelRadius( const int32_t wheel ) const {
         return vehicle.Wheels[wheel].Radius;
     }
+    float getWheelGroundGap( const int32_t wheel ) const {
+        return landingGap[wheel];
+    }
     void setRawThrottle( const float throttle ) { rawInputThrottle = throttle; }
     void setRawBrake( const float brake ) { rawInputBrake = brake; }
     void clearBrakeAndSteer() {

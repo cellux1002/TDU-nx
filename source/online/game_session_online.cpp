@@ -10,6 +10,7 @@
 
 static constexpr int32_t kRaceMessageVote = 1;
 static constexpr int32_t kRaceMessageSplit = 2;
+static constexpr int32_t kRaceMessageMatrix = 7;
 static constexpr int32_t kRaceMessageFinishedNoReason = 9;
 static constexpr int32_t kRaceMessageBackToLobby = 10;
 static constexpr int32_t kRaceMessageFinished = 11;
@@ -72,6 +73,13 @@ static bool WriteRaceMessage( edStore &store, const AiRaceMessage &message ) {
         store.writeFloat( values.Time );
         return true;
     }
+    case kRaceMessageMatrix: {
+        const RaceMatrixMessage &values =
+            static_cast<const RaceMatrixMessage &>( message );
+        store.writeInteger( values.Value );
+        WriteMatrix( store, values.Matrix );
+        return true;
+    }
     case kRaceMessageFinishedNoReason:
     case kRaceMessageFinished:
         WriteFinishedMessage(
@@ -79,8 +87,6 @@ static bool WriteRaceMessage( edStore &store, const AiRaceMessage &message ) {
             message.Type == kRaceMessageFinished );
         return true;
     default:
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (race message type 7: int +0x20 and
-                            // a matrix +0x30, no port sender yet)
         return false;
     }
 }
@@ -389,6 +395,14 @@ bool GameSessionOnline::onGameModeAction( const int32_t senderIndex,
         pMech->onRaceMessage( senderIndex, values );
         return true;
     }
+    case kRaceMessageMatrix: {
+        RaceMatrixMessage values;
+        values.Type = type;
+        values.Value = message.readInteger();
+        ReadMatrix( message, values.Matrix );
+        pMech->onRaceMessage( senderIndex, values );
+        return true;
+    }
     case kRaceMessageFinishedNoReason:
     case kRaceMessageFinished: {
         RacePlayerFinishedMessage finished;
@@ -398,8 +412,6 @@ bool GameSessionOnline::onGameModeAction( const int32_t senderIndex,
         return true;
     }
     default:
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (race message type 7: int +0x20 and
-                            // a matrix +0x30, no port receiver yet)
         return true;
     }
 }

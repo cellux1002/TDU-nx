@@ -16,6 +16,7 @@
 #include "ed_net_gamespy_manager.h"
 #include "game/vehicle/car_state.h"
 #include "online/net/ed_net_config.h"
+#include "online/net/ed_net_dbgcom.h"
 #include "online/net/ed_net_news.h"
 #include "flash/mng_flash_localize.h"
 #include "physics/vehicle/physics_vehicle.h"
@@ -60,6 +61,9 @@
 #include "flash/modal_message_box.h"
 #include "game/login/gm_login.h"
 #include "system/gs_pc_options.h"
+#include "game/cinematic/gs_cinematics.h"
+#include "physics/replay.h"
+#include "world/streaming_manager.h"
 
 NetworkTimings gNetworkTimings[kNumNetworkTimings] = {
     {"LAN",    0.0f,  0.01f, 0, 0.0f,  false, 1, 30.0f},
@@ -1151,11 +1155,151 @@ bool CP2PGameService::onCheckMessage( edStore &message,
 
 void CP2PGameService::resetSpeedSamples() {
     // FUN_00853340
+    speedSamplePrevPosition = Eigen::Vector4f( 0.0f, 0.0f, 0.0f, 1.0f );
+    speedSamplePosition = Eigen::Vector4f( 0.0f, 0.0f, 0.0f, 1.0f );
     speedSampleCarID = 0;
+    speedSampleLastTick = 0u;
+    speedSampleStartTick = 0u;
+    for ( uint32_t i = 0; i < kNumSpeedSamples; i++ ) {
+        speedSampleSpeeds[i] = 0.0f;
+        speedSampleHeights[i] = 0.0f;
+        speedSampleTicks[i] = 0u;
+    }
     for ( float &peak : speedSamplePeaks ) {
         peak = 0.0f;
     }
     bSpeedSamplesReady = false;
+    speedSampleIndex = 0u;
+}
+
+static float GetAverageWheelGroundGap( const PhysicsVehicle &vehicle ) {
+    const int32_t numWheels = int32_t( vehicle.getNumWheels() );
+    float gap = 0.0f;
+    for ( int32_t i = 0; i < numWheels; i++ ) {
+        gap += vehicle.getWheelGroundGap( i );
+    }
+    return gap / float( numWheels );
+}
+
+void CP2PGameService::refreshSpeedSamples() {
+    // FUN_008550a0
+    static constexpr uint32_t kStartDelayMs = 3000u;     // 0xbb8
+    static constexpr uint32_t kSampleIntervalMs = 500u;  // 0x1f4
+    static constexpr float kMsToSeconds = 0.001f;        // FLOAT_00f4167c
+    static constexpr float kMaxWheelGroundGap = 5.0f;    // DAT_00f41750
+    static constexpr float kMinAirborneHeight = 3.0f;    // DAT_00f416b4
+    static constexpr float kInvNumSamples = 1.0f / 6.0f; // DAT_00f418c4
+
+    if ( gpOnline->getSpectatorController().isActive() ||
+         gpActiveGameMode == nullptr ||
+         ( gpActiveGameMode->getCurrentGameMode() != GM_FreeRide &&
+           gpActiveGameMode->getCurrentGameMode() != GM_Mission ) ||
+         gpCinematics->isCinematicPlaying( CT_All, false, false ) ||
+         gReplay.isPlayingBack() ) {
+        resetSpeedSamples();
+        return;
+    }
+
+    const uint32_t now = uint32_t( GetTickCountMs() );
+    if ( speedSampleStartTick == 0u ) {
+        speedSampleStartTick = now;
+        return;
+    }
+
+    CarState *pLocalCar = gpScenaric->getLocalPlayer().getCarState();
+    if ( now < speedSampleStartTick + kStartDelayMs || pLocalCar == nullptr ) {
+        return;
+    }
+
+    const int32_t carID = pLocalCar->getCarID();
+    PhysicsVehicle *pVehicle = pLocalCar->getPhysicsVehicle();
+    if ( speedSampleCarID != carID || pVehicle == nullptr ||
+         !pVehicle->isActive() || pVehicle->isPaused() ||
+         ( gpActiveGM != nullptr && gpActiveGM->isPauseMenuActive() ) ||
+         gpTimer->GameSpeed == 0.0f ) {
+        resetSpeedSamples();
+        speedSampleCarID = carID;
+        return;
+    }
+
+    const Matrix4x4f_t chassis = pVehicle->getChassisWorldMatrix();
+    if ( speedSampleIndex == 0u ) {
+        speedSampleLastTick = now;
+        speedSamplePrevPosition = chassis.row( 3 ).transpose();
+        speedSampleIndex = 1u;
+        return;
+    }
+    if ( now <= speedSampleLastTick + kSampleIntervalMs ) {
+        return;
+    }
+
+    speedSamplePosition = chassis.row( 3 ).transpose();
+    Eigen::Vector4f moved = speedSamplePosition - speedSamplePrevPosition;
+    moved.y() = 0.0f;
+    const uint32_t sample = speedSampleIndex - 1u;
+    speedSampleSpeeds[sample] =
+        moved.norm() / ( float( now - speedSampleLastTick ) * kMsToSeconds );
+
+    const float wheelGap = GetAverageWheelGroundGap( *pVehicle );
+    if ( wheelGap <= kMaxWheelGroundGap ) {
+        speedSampleHeights[sample] = wheelGap;
+    } else {
+        speedSampleHeights[sample] =
+            speedSamplePosition.y() -
+            SampleHeightmapSurface( speedSamplePosition, nullptr );
+    }
+    speedSampleTicks[sample] = now;
+    speedSampleLastTick = now;
+    speedSamplePrevPosition = speedSamplePosition;
+    speedSampleIndex++;
+    if ( speedSampleIndex <= kNumSpeedSamples ) {
+        return;
+    }
+
+    float speedSum = 0.0f;
+    float airborneHeightSum = 0.0f;
+    int32_t numAirborne = 0;
+    bool bClimbing = false;
+    for ( uint32_t i = 0; i < kNumSpeedSamples; i++ ) {
+        speedSum += speedSampleSpeeds[i];
+        if ( i == 0u ) {
+            continue;
+        }
+
+        const float acceleration =
+            ( speedSampleSpeeds[i] - speedSampleSpeeds[i - 1] ) /
+            ( float( speedSampleTicks[i] - speedSampleTicks[i - 1] ) *
+              kMsToSeconds );
+        speedSamplePeaks[1] = std::max( speedSamplePeaks[1], acceleration );
+
+        const float height = speedSampleHeights[i];
+        const float prevHeight = speedSampleHeights[i - 1];
+        if ( bClimbing ) {
+            if ( kMinAirborneHeight < height ) {
+                if ( height < prevHeight ) {
+                    continue;
+                }
+                airborneHeightSum += height;
+                numAirborne++;
+            }
+            bClimbing = false;
+        } else if ( kMinAirborneHeight < height && height <= prevHeight ) {
+            bClimbing = true;
+        }
+    }
+
+    const float averageSpeed = speedSum * kInvNumSamples;
+    const float averageAirborneHeight =
+        ( numAirborne == 0 ) ? 0.0f : airborneHeightSum / float( numAirborne );
+    speedSamplePeaks[0] = std::max( speedSamplePeaks[0], averageSpeed );
+    speedSamplePeaks[2] =
+        std::max( speedSamplePeaks[2], averageAirborneHeight );
+    for ( int32_t i = 0; i < 3; i++ ) {
+        speedSampleSessionPeaks[i] =
+            std::max( speedSampleSessionPeaks[i], speedSamplePeaks[i] );
+    }
+    bSpeedSamplesReady = true;
+    speedSampleIndex = 0u;
 }
 
 void CP2PGameService::onCheckPhysAndPack( const int32_t userID,
@@ -2473,11 +2617,13 @@ void CP2PGameService::onActionComplete(
                                           reply.pReply );
     }
 
-    OTDU_LOG_DEBUG( "CActionListP2PGame::OnActionComplete()=>[0x%04X] "
-                    "Answer=>[0x%04X]\n",
-                    requestCRC,
-                    reply.pReply != nullptr ? reply.pReply->getStreamCRC()
-                                            : 0u );
+    const uint16_t answerCRC =
+        reply.pReply != nullptr ? reply.pReply->getStreamCRC() : 0u;
+    OTDU_LOG_DEBUG(
+        "CActionListP2PGame::OnActionComplete()=>[0x%04X,%s] "
+        "Answer=>[0x%04X,%s]\n",
+        requestCRC, gEdStoreBank.getWellknownCRCName( requestCRC, "???" ),
+        answerCRC, gEdStoreBank.getWellknownCRCName( answerCRC, "???" ) );
 }
 
 void CP2PGameService::setPlayersPhotoMode( const bool bPhotoMode ) {
@@ -3435,8 +3581,17 @@ CP2PGameService::CP2PGameService()
       installStartTick( 0u ),
       bCheckInvalidPack( false ),
       checkKickTick( 0u ),
+      speedSamplePrevPosition( 0.0f, 0.0f, 0.0f, 1.0f ),
+      speedSamplePosition( 0.0f, 0.0f, 0.0f, 1.0f ),
       speedSampleCarID( 0 ),
+      speedSampleLastTick( 0u ),
+      speedSampleStartTick( 0u ),
+      speedSampleSpeeds{},
+      speedSampleHeights{},
+      speedSampleTicks{},
       speedSamplePeaks{},
+      speedSampleSessionPeaks{},
+      speedSampleIndex( 0u ),
       bSpeedSamplesReady( false ),
       bTrackUsersDirty( false ),
       lastTrackUsersSeconds( 0.0 ),
@@ -3608,7 +3763,7 @@ void CP2PGameService::refresh() {
     tickDebugReplayStream();
     refreshTrackerPolls();
     refreshCheckKick();
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (speed sampler FUN_008550a0)
+    refreshSpeedSamples();
     pollSocket();
 
     const uint64_t now = GetTickCountMs();
@@ -4233,6 +4388,17 @@ float CP2PGameService::getPeerRoundTripDeviation( const int32_t index ) const {
         .RoundTripDeviation;
 }
 
+float CP2PGameService::getPeerRoundTripMean( const int32_t index ) const {
+    if ( localPlayerIndex < 0 || localPlayerIndex >= kMaxPlayers || index < 0 ||
+         index >= kMaxPlayers ) {
+        return 0.0f;
+    }
+    return players[localPlayerIndex]
+        .getNetStats()
+        .getPeerClock( index )
+        .RoundTripMean;
+}
+
 void CP2PGameService::splitQoSBandwidth() {
     // FUN_00854ba0
     float numPeers = float( getSessionPlayerCount() ) - 1.0f;
@@ -4471,24 +4637,6 @@ void CP2PGameService::resetCorrection( const int32_t index ) {
     record.History.Count = 0;
     for ( P2PPoseRing::Entry &entry : poseRings[index].Entries ) {
         entry.bInvalid = true;
-    }
-}
-
-static inline void ReadMatrix( edStore &store, Matrix4x4f_t &matrix ) {
-    // FUN_00418ec0
-    for ( int32_t row = 0; row < 4; row++ ) {
-        for ( int32_t column = 0; column < 4; column++ ) {
-            matrix( row, column ) = store.readFloat();
-        }
-    }
-}
-
-static inline void WriteMatrix( edStore &store, const Matrix4x4f_t &matrix ) {
-    // FUN_00418f60
-    for ( int32_t row = 0; row < 4; row++ ) {
-        for ( int32_t column = 0; column < 4; column++ ) {
-            store.writeFloat( matrix( row, column ) );
-        }
     }
 }
 

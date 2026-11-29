@@ -11,6 +11,7 @@
 #include "game/scenaric/gs_scenaric.h"
 #include "online/gs_online.h"
 #include "online/net/ed_net_config.h"
+#include "online/net/ed_net_dbgcom.h"
 #include "tdu_instance.h"
 
 static constexpr uint32_t kDefaultOpenDurationMs = 3000u;
@@ -108,7 +109,13 @@ bool P2PNewsPopup::HandleCommand( const char *pText ) {
     }
 
     if ( StringCmpI( pText, "dbgcom" ) == 0 ) {
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (DbgCom socket)
+        TestDrive::SetDbgComCallback( nullptr );
+        // FUN_00624a50
+        const uint32_t ip = gpOnline->getServices().Core.IP;
+        char address[16];
+        snprintf( address, sizeof( address ), "%u.%u.%u.%u", ip >> 24,
+                  ( ip >> 16 ) & 0xff, ( ip >> 8 ) & 0xff, ip & 0xff );
+        TestDrive::DebugOpenDbgComSocket( address );
         return false;
     }
 

@@ -65,14 +65,23 @@ struct P2PMailbox {
 struct P2PPositionHistory {
     static constexpr int32_t kNumSamples = 30;
 
-    std::array<Eigen::Vector4f, kNumSamples> Positions; // +0x000
-    std::array<float, kNumSamples> Times = {};          // +0x1e0
-    int32_t Index = -1;                                 // +0x258
-    int32_t Count = 0;                                  // +0x25c
-    Eigen::Vector4f Output = Eigen::Vector4f::Zero();   // +0x260
+    std::array<Eigen::Vector4f, kNumSamples> Positions;  // +0x000
+    std::array<float, kNumSamples> Times = {};           // +0x1e0
+    int32_t Index = -1;                                  // +0x258
+    int32_t Count = 0;                                   // +0x25c
+    Eigen::Vector4f Output = Eigen::Vector4f::Zero();    // +0x260
+    Eigen::Vector4f FitOutput = Eigen::Vector4f::Zero(); // +0x270
+    uint32_t LastFitMs = 0u;                             // +0x288
+    uint32_t LastSampleMs = 0u;                          // +0x28c
+    std::array<double, 3> FitX = {};                     // +0x290
+    std::array<double, 3> FitZ = {};                     // +0x2a8
 
     void push( const Eigen::Vector4f &position, const uint32_t nowMs );
     const Eigen::Vector4f &sample( const uint32_t nowMs );
+
+private:
+    const Eigen::Vector4f &evaluateFit( const uint32_t nowMs );
+    void fit();
 };
 
 // CP2PGameService+0x30cb0 + i * 0x3d0
@@ -105,6 +114,11 @@ struct P2PCorrectionRecord {
     bool startLinear( const Eigen::Vector4f &from,
                       const Eigen::Vector4f &to,
                       const float duration );
+    bool startHermitePosition( const Eigen::Vector4f &from,
+                               const Eigen::Vector4f &to,
+                               const Eigen::Vector4f &fromVelocity,
+                               const Eigen::Vector4f &toVelocity,
+                               const float duration );
     bool startHermite( const Eigen::Vector4f &from,
                        const Eigen::Vector4f &to,
                        const Eigen::Vector4f &fromVelocity,

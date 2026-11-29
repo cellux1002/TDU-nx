@@ -16,6 +16,11 @@ struct RaceSessionMessage : public AiRaceMessage {
     int32_t Lap = 0;
 };
 
+struct RaceMatrixMessage : public AiRaceMessage {
+    int32_t Value = 0;                              // +0x20
+    Matrix4x4f_t Matrix = Matrix4x4f_t::Identity(); // +0x30
+};
+
 struct RacePlayerFinishedMessage : public AiRaceMessage {
     float Score = 0.0f;
     float PenaltyRatio = 0.0f;
