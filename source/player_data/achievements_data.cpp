@@ -1029,6 +1029,12 @@ void AchievementsData::unlockAllChecks() {
     }
 }
 
+void AchievementsData::refreshLockedZoneRewards() {
+    // FUN_00728690 (inlined)
+    bReward0x5912a0Unlocked = !isRewardLocked( kRewardUnknown0x5912a0 );
+    bSimulationModeUnlocked = !isRewardLocked( kSimuModeRewardHashcode );
+}
+
 bool AchievementsData::isRewardLocked( const uint64_t rewardHashcode ) const {
     // FUN_0089bd30
     for ( size_t i = 1; i < achievements.size(); i++ ) {

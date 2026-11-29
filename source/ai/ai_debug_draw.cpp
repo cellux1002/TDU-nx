@@ -7,6 +7,7 @@
 #include "ai/ai_path_optimiser.h"
 #include "ai/ai_pedestrians.h"
 #include "ai/ai_pool.h"
+#include "ai/ai_road_query.h"
 #include "ai/ai_road_shape.h"
 #include "ai/ai_sim_bubble.h"
 #include "ai/ai_vehicle.h"
@@ -2196,32 +2197,6 @@ static void DrawProjectedRoads( AiDebugDraw &debugDraw,
     }
 }
 
-static void ExpandEntityBounds( const AiRoadMap::Entity &entity,
-                                Eigen::Vector3f &boundsMin,
-                                Eigen::Vector3f &boundsMax ) {
-    // FUN_00930840
-    for ( int32_t i = 0; i < entity.NumVertex; i++ ) {
-        const AiRoadMap::Vertex *pVertex = &entity.FirstCV1;
-        if ( i > 0 ) {
-            const AiRoadMap::Curve &curve = entity.Curves[( i - 1 ) / 3];
-            switch ( ( i - 1 ) % 3 ) {
-            case 0:
-                pVertex = &curve.CV2;
-                break;
-            case 1:
-                pVertex = &curve.CV3;
-                break;
-            default:
-                pVertex = &curve.CV4;
-                break;
-            }
-        }
-        const Eigen::Vector3f point( pVertex->X, pVertex->Y, pVertex->Z );
-        boundsMin = boundsMin.cwiseMin( point );
-        boundsMax = boundsMax.cwiseMax( point );
-    }
-}
-
 static void DrawFlatRectangle( const float minX,
                                const float maxX,
                                const float minZ,
@@ -2274,7 +2249,7 @@ static void DrawEntityClusters( AiDebugDraw &debugDraw ) {
                 Eigen::Vector3f::Constant( kBoundsInit );
             Eigen::Vector3f boundsMax =
                 Eigen::Vector3f::Constant( -kBoundsInit );
-            ExpandEntityBounds( *pEntity, boundsMin, boundsMax );
+            ExpandRoadEntityBounds( *pEntity, boundsMin, boundsMax );
 
             DrawFlatRectangle( boundsMin.x(), boundsMax.x(), boundsMin.z(),
                                boundsMax.z(),

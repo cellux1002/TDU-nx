@@ -2,6 +2,7 @@
 #include "gm_map.h"
 
 #include "ai/ai_pool.h"
+#include "ai/ai_road_query.h"
 #include "ai/gs_ai.h"
 
 #include "tdu_instance.h"
@@ -56,12 +57,6 @@ static float gDemoMinOffsetX = 1000.0f;     // DAT_00f96b70
 static float gDemoMinOffsetZ = 1000.0f;     // DAT_00f96b74
 static float gDemoMaxOffsetX = 1000.0f;     // DAT_00f96b78
 static float gDemoMaxOffsetZ = 1000.0f;     // DAT_00f96b7c
-
-// DAT_00fa9be8 (x, z, width, depth)
-static constexpr float kDemoFordZones[2][4] = {
-    {32350.0f, 39800.0f, 1650.0f, 1700.0f},
-    {34800.0f, 45300.0f, 1200.0f, 225.0f },
-};
 
 static constexpr float kDemoZoneOuterHeight = 300.0f; // DAT_00f4183c
 static constexpr float kDemoZoneMinRow = 7.0f;        // DAT_00f41844
@@ -1935,8 +1930,8 @@ void GMMap::drawDemoDebug() {
         mapWidth * kMapNumSectorColumns - gDemoMaxOffsetX,
         mapDepth * kDemoZoneMinRow + gDemoMinOffsetZ,
         mapDepth * kMapNumSectorRows - gDemoMaxOffsetZ, 0.0f, 0xb40000ff );
-    for ( const float ( &zone )[4] : kDemoFordZones ) {
-        PushDemoZoneQuad( demoZonesDrawList, zone[0], zone[0] + zone[2],
-                          zone[1], zone[1] + zone[3], 0.0f, 0xb40000ff );
+    for ( const RoadZoneRect &zone : kLockedRoadZones ) {
+        PushDemoZoneQuad( demoZonesDrawList, zone.X, zone.X + zone.Width,
+                          zone.Z, zone.Z + zone.Depth, 0.0f, 0xb40000ff );
     }
 }

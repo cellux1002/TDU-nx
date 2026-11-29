@@ -441,6 +441,11 @@ void GSCarState::tick( float totalTime, float deltaTime ) {
                 0.0f );
 
             // FUN_0083bbd0 (inlined)
+            if ( pPhysicsVehicle->applyPendingDebugHideDisplayChange() &&
+                 carState.getVehicleInstance() != nullptr ) {
+                carState.getVehicleInstance()->setShouldDraw(
+                    !pPhysicsVehicle->isDebugDisplayHidden() );
+            }
             pPhysicsVehicle->updateFlashingLightsRequest();
             const AiVehicle *pAIController =
                 static_cast<const AiVehicle *>( carState.getAIController() );

@@ -16,6 +16,7 @@
 #include "ai/gs_ai.h"
 #include "config/gs_config.h"
 #include "core/maths_helper.h"
+#include "game/mission/game_mech_out_of_zone.h"
 #include "game/scenaric/gs_scenaric.h"
 #include "game/vehicle/car_state.h"
 #include "game/vehicle/vehicle_base.h"
@@ -144,8 +145,9 @@ void MngFontPlayers::draw() {
             gpMngSectorName->drawNames( gpTimer->SystemDeltaTime );
         }
 
-        // TODO: CGMCompOutOfZone::DrawMessage (gCGMCompOutOfZone)
-        OTDU_UNIMPLEMENTED_ONCE;
+        if ( gpGameMechOutOfZone != nullptr ) {
+            gpGameMechOutOfZone->drawMessage();
+        }
     }
 
     if ( pDrawList->getNumPrimitives() != 0 ) {
