@@ -107,7 +107,7 @@ GMLiving::GMLiving()
 
     resolveHouseSpot();
 
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE
+    gpCP2PGameService->getNewsPopup().backdateMailCheck( 40000u );
 }
 
 GMLiving::~GMLiving() {
@@ -468,7 +468,6 @@ void GMLiving::tick( float deltaTime, float totalTime ) {
     firstPerson.dispatchTriggeredMessage( mngFlash, pFlashPlayer );
 
     tickClubReplies();
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
 }
 
 bool GMLiving::uploadPhoto( const char *pTitle,

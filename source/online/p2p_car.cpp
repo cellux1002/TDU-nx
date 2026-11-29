@@ -1027,6 +1027,10 @@ void CP2PCar::refresh( const int32_t playerIndex ) {
     if ( pCar != nullptr ) {
         VehicleBase *pDisplay = pCar->getVehicleInstance();
         EntityDriver *pDriver = pCar->getDriver();
+        if ( pPlayer != pLocal && pDisplay != nullptr &&
+             pDisplay->isInitialized() ) {
+            pDisplay->setShouldDraw( ( carStateFlags & CSF_Displayed ) != 0 );
+        }
         if ( pDisplay != nullptr && pDriver != nullptr && !ghost.bPhotoMode ) {
             if ( pDisplay->shouldDraw() ) {
                 if ( pDriver->getInstanceRefCount() < 1 ) {
@@ -1552,10 +1556,6 @@ void P2PCarReceiver::forwardInput( PhysicsVehicle &vehicle,
                     ( flags & CSF_PermanentGhost ) == 0 ) {
             vehicle.requestPhantomMode( 1, 0.0f );
         }
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (0x86d61c..0x86d675: CarDisplay+0x14
-                            // and the avatar  +0x1c18 refcount follow
-                            // CSF_Displayed; render objects, move them to
-                            // CP2PCar::refresh on the main thread)
     }
 
     pPeer->getNetStats().ReceivedStepCount++;
@@ -1778,7 +1778,7 @@ void P2PCarSender::forwardInput( PhysicsVehicle &vehicle,
             service.queueUnreliableSend( i, message );
             pLocal->getNetStats().SentRetimeCount++;
         }
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE
+
         peerReplication.LastRetimeSentMs[0] = nowMs;
         peerReplication.LastRetimeSentMs[1] = nowMs;
     }

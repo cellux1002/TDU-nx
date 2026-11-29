@@ -204,6 +204,7 @@ public:
 
     bool setServerLogin( const char *pLogin, const char *pPassword );
     bool setServerAddress( const char *pAddress, const int32_t port );
+    inline const char *getServerAddress() const { return pServerAddress; }
 
     void setLobbying( bool bEnabled );
     void setLobbyAddress( const char *pAddress, const int32_t port );

@@ -1,5 +1,6 @@
 #include "shared.h"
 #include "mng_photo_mode.h"
+#include "online/p2p_game_service.h"
 
 #include "config/gs_config.h"
 #include "filesystem/gs_file.h"
@@ -253,8 +254,7 @@ void SetupShowcaseCameraOnCar( Matrix4x4f_t &carTransform,
     pCamera->setFarPlane( gpRender->getDefaultFarPlane() );
     pCamera->setNearPlane( kPhotoCameraNearPlane );
 
-    gpCamera->setCameraMode( kPhotoCameraMode, transition,
-                             transitionTime );
+    gpCamera->setCameraMode( kPhotoCameraMode, transition, transitionTime );
 }
 
 MngPhotoMode::MngPhotoMode()
@@ -265,7 +265,7 @@ MngPhotoMode::MngPhotoMode()
       MngScrenshots(),
       pShotMaterial( nullptr ),
       pFlashPlayer( nullptr ),
-      bWaitingSaveResult( false ),
+      bSavedNameTagGate( false ),
       bFXWasOn( true ) {
     // FUN_006cd300
     gpMngPhotoMode = this;
@@ -322,13 +322,15 @@ void MngPhotoMode::enterPhotoMode() {
 
         PhotoFilters.start();
 
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (freeride manager)
+        bSavedNameTagGate = gpCP2PGameService->bNameTagGateScreenshot;
+        gpCP2PGameService->bNameTagGateScreenshot = false;
     }
 
     EntityCinematic::ShowSpots( false );
     if ( gpMngSectorName != nullptr ) {
         gpMngSectorName->bEnabled = false;
     }
+    gpCP2PGameService->setPlayersPhotoMode( true );
 
     SetupShowcaseCameraOnCar( carTransform, true, true, kPhotoCameraMaxDistance,
                               false, 0, kPhotoCameraTransitionTime, false,
@@ -369,11 +371,12 @@ void MngPhotoMode::leavePhotoMode() {
     }
     bPhotoModeActive = false;
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (freeride manager)
-    EntityCinematic::ShowSpots( true );
+    gpCP2PGameService->setPlayersPhotoMode( false );
     if ( gpMngSectorName != nullptr ) {
         gpMngSectorName->bEnabled = true;
     }
+    EntityCinematic::ShowSpots( true );
+    gpCP2PGameService->bNameTagGateScreenshot = bSavedNameTagGate;
 
     if ( gpCamera != nullptr ) {
         gpCamera->restoreCamera();

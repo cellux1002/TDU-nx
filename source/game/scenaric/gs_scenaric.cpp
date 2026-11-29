@@ -1,5 +1,6 @@
 #include "shared.h"
 #include "gs_scenaric.h"
+#include "game/drive_in/drive_in_challenge_list.h"
 
 #include "core/hash/crc32.h"
 #include "ige_file.h"
@@ -204,7 +205,7 @@ bool GSScenaric::initialize( TestDriveGameInstance *pInstance ) {
 
     avatarManager.initialize();
 
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (bookmark refresh throttle)
+    ResetDriveInListRefreshTime();
 
     return true;
 }

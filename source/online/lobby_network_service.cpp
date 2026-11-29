@@ -21,8 +21,7 @@ CLobbyNetworkService::CLobbyNetworkService()
       bInitialized( false ),
       joinState( JS_None ),
       bServicesActive( false ),
-      bP2PInit( false ),
-      maxReward( 0 ) {}
+      bP2PInit( false ) {}
 
 void CLobbyNetworkService::initialize() {
     // FUN_00880030

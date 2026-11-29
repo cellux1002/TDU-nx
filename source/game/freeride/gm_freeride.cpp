@@ -319,7 +319,9 @@ void GMFreeride::reset() {
     gbGPSFlyUpDone = false;
     gGPSFlyUpTargetMode = 0;
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (local P2P player reset)
+    if ( P2PPlayer *pLocalPlayer = gpCP2PGameService->getLocalPlayer() ) {
+        pLocalPlayer->setInLobby( false );
+    }
 
     AiPool *pAIPool = gpAI->getAIPool();
     if ( !gpScenaric->getIntroTutorial().isActive() ) {
@@ -1926,7 +1928,9 @@ void GMFreeride::OnSpotIntroFadeOut( void *pData, void * /*pSource*/ ) {
 
     gpMngFade->setTransitionFlags( gpMngFade->getTransitionFlags() | 8u );
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+    if ( gpCP2PGameService->FreeRideMgr.isActive() ) {
+        gpCP2PGameService->FreeRideMgr.deactivate();
+    }
     gpAI->setTrafficCategories( false, 2u );
 
     pFreeride->pIntroCine->launchSpotCine( pFreeride->pPendingSpot, 0.0f );

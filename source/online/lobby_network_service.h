@@ -51,7 +51,6 @@ public:
 
     inline bool areServicesActive() const { return bServicesActive; }
     inline int32_t getJoinState() const { return joinState; }
-    inline int32_t getMaxReward() const { return maxReward; }
     inline IDatabaseListener *getDatabaseListener() const {
         return pDatabaseListener;
     }
@@ -65,7 +64,6 @@ private:
     int32_t joinState;                    // +0x825c
     bool bServicesActive;                 // +0x85cc
     bool bP2PInit;                        // +0x85cd
-    int32_t maxReward; // +0xde90 TODO: ONLINE (writer not identified yet)
 };
 
 extern CLobbyNetworkService gLobbyNetworkService;

@@ -467,9 +467,10 @@ void OnlineServices::resetConnection() {
     lastDiscoveryTick = 0u;
     lastSuccessTick = GetTickCountMs();
     discovery.reset();
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (reset the 18 other per-request
-                             // status records, +0x72f0..+0x8150, and the
-                             // e_update_user timers +0x72d0/+0x72d4)
+    friendIDs.reset();
+    carDealerFilter.bDone = false;
+    carDealerFilter.bSuccess = false;
+    lastUserMapTick = 0u;
 }
 
 void OnlineServices::clear() {

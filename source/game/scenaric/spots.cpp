@@ -1,5 +1,6 @@
 #include "shared.h"
 #include "spots.h"
+#include "online/lobby_network_service.h"
 
 #include "tdu_instance.h"
 #include "online/gs_online.h"
@@ -809,7 +810,8 @@ bool LaunchSpotLevel( SpotMap *pSpot, const bool bAllowFreeRide ) {
             eventParameters.setRequestedName( spotName );
             eventParameters.setSource( EventParameters::ES_IGEFile );
             eventParameters.setField124( 0x1020304 );
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+            bJoiningLobby = gLobbyNetworkService.getJoinState() ==
+                            CLobbyNetworkService::JS_JoinPending;
             if ( gpActiveGameMode->getCurrentGameMode() != GM_Lobby ||
                  bJoiningLobby ) {
                 gpTestDriveInstance->setNextGameMode( GM_Lobby );

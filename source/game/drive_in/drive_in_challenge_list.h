@@ -5,6 +5,8 @@
 
 class GMDriveIn;
 
+void ResetDriveInListRefreshTime();
+
 // Best score text of the drive-in details and results (time, or speed)
 char *FormatDriveInScore( char *pOutText,
                           const size_t size,

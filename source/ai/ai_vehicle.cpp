@@ -1,5 +1,6 @@
 #include "shared.h"
 #include "ai_vehicle.h"
+#include "online/p2p_game_service.h"
 
 #include "ai/ai_bot_manager.h"
 #include "ai/ai_config.h"
@@ -1672,8 +1673,7 @@ void AiVehicle::debugDraw( DrawList *pDrawList ) {
 
 void AiVehicle::drawNetPositionBox( DrawList *pDrawList ) {
     // FUN_00925890
-    const bool bInOnlineSession = false; // TODO: ONLINE (gpCP2PGameService)
-    if ( !bInOnlineSession || pCarState == nullptr ) {
+    if ( gpCP2PGameService == nullptr || pCarState == nullptr ) {
         return;
     }
 

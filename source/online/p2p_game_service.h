@@ -192,6 +192,10 @@ public:
     inline const Eigen::Vector4f &getLastKnownPosition() const {
         return lastKnownPosition;
     }
+    inline uint32_t getViewpointSendTick() const { return viewpointSendTick; }
+    inline void setViewpointSendTick( const uint32_t tick ) {
+        viewpointSendTick = tick;
+    }
     inline void setLastKnownPosition( const Eigen::Vector4f &value ) {
         lastKnownPosition = value;
     }
@@ -303,6 +307,7 @@ private:
     uint32_t nextStrengthTick;               // +0x20cc
     bool bPausedGhost;                       // +0x20dc
     Eigen::Vector4f lastKnownPosition;       // +0x21d0
+    uint32_t viewpointSendTick;              // +0x21e0
     int32_t country;                         // +0x20d8
     int32_t slotIndex;                       // +0x21a4
     int32_t remoteSlotIndex;                 // +0x21e4
@@ -382,7 +387,8 @@ public:
     enum eGameState : int32_t {
         GS_None = -1,
         GS_Ready = 0,
-        GS_P2PLoginInFlight = 1
+        GS_P2PLoginInFlight = 1,
+        GS_JoinFailed = 2
     };
 
 public:
@@ -538,6 +544,10 @@ public:
     void pollSocket();
 
     bool changeSessionMode( const int32_t mode );
+    void setPlayersPhotoMode( const bool bPhotoMode );
+    inline edNetSessionBlackListTable &getSessionBlackList() {
+        return sessionBlackList;
+    }
     void sendLeavingPlayer();
     void setKeepAliveTolerance( const int32_t tolerance );
     int32_t countPlayersInState( const int32_t state );
@@ -692,6 +702,7 @@ private:
     int32_t gameMasterIndex;                                         // +0x26b90
     int32_t keepAliveTolerance;                                      // +0x28a00
     uint32_t gameID;                                                 // +0x28a04
+    edNetSessionBlackListTable sessionBlackList;                     // +0x28b38
     edNetAddress hostAddress;                                        // +0x2bcc8
     uint32_t sessionUpdateTick;                                      // +0x2bd08
     bool bIsolated;                                                  // +0x2bd0c
@@ -809,6 +820,9 @@ private:
     bool onPlayerLights( edStore &message ); // OTDU_ADDITION
     bool onChatMessage( edStore &message );
     bool onPlayerWindows( edStore &message );
+    bool onViewpointUpdate( edStore &message, const int32_t senderIndex );
+    void sendViewpointUpdate( P2PPlayer &local );
+    void refreshViewpoint();
     bool onCarStateMessage( edStore &message,
                             const uint16_t messageID,
                             const int32_t senderIndex );

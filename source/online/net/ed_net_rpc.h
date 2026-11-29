@@ -211,6 +211,7 @@ namespace edNetRPC {
     uint16_t EPlayerPosLobby();
     uint16_t ECarHasChanged();
     uint16_t EPlayerHonking();
+    uint16_t EViewpointUpdate();
     uint16_t EPlayerWindows();
     uint16_t EPlayerLights(); // OTDU_ADDITION
     uint16_t RMessage();

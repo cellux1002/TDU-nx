@@ -43,6 +43,7 @@
 #include "tdu_instance.h"
 #include "gs_timer.h"
 #include "online/gs_online.h"
+#include "online/p2p_game_service.h"
 #include "core/maths_helper.h"
 #include "physics/gs_physics.h"
 #include "physics/vehicle/physics_vehicle.h"
@@ -1397,7 +1398,8 @@ void HudMinimap::drawVehicleMarkers() {
             }
             int32_t colorIndex = slot % kNumNetPlayerMarkerColors;
             if ( carState.getP2POwner() != nullptr ) {
-                OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+                colorIndex = carState.getP2POwner()->getSlotIndex() %
+                             kNumNetPlayerMarkerColors;
             }
             color = kNetPlayerMarkerColors[colorIndex];
         } else if ( owner == CarState::eOwner::CSO_NetPlayer ) {

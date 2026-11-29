@@ -20,6 +20,8 @@ static DriveInChallengeRecord
     gDriveInChallenges[DriveInChallengeList::kMaxRecords]; // DAT_010d7160
 static uint32_t gDriveInListRefreshTime = 0u;              // DAT_010d7158
 
+void ResetDriveInListRefreshTime() { gDriveInListRefreshTime = 0u; }
+
 static constexpr double kListRewardRatio = 0.9; // DAT_00f417c8
 static constexpr float kScoreToSpeed = 0.001f;  // DAT_00f4167c
 static constexpr float kMsToMph = 2.2374146f;   // DAT_00f419f4

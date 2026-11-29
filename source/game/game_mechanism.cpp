@@ -61,6 +61,8 @@
 #include "player_data/gs_playerdata.h"
 #include "render/camera/camera_game.h"
 #include "render/camera/gs_camera.h"
+#include "world/mng_world.h"
+#include "online/lobby_network_service.h"
 #include "tdu_instance.h"
 #include "core/format.h"
 #include "core/time.h"
@@ -1131,9 +1133,11 @@ void GameMechanism::startCountdown() {
             countdownFrame.row( 3 ) -= shift.transpose();
         } else {
             pCinematicName = "C_321GO_ICE";
-            OTDU_UNIMPLEMENTED; // TODO: ONLINE (instant challenge: car local
-                                // gravity vector y)
-            const float height = countdownFrame( 3, 1 );
+            float height = 0.0f;
+            {
+                PhysicsLock lock;
+                height = pVehicle->getDisplayMatrix()( 3, 1 );
+            }
             countdownFrame( 3, 0 ) -= shift.x();
             countdownFrame( 3, 1 ) = height;
             countdownFrame( 3, 2 ) -= shift.z();
@@ -1910,11 +1914,10 @@ void GameMechanism::showResults() {
                  !gpScenaric->isInstantChallenge() && !bUnknown75C &&
                  !gpScenaric->isTrainingLevel() && pLocal != nullptr &&
                  !pLocal->isInLobby() && !bCustomRace ) {
-                OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (DAT_011e28d9 ranked
-                                         // session flag)
                 gpPlayerData->getLoadedSave()
                     ->getExtraChallenges()
-                    ->countChallengeResult( mechID, cup == 1, false );
+                    ->countChallengeResult( mechID, cup == 1,
+                                            gpOnline->isRankedSession() );
             }
         }
         gpPlayerData->getLoadedSave()->getAchievements()->notify(
@@ -2423,8 +2426,8 @@ bool GameMechanism::processWaitingOnlinePlayers( const eStateProcess process ) {
         gpCP2PGameService->resetAllCorrections();
         GetHudPlayer()->showFrame( "out", "/waiting", true );
         pGameSession->onEvent( kSessionEventWaitingOnline );
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (DAT_013a7088 = 1,
-                                 // gpMngWorld +0x21 = 0)
+        gpCamera->setMouseCam( true );
+        gpMngWorld->setDisableStreamingOnCar( false );
         return true;
     default:
         return false;
@@ -2772,8 +2775,10 @@ bool GameMechanism::processRanking( const eStateProcess process ) {
             P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
             if ( pLocal != nullptr ) {
                 pLocal->setReady( false );
-                OTDU_UNIMPLEMENTED; // TODO: ONLINE (P3 lobby: FUN_0087ff60
-                                    // declare lobby event 1, not ready)
+                CP2PGameService::LobbyEventParams params;
+                params.Values[0] = pLocal->isReady() ? 1u : 0u;
+                gLobbyNetworkService.declareEvent(
+                    CLobbyNetworkService::LE_PlayerIsReady, params );
             }
             if ( gpOnline->isRankedSession() ) {
                 static_cast<GMMission *>( pOwner )->setSessionLossIgnored(
@@ -2874,7 +2879,7 @@ void GameMechanism::updateRanking() {
     CarState *pLocalCar = gpScenaric->getLocalPlayer().getCarState();
     if ( pLocalCar != nullptr && pGameSession->isOnline() ) {
         ShowLocalPlayerCar( false );
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_0090dd20 local car)
+        SetLocalPlayerAutopilot( false );
         if ( PhysicsVehicle *pVehicle = pLocalCar->getPhysicsVehicle() ) {
             PhysicsLock lock;
             pVehicle->setPostponedPause( 1 );
@@ -2972,17 +2977,16 @@ void GameMechanism::startEndCinematic( const Matrix4x4f_t &pose ) {
     }
 
     const char *pCinematicName = nullptr;
+    ScenaricBank *pCinematicBank = nullptr;
     if ( gpScenaric->isInstantChallenge() ) {
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (C_WIN_L / C_LOOSE_L from the extra
-                            // challenge cinematic bank)
+        pCinematicName = bRaceWon ? "C_WIN_L" : "C_LOOSE_L";
+        pCinematicBank = &gpScenaric->getExtraChallengesCineBank().getBank();
     } else {
         pCinematicName = bRaceWon ? "C_VICTORY" : "C_DEFEAT";
+        pCinematicBank = &gpScenaric->getCinematicPackBank();
     }
-    pCinematic = ( pCinematicName != nullptr )
-                     ? static_cast<EntityCinematic *>(
-                           gpScenaric->getCinematicPackBank().findEntity(
-                               eEntityType::ET_CINE, pCinematicName ) )
-                     : nullptr;
+    pCinematic = static_cast<EntityCinematic *>(
+        pCinematicBank->findEntity( eEntityType::ET_CINE, pCinematicName ) );
     if ( pCinematic == nullptr ) {
         GetHudPlayer()->setVariableValue( "/:IsCineLoading", 0 );
         return;

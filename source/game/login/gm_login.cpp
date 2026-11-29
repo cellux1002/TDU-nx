@@ -644,8 +644,9 @@ void GMLogin::tick( float deltaTime, float totalTime ) {
         strncpy( pDriver->Nickname, localPlayerData.Nickname,
                  sizeof( pDriver->Nickname ) - 1 );
         pDriver->notify( 0u );
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (copy the nickname to the
-                                 // local P2PPlayer +0x20ec)
+        if ( P2PPlayer *pLocalPlayer = gpCP2PGameService->getLocalPlayer() ) {
+            pLocalPlayer->setNickname( localPlayerData.Nickname );
+        }
 
         gpEdNetGamespyManager->setNick( localPlayerData.Nickname );
         gpEdNetGamespyManager->setEmail( localPlayerData.Email );

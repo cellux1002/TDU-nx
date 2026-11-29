@@ -1125,7 +1125,9 @@ void GameModeWorld::destroy() {
 
     destroyGameMech();
 
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE
+    if ( gpCP2PGameService != nullptr ) {
+        gpCP2PGameService->setSessionListener( nullptr );
+    }
 }
 
 void GameModeWorld::onResourceStreamed() {

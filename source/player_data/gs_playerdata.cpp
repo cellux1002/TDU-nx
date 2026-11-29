@@ -261,7 +261,7 @@ bool GSPlayerData::initialize( TestDriveGameInstance *pGameInstance ) {
     localPlayerData.SeatPositionHeight = gSeatPosition[0];
     localPlayerData.SeatPositionPosition = gSeatPosition[1];
 
-    const bool bHasServerAddress = false; // TODO: ONLINE
+    const bool bHasServerAddress = gpOnline->getServerAddress()[0] != '\0';
     if ( bHasServerAddress != bool( bIsOnline ) ) {
         bIsOnline = bHasServerAddress;
         notify( 0u );

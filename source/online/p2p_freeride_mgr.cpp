@@ -137,7 +137,6 @@ CP2PFreeRideMgr::CP2PFreeRideMgr()
       numGroups( 0 ),
       freeRideState( FRS_Scanning ),
       currentSession(),
-      blackList(),
       currentGameID( 0u ),
       extraInfos() {
     // FUN_00860a40
@@ -829,7 +828,8 @@ bool CP2PFreeRideMgr::createOrJoinFreeRide( edNetSessionFreeRide &desc ) {
     IPlayerData *pSave = gpPlayerData->getLoadedSave();
     strncpy( request.Client.Nickname, pSave->getDriver()->Nickname,
              edNetSessionClientDesc::kNicknameLength );
-    request.BlackList = blackList;
+    gpCP2PGameService->getSessionBlackList().build( request.BlackList,
+                                                    GetTimeSeconds() );
     request.Session = desc;
 
     edStore extra;
@@ -862,7 +862,10 @@ bool CP2PFreeRideMgr::createOrJoinClub(
     IPlayerData *pSave = gpPlayerData->getLoadedSave();
     strncpy( request.Client.Nickname, pSave->getDriver()->Nickname,
              edNetSessionClientDesc::kNicknameLength );
-    request.BlackList = blackList;
+    edNetSessionBlackListTable &blackList =
+        gpCP2PGameService->getSessionBlackList();
+    blackList.clear();
+    blackList.build( request.BlackList, GetTimeSeconds() );
     request.Session = desc;
 
     edStore extra;
@@ -933,10 +936,6 @@ bool CP2PFreeRideMgr::onSessionMasterAction( const edNetAddress &sender,
             callback( reply.ErrorCode, reply.Session );
             return true;
         }
-        if ( reply.ErrorCode != edNetSessionMaster::COJ_Failed ) {
-            OTDU_UNIMPLEMENTED; // TODO: ONLINE (MngHud +0x19d = 1, cleared
-                                // by Refresh #2)
-        }
         onCreateOrJoinFreeRide( reply.ErrorCode, reply.Session );
         return true;
     }
@@ -948,8 +947,7 @@ bool CP2PFreeRideMgr::onSessionMasterAction( const edNetAddress &sender,
                            bValid ? &reply.Session : nullptr );
         return true;
     }
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (a_CreateOrJoin callback +0x17e0,
-                        // Phase 3)
+    // a_Search (search callback +0x17e0) is handled by edNetGamespyManager
     return false;
 }
 

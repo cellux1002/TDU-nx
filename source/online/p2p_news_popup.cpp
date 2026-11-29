@@ -120,6 +120,10 @@ bool P2PNewsPopup::HandleCommand( const char *pText ) {
     return true;
 }
 
+void P2PNewsPopup::backdateMailCheck( const uint32_t backdateMs ) {
+    lastMailCheckTimeMs = GetTickMs() - backdateMs;
+}
+
 void P2PNewsPopup::tick() {
     // FUN_00865e30
     if ( bOpen && openTimeMs + openDurationMs < GetTickMs() ) {

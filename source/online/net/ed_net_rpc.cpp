@@ -497,6 +497,9 @@ namespace edNetRPC {
                          "CP2GameAction::e_car_has_changed(byte index,int "
                          "car_id,int car_color,int rimIndice,int "
                          "interiorIndice)" )
+    OTDU_NET_MESSAGE_ID(
+        EViewpointUpdate,
+        "CP2GameAction::e_viewpoint_update(byte index,edVector3 pos)" )
     OTDU_NET_MESSAGE_ID( EPlayerHonking,
                          "CP2GameAction::e_player_honking(byte index)" )
     OTDU_NET_MESSAGE_ID(

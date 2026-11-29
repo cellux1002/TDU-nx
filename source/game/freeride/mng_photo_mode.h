@@ -83,7 +83,7 @@ private:
     MngScreenshots MngScrenshots;
     Material *pShotMaterial;
     FlashPlayer *pFlashPlayer;
-    bool bWaitingSaveResult;
+    bool bSavedNameTagGate; // +0x880
     bool bFXWasOn;
 
     bool bGlowPauseWasEnabled = false;

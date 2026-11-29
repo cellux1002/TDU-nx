@@ -347,7 +347,14 @@ void GMLobby::initialize() {
         spotType = eventParameters.getSpotType();
         break;
     case EventParameters::ES_Online:
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (instant challenge IGE buffer)
+        gpScenaric->loadPackBank( "Scenarics/Packs", "pack_cp_virtual",
+                                  pCheckpointBank );
+        ParseIGEFile( nullptr, gpScenaric->getICIGEBuffer(), &gIGEFileRequest,
+                      &mngActor, gpScenaric->getICIGESize(), false );
+        gpScenaric->releaseICIGEBuffer();
+        gpScenaric->setInstantChallenge( true );
+        gameType = 3;
+        spotType = 0xc0c1;
         break;
     case EventParameters::ES_CustomChallenge:
         gpScenaric->loadPackBank( "Scenarics/Packs", "pack_cp_virtual",

@@ -2,6 +2,7 @@
 #include "ed_net_session_master.h"
 
 #include "core/ed_store.h"
+#include "core/time.h"
 #include "ed_net_rpc.h"
 
 static void WriteNestedObject( edStore &out,
@@ -116,6 +117,51 @@ bool edNetSessionMasterBlackList::parse( edStore &in ) {
         entry.TimeoutRelative = in.readFloat();
     }
     return in.getStatus() == 0;
+}
+
+void edNetSessionBlackListTable::clear() {
+    // FUN_00628830
+    for ( uint32_t i = 0; i < edNetSessionMasterBlackList::kMaxEntries; i++ ) {
+        gameIDs[i] = 0u;
+        expirySeconds[i] = 0.0f;
+    }
+}
+
+bool edNetSessionBlackListTable::add( const uint32_t gameID,
+                                      const float durationSeconds ) {
+    // FUN_00628890
+    for ( uint32_t i = 0; i < edNetSessionMasterBlackList::kMaxEntries; i++ ) {
+        if ( gameIDs[i] == 0u ) {
+            gameIDs[i] = gameID;
+            expirySeconds[i] = GetTimeSeconds() + durationSeconds;
+            return true;
+        }
+    }
+    return false;
+}
+
+void edNetSessionBlackListTable::refresh( const float nowSeconds ) {
+    // FUN_006288e0
+    for ( uint32_t i = 0; i < edNetSessionMasterBlackList::kMaxEntries; i++ ) {
+        if ( gameIDs[i] != 0u && expirySeconds[i] < nowSeconds ) {
+            gameIDs[i] = 0u;
+            expirySeconds[i] = 0.0f;
+        }
+    }
+}
+
+void edNetSessionBlackListTable::build( edNetSessionMasterBlackList &out,
+                                        const float nowSeconds ) const {
+    // FUN_00628920 (entries)
+    out.NumEntries = 0u;
+    for ( uint32_t i = 0; i < edNetSessionMasterBlackList::kMaxEntries; i++ ) {
+        if ( gameIDs[i] != 0u ) {
+            edNetSessionMasterBlackList::Entry &entry =
+                out.Entries[out.NumEntries++];
+            entry.GameID = gameIDs[i];
+            entry.TimeoutRelative = expirySeconds[i] - nowSeconds;
+        }
+    }
 }
 
 bool edNetSessionFreeRide::setKeys( const edNetGamespyKeys &keys ) {
