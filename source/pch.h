@@ -4,8 +4,7 @@
 //
 // Keep this limited to heavy, stable, EXTERNAL headers that shared.h drags into
 // almost every translation unit. Do NOT add project headers here: doing so
-// would invalidate the PCH on every edit to them, and would bake per-source
-// defines such as OTDU_FILENAME into the PCH (breaking compilation).
+// would invalidate the PCH on every edit to them.
 #include <algorithm>
 #include <array>
 #include <cmath>

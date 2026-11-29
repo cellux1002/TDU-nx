@@ -1514,16 +1514,6 @@ set_property(TARGET opentdu PROPERTY FOLDER "Projects")
 
 target_precompile_headers( opentdu PRIVATE "${OTDU_SRC_FOLDER}/pch.h" )
 
-foreach(sourcefile ${OTDU_SRC})
-    file(RELATIVE_PATH basename "${OTDU_SRC_FOLDER}" "${sourcefile}")
-    set_property( SOURCE "${sourcefile}" APPEND PROPERTY COMPILE_DEFINITIONS "OTDU_FILENAME=\"${basename}\"")
-endforeach()
-
-foreach(sourcefile ${OTDU_INC})
-    file(RELATIVE_PATH basename "${OTDU_SRC_FOLDER}" "${sourcefile}")
-    set_property( SOURCE "${sourcefile}" APPEND PROPERTY COMPILE_DEFINITIONS "OTDU_FILENAME=\"${basename}\"")
-endforeach()
-
 # Post-build commands
 set( OTDU_DATA_FOLDER "${OTDU_BIN_FOLDER}/opentdu_data" )
 add_custom_command(
@@ -1821,6 +1811,7 @@ if( MSVC )
     endif()
 elseif( ${CMAKE_CXX_COMPILER_ID} STREQUAL "Clang" OR ${CMAKE_CXX_COMPILER_ID} STREQUAL "AppleClang" )
     target_compile_options( opentdu PRIVATE -Wall -Wextra -Werror )
+    target_compile_options( opentdu PRIVATE "-fmacro-prefix-map=${OTDU_SRC_FOLDER}/=" )
     target_compile_options( opentdu PUBLIC -Wno-unused-but-set-variable -Wno-unused-variable -Wno-unused-private-field -Wno-unused-function -Wno-unused-parameter -Wno-deprecated-declarations )
 endif()
 

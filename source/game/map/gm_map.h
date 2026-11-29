@@ -65,6 +65,7 @@ public:
     void updateSpotFilterIcons();
     int32_t computeCursorWorldFrame( Matrix4x4f_t &outFrame ) const;
     void drawMiniMapHighlight( float depth, DrawList *pDrawList );
+    void startSpotExit( const SpotMap *pSpot );
 
 private:
     void setActiveFilterMode( uint8_t mode );
@@ -78,7 +79,6 @@ private:
     void moveFocusTo( const Eigen::Vector4f &target );
     void goToSelectedSpot();
     void goToSpot();
-    void startSpotExit( const SpotMap *pSpot );
     void goToTeleportTarget();
     void joinSelectedPlayer();
     void confirmTeleport();

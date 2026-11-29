@@ -21,8 +21,21 @@ public:
 #endif
 
 #ifdef OTDU_DEVBUILD
+// Path relative to the last "source" folder
+constexpr const char *OtduStripSourcePath( const char *pPath ) {
+    const char *pResult = pPath;
+    for ( const char *p = pPath; *p != '\0'; p++ ) {
+        if ( ( p[0] == '/' || p[0] == '\\' ) && p[1] == 's' && p[2] == 'o' &&
+             p[3] == 'u' && p[4] == 'r' && p[5] == 'c' && p[6] == 'e' &&
+             ( p[7] == '/' || p[7] == '\\' ) ) {
+            pResult = p + 8;
+        }
+    }
+    return pResult;
+}
+
 #ifndef OTDU_FILENAME
-#define OTDU_FILENAME __FILE__
+#define OTDU_FILENAME OtduStripSourcePath( __FILE__ )
 #endif
 
 #define OTDU_LOG_INFO( format, ... )                                           \
@@ -38,8 +51,8 @@ public:
     GlobalLogger::WriteTransient( "[ERROR] %s:%u >> " format, OTDU_FILENAME,   \
                                   __LINE__, ##__VA_ARGS__ )
 #define OTDU_LOG_DEBUG( format, ... )                                          \
-    GlobalLogger::WriteVerbose( "[DEBUG] %s:%u >> " format, OTDU_FILENAME, __LINE__,  \
-                         ##__VA_ARGS__ )
+    GlobalLogger::WriteVerbose( "[DEBUG] %s:%u >> " format, OTDU_FILENAME,     \
+                                __LINE__, ##__VA_ARGS__ )
 #else
 #define OTDU_LOG_INFO( format, ... )
 #define OTDU_LOG_WARN( format, ... )
