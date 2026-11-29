@@ -43,6 +43,7 @@ public:
     void terminate();
     bool startGame();
     void setSpectatorOrPlayerOnJoin();
+    void resetCreateJoinRequestState();
     void declareEvent( const uint16_t eventID,
                        const CP2PGameService::LobbyEventParams &params );
     void onNetworkEvent( const uint16_t eventID,
@@ -51,6 +52,10 @@ public:
 
     inline bool areServicesActive() const { return bServicesActive; }
     inline int32_t getJoinState() const { return joinState; }
+    inline void setJoinState( const int32_t state ) { joinState = state; }
+    inline void setSessionListener( IP2PSessionListener *pListener ) {
+        pSessionListener = pListener;
+    }
     inline IDatabaseListener *getDatabaseListener() const {
         return pDatabaseListener;
     }
@@ -62,6 +67,8 @@ private:
     IDatabaseListener *pDatabaseListener; // +0x8
     bool bInitialized;                    // +0x8258
     int32_t joinState;                    // +0x825c
+    IP2PSessionListener *pSessionListener; // +0x8560
+    bool bWaitingPopupShown;               // +0x8564
     bool bServicesActive;                 // +0x85cc
     bool bP2PInit;                        // +0x85cd
 };

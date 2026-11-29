@@ -110,7 +110,9 @@ void MngCollection::terminate() {
     bigPhoto.destroy();
     pBigPhotoMaterial = nullptr;
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: GMLIVING (statistics screen)
+    if ( SavedExtraChallenges *pStats = getStatistics() ) {
+        pStats->closeStatisticsScreen();
+    }
 }
 
 void MngCollection::clearAlbumMaterials() {

@@ -276,8 +276,8 @@ void GMAITrainer::reset() {
 
 void GMAITrainer::tick( float deltaTime, float totalTime ) {
     // FUN_007bace0
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_00879fb0 + remote channel
-                             // tick at DAT_014d08c8)
+    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (dev "KeyMapper" remote pad
+                             // DAT_014d08c8: FUN_00879fb0 + vtbl+8 tick)
     TickAiDebugOverlay( deltaTime, deltaTime );
     process( FE_Update );
     processDebugKeys();

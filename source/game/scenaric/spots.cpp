@@ -20,6 +20,8 @@
 #include "game/gm_base.h"
 #include "game/gm_world.h"
 #include "game/scenaric/gs_scenaric.h"
+#include "game/scenaric/event_parameters.h"
+#include "game/scenaric/ige_file.h"
 #include "game/scenaric/scenaric_bank.h"
 #include "game/scenaric/entity/entity_cinematic.h"
 #include "game/scenaric/entity/entity_spot_mesh.h"
@@ -43,7 +45,9 @@
 #include "flash/mng_flash_localize.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
+#include <memory>
 #include <vector>
 
 constexpr uint32_t kSpotFileMagic = 0x5450532e;  // ".SPT"
@@ -926,6 +930,143 @@ void Spots::showSpotMeshes( bool bShow ) {
     }
 }
 
+static void FormatMinutesSeconds( char *pOutText,
+                                  const size_t maxLength,
+                                  const int32_t milliseconds ) {
+    const int32_t seconds = milliseconds / 1000;
+    snprintf( pOutText, maxLength, "%d:%02d", seconds / 60, seconds % 60 );
+}
+
+static void DumpChallengesInfos() {
+    // FUN_00710b50
+    Spots &spotList = gpScenaric->getSpotList();
+
+    FILE *pFile = fopen( "ChallengesInfos.log", "wt" );
+    if ( pFile == nullptr ) {
+        return;
+    }
+
+    StreamingManager *pStreamingManager = gpWorld->getStreamingManager();
+    for ( int32_t i = 0; i < int32_t( spotList.getNumWorldSpots() ); i++ ) {
+        const SpotMap *pSpot = spotList.getWorldSpot( i );
+        if ( pSpot->Type != ST_Challenge ) {
+            continue;
+        }
+
+        char spotName[9] = {};
+        memcpy( spotName, &pSpot->Hashcode, sizeof( pSpot->Hashcode ) );
+        fprintf( pFile, "%s;", spotName );
+
+        std::unique_ptr<EventParameters> pEventParameters =
+            std::make_unique<EventParameters>();
+        LoadIGEFile( &gIGEFileRequest, spotName, nullptr, false,
+                     pEventParameters.get(), false, nullptr, nullptr );
+
+        fprintf( pFile, "x:%f y:%f z:%f;", pSpot->X, pSpot->Y, pSpot->Z );
+
+        const Eigen::Vector4f position( pSpot->X, pSpot->Y, pSpot->Z, 1.0f );
+        GridPos2D area;
+        GridPos2D sector;
+        pStreamingManager->sectorManager.computeCell( position, sector, area );
+        fprintf( pFile, "%d-%d-%d-%d;", area.posX, area.posY, sector.posX,
+                 sector.posY );
+
+        fprintf( pFile, "%s;", pEventParameters->getDisplayName() );
+
+        const int32_t challengeType =
+            ( ( pSpot->SubType >> 4 ) == 0xf ) ? -1 : ( pSpot->SubType >> 4 );
+        const char *pTypeText = "race";
+        if ( challengeType == 1 ) {
+            pTypeText = "speed";
+        } else if ( challengeType == 0 ) {
+            pTypeText = "time";
+        }
+
+        const int32_t spotType = ( pSpot->SubType & 0xf ) + 0xc0c0;
+        const char *pModeText = "multi";
+        if ( spotType == EventParameters::EST_Solo ) {
+            pModeText = "solo";
+        } else if ( spotType == EventParameters::EST_Club ) {
+            pModeText = "club";
+        }
+        fprintf( pFile, "%s;%s;", pTypeText, pModeText );
+
+        fprintf( pFile, "%d;",
+                 int32_t( pEventParameters->getRewardMoney().getValue() ) );
+
+        char restrictionText[0x80];
+        fprintf( pFile, "%s;",
+                 pEventParameters->buildVehicleRestrictionText( restrictionText,
+                                                                0x7f, true ) );
+
+        fprintf( pFile, "%s;", pEventParameters->getLevel().getDisplayText() );
+
+        if ( challengeType == 0 ) {
+            char goldTimeText[0x20];
+            FormatMinutesSeconds(
+                goldTimeText, sizeof( goldTimeText ),
+                int32_t( pEventParameters->getGoldTime().getValue() ) );
+            fprintf( pFile, "%s;", goldTimeText );
+        } else {
+            fputs( ";", pFile );
+        }
+
+        if ( challengeType == 1 ) {
+            fprintf( pFile, "%s;",
+                     pEventParameters->getGoldSpeed().getDisplayText() );
+        } else {
+            fputs( ";", pFile );
+        }
+
+        if ( int32_t( pEventParameters->getCountdownMode().getValue() ) != 0 ) {
+            char countdownText[0x20];
+            FormatMinutesSeconds(
+                countdownText, sizeof( countdownText ),
+                int32_t( pEventParameters->getCountdown().getValue() ) );
+            fprintf( pFile, "%s;", countdownText );
+        } else {
+            fputs( ";", pFile );
+        }
+
+        fprintf( pFile, "%d;%d;",
+                 int32_t( pEventParameters->getTraffic().getValue() ),
+                 int32_t( pEventParameters->getTrafficDensity().getValue() ) );
+        fprintf( pFile, "%d;%d;",
+                 int32_t( pEventParameters->getCops().getValue() ),
+                 int32_t( pEventParameters->getCopsDensity().getValue() ) );
+        fprintf( pFile, "%d;%d;%d;",
+                 int32_t( pEventParameters->getOffRoad().getValue() ),
+                 int32_t( pEventParameters->getCollisions().getValue() ),
+                 int32_t( pEventParameters->getPenaltyCredits().getValue() ) );
+        fputs( "\n", pFile );
+    }
+    fclose( pFile );
+
+    pFile = fopen( "RankTable.sql", "wt" );
+    if ( pFile == nullptr ) {
+        return;
+    }
+
+    for ( int32_t i = 0; i < int32_t( spotList.getNumWorldSpots() ); i++ ) {
+        const SpotMap *pSpot = spotList.getWorldSpot( i );
+        if ( pSpot->Type != ST_Challenge ) {
+            continue;
+        }
+
+        char spotName[9] = {};
+        memcpy( spotName, &pSpot->Hashcode, sizeof( pSpot->Hashcode ) );
+
+        std::unique_ptr<EventParameters> pEventParameters =
+            std::make_unique<EventParameters>();
+        LoadIGEFile( &gIGEFileRequest, spotName, nullptr, true,
+                     pEventParameters.get(), false, nullptr, nullptr );
+        fprintf( pFile,
+                 "INSERT INTO spots set bdd_name=\"%s\", name_gb=\"%s\";\n",
+                 spotName, pEventParameters->getDisplayName() );
+    }
+    fclose( pFile );
+}
+
 bool Spots::installWorldSpots( void *pResource ) {
     // FUN_007d83d0
     if ( pResource == nullptr ) {
@@ -944,10 +1085,9 @@ bool Spots::installWorldSpots( void *pResource ) {
             static_cast<uint8_t *>( pResource ) + kSpotHeaderSize );
         spotsWorld.NumSpots =
             ( payloadSize - kSpotSubHeaderSize ) / sizeof( SpotMap );
-    }
-
-    if ( gbParseLogChallengesInfos ) {
-        OTDU_UNIMPLEMENTED; // TODO: dump challenge spot info
+        if ( gbParseLogChallengesInfos ) {
+            DumpChallengesInfos();
+        }
     }
 
     return false;

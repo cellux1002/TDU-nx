@@ -249,6 +249,9 @@ static int32_t gIKEditPassengerPointIndex = 0;  // DAT_010e7f0c
 static int32_t gIKEditAxis = 0;                 // DAT_010e7f10
 static float gIKEditIncreaseRepeatTimer = 0.0f; // DAT_016a6a68
 static float gIKEditDecreaseRepeatTimer = 0.0f; // DAT_016a6a64
+static int32_t gIKEditBikeSettingIndex = 0;     // DAT_010e7f30
+static bool gbIKOffsetsModified = false;        // DAT_010e7f20
+static constexpr float kIKEditorStep = 0.01f;   // DAT_00f99884
 
 static void
 BuildPassengerIKPoints( SCIKPoint ( &points )[kNumPassengerIKOffsets],
@@ -326,14 +329,203 @@ BuildPassengerIKPoints( SCIKPoint ( &points )[kNumPassengerIKOffsets],
     }
 }
 
+static CarState *FindIKEditorCarState() {
+    // FUN_007114b0
+    CarState *pCarStates = gpCarState->getCarStates();
+    for ( int32_t i = 0; i < static_cast<int32_t>( kMaxNumVehicles ); i++ ) {
+        CarState *pCarState = &pCarStates[i];
+        if ( gpCarState->isCarStateUsed( i ) &&
+             pCarState->getSimulationType() ==
+                 CarState::eSimulationType::CSST_Local &&
+             pCarState->getOwner() == CarState::eOwner::CSO_LocalPlayer ) {
+            return pCarState;
+        }
+    }
+    return nullptr;
+}
+
+static constexpr int32_t kNumBikeIKSettings = 4;
+static float SCIKBikeOffsets::*const kBikeIKSettings[kNumBikeIKSettings] = {
+    &SCIKBikeOffsets::HandSize, &SCIKBikeOffsets::BikerAngle,
+    &SCIKBikeOffsets::FrontLimit, &SCIKBikeOffsets::BackLimit };
+
+static inline void StepIKOffsetAxis( SCIKOffset &offset, const float step ) {
+    switch ( gIKEditAxis ) {
+    case 0:
+    case 1:
+    case 2:
+        offset.Offset[gIKEditAxis] += step;
+        break;
+    case 3:
+        offset.RotationX += step;
+        break;
+    case 4:
+        offset.RotationY += step;
+        break;
+    case 5:
+        offset.RotationZ += step;
+        break;
+    default:
+        break;
+    }
+}
+
+static inline void RefreshIKDriver( CarState *pCarState ) {
+    if ( pCarState->getDriver() != nullptr ) {
+        pCarState->getDriver()->updateSeatTransform();
+    }
+}
+
+static inline void RefreshIKPassenger( CarState *pCarState ) {
+    if ( pCarState->getPassenger() != nullptr ) {
+        pCarState->getPassenger()->updateSeatTransform();
+    }
+}
+
+static void StepIKOffset( const float step, const bool bRefreshCargo ) {
+    SCIKOffsetDB &ikOffsetDB = gpScenaric->getIKOffsetDB();
+    switch ( gIKEditMode ) {
+    case IEM_CarIK: {
+        if ( gIKEditCarPointIndex < 0 ||
+             kNumCarIKOffsets <= gIKEditCarPointIndex ) {
+            return;
+        }
+        CarState *pCarState = FindIKEditorCarState();
+        if ( pCarState == nullptr ) {
+            return;
+        }
+        SCIKCarOffsets *pOffsets =
+            ikOffsetDB.findCarOffsets( pCarState->getCarID(), true );
+        if ( pOffsets == nullptr ) {
+            return;
+        }
+        StepIKOffsetAxis( pOffsets->Offsets[gIKEditCarPointIndex], step );
+        gbIKOffsetsModified = true;
+        if ( gIKEditCarPointIndex == 0 ) {
+            RefreshIKDriver( pCarState );
+        } else if ( gIKEditCarPointIndex == 10 ) {
+            RefreshIKPassenger( pCarState );
+        } else if ( bRefreshCargo && gIKEditCarPointIndex == 14 &&
+                    pCarState->getCargo() != nullptr ) {
+            pCarState->getCargo()->updateTranslation();
+        }
+        break;
+    }
+    case IEM_BikeIK: {
+        if ( gIKEditBikePointIndex < 0 ||
+             kNumBikeIKOffsets <= gIKEditBikePointIndex ) {
+            return;
+        }
+        CarState *pCarState = FindIKEditorCarState();
+        if ( pCarState == nullptr ) {
+            return;
+        }
+        SCIKBikeOffsets *pOffsets =
+            ikOffsetDB.findBikeOffsets( pCarState->getCarID(), true );
+        if ( pOffsets == nullptr ) {
+            return;
+        }
+        StepIKOffsetAxis( pOffsets->Offsets[gIKEditBikePointIndex], step );
+        gbIKOffsetsModified = true;
+        if ( gIKEditBikePointIndex == 0 ) {
+            RefreshIKDriver( pCarState );
+        }
+        break;
+    }
+    case IEM_BikeSettings: {
+        CarState *pCarState = FindIKEditorCarState();
+        if ( pCarState == nullptr ) {
+            return;
+        }
+        SCIKBikeOffsets *pOffsets =
+            ikOffsetDB.findBikeOffsets( pCarState->getCarID(), true );
+        if ( pOffsets == nullptr ) {
+            return;
+        }
+        gbIKOffsetsModified = true;
+        if ( gIKEditBikeSettingIndex >= 0 &&
+             gIKEditBikeSettingIndex < kNumBikeIKSettings ) {
+            pOffsets->*kBikeIKSettings[gIKEditBikeSettingIndex] += step;
+        }
+        break;
+    }
+    case IEM_HandSize:
+    case IEM_SeatFrontBack:
+    case IEM_SeatHeight:
+    case IEM_PassengerSeatFrontBack:
+    case IEM_PassengerSeatHeight: {
+        CarState *pCarState = FindIKEditorCarState();
+        if ( pCarState == nullptr ) {
+            return;
+        }
+        SCIKCarOffsets *pOffsets =
+            ikOffsetDB.findCarOffsets( pCarState->getCarID(), true );
+        if ( pOffsets == nullptr ) {
+            return;
+        }
+        switch ( gIKEditMode ) {
+        case IEM_HandSize:
+            pOffsets->HandSize += step;
+            break;
+        case IEM_SeatFrontBack:
+            pOffsets->SeatFrontBack += step;
+            break;
+        case IEM_SeatHeight:
+            pOffsets->SeatHeight += step;
+            break;
+        case IEM_PassengerSeatFrontBack:
+            pOffsets->PassengerSeatFrontBack += step;
+            break;
+        case IEM_PassengerSeatHeight:
+            pOffsets->PassengerSeatHeight += step;
+            break;
+        default:
+            break;
+        }
+        RefreshIKDriver( pCarState );
+        RefreshIKPassenger( pCarState );
+        gbIKOffsetsModified = true;
+        break;
+    }
+    case IEM_PassengerIK: {
+        CarState *pCarState = FindIKEditorCarState();
+        if ( pCarState == nullptr ) {
+            return;
+        }
+        // FUN_00800480
+        SCIKOffset *pPassengerOffsets = nullptr;
+        SCIKBikeOffsets *pBikeOffsets =
+            ikOffsetDB.findBikeOffsets( pCarState->getCarID(), true );
+        if ( pBikeOffsets != nullptr ) {
+            pPassengerOffsets = pBikeOffsets->PassengerOffsets;
+        } else {
+            SCIKCarOffsets *pCarOffsets =
+                ikOffsetDB.findCarOffsets( pCarState->getCarID(), true );
+            if ( pCarOffsets != nullptr ) {
+                pPassengerOffsets = pCarOffsets->PassengerOffsets;
+            }
+        }
+        if ( pPassengerOffsets == nullptr || 2 < gIKEditAxis ) {
+            return;
+        }
+        gbIKOffsetsModified = true;
+        pPassengerOffsets[gIKEditPassengerPointIndex].Offset[gIKEditAxis] +=
+            step;
+        break;
+    }
+    default:
+        break;
+    }
+}
+
 static void IncreaseIKOffset() {
     // FUN_00711be0
-    OTDU_UNIMPLEMENTED;
+    StepIKOffset( kIKEditorStep, false );
 }
 
 static void DecreaseIKOffset() {
     // FUN_00711fd0
-    OTDU_UNIMPLEMENTED;
+    StepIKOffset( -kIKEditorStep, true );
 }
 
 static inline bool IsIKEditorChannelHeld( const InputChannel *pChannel ) {
@@ -475,7 +667,8 @@ static void TickIKOffsetEditor( const int32_t padIndex,
         Matrix4x4f_t matrix = point.pNode->TransformMatrix;
         if ( pPlayerCarState != nullptr &&
              pPlayerCarState->getPhysicsVehicle() != nullptr ) {
-            OTDU_UNIMPLEMENTED; // TODO FUN_00404660
+            matrix = matrix *
+                     pPlayerCarState->getPhysicsVehicle()->getDisplayMatrix();
         }
         DrawIKPointAxis( matrix, point.pOffset );
         break;
@@ -886,6 +1079,27 @@ bool GSScenaric::placeDriver( CarState *pCarState, EntityDriver *pDriver ) {
     }
 
     return true;
+}
+
+void GSScenaric::replaceAvatarDrivers() {
+    // FUN_008059f0
+    for ( int32_t i = 0; i < avatarManager.getNumAvatarSlots(); i++ ) {
+        EntityAvatar *pAvatar = avatarManager.getSlotAvatar( i );
+        if ( pAvatar == nullptr ) {
+            continue;
+        }
+
+        EntityDriver *pDriver = pAvatar->getDriver();
+        if ( pDriver == nullptr ) {
+            continue;
+        }
+
+        CarState *pCarState = pDriver->getCarState();
+        if ( pCarState != nullptr ) {
+            pCarState->unloadDriver();
+            placeDriver( pCarState, pDriver );
+        }
+    }
 }
 
 bool GSScenaric::placePassenger( CarState *pCarState,

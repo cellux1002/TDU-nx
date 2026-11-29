@@ -24,6 +24,7 @@
 #include "game/gm_world.h"
 #include "game/vehicle/car_state.h"
 #include "gs_timer.h"
+#include "input/ed_dev.h"
 #include "online/gs_online.h"
 #include "online/p2p_game_service.h"
 #include "player_data/gs_playerdata.h"
@@ -104,7 +105,43 @@ GSAI::~GSAI() {
     if ( pUpgradedRoadDetails != nullptr ) {
         std::free( pUpgradedRoadDetails );
     }
+    if ( pReplayBuffer != nullptr ) {
+        TestDrive::FreeAligned( pReplayBuffer );
+    }
     gpAI = nullptr;
+}
+
+static constexpr uint32_t kAIReplayBufferSize = 0x8c0;
+
+void GSAI::serializeForReplay() {
+    // FUN_00968c00
+    if ( pReplayBuffer == nullptr ) {
+        replayBufferSize = kAIReplayBufferSize;
+        pReplayBuffer = TestDrive::AllocAligned( kAIReplayBufferSize );
+        if ( pReplayBuffer == nullptr ) {
+            return;
+        }
+    }
+    replayBufferSize = 0;
+    gEdDev.writeToReplayBuffer( reinterpret_cast<uint8_t *>( &replayBufferSize ),
+                                sizeof( uint32_t ) );
+    gEdDev.writeToReplayBuffer( static_cast<uint8_t *>( pReplayBuffer ),
+                                replayBufferSize );
+}
+
+void GSAI::unserializeForReplay() {
+    // FUN_00968b50
+    if ( pReplayBuffer == nullptr ) {
+        replayBufferSize = kAIReplayBufferSize;
+        pReplayBuffer = TestDrive::AllocAligned( kAIReplayBufferSize );
+        if ( pReplayBuffer == nullptr ) {
+            return;
+        }
+    }
+    gEdDev.readFromReplayBuffer( reinterpret_cast<uint8_t *>( &replayBufferSize ),
+                                 sizeof( uint32_t ) );
+    gEdDev.readFromReplayBuffer( static_cast<uint8_t *>( pReplayBuffer ),
+                                 replayBufferSize );
 }
 
 uint32_t GetTrafficSignalState( int32_t synchro, float *pSyncTime ) {
@@ -1132,6 +1169,21 @@ void GSAI::drawDebug( float deltaTime ) {
     }
 
     gAiDebugRace.drawDebug();
+
+    ImGui::SeparatorText( "Network" );
+    if ( ImGui::Button( "Start Network Test" ) ) {
+        gGameObjectDico.resetNetTest( GameObjectDico::NTS_Sender );
+    }
+    ImGui::SameLine();
+    if ( ImGui::Button( "Stop Network Test" ) ) {
+        gGameObjectDico.resetNetTest( GameObjectDico::NTS_Stopped );
+    }
+    const GameObjectDico::NetTest &netTest = gGameObjectDico.getNetTest();
+    ImGui::Text( "Net test state %d | clock %llu ms | sent %d",
+                 netTest.State,
+                 static_cast<unsigned long long>( netTest.ClockMs ),
+                 netTest.Counter );
+    ImGui::Checkbox( "Pause on vehicle overlap", &gbPauseOnOverlap );
 
     if ( ImGui::TreeNode( "Debug overlay" ) ) {
         ImGui::Checkbox( "Enable 3D overlay", &gDistributionZoneDebugDraw );

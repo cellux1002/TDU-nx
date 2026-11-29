@@ -9,14 +9,13 @@
 #include "core/ed_store.h"
 #include "core/random/bcpl.h"
 #include "database/gs_database.h"
+#include "input/gs_device.h"
 #include "filesystem/gs_file.h"
 #include "game/vehicle/bank_vehicle.h"
 #include "game/vehicle/car_state.h"
 #include "game/vehicle/gs_car_state.h"
 #include "online/p2p_game_service.h"
 
-extern bool DAT_00fa4030;
-extern bool DAT_00fa4031;
 
 static constexpr float kMinFrequency = 1.0e-4f;        // DAT_00f41760
 static constexpr float kMaxSpawnWidth = 2.1f;          // FLOAT_00f7c3d0
@@ -218,7 +217,7 @@ void AiPoolTraffic::refreshFrequencies() {
                         ? sum / static_cast<float>( numLoadableTemplates )
                         : 0.0f;
 
-    if ( !DAT_00fa4031 && !DAT_00fa4030 &&
+    if ( !gDevice.isReplaySaving() && !gDevice.isReplayLoading() &&
          numLoadableTemplates > maxLoadedTemplates ) {
         maxTemplatesToChange = std::max( maxLoadedTemplates, 1 );
     } else {

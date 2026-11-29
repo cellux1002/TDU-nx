@@ -74,6 +74,7 @@
 #include "world/gs_world.h"
 #include "world/gs_world_streaming.h"
 #include "gs_timer.h"
+#include "render/text_renderer.h"
 
 static constexpr const char *kNoTime = "--'--\"--";        // 0x00f37758
 static constexpr float kCentisecondsPerSecond = 100.0f;    // DAT_00f41708
@@ -494,7 +495,59 @@ void GameMechanism::tick( const float deltaTime ) {
     // FUN_00733020
     stateProcess( curState, deltaTime, SP_Update );
     if ( gGameMechsDebug ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: DEBUG (FUN_00732910 state display)
+        drawDebugState();
+    }
+}
+
+void GameMechanism::drawDebugState() {
+    // FUN_00732910
+    static constexpr const char *kStateNames[14] = {
+        "Waiting_HUD",   "Installing_Resources",
+        "Loading_Map",   "Waiting_Online_Players",
+        "Waiting_Start", "Running",
+        "Ranking",       "Editing_In_GME",
+    };
+    if ( curState >= 0 && curState < 14 ) {
+        const char *pStateName = kStateNames[curState];
+        char buffer[64];
+        snprintf( buffer, sizeof( buffer ), "GameMechState: %s",
+                  ( pStateName != nullptr ) ? pStateName : "(null)" );
+        DrawDebugText( 10, 10, buffer );
+    }
+
+    int32_t posY = 0x28;
+    for ( GameMechComponent *pComponent : pComponents ) {
+        if ( pComponent == nullptr ) {
+            continue;
+        }
+        gEdDebugText.setColor( DDC_Black );
+        gEdDebugText.setPosition( 10, posY );
+        pComponent->printDebug();
+        gEdDebugText.setColor( DDC_White );
+        gEdDebugText.setPosition( 9, posY - 1 );
+        pComponent->printDebug();
+        posY += 0x14;
+    }
+
+    GameMechRaceHUD *pRaceHUD =
+        static_cast<GameMechRaceHUD *>( pComponents[CS_RaceHUD] );
+    if ( pGameSession == nullptr || pRaceHUD == nullptr ) {
+        return;
+    }
+    gEdDebugText.setColor( DDC_Magenta );
+    gEdDebugText.setPosition( 0x226, 0x96 );
+    for ( GameParticipant *pParticipant = pRaceHUD->getRankingHead();
+          pParticipant != nullptr;
+          pParticipant = pParticipant->getSessionParams().pRankNextPlayer ) {
+        if ( !pParticipant->isActive() ) {
+            continue;
+        }
+        const GameParticipant::SessionParams &params =
+            pParticipant->getSessionParams();
+        gEdDebugText.drawText(
+            "Player %02d: %15s checkpoint %02d time:%02d lap:%02d", 1,
+            pParticipant->getName(), params.LastCheckpoint,
+            params.LastCheckpointTime, params.CurrentLap );
     }
 }
 
@@ -1049,7 +1102,7 @@ void GameMechanism::placeParticipantsOnGrid( const bool bPausePhysics ) {
         PhysicsVehicle *pVehicle =
             ( pCarState != nullptr ) ? pCarState->getPhysicsVehicle() : nullptr;
         if ( pVehicle != nullptr && pVehicle->isSimulated() ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: PHYSICS (+0xbd8 / +0xbdc = 0)
+            pVehicle->clearGroundContactCache();
             if ( pCarState->getAIController() != nullptr ) {
                 static_cast<AiVehicle *>( pCarState->getAIController() )
                     ->setGroundMatrixFromCenter( gridFrame );
@@ -1059,8 +1112,12 @@ void GameMechanism::placeParticipantsOnGrid( const bool bPausePhysics ) {
                 pVehicle->setPostponedPause( 1 );
             }
 
-            pVehicle->resetToTransform( gridFrame, true );
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: PHYSICS
+            {
+                PhysicsLock lock;
+                pVehicle->resetToTransform( gridFrame, true );
+                pVehicle->cancelPostponedMatrix();
+                pVehicle->requestPostponedStop();
+            }
 
             if ( !bPausePhysics && pVehicle->isPaused() ) {
                 pVehicle->setVirtualFlag( false );

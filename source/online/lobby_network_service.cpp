@@ -20,6 +20,8 @@ CLobbyNetworkService::CLobbyNetworkService()
     : pDatabaseListener( nullptr ),
       bInitialized( false ),
       joinState( JS_None ),
+      pSessionListener( nullptr ),
+      bWaitingPopupShown( false ),
       bServicesActive( false ),
       bP2PInit( false ) {}
 
@@ -67,7 +69,21 @@ void CLobbyNetworkService::terminate() {
     // FUN_0087c620
     bServicesActive = false;
     gpCP2PGameService->term();
+    bWaitingPopupShown = false;
     bP2PInit = false;
+}
+
+void CLobbyNetworkService::resetCreateJoinRequestState() {
+    // FUN_0087fb80
+    OTDU_LOG_DEBUG( "CLobbyNetworkService::ResetCreateJoinRequestState()\n" );
+    joinState = JS_None;
+    if ( bWaitingPopupShown ) {
+        bWaitingPopupShown = false;
+        FlashPlayer *pGeneral = gpFlash->getFlashPlayer( "GENERAL" );
+        if ( pGeneral != nullptr ) {
+            pGeneral->showFrame( "w_out", "/waiting", false );
+        }
+    }
 }
 
 bool CLobbyNetworkService::startGame() {

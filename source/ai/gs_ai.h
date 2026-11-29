@@ -206,6 +206,8 @@ public:
     void setOpponentsHidden( const bool bHidden );
     bool spawnDebugTraffic();
     void spawnDebugParked();
+    void serializeForReplay();
+    void unserializeForReplay();
 
 private:
     AiRoadBuckets roadBuckets;
@@ -246,6 +248,8 @@ private:
     AiDebugDraw *pDebugDraw;
     AiDistribution distribution;                 // +0x1390
     AiNetInterpolationPool netInterpolationPool; // +0x1398
+    void *pReplayBuffer = nullptr;
+    uint32_t replayBufferSize = 0;
 };
 
 bool IsAIOnlineSessionWanted();

@@ -79,7 +79,7 @@ private:
     Eigen::Vector4f groundPosition; // +0x50
     bool bHasValidCamera;           // +0x60
     CameraGame *pActiveCamera;      // +0x64
-    void *pCursorModels[2];         // +0x68
+    Entity *pCursorModels[2];       // +0x68
     Viewport *pViewport;            // +0x70
     bool bAtLeftEdge;               // +0x74
     bool bAtRightEdge;              // +0x75

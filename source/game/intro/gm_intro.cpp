@@ -18,6 +18,7 @@
 #include "game/scenaric/avatar_manager.h"
 #include "game/scenaric/bank_scene_arrays.h"
 #include "game/scenaric/entity/entity_avatar.h"
+#include "game/scenaric/entity/entity_avatar_passenger.h"
 #include "game/scenaric/entity/entity_camera.h"
 #include "game/scenaric/entity/entity_cinematic.h"
 #include "game/scenaric/entity/entity_driver.h"
@@ -222,6 +223,25 @@ static Eigen::Vector4f LerpClamped( const Eigen::Vector4f &from,
                                 std::max( from[i], to[i] ) );
     }
     return result;
+}
+
+static inline CarState *
+GetIntroCarSlotActorCar( const GMIntro::IntroCarSlot &slot ) {
+    return ( slot.pActor != nullptr ) ? slot.pActor->pCarState : nullptr;
+}
+
+static EntityAvatar *FindCinematicAvatar( EntityCinematic *pCinematic,
+                                          const char *pActorName ) {
+    if ( pCinematic == nullptr ) {
+        return nullptr;
+    }
+
+    Entity *pEntity = static_cast<Entity *>(
+        pCinematic->getCinResCollection().findActorEntity( pActorName ) );
+    if ( pEntity == nullptr || !Entity::IsAvatarEntityType( pEntity ) ) {
+        return nullptr;
+    }
+    return static_cast<EntityAvatar *>( pEntity );
 }
 
 GMIntro::GMIntro()
@@ -559,8 +579,75 @@ bool GMIntro::executeAction( int32_t param_2, void *param_3, void *pData ) {
             return false;
         }
 
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: Ford/Moto/SG drivers setup for the cut
-                                 // intro cutscene.
+        EntityAvatar *pPlayerAvatar =
+            gpScenaric->getAvatarManager().getDriverAvatar();
+        EntityDriver *pPlayerDriver =
+            ( pPlayerAvatar != nullptr ) ? pPlayerAvatar->getDriver() : nullptr;
+        IntroCarSlot &playerSlot = introCarSlots[0];
+        gpScenaric->placeDriver( GetIntroCarSlotActorCar( playerSlot ),
+                                 pPlayerDriver );
+        if ( pPlayerDriver != nullptr ) {
+            pPlayerDriver->setAccelerationAnimPlayed( false );
+        }
+
+        MngShowCaseCarControl &showcaseControl = getShowcaseCarControl();
+        playerSlot.pShowcaseControl = &showcaseControl;
+        showcaseControl.setVehicle(
+            ( playerSlot.pCarState != nullptr )
+                ? playerSlot.pCarState->getVehicleInstance()
+                : nullptr );
+
+        const bool bMotoChoice =
+            choiceCinematicIndex == kNumChoiceCinematics - 1;
+        if ( bMotoChoice ) {
+            EntityAvatar *pAvatar = FindCinematicAvatar(
+                pChoiceCinematics[kNumChoiceCinematics - 1],
+                "AvatarM_IntroSG" );
+            EntityAvatarPassenger *pPassenger =
+                ( pAvatar != nullptr ) ? pAvatar->getPassenger() : nullptr;
+            if ( pPassenger != nullptr ) {
+                gpScenaric->placePassenger(
+                    GetIntroCarSlotActorCar( playerSlot ), pPassenger );
+                pPassenger->seatInCarNoAnims();
+            }
+        }
+
+        IntroCarSlot &choiceSlot = introCarSlots[bMotoChoice ? 2 : 1];
+        EntityAvatar *pChoiceAvatar = nullptr;
+        Entity *pHelmet = nullptr;
+        if ( choiceCinematicIndex == 1 || choiceCinematicIndex == 2 ) {
+            pChoiceAvatar = FindCinematicAvatar(
+                pChoiceCinematics[choiceCinematicIndex], "AvatarM_IntroFord" );
+        } else if ( bMotoChoice ) {
+            EntityCinematic *pMotoCinematic =
+                pChoiceCinematics[kNumChoiceCinematics - 1];
+            pChoiceAvatar =
+                FindCinematicAvatar( pMotoCinematic, "AvatarM_IntroMoto" );
+            pHelmet = static_cast<Entity *>(
+                pMotoCinematic->getCinResCollection().findActorEntity(
+                    "Casque" ) );
+        }
+
+        EntityDriver *pChoiceDriver =
+            ( pChoiceAvatar != nullptr ) ? pChoiceAvatar->getDriver() : nullptr;
+        if ( pChoiceDriver != nullptr ) {
+            gpScenaric->placeDriver( GetIntroCarSlotActorCar( choiceSlot ),
+                                     pChoiceDriver );
+            pChoiceDriver->setAccelerationAnimPlayed( false );
+            if ( pHelmet != nullptr ) {
+                pChoiceDriver->setLinkedExternalHelmet( pHelmet );
+            }
+        }
+
+        VehicleBase *pChoiceVehicle =
+            ( choiceSlot.pCarState != nullptr )
+                ? choiceSlot.pCarState->getVehicleInstance()
+                : nullptr;
+        if ( pChoiceVehicle != nullptr &&
+             pChoiceVehicle->getType() == VehicleBase::eType::VBT_Car ) {
+            choiceSlot.pShowcaseControl = &introShowcaseCarControl;
+            introShowcaseCarControl.setVehicle( pChoiceVehicle );
+        }
         return false;
     }
 

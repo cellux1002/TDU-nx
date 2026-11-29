@@ -293,6 +293,7 @@ protected:
     bool processInstallingResources( const eStateProcess process );
     bool processWaitingOnlinePlayers( const eStateProcess process );
     void updateRanking();
+    void drawDebugState();
     bool processLoadingMap( const eStateProcess process );
     bool processWaitingStart( const eStateProcess process );
     bool processRunning( const eStateProcess process );

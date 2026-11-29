@@ -275,6 +275,8 @@ void GMLogin::reset() {
                                false );
     }
 
+    gpScenaric->setDemoModeActive( false );
+    gpScenaric->setClubChallengeKind( 0 );
     gpScenaric->clearObjectives();
 
     gpTestDriveInstance->clearGMChangeInProgressFlag();
@@ -284,7 +286,11 @@ void GMLogin::reset() {
 
     gpFlash->setLocalizedStrings();
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: FRONTEND
+    gMapActiveFilterMode = 1;
+    gMapChallengeFilterMask = 0xffffffffu;
+    gMapServiceFilterMask = 0xffffffffu;
+    gMapPlayerFilterMask = 0xffffffffu;
+    gMapBookmarkFilterMask = 0xffffffffu;
 
     gSavegameManager.toggleProfileChange();
 
@@ -1017,8 +1023,7 @@ void GMLogin::onConnectionFailed() {
         break;
     case 0x1f:
         prompt( 0x352ef1a, "_Invalid CD Key!!", 1, 0 );
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (DAT_00fa9884 = 2 when set:
-                                 // invalidate the cached CD key state)
+        gpCDKey->invalidateGameKey();
         break;
     default:
         prompt( 0x345337a, "_Connection failed.", 1, 0 );

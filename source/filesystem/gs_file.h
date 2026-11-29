@@ -168,6 +168,9 @@ public:
                                   const eContextSource source );
 
     bool hasPendingAsyncRequests();
+    inline bool isAsyncDeviceBusy() const {
+        return workerThreadContext.bRunning;
+    }
     bool cancelAsyncRequest( void *pUserData );
     void flushPendingAsync();
 

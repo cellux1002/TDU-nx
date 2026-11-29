@@ -604,6 +604,19 @@ void EntityAvatarPassenger::seatInCar() {
     setSeatBeltVisible( false );
 }
 
+void EntityAvatarPassenger::seatInCarNoAnims() {
+    // FUN_0076e0a0 (inlined)
+    CurrentBehavior = PB_PassengerNoAnims;
+    LODDistances[0] = kSeatedPassengerLODDistances[0];
+    LODDistances[1] = kSeatedPassengerLODDistances[1];
+    LODDistances[2] = kSeatedPassengerLODDistances[2];
+    animation.stopChannelsWithClipID( 0 );
+    bMustPlayCarAnims = true;
+    setSeatBeltVisible( false );
+    bForceNotUpdatePos = true;
+    updateSeatTransform();
+}
+
 void EntityAvatarPassenger::unseat() {
     // FUN_00805620 (inlined)
     CurrentBehavior = PB_MovementFree;

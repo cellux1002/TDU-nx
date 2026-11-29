@@ -389,8 +389,7 @@ void GMLobby::initialize() {
     lurePictureBank.setBuffer(
         TestDrive::AllocAligned( MapScreenshotBank::kBufferSize, 0x10 ) );
 
-    OTDU_UNIMPLEMENTED; // TODO: GSScenaric (FUN_008059f0, re-place the
-                        // SCPlayer drivers)
+    gpScenaric->replaceAvatarDrivers();
 }
 
 void GMLobby::reset() {
@@ -542,9 +541,36 @@ void GMLobby::reset() {
                     CLobbyNetworkService::JS_JoinPending ||
                 gLobbyNetworkService.getJoinState() ==
                     CLobbyNetworkService::JS_Unknown6 ) {
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (game invite join, 0x762374:
-                            // "lobby_return" frame and JoinState 2 ->
-                            // JoinAsync; needs friends / frre)
+        bQuickmatchJoin = true;
+        stateChange( LS_TrackPreview );
+        ShowLocalPlayerCar( false );
+        gpAI->setTrafficCategories( false, 0u );
+        pFlashPlayer->setVariableValue( "/:InfosLoaded", 1 );
+        pFlashPlayer->setVariableValueNonLinked( "/:WhereFrom", "multi" );
+        pFlashPlayer->setVariableValueNonLinked( "/:AfterConnect",
+                                                 "quickmatch_ok" );
+        pFlashPlayer->setVariableValueNonLinked( "/:WhereDisco", "no_game" );
+        pFlashPlayer->setVariableValueNonLinked( "/:LobbyAvailable", "1" );
+        pFlashPlayer->setVariableValueNonLinked( "/:CreateOK", "1" );
+        pFlashPlayer->setVariableValueNonLinked( "/:ConnectOK", "1" );
+        pFlashPlayer->setVariableValue( "/:IsHostGame", 0 );
+        pFlashPlayer->setVariableValueNonLinked( "/:WhatPlayer", "guest" );
+        pFlashPlayer->setVariableValue(
+            "/:empty_array",
+            gpDatabase->getStringByHashcode( 0, 0x3834a02ull ) );
+        pFlashPlayer->showFrame( "lobby_return", "/", true );
+
+        gLobbyNetworkService.setSessionListener( this );
+        if ( gLobbyNetworkService.getJoinState() ==
+             CLobbyNetworkService::JS_JoinPending ) {
+            gLobbyNetworkService.setJoinState(
+                CLobbyNetworkService::JS_JoinAsync );
+        }
+
+        P2PPlayer *pLocalPlayer = gpCP2PGameService->getLocalPlayer();
+        if ( pLocalPlayer != nullptr ) {
+            pLocalPlayer->setLobbyScore( 0u );
+        }
     } else {
         stateChange( LS_TrackPreview );
         ShowLocalPlayerCar( false );
@@ -1658,8 +1684,7 @@ void GMLobby::onSessionLost( const uint32_t gameID, const int32_t reason ) {
         }
         if ( gLobbyNetworkService.getJoinState() ==
              CLobbyNetworkService::JS_JoinP2P ) {
-            OTDU_UNIMPLEMENTED; // TODO: ONLINE (ResetCreateJoinRequestState
-                                // FUN_0087fb80; game invite join only)
+            gLobbyNetworkService.resetCreateJoinRequestState();
         }
         if ( gpScenaric->getClubChallengeKind() != 0 ) {
             pFlashPlayer->setVariableValue( "/:msg", pText );

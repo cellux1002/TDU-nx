@@ -44,6 +44,9 @@ public:
         bIsFullUpdate = bEnabled;
     }
     inline int32_t getNumAvatarSlots() const { return numAvatarSlots; }
+    inline EntityAvatar *getSlotAvatar( const int32_t index ) const {
+        return playerAvatars[index].pAvatar;
+    }
     int32_t countAllocatedAvatars() const;
 
 private:

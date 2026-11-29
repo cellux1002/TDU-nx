@@ -24,11 +24,15 @@
 #include "player_data/save_game_manager.h"
 #include "render/particles/gs_particles.h"
 #include "online/mng_chat.h"
+#include "ai/gs_ai.h"
+#include "game/scenaric/gs_scenaric.h"
+#include "game/vehicle/car_state.h"
+#include "input/ed_dev.h"
+#include "input/gs_device.h"
+#include "physics/vehicle/physics_vehicle.h"
 
 GameMode *gpActiveGameMode = nullptr; // DAT_010e72f0
 
-bool DAT_00fa4030 = false;
-bool DAT_00fa4031 = false;
 bool DAT_010e72fb = false;
 
 // Loading screen fade to color
@@ -247,12 +251,35 @@ void GameMode::mainLoop( TestDriveGameInstance *param_1 ) {
 
 void GameMode::stepLogic( float param_1, float deltaTime, float totalTime ) {
     // FUN_0097e860
-    // TODO: gSaveReplay / gLoadReplay debug replay recording (edDev replay
-    // buffer, GSAI::SerializeForReplay) is not ported.
-    if ( DAT_00fa4031 ) {
-        OTDU_UNIMPLEMENTED;
-    } else if ( DAT_00fa4030 ) {
-        OTDU_UNIMPLEMENTED;
+    CarState *pLocalCar = ( gpScenaric != nullptr )
+                              ? gpScenaric->getLocalPlayer().getCarState()
+                              : nullptr;
+    PhysicsVehicle *pVehicle =
+        ( pLocalCar != nullptr ) ? pLocalCar->getPhysicsVehicle() : nullptr;
+
+    if ( gDevice.isReplaySaving() ) {
+        gEdDev.writeToReplayBuffer( reinterpret_cast<uint8_t *>( &deltaTime ),
+                                    sizeof( float ) );
+        Matrix4x4f_t frame = ( pVehicle != nullptr )
+                                 ? pVehicle->getChassisWorldMatrix()
+                                 : Matrix4x4f_t::Identity();
+        gEdDev.writeToReplayBuffer( reinterpret_cast<uint8_t *>( frame.data() ),
+                                    sizeof( Matrix4x4f_t ) );
+        gGSAI.serializeForReplay();
+    } else if ( gDevice.isReplayLoading() ) {
+        float *pReplayDeltaTime = gDevice.getReplayGameDeltaTime();
+        gEdDev.readFromReplayBuffer(
+            reinterpret_cast<uint8_t *>( pReplayDeltaTime ), sizeof( float ) );
+        gpTimer->GameDeltaTime = *pReplayDeltaTime;
+        deltaTime = *pReplayDeltaTime;
+
+        Matrix4x4f_t frame;
+        gEdDev.readFromReplayBuffer( reinterpret_cast<uint8_t *>( frame.data() ),
+                                     sizeof( Matrix4x4f_t ) );
+        if ( pVehicle != nullptr ) {
+            pVehicle->requestPostponedMatrix( frame );
+        }
+        gGSAI.unserializeForReplay();
     }
 
     gpTestDriveInstance->tickGameMode( param_1, 0.0f, deltaTime, totalTime );

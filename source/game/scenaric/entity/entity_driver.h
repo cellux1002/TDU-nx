@@ -116,6 +116,12 @@ public:
     inline void setFreeMovement( bool bEnabled ) { bIsFreeMovement = bEnabled; }
     inline void setUsedIK( bool bEnabled ) { bIsUsedIK = bEnabled; }
     inline bool isUsedIK() const { return bIsUsedIK; }
+    inline void setAccelerationAnimPlayed( const bool bPlayed ) {
+        bIsAccelerationAnimPlayed = bPlayed;
+    }
+    inline void setLinkedExternalHelmet( Entity *pHelmet ) {
+        pLinkedExternalHelmet = pHelmet;
+    }
     inline void requestSeatRefresh() {
         bMustPlayAnims = true;
         bMustRecalculateDriverSeatPos = true;
@@ -129,6 +135,8 @@ public:
 public:
     EntityDriver();
     ~EntityDriver();
+
+    void updateSeatTransform();
 
     bool onMessage( FlashMessage *pMessage ) override;
     void
@@ -160,7 +168,6 @@ private:
     void setSeatModel( HiearchyNode *pNode );
     void setSteer( HiearchyNode *pNode );
     void setGearLever( HiearchyNode *pNode );
-    void updateSeatTransform();
     void playAnimState( RenderAnm &anim );
     void applyDriveBaseAnim();
     void applyRideBaseAnim();

@@ -24,6 +24,7 @@
 #include "input/input_device.h"
 #include "render/camera/camera_game.h"
 #include "render/camera/gs_camera.h"
+#include "render/gs_render.h"
 
 MngCursor *gpMngCursor = nullptr;
 MngPreview *gpMngPreview = nullptr;
@@ -132,9 +133,11 @@ void MngCursor::draw() {
     if ( !bHasValidCamera ) {
         return;
     }
-    if ( pCursorModels[0] != nullptr || pCursorModels[1] != nullptr ) {
-        OTDU_UNIMPLEMENTED; // TODO: GME (cursor models: vtbl +0x4c set
-                            // position, +0x3c draw in RP_Near)
+    for ( Entity *pCursorModel : pCursorModels ) {
+        if ( pCursorModel != nullptr ) {
+            pCursorModel->setPosition( worldPosition, true );
+            pCursorModel->draw( gpRender->getRenderPass<RP_Near>().pScene );
+        }
     }
 }
 

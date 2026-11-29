@@ -405,6 +405,17 @@ public:
         bPostponedVelocity = true;
         bPostponedVelocitySync = true;
     }
+    void cancelPostponedMatrix() { bPostponedMatrix = false; }
+    void requestPostponedStop() {
+        postponedLinearVelocity = Eigen::Vector3f::Zero();
+        postponedVelocityGear = -1;
+        bPostponedVelocity = true;
+        bPostponedVelocitySync = false;
+    }
+    void clearGroundContactCache() {
+        pGroundContactCollidable = nullptr;
+        pGroundContactShape = nullptr;
+    }
     void requestPostponedAngularVelocity( const Eigen::Vector3f &velocity ) {
         postponedAngularVelocity = velocity;
         bPostponedAngularVelocity = true;
@@ -926,6 +937,8 @@ private:
     bool bPostponedVelocity = false;        // +0x8d7
     bool bPostponedAngularVelocity = false; // +0x8d8
     bool bPostponedVelocitySync = false;    // +0x8d9
+    const void *pGroundContactCollidable = nullptr; // +0xbd8
+    const void *pGroundContactShape = nullptr;      // +0xbdc
     bool bDeferredChassisPose = false;
     bool bDeferredChassisPoseActivate = false;
     JPH::RMat44 deferredChassisPose = JPH::RMat44::sIdentity();

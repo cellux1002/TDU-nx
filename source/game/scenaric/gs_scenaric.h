@@ -217,6 +217,7 @@ public:
     void installLevelWorldSpots();
 
     bool placeDriver( CarState *pCarState, EntityDriver *pDriver );
+    void replaceAvatarDrivers();
     bool placePassenger( CarState *pCarState,
                          EntityAvatarPassenger *pPassenger );
     bool unloadPassenger( CarState *pCarState,

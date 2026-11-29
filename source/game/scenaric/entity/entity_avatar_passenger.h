@@ -110,6 +110,8 @@ public:
     EntityAvatarPassenger();
     ~EntityAvatarPassenger();
 
+    void updateSeatTransform();
+
     bool onMessage( FlashMessage *pMessage ) override;
     void initializeForCinematic( void *param_2, void *param_3 ) override;
     void initialize() override;
@@ -133,6 +135,7 @@ public:
     void setCarState( CarState *pNewCarState );
     void requestStandAnim( RenderAnm *pAnim );
     void seatInCar();
+    void seatInCarNoAnims();
     void unseat();
     int32_t setBehavior( const int32_t behavior );
 
@@ -141,7 +144,6 @@ protected:
 
 private:
     void setSeatModel( HiearchyNode *pNode );
-    void updateSeatTransform();
     void updateCarAnims( float deltaTime );
     void updateIKTargets();
     void updateLightingAttenuation();
