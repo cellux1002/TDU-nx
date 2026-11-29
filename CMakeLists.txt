@@ -95,6 +95,9 @@ if ( ${OTDU_USE_SDL} )
 
     if ( NOT OTDU_SERVER_ONLY )
         add_subdirectory( "${OTDU_THIRDPARTY_FOLDER}/SDL" EXCLUDE_FROM_ALL )
+        if ( MSVC )
+            target_compile_options( SDL3-static PRIVATE /MP )
+        endif()
     endif()
 endif()
 
@@ -1827,7 +1830,7 @@ if ( ${OTDU_CRASH_REPORTER} )
 
     if ( MSVC )
         target_link_libraries( opentdu dbghelp )
-        target_compile_options( opentdu PRIVATE /Zi )
+        target_compile_options( opentdu PRIVATE /Z7 )
         target_link_options( opentdu PRIVATE /DEBUG:FULL /INCREMENTAL:NO /OPT:REF /OPT:ICF )
         set_target_properties( opentdu PROPERTIES
                                PDB_OUTPUT_DIRECTORY "${OTDU_SYMBOLS_FOLDER}"

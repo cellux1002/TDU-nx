@@ -7,12 +7,8 @@
 #include "render/draw_list.h"
 #include "render/gs_render.h"
 
-#include <limits>
-
 extern float gVehicleAeroDragScale;
 
-static constexpr float kMinBalanceSum =
-    std::numeric_limits<float>::denorm_min();
 static constexpr float kDomeLengthFactor = 3.5f; // FLOAT_00f7c818
 static constexpr float kDomeWidthFactor = 3.5f;  // FLOAT_00f7c814
 static constexpr float kDomeHeightFactor = 3.0f; // FLOAT_00f7c81c
@@ -387,6 +383,11 @@ void PhysicsVehicle::drawDebugCameraDome( DrawList &list ) const {
     }
 }
 
+// MSVC C4723 false positive on the guarded balance-row division (inlined)
+#if OTDU_MSVC
+#pragma warning( push )
+#pragma warning( disable : 4723 )
+#endif
 void PhysicsVehicle::drawDebugPanel2D( DrawList &list, const bool bCompact ) {
     // FUN_0082a5a0
     static float sPanelState[5] = { 99.0f, 99.0f, 99.0f, 99.0f, 0.9f };
@@ -463,17 +464,15 @@ void PhysicsVehicle::drawDebugPanel2D( DrawList &list, const bool bCompact ) {
                       0.6666667f - sFilteredLatG * 0.06666667f, 0.6716667f );
 
             if ( numWheels >= 4 ) {
-                const auto drawBalanceRow = [&]( const float center,
-                                                 const float rowY,
-                                                 const float a,
-                                                 const float b ) {
-                    const float sum = std::fabs( a ) + std::fabs( b );
-                    const float x1 =
-                        ( sum > 0.0f ) ? center + ( a - b ) * -0.05f /
-                                                      Max( sum, kMinBalanceSum )
-                                       : center;
-                    PushRect( list, center, rowY, x1, rowY + 0.02f );
-                };
+                const auto drawBalanceRow =
+                    [&]( const float center, const float rowY, const float a,
+                         const float b ) {
+                        const float sum = std::fabs( a ) + std::fabs( b );
+                        const float x1 = ( sum > 0.0f )
+                                             ? center + ( a - b ) * -0.05f / sum
+                                             : center;
+                        PushRect( list, center, rowY, x1, rowY + 0.02f );
+                    };
                 const auto setDiffColor = [&]( const int32_t type ) {
                     switch ( type ) {
                     case 1:
@@ -715,6 +714,9 @@ void PhysicsVehicle::drawDebugPanel2D( DrawList &list, const bool bCompact ) {
     gEdDebugText.drawText( " G_ Long         = %4.4f", sFilteredLongG );
     gEdDebugText.drawText( " G_ Lat          = %4.4f", sFilteredLatG );
 }
+#if OTDU_MSVC
+#pragma warning( pop )
+#endif
 
 void PhysicsVehicle::drawDebugSuspension2D( DrawList &list ) {
     // FUN_00829f70
