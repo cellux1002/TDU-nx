@@ -156,8 +156,7 @@ void GSConfig::registerDeviceCommands() {
         }
 
         const bool bAllDevice = ( deviceIndexName == "ALL" );
-        int32_t deviceIndex =
-            bAllDevice ? 0 : atoi( deviceIndexName.c_str() );
+        int32_t deviceIndex = bAllDevice ? 0 : atoi( deviceIndexName.c_str() );
 
         for ( ; playerIndex <= lastPlayerIndex; playerIndex++ ) {
             if ( bAllDevice ) {

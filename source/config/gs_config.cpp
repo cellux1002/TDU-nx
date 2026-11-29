@@ -47,8 +47,8 @@ static constexpr const char *kOpenTDUDeviceIniFilename =
     "opentdu_data/DevicesPC_OpenTDU.ini";
 
 static constexpr const char *kGamePCIniSections[] = {
-    "Video", "System",         "3D",     "Movie",   "DList",  "Flash",
-    "AI",    "CarStateConfig", "Online", "Weather", "Woosh",  "PostFX",
+    "Video", "System",         "3D",      "Movie",   "DList", "Flash",
+    "AI",    "CarStateConfig", "Online",  "Weather", "Woosh", "PostFX",
     "Grass", "Physics",        "Devices", "Ocean" };
 
 static void ResetDeviceAction( DeviceAction &action ) {

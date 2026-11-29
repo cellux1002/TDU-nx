@@ -275,8 +275,9 @@ void GameMode::stepLogic( float param_1, float deltaTime, float totalTime ) {
         deltaTime = *pReplayDeltaTime;
 
         Matrix4x4f_t frame;
-        gEdDev.readFromReplayBuffer( reinterpret_cast<uint8_t *>( frame.data() ),
-                                     sizeof( Matrix4x4f_t ) );
+        gEdDev.readFromReplayBuffer(
+            reinterpret_cast<uint8_t *>( frame.data() ),
+            sizeof( Matrix4x4f_t ) );
         if ( pVehicle != nullptr ) {
             pVehicle->requestPostponedMatrix( frame, false );
         }

@@ -237,9 +237,8 @@ void ExpandRoadEntityBounds( const AiRoadMap::Entity &entity,
     }
 }
 
-static inline bool IsInsideZoneXZ( const RoadZoneRect &zone,
-                                   const float x,
-                                   const float z ) {
+static inline bool
+IsInsideZoneXZ( const RoadZoneRect &zone, const float x, const float z ) {
     return zone.X <= x && x <= zone.X + zone.Width && zone.Z <= z &&
            z <= zone.Z + zone.Depth;
 }

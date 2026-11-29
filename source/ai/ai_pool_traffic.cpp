@@ -16,7 +16,6 @@
 #include "game/vehicle/gs_car_state.h"
 #include "online/p2p_game_service.h"
 
-
 static constexpr float kMinFrequency = 1.0e-4f;        // DAT_00f41760
 static constexpr float kMaxSpawnWidth = 2.1f;          // FLOAT_00f7c3d0
 static constexpr float kMaxSpawnLength = 5.3f;         // FLOAT_00f7c3d4

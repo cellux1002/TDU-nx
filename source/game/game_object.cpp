@@ -18,7 +18,7 @@
 #include "render/draw_list.h"
 
 GameObjectDico gGameObjectDico; // DAT_01449428
-bool gbPauseOnOverlap = false;   // DAT_010e73aa
+bool gbPauseOnOverlap = false;  // DAT_010e73aa
 
 static constexpr float kJunctionSearchRadiusSq = 10000.0f;
 static constexpr float kJunctionOutlineDistance = 3.0f;
@@ -413,10 +413,9 @@ void GameObjectDico::tickNetTest() {
         netTest.Counter++;
     }
 
-    netTest.ClockMs =
-        static_cast<uint64_t>(
-            MonotonicToMs( GetTimeMonotonic() - netTest.StartCounter ) ) +
-        netTest.BaseClockMs;
+    netTest.ClockMs = static_cast<uint64_t>( MonotonicToMs(
+                          GetTimeMonotonic() - netTest.StartCounter ) ) +
+                      netTest.BaseClockMs;
 }
 
 void GameObjectDico::registerObject( GameObject *pObject ) {

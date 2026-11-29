@@ -127,8 +127,8 @@ void GSAI::serializeForReplay() {
         }
     }
     replayBufferSize = 0;
-    gEdDev.writeToReplayBuffer( reinterpret_cast<uint8_t *>( &replayBufferSize ),
-                                sizeof( uint32_t ) );
+    gEdDev.writeToReplayBuffer(
+        reinterpret_cast<uint8_t *>( &replayBufferSize ), sizeof( uint32_t ) );
     gEdDev.writeToReplayBuffer( static_cast<uint8_t *>( pReplayBuffer ),
                                 replayBufferSize );
 }
@@ -142,8 +142,8 @@ void GSAI::unserializeForReplay() {
             return;
         }
     }
-    gEdDev.readFromReplayBuffer( reinterpret_cast<uint8_t *>( &replayBufferSize ),
-                                 sizeof( uint32_t ) );
+    gEdDev.readFromReplayBuffer(
+        reinterpret_cast<uint8_t *>( &replayBufferSize ), sizeof( uint32_t ) );
     gEdDev.readFromReplayBuffer( static_cast<uint8_t *>( pReplayBuffer ),
                                  replayBufferSize );
 }
@@ -1183,8 +1183,7 @@ void GSAI::drawDebug( float deltaTime ) {
         gGameObjectDico.resetNetTest( GameObjectDico::NTS_Stopped );
     }
     const GameObjectDico::NetTest &netTest = gGameObjectDico.getNetTest();
-    ImGui::Text( "Net test state %d | clock %llu ms | sent %d",
-                 netTest.State,
+    ImGui::Text( "Net test state %d | clock %llu ms | sent %d", netTest.State,
                  static_cast<unsigned long long>( netTest.ClockMs ),
                  netTest.Counter );
     ImGui::Checkbox( "Pause on vehicle overlap", &gbPauseOnOverlap );
