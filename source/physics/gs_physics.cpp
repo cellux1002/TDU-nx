@@ -671,9 +671,11 @@ namespace {
 
         static float GetCollisionMass( const JPH::Body &body ) {
             // FUN_0047aa70
+            if ( !body.IsDynamic() ) {
+                return 0.0f;
+            }
             const JPH::MotionProperties *pMotion = body.GetMotionProperties();
-            if ( !body.IsDynamic() || pMotion == nullptr ||
-                 pMotion->GetInverseMass() == 0.0f ) {
+            if ( pMotion == nullptr || pMotion->GetInverseMass() == 0.0f ) {
                 return 0.0f;
             }
             return 1.0f / pMotion->GetInverseMass();
@@ -4484,6 +4486,37 @@ RigidBody_t GSPhysics::createSphere( uint32_t collisionGroup,
     return pBody;
 }
 
+struct KinematicTarget {
+    JPH::BodyID ID;
+    Eigen::Vector4f WorldPosition;
+    JPH::Quat Rotation;
+};
+static std::vector<KinematicTarget> gKinematicTargets;
+
+static void RemoveKinematicTarget( const JPH::BodyID id ) {
+    gKinematicTargets.erase(
+        std::remove_if(
+            gKinematicTargets.begin(), gKinematicTargets.end(),
+            [id]( const KinematicTarget &target ) { return target.ID == id; } ),
+        gKinematicTargets.end() );
+}
+
+static void ApplyKinematicTargets( JPH::PhysicsSystem &system,
+                                   const float deltaTime ) {
+    if ( gKinematicTargets.empty() ) {
+        return;
+    }
+    const Eigen::Vector4f origin = GSPhysics::GetShiftOrigin();
+    JPH::BodyInterface &bodyInterface = system.GetBodyInterfaceNoLock();
+    for ( const KinematicTarget &target : gKinematicTargets ) {
+        const JPH::RVec3 position( target.WorldPosition.x() - origin.x(),
+                                   target.WorldPosition.y() - origin.y(),
+                                   target.WorldPosition.z() - origin.z() );
+        bodyInterface.MoveKinematic( target.ID, position, target.Rotation,
+                                     deltaTime );
+    }
+}
+
 void GSPhysics::destroyRigidBody( RigidBody_t pRigidBody ) {
     // NOTE: In the original code, this is done on the Havok rigid body
     // instance directly. The logic was moved to GSPhysics to give flexibility
@@ -4499,6 +4532,7 @@ void GSPhysics::destroyRigidBody( RigidBody_t pRigidBody ) {
 
     JPH::BodyInterface &bodyInterface = pPhysicsSystem->GetBodyInterface();
     JPH::Body *pBody = static_cast<JPH::Body *>( pRigidBody );
+    RemoveKinematicTarget( pBody->GetID() );
     bodyInterface.RemoveBody( pBody->GetID() );
     bodyInterface.DestroyBody( pBody->GetID() );
 }
@@ -4977,29 +5011,37 @@ RigidBody_t GSPhysics::createKinematicHulls(
 void GSPhysics::moveKinematicBody( RigidBody_t body,
                                    const Eigen::Vector4f &worldPosition,
                                    const Eigen::Quaternionf &rotation,
-                                   float deltaTime,
                                    bool bTeleport ) {
     if ( body == nullptr || pPhysicsSystem == nullptr ) {
         return;
     }
-    const Eigen::Vector4f origin = GetShiftOrigin();
-    const JPH::RVec3 position( worldPosition.x() - origin.x(),
-                               worldPosition.y() - origin.y(),
-                               worldPosition.z() - origin.z() );
     const JPH::Quat quat =
         JPH::Quat( rotation.x(), rotation.y(), rotation.z(), rotation.w() )
             .Normalized();
 
     PhysicsLock lock;
-    JPH::BodyInterface &bodyInterface = pPhysicsSystem->GetBodyInterface();
-    if ( bTeleport || deltaTime <= 1.0e-5f ) {
-        bodyInterface.SetPositionAndRotation( body->GetID(), position, quat,
+    const JPH::BodyID id = body->GetID();
+    if ( bTeleport ) {
+        const Eigen::Vector4f origin = GetShiftOrigin();
+        const JPH::RVec3 position( worldPosition.x() - origin.x(),
+                                   worldPosition.y() - origin.y(),
+                                   worldPosition.z() - origin.z() );
+        JPH::BodyInterface &bodyInterface = pPhysicsSystem->GetBodyInterface();
+        bodyInterface.SetPositionAndRotation( id, position, quat,
                                               JPH::EActivation::Activate );
-        bodyInterface.SetLinearAndAngularVelocity(
-            body->GetID(), JPH::Vec3::sZero(), JPH::Vec3::sZero() );
-        return;
+        bodyInterface.SetLinearAndAngularVelocity( id, JPH::Vec3::sZero(),
+                                                   JPH::Vec3::sZero() );
     }
-    bodyInterface.MoveKinematic( body->GetID(), position, quat, deltaTime );
+
+    auto it = std::find_if(
+        gKinematicTargets.begin(), gKinematicTargets.end(),
+        [id]( const KinematicTarget &target ) { return target.ID == id; } );
+    if ( it == gKinematicTargets.end() ) {
+        gKinematicTargets.push_back( { id, worldPosition, quat } );
+    } else {
+        it->WorldPosition = worldPosition;
+        it->Rotation = quat;
+    }
 }
 
 void GSPhysics::moveSphereBody( RigidBody_t body,
@@ -5135,9 +5177,9 @@ int32_t GSPhysics::castCameraSegment( const Eigen::Vector4f &from,
                                           normal.GetZ(), 0.0f );
             hit.SurfaceClass = static_cast<uint32_t>( body.GetUserData() &
                                                       TDUSurface::kClassMask );
-            const JPH::MotionProperties *pMotion = body.GetMotionProperties();
-            if ( body.IsDynamic() && pMotion != nullptr &&
-                 pMotion->GetInverseMass() != 0.0f ) {
+            const JPH::MotionProperties *pMotion =
+                body.IsDynamic() ? body.GetMotionProperties() : nullptr;
+            if ( pMotion != nullptr && pMotion->GetInverseMass() != 0.0f ) {
                 hit.Mass = 1.0f / pMotion->GetInverseMass();
             }
         }
@@ -6916,7 +6958,8 @@ void GSPhysics::physicsStep( float dt, float accTime ) {
             // broadphase.
             captureRenderBodyPoses(); // OTDU_ADDITION
             gbPhysicsInterpolationStepped = true;
-            RetailReplayPeekDeltaTime( dt ); // OTDU_ADDITION
+            RetailReplayPeekDeltaTime( dt );              // OTDU_ADDITION
+            ApplyKinematicTargets( *pPhysicsSystem, dt ); // OTDU_ADDITION
             pPhysicsSystem->Update( dt, 1, pTempAllocator, pJobSystem );
 
             if ( !gPropConstraints.empty() ) {

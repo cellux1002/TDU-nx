@@ -996,7 +996,7 @@ namespace {
         return !outHulls.empty();
     }
 
-    void UpdateAircraftBodies( GSAircraft &aircraft, float deltaTime ) {
+    void UpdateAircraftBodies( GSAircraft &aircraft ) {
         if ( gpPhysics == nullptr || !gbScenaricPlanePhysics ) {
             DestroyAircraftBodies();
             return;
@@ -1073,7 +1073,7 @@ namespace {
             const bool bTeleport = ( position - it->lastPosition ).norm() >
                                    kAircraftTeleportDistance;
             gpPhysics->moveKinematicBody( it->body, worldPosition, rotation,
-                                          deltaTime, bTeleport );
+                                          bTeleport );
             it->lastPosition = position;
             it->bSeen = true;
         }
@@ -1105,7 +1105,7 @@ void GSAircraft::tick( float totalTime, float deltaTime ) {
     }
 
     if ( deltaTime > 0.0f ) {
-        UpdateAircraftBodies( *this, deltaTime );
+        UpdateAircraftBodies( *this );
     }
 
 #ifdef OTDU_USE_IMGUI

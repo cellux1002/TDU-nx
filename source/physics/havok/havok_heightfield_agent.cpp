@@ -156,10 +156,14 @@ namespace HavokHeightFieldAgent {
                     sphere.Center - worldNormal * sphere.Radius;
                 const JPH::Vec3 onSurface =
                     onSphere - worldNormal * contactDistance;
+                const uint32_t heightFieldBits =
+                    heightField.GetSubShapeIDBitsRecursive();
+                JPH::SubShapeID remainder;
                 const JPH::SubShapeID subShapeID2 =
                     inSubShapeIDCreator2
-                        .PushID( localSubShapeID.GetValue(),
-                                 heightField.GetSubShapeIDBitsRecursive() )
+                        .PushID(
+                            localSubShapeID.PopID( heightFieldBits, remainder ),
+                            heightFieldBits )
                         .GetID();
                 JPH::CollideShapeResult result(
                     onSphere, onSurface, -worldNormal, -contactDistance,

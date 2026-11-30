@@ -384,12 +384,12 @@ public:
         const std::vector<std::vector<Eigen::Vector3f>> &hulls,
         const Eigen::Vector4f &worldPosition,
         const Eigen::Quaternionf &rotation );
-    // Absolute world pose. bTeleport snaps without velocity (path restart,
-    // cinematic cut) so the jump never launches anything it touches.
+
+    // WARNING: NOT THREAD SAFE (will deadlock the game if called on the main
+    // thread)
     void moveKinematicBody( RigidBody_t body,
                             const Eigen::Vector4f &worldPosition,
                             const Eigen::Quaternionf &rotation,
-                            float deltaTime,
                             bool bTeleport );
 
     int32_t queryPhantomOverlaps( RigidBody_t phantom,
