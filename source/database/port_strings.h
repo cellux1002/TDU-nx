@@ -16,6 +16,7 @@ enum ePortString : uint32_t {
     PS_Low,
     PS_Ultra,
     PS_HDRDisplay,
+    PS_SmoothLOD,
 
     // Mods Manager
     PS_ModsFolderEmpty,

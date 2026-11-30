@@ -3287,6 +3287,11 @@ void RenderDevice::setAlphaRef( uint8_t param_1 ) {
     renderStates.alphaRef = param_1;
 }
 
+void RenderDevice::setLODDither( float threshold, uint32_t flags ) {
+    renderStates.lodDitherThreshold = threshold;
+    renderStates.lodDitherFlags = flags;
+}
+
 void RenderDevice::setAlphaTestEnabled( bool param_1 ) {
     if ( !param_1 ) {
         resourceBinder.setShaderSpecBits( 1, 21, 3, 7 );

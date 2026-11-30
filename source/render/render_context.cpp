@@ -745,13 +745,16 @@ Eigen::Vector4f *FUN_005fc940() {
             DAT_00fe7790.y() = 0.0f;
             DAT_00fe7790.z() = 1.0f;
         } else {
+            // OTDU_ADDITION
+            const bool bLODOverride = gSceneRenderer.ActiveLODOverride >= 0;
             uint32_t uVar3 =
-                ( gSceneRenderer.pActiveInstance )->getActiveLODIndex();
+                bLODOverride
+                    ? static_cast<uint32_t>( gSceneRenderer.ActiveLODOverride )
+                    : ( gSceneRenderer.pActiveInstance )->getActiveLODIndex();
             DAT_00fe7790.z() = ( gSceneRenderer.pActiveInstance )
                                    ->getLOD( uVar3 )
                                    .Distances[0];
-            if ( ( gSceneRenderer.pActiveInstance )->getActiveLODIndex() !=
-                 0 ) {
+            if ( uVar3 != 0 ) {
                 fVar4 = ( gSceneRenderer.pActiveInstance )
                             ->getLOD( uVar3 - 1 )
                             .Distances[0];
@@ -763,6 +766,31 @@ Eigen::Vector4f *FUN_005fc940() {
             }
             DAT_00fe7790.y() =
                 ( DAT_00fe7790.x() - fVar4 ) / ( DAT_00fe7790.z() - fVar4 );
+            if ( bLODOverride ) {
+                DAT_00fe7790.y() = Max( DAT_00fe7790.y(), 0.0f );
+            }
+
+            // OTDU_ADDITION
+            const TransformMatrixCommand *pTransform =
+                gSceneRenderer.pActiveTransform;
+            if ( pTransform != nullptr &&
+                 ( pTransform->Crossfade.Flags & kLODDitherEnabled ) != 0u ) {
+                const uint32_t outgoingLOD =
+                    ( gSceneRenderer.pActiveInstance )->getActiveLODIndex();
+                const float outgoingEnd = ( gSceneRenderer.pActiveInstance )
+                                              ->getLOD( outgoingLOD )
+                                              .Distances[0];
+                const float outgoingStart =
+                    ( outgoingLOD == 0 ) ? 0.0f
+                                         : ( gSceneRenderer.pActiveInstance )
+                                               ->getLOD( outgoingLOD - 1 )
+                                               .Distances[0];
+                const float outgoingProgress =
+                    ( DAT_00fe7790.x() - outgoingStart ) /
+                    ( outgoingEnd - outgoingStart );
+                DAT_00fe7790.y() = outgoingProgress *
+                                   ( 1.0f - pTransform->Crossfade.Threshold );
+            }
         }
         BOOL_00fe778c = false;
     }
@@ -875,6 +903,8 @@ void RenderContext::FUN_00515000() {
     // constant map has a slot for them, so they go to registers og never
     // reads (VS uses up to c247, PS up to c30).
     const bool bNightScene = peVar3->isNightScene();
+
+    gEdRender.pRenderDevice->setLODDither( 0.0f, 0u ); // OTDU_ADDITION
     const Eigen::Vector4f kNeutralNightParams( 1.0f, 1.0f, 0.0f, 0.0f );
     Eigen::Vector4f nightParams =
         bNightScene ? gEdRender.NightParams : kNeutralNightParams;
@@ -1875,13 +1905,123 @@ void RenderContext::submitInstance( Instance *param_2 ) {
             if ( *piVar1 == kHeightmapMagic ) {
                 Heightmap *pHmap = (Heightmap *)( piVar1 + 4 ); // + 0x10
                 submitHeightmap( pHmap, param_2 );
-            } else {
+            } else if ( !submitLODCrossfade( param_2 ) ) { // OTDU_ADDITION
                 RenderObject *pObject =
                     (RenderObject *)( piVar1 + 4 ); // + 0x10
                 submitObject( pObject, param_2 );
             }
         }
     }
+}
+
+static RenderObject *GetLODRenderObject( Instance *pInstance,
+                                         const uint32_t lodIndex ) {
+    const InstanceLOD &lod = pInstance->getLOD( lodIndex );
+    if ( lod.pHashcode == nullptr || lod.pHashcode->pEntry == nullptr ) {
+        return nullptr;
+    }
+    uint32_t *pEntry = (uint32_t *)lod.pHashcode->pEntry;
+    if ( *pEntry == kHeightmapMagic ) {
+        return nullptr;
+    }
+    return (RenderObject *)( pEntry + 4 ); // + 0x10
+}
+
+bool RenderContext::submitLODCrossfade( Instance *pInstance ) {
+    // OTDU_ADDITION: see LODCrossfade
+    if ( !gbLODCrossfade || !pActiveScene->isLODCrossfadeScene() ) {
+        return false;
+    }
+
+    const uint32_t lodIndex = pInstance->getActiveLODIndex();
+    const uint32_t numLODs = pInstance->getNumLODs();
+    const bool bLastLOD = lodIndex + 1 >= numLODs;
+    if ( pInstance->isBillboardLastLOD() && lodIndex + 2 >= numLODs ) {
+        const float crossfade = pInstance->getBillboardCrossfade();
+        RenderObject *pObject = GetLODRenderObject( pInstance, lodIndex );
+        if ( crossfade <= 0.0f || pObject == nullptr ) {
+            return false;
+        }
+        gPendingLODCrossfade.LODIndex = -1;
+        gPendingLODCrossfade.Threshold =
+            GetLODCrossfadeLevelThreshold( GetLODCrossfadeLevel( crossfade ) );
+        gPendingLODCrossfade.Flags = kLODDitherOutgoing;
+        submitObject( pObject, pInstance );
+        gPendingLODCrossfade = LODCrossfade();
+        return true;
+    }
+
+    // LOD distances are squared projected sizes
+    const float end = pInstance->getLOD( lodIndex ).Distances[0];
+    const float start = ( lodIndex == 0 )
+                            ? 0.0f
+                            : pInstance->getLOD( lodIndex - 1 ).Distances[0];
+    const float distance = pInstance->getCurrentLODDistance();
+    if ( end <= start || distance <= 0.0f ) {
+        return false;
+    }
+    const float endLinear = std::sqrt( end );
+    const float bandLength =
+        ( endLinear - std::sqrt( start ) ) * kLODCrossfadeBand;
+    const float threshold =
+        ( std::sqrt( distance ) - ( endLinear - bandLength ) ) / bandLength;
+
+    RenderObject *pOutgoing = GetLODRenderObject( pInstance, lodIndex );
+    if ( pOutgoing == nullptr ) {
+        return false;
+    }
+
+    if ( ( pInstance->getFlags() & kInstanceAutoLODFlag ) == 0 &&
+         !pInstance->isGatheredLOD() ) {
+        return false;
+    }
+
+    const Eigen::Vector4f &localSphere = pOutgoing->BoundingSphere;
+    const Eigen::Vector4f sphereCenter =
+        TDUMat4x4MulVec( pInstance->getModelMatrix(),
+                         Eigen::Vector4f( localSphere.x(), localSphere.y(),
+                                          localSphere.z(), 1.0f ) );
+    const float sphereRadius = localSphere.w() * pInstance->getBoundingScale();
+    const Eigen::Vector3f cameraToSphere =
+        sphereCenter.head<3>() -
+        getActiveCamera()->getCamToWorld().row( 3 ).head<3>().transpose();
+    if ( cameraToSphere.squaredNorm() < kLODCrossfadeMinSphereDistance *
+                                            kLODCrossfadeMinSphereDistance *
+                                            sphereRadius * sphereRadius ) {
+        return false;
+    }
+
+    if ( bLastLOD ) {
+        if ( threshold <= 0.0f ) {
+            return false;
+        }
+        gPendingLODCrossfade.LODIndex = -1;
+        gPendingLODCrossfade.Threshold = Min( threshold, 1.0f );
+        gPendingLODCrossfade.Flags = kLODDitherOutgoing;
+        submitObject( pOutgoing, pInstance );
+        gPendingLODCrossfade = LODCrossfade();
+        return true;
+    }
+
+    RenderObject *pIncoming = GetLODRenderObject( pInstance, lodIndex + 1 );
+    if ( pIncoming == nullptr ) {
+        return false;
+    }
+
+    gPendingLODCrossfade.LODIndex = -1;
+    gPendingLODCrossfade.Threshold = Clamp( threshold, 0.0f, 1.0f );
+    gPendingLODCrossfade.Flags =
+        kLODDitherEnabled | ( threshold > 0.0f ? kLODDitherOutgoing : 0u );
+    submitObject( pOutgoing, pInstance );
+
+    if ( threshold > 0.0f ) {
+        gPendingLODCrossfade.LODIndex = static_cast<int32_t>( lodIndex + 1 );
+        gPendingLODCrossfade.Flags = kLODDitherEnabled | kLODDitherIncoming;
+        submitObject( pIncoming, pInstance );
+    }
+
+    gPendingLODCrossfade = LODCrossfade();
+    return true;
 }
 
 void RenderContext::submitHeightmap( Heightmap *param_1, Instance *param_2 ) {

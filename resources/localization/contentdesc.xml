@@ -143,6 +143,18 @@
         <ru>HDR-дисплей</ru>
         <po>Wyświetlacz HDR</po>
     </ACTION>
+    <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000011">
+        <us>SMOOTH LOD</us>
+        <fr>LOD ADOUCI</fr>
+        <it>LOD MORBIDO</it>
+        <ge>WEICHER LOD</ge>
+        <sp>LOD SUAVE</sp>
+        <ja>なめらかなLOD</ja>
+        <ko>부드러운 LOD</ko>
+        <ch>平滑 LOD</ch>
+        <ru>ПЛАВНЫЙ LOD</ru>
+        <po>PŁYNNY LOD</po>
+    </ACTION>
 
     <!-- Mod manager -->
     <ACTION name="ADDDBSTRING" table="TDU_Menus" id="2026000100">

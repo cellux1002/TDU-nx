@@ -17,6 +17,7 @@
 #include "render/geometry_buffer.h"
 #include "render/gs_render.h"
 #include "render/instance.h"
+#include "render/render_buckets.h"
 #include "render/render_context.h"
 #include "render/render_scene.h"
 #include "gs_world.h"
@@ -919,6 +920,9 @@ bool ComputeImpostorBillboardVisible( MngImpostor *pMng,
     if ( numLOD <= 1 ) {
         return true; // no LOD table -> always a billboard
     }
+    // OTDU_ADDITION
+    pInstance->setBillboardLastLOD();
+    pInstance->setBillboardCrossfade( 0.0f, Eigen::Vector4f::Zero() );
 
     // Camera world position = the precomputed view (CamToWorld) translation.
     const Eigen::Vector4f camPos = pMng->getViewMatrix().row( 3 );
@@ -966,6 +970,21 @@ bool ComputeImpostorBillboardVisible( MngImpostor *pMng,
             Matrix4x4f_t m = pInstance->getModelMatrix();
             m.topRows<3>() = basis.topRows<3>();
             pInstance->setModelMatrix( m );
+
+            // OTDU_ADDITION
+            if ( gbLODCrossfade ) {
+                const float crossfade =
+                    ( std::sqrt( projectedSize / fadeStart ) -
+                      ( 1.0f - kLODCrossfadeBand ) ) /
+                    kLODCrossfadeBand;
+                if ( crossfade > 0.0f && inst.pMaterial != nullptr ) {
+                    pInstance->setBillboardCrossfade(
+                        Min( crossfade, 1.0f ),
+                        Eigen::Vector4f( inst.Angle, inst.SpriteSizeDelta,
+                                         inst.StretchUV, inst.Scale ) );
+                    pMng->addInstance( pInstance, inst.pMaterial, true );
+                }
+            }
 
             inst.Flags |= 1;
             return true;
@@ -2337,6 +2356,7 @@ static bool ImpostorGatherVisible( Frustum &frustum,
 
             pInstance->setActiveLODIndex( lodIndex );
             pInstance->setCurrentLODDistance( lodDistance );
+            pInstance->setGatheredLOD(); // OTDU_ADDITION
             return bVisible;
         }
         bVisible = true;

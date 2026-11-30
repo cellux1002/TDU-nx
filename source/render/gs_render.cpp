@@ -815,6 +815,10 @@ void GSRender::drawDebug( float deltaTime ) {
     if ( ImGui::Checkbox( "Soft highlights (SDR)", &gbSoftHighlights ) ) {
         OpenTDUSettings::Save();
     }
+    if ( ImGui::Checkbox( "Smooth LOD (dithered cross-fade)",
+                          &gbLODCrossfade ) ) {
+        OpenTDUSettings::Save();
+    }
     ImGui::Checkbox( "HDR output test pattern",
                      &pDevice->getGammaRampPass().bTestPattern );
 #if OTDU_DEVBUILD
@@ -1920,6 +1924,7 @@ void GSRender::setupRenderPasses() {
             pass.pCamera == &cameraMain || pass.pCamera == &cameraReflection ||
             pass.pCamera == &cameraEnvMap || pass.pCamera == &cameraEnvMapBack;
         pass.pScene->setNightScene( bWorldCamera );
+        pass.pScene->setLODCrossfadeScene( pass.pCamera == &cameraMain );
     }
 }
 

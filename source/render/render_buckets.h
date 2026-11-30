@@ -4,6 +4,7 @@
 #include "core/recycling_allocator.h"
 #include "instance.h"
 
+#include <cmath>
 #include <list>
 
 struct Primitive;
@@ -90,6 +91,33 @@ static constexpr float kNoSortDepth = 3.402823466e+38f;
 bool IsOpaqueDepthSortBucket( const uint32_t bucketIndex );
 void SortBucketFrontToBack( RenderBucketData &bucket );
 
+// OTDU_ADDITION: LOD crossfade
+static constexpr uint32_t kLODDitherEnabled = 1u;
+static constexpr uint32_t kLODDitherOutgoing = 2u;
+static constexpr uint32_t kLODDitherIncoming = 4u;
+static constexpr float kLODCrossfadeBand = 0.25f;
+static constexpr float kLODCrossfadeMinSphereDistance = 2.0f;
+static constexpr int32_t kLODCrossfadeLevels = 8;
+inline int32_t GetLODCrossfadeLevel( const float crossfade ) {
+    const int32_t level =
+        static_cast<int32_t>( std::ceil( crossfade * kLODCrossfadeLevels ) );
+    return level < 1
+               ? 1
+               : ( level > kLODCrossfadeLevels ? kLODCrossfadeLevels : level );
+}
+inline float GetLODCrossfadeLevelThreshold( const int32_t level ) {
+    return static_cast<float>( level ) / kLODCrossfadeLevels;
+}
+
+struct LODCrossfade {
+    int32_t LODIndex = -1; // -1 = the instance's active LOD
+    float Threshold = 0.0f;
+    uint32_t Flags = 0u; // kLODDither*
+};
+
+extern bool gbLODCrossfade;
+extern LODCrossfade gPendingLODCrossfade;
+
 struct TransformMatrixCommand {
     Matrix4x4f_t ModelMatrix = Matrix4x4f_t::Identity();
     int32_t NumInstances = -1;
@@ -98,6 +126,7 @@ struct TransformMatrixCommand {
     Instance *pInstance = nullptr;
     const SetupGraph *pSetup = nullptr;
     float SortDepth = kNoSortDepth; // OTDU_ADDITION (see kOpaqueDepthSort)
+    LODCrossfade Crossfade;         // OTDU_ADDITION
 
     void
     execute( uint32_t isHeightmap, Primitive *param_3, InstanceLOD *param_4 );

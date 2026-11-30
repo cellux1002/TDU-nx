@@ -107,6 +107,9 @@ layout( push_constant, std430 ) uniform D3D9RenderState {
     layout( offset = 44 ) float point_scale_b;
     layout( offset = 48 ) float point_scale_c;
     layout( offset = 52 ) uint instanced_draw_index;
+    // OTDU_ADDITION: LOD cross-fade (see tdu_lod_dither in tdu_common.glsl)
+    layout( offset = 56 ) float lod_dither_threshold;
+    layout( offset = 60 ) uint lod_dither_flags;
     // Two 16-bit sampler heap indices per dword (even stage = low bits).
     layout( offset = 64 ) uint sampler_idx[8];
 }
@@ -228,8 +231,25 @@ vec4 d3d9_ps_texcoord( vec4 texcoord ) {
     return bPointSprite ? vec4( gl_PointCoord, 0.0, 0.0 ) : texcoord;
 }
 
+// OTDU_ADDITION: LOD cross-fade
+void tdu_lod_dither() {
+    uint flags = render_state.lod_dither_flags;
+    if ( ( flags & 6u ) == 0u ) {
+        return;
+    }
+    float noise = fract(
+        52.9829189 *
+        fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
+    bool bOutgoingPixel = noise >= render_state.lod_dither_threshold;
+    if ( ( ( flags & 2u ) != 0u ) != bOutgoingPixel ) {
+        discard;
+    }
+}
+
 // Fixed function alpha test (dxvk _DoFixedFunctionAlphaTest).
 void d3d9_ps_alpha_test( vec4 color ) {
+    tdu_lod_dither(); // OTDU_ADDITION
+
     uint alphaFunc = bitfieldExtract( D3D9_SPEC_DWORD( 1 ), 21, 3 );
     if ( alphaFunc == 7u ) {
         return;

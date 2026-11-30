@@ -117,7 +117,9 @@ void main() {
                : vec4( 0.0 );
 #ifdef TREE_FADE
     float fade = -0.5 + gVSLODDist.y;
-    out_Texcoord4.z = -max( fade + fade, 0.0 ) + 1.0;
+    out_Texcoord4.z = tdu_lod_retail_fade( gVSLODDist )
+                          ? -max( fade + fade, 0.0 ) + 1.0
+                          : 1.0;
 #endif
 
     out_Color0 = clamp( in_Color0, vec4( 0.0 ), vec4( 1.0 ) );

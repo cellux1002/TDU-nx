@@ -39,6 +39,8 @@ struct SceneRenderer {
     Instance *pActiveInstance = nullptr;
     DrawList *pActiveDrawList = nullptr;
     TransformMatrixCommand *pActiveTransform = nullptr;
+    // OTDU_ADDITION
+    int32_t ActiveLODOverride = -1;
     uint64_t ActiveShaderHashcode = 0ull;
     Material *pActiveMaterial = nullptr;
     ConstantMap *pActiveConstantMap0 = nullptr;

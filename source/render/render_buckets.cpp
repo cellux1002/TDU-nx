@@ -76,7 +76,10 @@ RenderBucketData *gRenderBucketDatas = nullptr;    // DAT_00faf478
 
 edStdAllocator<DrawCommand> gDrawCommandAllocator; // DAT_00faf4dc
 edStdAllocator<TransformMatrixCommand>
-    gTransformMatCommandAllocator;                            // DAT_00faf4bc
+    gTransformMatCommandAllocator; // DAT_00faf4bc
+
+bool gbLODCrossfade = true;
+LODCrossfade gPendingLODCrossfade;
 edStdAllocator<DrawCommandMaterial> gDrawCommandMatAllocator; // DAT_00faf49c
 edStdAllocator<SceneSetupCommand> gSceneSetupCmdAllocator;    // DAT_00faf47c
 
@@ -258,6 +261,15 @@ void AddPrimToBucket( Material *param_1,
                       Eigen::Vector4f &boundingSphereAndRadius,
                       InstanceLOD *param_6 ) {
     // FUN_005f21b0
+    // OTDU_ADDITION
+    LODCrossfade crossfade = gPendingLODCrossfade;
+    if ( ( param_1->FXFlags & 4 ) != 0 && crossfade.Flags != 0u ) {
+        if ( ( crossfade.Flags & kLODDitherIncoming ) != 0u ) {
+            return;
+        }
+        crossfade = LODCrossfade();
+    }
+
     RenderBucketData &pBucket = GetBucket( param_1->OT );
     SceneSetupCommand *peVar2 =
         pBucket.allocateSceneSetupCommand( &DAT_00fe89f8 );
@@ -317,6 +329,7 @@ void AddPrimToBucket( Material *param_1,
     pfVar6->pDrawList = nullptr;
     pfVar6->pInstance = param_2;
     pfVar6->pSetup = param_2->getSetup();
+    pfVar6->Crossfade = crossfade; // OTDU_ADDITION
 
     if ( kOpaqueDepthSort && IsOpaqueDepthSortBucket( param_1->OT ) ) {
         const Eigen::Vector4f localCenter = {
@@ -423,6 +436,7 @@ void TransformMatrixCommand::execute( uint32_t isHeightmap,
     gSceneRenderer.pActiveInstance = pInstance;
     gSceneRenderer.pActiveDrawList = pDrawList;
     gSceneRenderer.pActiveTransform = this;
+    gSceneRenderer.ActiveLODOverride = Crossfade.LODIndex; // OTDU_ADDITION
 
     pSetup->bind( 1 );
     if ( -1 < NumInstances && NumInstances < 2 ) {
@@ -440,6 +454,10 @@ void TransformMatrixCommand::execute( uint32_t isHeightmap,
     // emissive signs.
     BindOTDUWindowConstants( pInstance );
     BindOTDUEmissiveConstants();
+    if ( Crossfade.Flags != 0u ) {
+        gEdRender.pRenderDevice->setLODDither( Crossfade.Threshold,
+                                               Crossfade.Flags );
+    }
 
     if ( isHeightmap == 0 ) {
         // OTDU_ADDITION: draw list primitives drawn by their owner
@@ -455,6 +473,10 @@ void TransformMatrixCommand::execute( uint32_t isHeightmap,
         gpRenderContext->drawHeightmap( param_3, param_4 );
     }
     UnbindOTDUEmissiveConstants();
+    if ( Crossfade.Flags != 0u ) {
+        gEdRender.pRenderDevice->setLODDither( 0.0f, 0u );
+    }
+    gSceneRenderer.ActiveLODOverride = -1;
 
     SetupGraph::Unbind( 1 );
 }

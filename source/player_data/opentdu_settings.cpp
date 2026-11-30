@@ -13,6 +13,7 @@
 #include "render/gs_render.h"
 #include "render/mng_env_map.h"
 #include "render/postfx/effects/postfx_hdri.h"
+#include "render/render_buckets.h"
 #include "render/render_device.h"
 #include "system/ed_sys.h"
 #include "system/mng_options.h"
@@ -73,6 +74,8 @@ static void ApplySetting( const std::string &key, const std::string &value ) {
         }
     } else if ( StringCmpI( key.c_str(), "DenseReflections" ) == 0 ) {
         gbDebugEnvMapDenseReflection = atoi( value.c_str() ) != 0;
+    } else if ( StringCmpI( key.c_str(), "SmoothLOD" ) == 0 ) {
+        gbLODCrossfade = atoi( value.c_str() ) != 0;
     } else if ( StringCmpI( key.c_str(), "DrawDistance" ) == 0 ||
                 StringCmpI( key.c_str(), "NightLights" ) == 0 ) {
         // NightLights: same levels, written before the draw distance setting
@@ -211,6 +214,7 @@ namespace OpenTDUSettings {
                << ( gbDebugEnvMapDenseReflection ? 1 : 0 ) << "\n";
         stream << "DrawDistance = " << kDrawDistanceNames[GetDrawDistance()]
                << "\n";
+        stream << "SmoothLOD = " << ( gbLODCrossfade ? 1 : 0 ) << "\n";
         stream << "CalibratedCustomPaint = "
                << ( VehicleBase::bCalibratedDeluxePaint ? 1 : 0 ) << "\n";
         if ( gpRender != nullptr ) {
