@@ -200,7 +200,7 @@ include_directories( "${OTDU_THIRDPARTY_FOLDER}/eigen" )
 include_directories( "${OTDU_THIRDPARTY_FOLDER}/eigen/unsupported" ) # Required for EulerAngles calc
 add_definitions( -DEIGEN_MAX_ALIGN_BYTES=16 )
 
-include_directories( SYSTEM "${OTDU_THIRDPARTY_FOLDER}/asio/asio/include" )
+include_directories( SYSTEM "${OTDU_THIRDPARTY_FOLDER}/asio/include" )
 add_definitions( -DASIO_STANDALONE -DASIO_NO_DEPRECATED )
 
 if ( OTDU_SERVER_ONLY )
