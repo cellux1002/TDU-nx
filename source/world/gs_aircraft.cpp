@@ -21,6 +21,8 @@
 #include "render/instance.h"
 #include "render/material.h"
 #include "render/serialized_skinned_model.h"
+#include "render/hierarchy_geometry.h"
+#include "physics/gs_physics.h"
 
 #ifdef OTDU_USE_IMGUI
 #include "imgui.h"
@@ -913,6 +915,235 @@ void GSAircraft::setMapViewMaterials( const bool bMapView ) {
     }
 }
 
+void GSAircraft::spawnAircrafts() {
+    // FUN_009033f0 + FUN_009033a0
+    if ( bAircraftsSpawned || gpScenaric == nullptr ) {
+        return;
+    }
+    bAircraftsSpawned = true;
+
+    buildAircraftModelGroups();
+
+    ScenaricBank *pPathBank = gpScenaric->getAircraftsPathsBank();
+    if ( pPathBank == nullptr ) {
+        return;
+    }
+
+    int32_t numPathEntities = 0;
+    for ( int32_t i = 0; i < pPathBank->getEntityCount(); i++ ) {
+        Entity *pEntity = pPathBank->getEntity( i );
+        if ( pEntity == nullptr ||
+             pEntity->getType() != eEntityType::ET_ACPA ) {
+            continue;
+        }
+        numPathEntities++;
+
+        EntityAircraftPath *pPathEntity =
+            static_cast<EntityAircraftPath *>( pEntity );
+
+        const uint32_t numPoints = pPathEntity->getPathPointCount();
+        if ( originalPaths.size() >= kMaxOriginalPaths || numPoints <= 2 ||
+             numPoints >= EntityAircraftPath::kMaxPathPoints ) {
+            continue;
+        }
+
+        originalPaths.push_back( std::make_unique<AircraftPathFlights>() );
+        originalPaths.back()->initialize( pPathEntity );
+    }
+
+    int32_t numAircrafts = 0;
+    for ( std::unique_ptr<AircraftPathFlights> &pPath : originalPaths ) {
+        pPath->spawnAircrafts( mngActor, pAudioClient );
+        numAircrafts += static_cast<int32_t>( pPath->getNumAircrafts() );
+    }
+
+    OTDU_LOG_DEBUG( "Spawned %d aircraft(s) on %d of %d path(s); aircraft "
+                    "models per group: %d/%d\n",
+                    numAircrafts, static_cast<int32_t>( originalPaths.size() ),
+                    numPathEntities,
+                    static_cast<int32_t>( aircraftModelGroups[0].numModels ),
+                    static_cast<int32_t>( aircraftModelGroups[1].numModels ) );
+}
+
+bool gbScenaricPlanePhysics = true;
+
+namespace {
+
+    struct AircraftBody {
+        Entity *pEntity = nullptr;
+        RigidBody_t body = nullptr;
+        Eigen::Vector3f lastPosition = Eigen::Vector3f::Zero();
+        bool bSeen = false;
+    };
+
+    std::vector<AircraftBody> gAircraftBodies;
+    // Models whose geometry could not be read: never retried.
+    std::vector<const void *> gAircraftShapeFailures;
+
+    constexpr uint32_t kAircraftHullMaxPoints = 2048;
+    // One frame further than this is a path restart / cinematic cut, not
+    // motion.
+    constexpr float kAircraftTeleportDistance = 60.0f;
+
+    void DestroyAircraftBodies() {
+        if ( gpPhysics != nullptr ) {
+            for ( AircraftBody &entry : gAircraftBodies ) {
+                if ( entry.body != nullptr ) {
+                    gpPhysics->destroyRigidBody( entry.body );
+                }
+            }
+        }
+        gAircraftBodies.clear();
+    }
+
+    // Splits the model into convex pieces: a centre strip (fuselage, fin) and
+    // both sides (wings, stabilizers), each cut into slices along the length. A
+    // single hull would fill the gaps between nose, wing tips and tail.
+    bool
+    BuildAircraftHulls( Instance *pInstance,
+                        float scale,
+                        std::vector<std::vector<Eigen::Vector3f>> &outHulls ) {
+        std::vector<std::vector<Eigen::Vector3f>> clouds;
+        if ( !GatherInstancePrimitivePoints( pInstance, clouds,
+                                             kAircraftHullMaxPoints ) ) {
+            return false;
+        }
+        Eigen::Vector3f minP( 1e30f, 1e30f, 1e30f );
+        Eigen::Vector3f maxP( -1e30f, -1e30f, -1e30f );
+        for ( const auto &cloud : clouds ) {
+            for ( const Eigen::Vector3f &p : cloud ) {
+                minP = minP.cwiseMin( p );
+                maxP = maxP.cwiseMax( p );
+            }
+        }
+        const float length = maxP.z() - minP.z();
+        if ( !( length > 0.5f ) ) {
+            return false;
+        }
+        const float centreX = 0.5f * ( minP.x() + maxP.x() );
+        const float halfStrip = std::max( 0.06f * length, 0.5f );
+        constexpr int kSlices = 4;
+        std::vector<Eigen::Vector3f> cells[3][kSlices];
+        for ( const auto &cloud : clouds ) {
+            for ( const Eigen::Vector3f &p : cloud ) {
+                const float dx = p.x() - centreX;
+                const int side =
+                    dx < -halfStrip ? 0 : ( dx > halfStrip ? 2 : 1 );
+                int slice = static_cast<int>( ( p.z() - minP.z() ) / length *
+                                              static_cast<float>( kSlices ) );
+                slice = std::clamp( slice, 0, kSlices - 1 );
+                cells[side][slice].push_back( p * scale );
+            }
+        }
+        outHulls.clear();
+        for ( auto &side : cells ) {
+            for ( auto &cell : side ) {
+                if ( cell.size() >= 4 ) {
+                    outHulls.push_back( std::move( cell ) );
+                }
+            }
+        }
+        return !outHulls.empty();
+    }
+
+    void UpdateAircraftBodies( GSAircraft &aircraft, float deltaTime ) {
+        if ( gpPhysics == nullptr || !gbScenaricPlanePhysics ) {
+            DestroyAircraftBodies();
+            return;
+        }
+        for ( AircraftBody &entry : gAircraftBodies ) {
+            entry.bSeen = false;
+        }
+
+        const uint32_t numAircrafts = aircraft.getNumAircrafts();
+        for ( uint32_t i = 0; i < numAircrafts; i++ ) {
+            Entity *pEntity = aircraft.getAircraft( i );
+            Instance *pInstance = GetAircraftInstance( pEntity );
+            if ( pEntity == nullptr || pInstance == nullptr ) {
+                continue;
+            }
+
+            const Matrix4x4f_t &m = pEntity->getModelMatrix();
+            Eigen::Matrix3f axes = m.block<3, 3>( 0, 0 );
+            const float scale = ( axes.row( 0 ).norm() + axes.row( 1 ).norm() +
+                                  axes.row( 2 ).norm() ) /
+                                3.0f;
+            if ( !( scale > 1.0e-4f ) ) {
+                continue;
+            }
+            for ( int r = 0; r < 3; r++ ) {
+                axes.row( r ).normalize();
+            }
+            const Eigen::Quaternionf rotation( axes.transpose() );
+            const Eigen::Vector3f position( m( 3, 0 ), m( 3, 1 ), m( 3, 2 ) );
+            const Eigen::Vector4f worldPosition( position.x(), position.y(),
+                                                 position.z(), 1.0f );
+
+            auto it = std::find_if(
+                gAircraftBodies.begin(), gAircraftBodies.end(),
+                [&]( const AircraftBody &e ) { return e.pEntity == pEntity; } );
+            if ( it == gAircraftBodies.end() ) {
+                // Key = render object + scale, so instances of one model share
+                // the hulls.
+                const uint8_t *pObject = static_cast<const uint8_t *>(
+                    GetInstanceLOD0Object( pInstance ) );
+                if ( pObject == nullptr ) {
+                    continue;
+                }
+                const void *pKey =
+                    pObject +
+                    static_cast<uint32_t>( std::lround( scale * 100.0f ) );
+                if ( std::find( gAircraftShapeFailures.begin(),
+                                gAircraftShapeFailures.end(),
+                                pKey ) != gAircraftShapeFailures.end() ) {
+                    continue;
+                }
+                std::vector<std::vector<Eigen::Vector3f>> hulls;
+                RigidBody_t body = nullptr;
+                if ( gpPhysics->hasKinematicShape( pKey ) ||
+                     BuildAircraftHulls( pInstance, scale, hulls ) ) {
+                    body = gpPhysics->createKinematicHulls(
+                        pKey, hulls, worldPosition, rotation );
+                }
+                if ( body == nullptr ) {
+                    gAircraftShapeFailures.push_back( pKey );
+                    OTDU_LOG_WARN( "Aircraft: no collision shape for '%s'\n",
+                                   pEntity->getInstanceName().c_str() );
+                    continue;
+                }
+                AircraftBody entry;
+                entry.pEntity = pEntity;
+                entry.body = body;
+                entry.lastPosition = position;
+                entry.bSeen = true;
+                gAircraftBodies.push_back( entry );
+                continue;
+            }
+
+            const bool bTeleport = ( position - it->lastPosition ).norm() >
+                                   kAircraftTeleportDistance;
+            gpPhysics->moveKinematicBody( it->body, worldPosition, rotation,
+                                          deltaTime, bTeleport );
+            it->lastPosition = position;
+            it->bSeen = true;
+        }
+
+        // Aircraft that left the paths (respawn, mode change).
+        for ( auto it = gAircraftBodies.begin();
+              it != gAircraftBodies.end(); ) {
+            if ( !it->bSeen ) {
+                if ( it->body != nullptr ) {
+                    gpPhysics->destroyRigidBody( it->body );
+                }
+                it = gAircraftBodies.erase( it );
+            } else {
+                ++it;
+            }
+        }
+    }
+
+} // namespace
+
 void GSAircraft::tick( float totalTime, float deltaTime ) {
     // FUN_00903350
     (void)totalTime;
@@ -921,6 +1152,10 @@ void GSAircraft::tick( float totalTime, float deltaTime ) {
 
     for ( std::unique_ptr<AircraftPathFlights> &pPath : originalPaths ) {
         pPath->tick( deltaTime );
+    }
+
+    if ( deltaTime > 0.0f ) {
+        UpdateAircraftBodies( *this, deltaTime );
     }
 
 #ifdef OTDU_USE_IMGUI
@@ -942,6 +1177,7 @@ void GSAircraft::draw( float deltaTime ) {
 
 void GSAircraft::terminate() {
     // FUN_00903210
+    DestroyAircraftBodies();
     for ( std::unique_ptr<AircraftPathFlights> &pPath : originalPaths ) {
         pPath->terminate();
     }
@@ -1052,6 +1288,10 @@ void GSAircraft::drawDebug( float deltaTime ) {
                  static_cast<int32_t>( aircraftModelGroups[1].numModels ) );
 
     ImGui::Checkbox( "Draw aircrafts", &bDrawAircrafts );
+    ImGui::Checkbox( "Scenaric plane physics (cars collide)",
+                     &gbScenaricPlanePhysics );
+    ImGui::Text( "%d collision bod(ies)",
+                 static_cast<int32_t>( gAircraftBodies.size() ) );
 
     if ( originalPaths.empty() ) {
         ImGui::TextDisabled(

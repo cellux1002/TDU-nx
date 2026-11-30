@@ -373,6 +373,25 @@ public:
 
     void moveSphereBody( RigidBody_t body, const Eigen::Vector4f &position );
 
+    // Moving scenery (scenaric aircraft): kinematic compound of convex hulls,
+    // one per point cloud (local space). pShapeKey caches the built shape so
+    // every instance of a model shares it. Driven by moveKinematicBody, whose
+    // velocity is what pushes dynamic bodies (cars) on contact. hulls may be
+    // empty when hasKinematicShape( pShapeKey ) is true.
+    bool hasKinematicShape( const void *pShapeKey ) const;
+    RigidBody_t createKinematicHulls(
+        const void *pShapeKey,
+        const std::vector<std::vector<Eigen::Vector3f>> &hulls,
+        const Eigen::Vector4f &worldPosition,
+        const Eigen::Quaternionf &rotation );
+    // Absolute world pose. bTeleport snaps without velocity (path restart,
+    // cinematic cut) so the jump never launches anything it touches.
+    void moveKinematicBody( RigidBody_t body,
+                            const Eigen::Vector4f &worldPosition,
+                            const Eigen::Quaternionf &rotation,
+                            float deltaTime,
+                            bool bTeleport );
+
     int32_t queryPhantomOverlaps( RigidBody_t phantom,
                                   const Eigen::Vector4f &center,
                                   float radius,
