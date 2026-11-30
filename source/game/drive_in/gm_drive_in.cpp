@@ -78,11 +78,6 @@ static constexpr int32_t kDefaultLevel = 7;
 static constexpr int32_t kNumCups = 4;
 static constexpr uint32_t kDownloadPopupMinMs = 3000u;
 
-static uint32_t GetTickCountMs() {
-    // FUN_00606ed0
-    return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
-}
-
 static const char *GetMenuString( const uint64_t hashcode ) {
     return gpDatabase->getStringByHashcode( 11, hashcode );
 }

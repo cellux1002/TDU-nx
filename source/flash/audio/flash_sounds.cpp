@@ -12,6 +12,7 @@
 #include "game/mng_music.h"
 #include "game/scenaric/gs_scenaric.h"
 #include "render/camera/camera_gps.h"
+#include "render/camera/camera_mode.h"
 #include "render/camera/gs_camera.h"
 #include "tdu_instance.h"
 
@@ -257,7 +258,6 @@ const char *FlashSounds::ResolveGameModeMusicKey() {
     switch ( gpTestDriveInstance->getActiveGameMode() ) {
     case GM_Map: {
         // The space view plays the credits music.
-        static constexpr int32_t kGPSCameraMode = 3;
         const CameraGPS *pCameraGPS =
             static_cast<const CameraGPS *>( gpCamera->findCameraWithMode(
                 kGPSCameraMode, gpCamera->getBoundCarState() ) );

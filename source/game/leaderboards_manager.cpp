@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "leaderboards_manager.h"
 
+#include "core/units.h"
 #include "flash/implementation/flash_player.h"
 #include "flash/mng_flash.h"
 #include "flash/modal_message_box.h"
@@ -29,7 +30,6 @@
 
 static constexpr int32_t kExtraChallengeTheme = 6;
 static constexpr uint32_t kNoTimeCentiseconds = 720000u; // 2 h
-static constexpr float kCentisecondsPerSecond = 100.0f;  // DAT_00f41708
 static constexpr float kRadarScoreToKmh = 0.001f;        // FLOAT_00f4167c
 static constexpr float kRadarScoreScale = 0.1f;          // FLOAT_00f41668
 static constexpr uint64_t kWaitMessageHashcode = 0x3b863c2;

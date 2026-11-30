@@ -3,6 +3,7 @@
 
 #include "gm_living.h"
 #include "mng_collection.h"
+#include "render/camera/camera_mode.h"
 
 #include "core/format.h"
 #include "database/gs_database.h"
@@ -31,7 +32,6 @@
 #include "render/camera/camera_showcase.h"
 #include "render/camera/gs_camera.h"
 
-static constexpr int32_t kShowcaseCameraMode = 6;
 static constexpr int32_t kPhotoShootCameraMode = 10;
 static constexpr float kCameraTransitionTime = 1.0f; // FLOAT_00f4165c
 static constexpr float kCinematicHeightOffset = -50.0f;

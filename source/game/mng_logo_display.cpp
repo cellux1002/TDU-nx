@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "mng_logo_display.h"
 
+#include "core/color.h"
 #include "database/gs_database.h"
 #include "flash/flash_callbacks_register.h"
 #include "flash/implementation/flash_player.h"
@@ -23,7 +24,6 @@ static constexpr const char *kDefaultLogoClipName = "logo";
 static constexpr const char *kLogoAtlasMaterialName = "logos_brands";
 static constexpr float kLogoCellWidth = 128.0f; // DAT_00f4176c
 static constexpr float kLogoCellHeight = 64.0f; // DAT_00f416d8
-static constexpr float kAlphaToByte = 2.55f;    // DAT_00f41ecc
 
 static inline void StripTrailingSlash( char *pPath ) {
     const size_t length = strlen( pPath );

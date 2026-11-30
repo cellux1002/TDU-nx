@@ -131,3 +131,5 @@ public:
     void onPoseComputed() override;
     void tick( float deltaTime, float totalTime ) override;
 };
+
+int32_t GetAvatarGender( const EntityAvatar *pAvatar );

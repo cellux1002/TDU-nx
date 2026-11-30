@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "ai_road_query.h"
 
+#include "ai/ai_road_map.h"
 #include "ai/ai_road_shape.h"
 #include "ai/gs_ai.h"
 #include "core/maths_helper.h"
@@ -14,7 +15,6 @@ static constexpr float kShoulderWidthRatio = 0.9f;      // DAT_00f416a0
 static constexpr float kShoulderInnerMargin = 2.1f;     // DAT_00f42108
 static constexpr float kSnapSearchRadius = 2000.0f;     // DAT_00fab954
 static constexpr float kEntityStartHeight = 0.2f;       // DAT_00f41730
-static constexpr float kFarDistanceSq = 10000000000.0f; // DAT_00f41b80
 static constexpr float kZoneBoundsInit = 100000.0f;     // FLOAT_00f418e0
 static constexpr int32_t kFirstLane = 0;
 static constexpr int32_t kRoadCenterLane = -1;

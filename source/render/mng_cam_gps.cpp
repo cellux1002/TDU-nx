@@ -4,6 +4,7 @@
 #include "config/gs_config.h"
 #include "core/color.h"
 #include "core/maths_helper.h"
+#include "render/camera/camera_mode.h"
 #include "render/material.h"
 #include "system/system_shared.h"
 #include "input/input_device.h"
@@ -28,8 +29,6 @@
 #include "world/weather/weather_config.h"
 
 MngCamGPS *gpMngCamGPS = nullptr; // DAT_010e804c
-
-static constexpr int32_t kGPSCameraMode = 3;
 
 static constexpr float kGPSAltitudeSpace = 300000.0f;       // DAT_00f41f70
 static constexpr float kGPSAltitudeIsland = 15000.0f;       // DAT_00f41f50
@@ -73,11 +72,6 @@ static bool IsGPSCameraActive() {
            pActiveCamera->getType() == kGPSCameraMode;
 }
 
-static CameraGPS *GetGPSCamera() {
-    return static_cast<CameraGPS *>( gpCamera->findCameraWithMode(
-        kGPSCameraMode, gpCamera->getBoundCarState() ) );
-}
-
 static int32_t ZoomToAltitudeBand( const int32_t zoom ) {
     // FUN_006b33f0
     switch ( zoom ) {
@@ -111,11 +105,6 @@ static float GetSurfaceToCloseBlend( CameraGPS *pCameraGPS ) {
     const float closeDistance = pCameraGPS->getZoomDistanceToCenter( 0 );
     return Saturate( ( pCameraGPS->getDistanceToEarthCenter() - earthRadius ) /
                      ( closeDistance - earthRadius ) );
-}
-
-static Eigen::Vector4f GetStreamOrigin() {
-    return gpWorldStreaming->isEnabled() ? gpWorldStreaming->getPosition()
-                                         : Eigen::Vector4f::Zero();
 }
 
 MngCamGPS::MngCamGPS() : Manager() {
@@ -174,7 +163,7 @@ void MngCamGPS::tick( float deltaTime, float /*totalTime*/ ) {
     }
 
     if ( IsGPSCameraActive() ) {
-        CameraGPS *pCameraGPS = GetGPSCamera();
+        CameraGPS *pCameraGPS = FindGPSCamera();
         earthFadeNearDist =
             pCameraGPS->getZoomDistanceToCenter( 3 ) + kGPSEarthFadeNearOffset;
         earthFadeFarDist = earthFadeNearDist + kGPSEarthFadeFarOffset;
@@ -208,7 +197,7 @@ void MngCamGPS::draw() {
         return;
     }
 
-    CameraGPS *pCameraGPS = GetGPSCamera();
+    CameraGPS *pCameraGPS = FindGPSCamera();
     if ( !IsSpaceView( pCameraGPS ) ) {
         return;
     }
@@ -253,7 +242,7 @@ void MngCamGPS::draw() {
             static_cast<uint8_t>( earthFade * kGPSFadeAlphaScale ) ) );
     }
 
-    const Eigen::Vector4f origin = -GetStreamOrigin();
+    const Eigen::Vector4f origin = -GetWorldStreamingShift();
     pIslandNode->TransformMatrix.row( 3 ) =
         Eigen::Vector4f( origin.x(), origin.y(), origin.z(), 1.0f ).transpose();
     pIslandNode->updateAndPropagateTransformMatrices( false );
@@ -486,7 +475,7 @@ void MngCamGPS::updateCameraForCapture() {
         return;
     }
 
-    CameraGPS *pCameraGPS = GetGPSCamera();
+    CameraGPS *pCameraGPS = FindGPSCamera();
     StreamingManager *pStreaming = gpWorld->getStreamingManager();
     SectorManager &sectors = pStreaming->sectorManager;
     AreaGrid &areas = pStreaming->areaGrid;
@@ -545,7 +534,7 @@ void MngCamGPS::updateSpaceViewRotation( const float deltaTime ) {
         return;
     }
 
-    CameraGPS *pCameraGPS = GetGPSCamera();
+    CameraGPS *pCameraGPS = FindGPSCamera();
     if ( pCameraGPS->getZoom() != CameraGPS::GZL_Space ||
          pCameraGPS->isInTransition() ) {
         return;
@@ -602,7 +591,7 @@ void MngCamGPS::updateRadialBlur() {
     }
 
     pNode->setMask( gpPostFX->retrieveRadialBlurBitmap( RBB_MaskMap ) );
-    CameraGPS *pCameraGPS = GetGPSCamera();
+    CameraGPS *pCameraGPS = FindGPSCamera();
     if ( !pCameraGPS->isInTransition() ) {
         pNode->setIntensity( 0.0f );
         pNode->setCenter( 0.5f, 0.5f );
@@ -636,7 +625,7 @@ void MngCamGPS::updateBackground() {
         return;
     }
 
-    CameraGPS *pCameraGPS = GetGPSCamera();
+    CameraGPS *pCameraGPS = FindGPSCamera();
     const float distance = pCameraGPS->getDistanceToEarthCenter();
     const float closeDistance = pCameraGPS->getZoomDistanceToCenter( 0 );
     const float fade =
@@ -667,7 +656,7 @@ void MngCamGPS::updateOcean() {
         bClipPlanesLatched = false;
     }
 
-    CameraGPS *pCameraGPS = GetGPSCamera();
+    CameraGPS *pCameraGPS = FindGPSCamera();
     const float distance = pCameraGPS->getDistanceToEarthCenter();
     bool bVisible = true;
     if ( IsSpaceView( pCameraGPS ) ) {
@@ -821,7 +810,7 @@ void MngCamGPS::OnWeatherConfigUpdate( WeatherConfig *pConfig ) {
         return;
     }
 
-    CameraGPS *pCameraGPS = GetGPSCamera();
+    CameraGPS *pCameraGPS = FindGPSCamera();
     const int32_t mapIndex = gpWeather->getWeatherConfigIndex( "MAP" );
     WeatherConfig *pMap =
         ( mapIndex < 0 ||
@@ -865,7 +854,7 @@ void MngCamGPS::OnHDRConfigUpdate( HDRIConfig *pConfig ) {
         return;
     }
 
-    CameraGPS *pCameraGPS = GetGPSCamera();
+    CameraGPS *pCameraGPS = FindGPSCamera();
     HDRIConfig *pMap = gpWeather->getHDRConfigByName( "MAP" );
     if ( pCameraGPS == nullptr || pMap == nullptr ) {
         return;

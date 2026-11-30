@@ -149,10 +149,6 @@ GMLogin *gpGMLogin = nullptr; // DAT_010e7d14
 
 void GMLogin::RequestNewGame() { BOOL_010e7d18 = true; }
 
-static uint32_t GetTickCountMs() {
-    return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
-}
-
 GMLogin::GMLogin()
     : GameMode(),
       fade(),

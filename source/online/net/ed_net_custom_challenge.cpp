@@ -8,19 +8,6 @@ namespace edNetCustomChallenge {
     static constexpr uint32_t kMagicMDWV = 0x4d445756; // "MDWV"
     static constexpr size_t kMinIGEFileSize = 12u;
 
-    static std::string ReadString( edStore &in, const uint32_t maxLength ) {
-        // TODO: Quantify this AI slop
-        std::vector<char> buffer( maxLength + 1u, '\0' );
-        in.readStringNoAlloc( buffer.data(), maxLength );
-        return std::string( buffer.data() );
-    }
-
-    static void WriteString( edStore &out,
-                             const std::string &value,
-                             const uint32_t maxLength ) {
-        out.writeString( value.substr( 0, maxLength ).c_str() );
-    }
-
     bool IsLowerScoreBetter( const uint32_t gameType ) {
         return gameType != GT_Speed && gameType != GT_Driving;
     }
@@ -55,7 +42,7 @@ namespace edNetCustomChallenge {
         out.writeInteger( int32_t( Fee ) );
         out.writeInteger( int32_t( Reward ) );
         out.writeInteger( int32_t( Field4 ) );
-        WriteString( out, Name, kMaxSetNameLength );
+        WriteStoreString( out, Name, kMaxSetNameLength );
         out.writeInteger( int32_t( GameType ) );
         out.writeInteger( int32_t( Field7 ) );
     }
@@ -66,7 +53,7 @@ namespace edNetCustomChallenge {
         Fee = in.readUInteger();
         Reward = in.readUInteger();
         Field4 = in.readUInteger();
-        Name = ReadString( in, kMaxSetNameLength );
+        Name = ReadStoreString( in, kMaxSetNameLength );
         GameType = in.readUInteger();
         Field7 = in.readUInteger();
         return in.getStatus() == 0;
@@ -138,7 +125,7 @@ namespace edNetCustomChallenge {
             return;
         }
         out.writeInteger( int32_t( Popularity ) );
-        WriteString( out, Name, kMaxValidNameLength );
+        WriteStoreString( out, Name, kMaxValidNameLength );
         out.writeInteger( int32_t( TimeLeft ) );
         out.writeInteger( int32_t( Fee ) );
         out.writeInteger( int32_t( Reward ) );
@@ -153,7 +140,7 @@ namespace edNetCustomChallenge {
             return in.getStatus() == 0;
         }
         Popularity = in.readUInteger();
-        Name = ReadString( in, kMaxValidNameLength + 1u );
+        Name = ReadStoreString( in, kMaxValidNameLength + 1u );
         uint32_t *pOptional[] = { &TimeLeft, &Fee, &Reward, &GameType };
         for ( uint32_t *pValue : pOptional ) {
             if ( !in.isWithinBounds() ) {
@@ -171,7 +158,7 @@ namespace edNetCustomChallenge {
         out.writeInteger( int32_t( Reward ) );
         out.writeInteger( int32_t( BestScore ) );
         out.writeInteger( int32_t( BestDriverID ) );
-        WriteString( out, Name, kMaxListNameLength );
+        WriteStoreString( out, Name, kMaxListNameLength );
         out.writeInteger( int32_t( BestCarID ) );
         out.writeInteger( int32_t( GameType ) );
         out.writeInteger( int32_t( ChallengeID ) );
@@ -190,7 +177,7 @@ namespace edNetCustomChallenge {
         Reward = in.readUInteger();
         BestScore = in.readUInteger();
         BestDriverID = in.readUInteger();
-        Name = ReadString( in, kMaxListNameLength + 1u );
+        Name = ReadStoreString( in, kMaxListNameLength + 1u );
         BestCarID = in.readUInteger();
         GameType = in.readUInteger();
         ChallengeID = in.readUInteger();
@@ -231,7 +218,7 @@ namespace edNetCustomChallenge {
         out.writeInteger( int32_t( Field3 ) );
         out.writeInteger( int32_t( Field4 ) );
         out.writeInteger( int32_t( Field5 ) );
-        WriteString( out, Text, kMaxCheckTextLength );
+        WriteStoreString( out, Text, kMaxCheckTextLength );
         out.writeInteger( int32_t( Field7 ) );
     }
 
@@ -243,7 +230,7 @@ namespace edNetCustomChallenge {
         Field3 = in.readUInteger();
         Field4 = in.readUInteger();
         Field5 = in.readUInteger();
-        Text = ReadString( in, kMaxCheckTextLength + 1u );
+        Text = ReadStoreString( in, kMaxCheckTextLength + 1u );
         Field7 = in.readUInteger();
         return in.getStatus() == 0;
     }

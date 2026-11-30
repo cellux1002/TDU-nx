@@ -195,7 +195,7 @@ struct FlashTagBaseFuncTable {
     static bool Execute( FlashTag * ) { /* FUN_0042df00 */ return true; }
     static int32_t GetType() { /* FUN_004415e0 */ return 999; }
 };
-static FlashTagVTable FlashTagBase = {
+inline FlashTagVTable FlashTagBase = {
     FlashTagBaseFuncTable::Execute, FlashTagDrawNOP, FlashTagNOP, FlashTagNOP,
     FlashTagBaseFuncTable::GetType };
 
@@ -204,7 +204,7 @@ struct FlashTagEndFuncTable {
     static bool Execute( FlashTag * );
     static int32_t GetType() { /* FUN_0047a8a0 */ return 0; }
 };
-static FlashTagVTable FlashTagEnd = { FlashTagEndFuncTable::Execute,
+inline FlashTagVTable FlashTagEnd = { FlashTagEndFuncTable::Execute,
                                       FlashTagDrawNOP, FlashTagNOP, FlashTagNOP,
                                       FlashTagEndFuncTable::GetType };
 
@@ -213,7 +213,7 @@ struct FlashTagShowFrameFuncTable {
     static bool Execute( FlashTag * );
     static int32_t GetType() { /* FUN_00423f20 */ return 1; }
 };
-static FlashTagVTable FlashTagShowFrame = {
+inline FlashTagVTable FlashTagShowFrame = {
     FlashTagShowFrameFuncTable::Execute, FlashTagDrawNOP, FlashTagNOP,
     FlashTagNOP, FlashTagShowFrameFuncTable::GetType };
 
@@ -227,7 +227,7 @@ struct FlashTagDefineShapeFuncTable {
                                 FlashTransform *param_3,
                                 bool *param_4 );
 };
-static FlashTagVTable FlashTagDefineShape = {
+inline FlashTagVTable FlashTagDefineShape = {
     FlashTagDefineShapeFuncTable::Execute, FlashTagDefineShapeFuncTable::Draw,
     FlashTagNOP, FlashTagNOP, FlashTagDefineShapeFuncTable::GetType };
 
@@ -236,7 +236,7 @@ struct FlashTagDefineButtonFuncTable {
     static bool Execute( FlashTag * );
     static int32_t GetType() { /* FUN_00441670 */ return 7; }
 };
-static FlashTagVTable FlashTagDefineButton = {
+inline FlashTagVTable FlashTagDefineButton = {
     FlashTagDefineButtonFuncTable::Execute, FlashTagDrawNOP, FlashTagNOP,
     FlashTagNOP, FlashTagDefineButtonFuncTable::GetType };
 
@@ -245,7 +245,7 @@ struct FlashTagSetBackgroundColorFuncTable {
     static bool Execute( FlashTag * );
     static int32_t GetType() { /* FUN_00441610 */ return 9; }
 };
-static FlashTagVTable FlashTagSetBackgroundColor = {
+inline FlashTagVTable FlashTagSetBackgroundColor = {
     FlashTagSetBackgroundColorFuncTable::Execute, FlashTagDrawNOP, FlashTagNOP,
     FlashTagNOP, FlashTagSetBackgroundColorFuncTable::GetType };
 
@@ -257,7 +257,7 @@ struct FlashTagDefineFontFuncTable {
                                    FlashTagDefineFontData *pFont,
                                    uint32_t *pOutGlyphAdvance );
 };
-static FlashTagVTable FlashTagDefineFont = {
+inline FlashTagVTable FlashTagDefineFont = {
     FlashTagDefineFontFuncTable::Execute, FlashTagDrawNOP, FlashTagNOP,
     FlashTagNOP, FlashTagDefineFontFuncTable::GetType };
 
@@ -267,7 +267,7 @@ struct FlashTagDefineTextFuncTable {
     static void Draw( FlashTag *, FlashTransform *, bool, FlashSprite * );
     static int32_t GetType() { /* FUN_00441680 */ return 11; }
 };
-static FlashTagVTable FlashTagDefineText = {
+inline FlashTagVTable FlashTagDefineText = {
     FlashTagDefineTextFuncTable::Execute, FlashTagDefineTextFuncTable::Draw,
     FlashTagNOP, FlashTagNOP, FlashTagDefineTextFuncTable::GetType };
 
@@ -276,7 +276,7 @@ struct FlashTagDoActionFuncTable {
     static bool Execute( FlashTag * );
     static int32_t GetType() { /* FUN_004416f0 */ return 12; }
 };
-static FlashTagVTable FlashTagDoAction = {
+inline FlashTagVTable FlashTagDoAction = {
     FlashTagDoActionFuncTable::Execute, FlashTagDrawNOP, FlashTagNOP,
     FlashTagNOP, FlashTagDoActionFuncTable::GetType };
 
@@ -287,7 +287,7 @@ struct FlashTagDefineSoundFuncTable {
     static void Destroy( FlashTag * );
     static int32_t GetType() { /* FUN_004416d0 */ return 14; }
 };
-static FlashTagVTable FlashTagDefineSound = {
+inline FlashTagVTable FlashTagDefineSound = {
     FlashTagDefineSoundFuncTable::Execute, FlashTagDrawNOP,
     FlashTagDefineSoundFuncTable::Initialize,
     FlashTagDefineSoundFuncTable::Destroy,
@@ -298,7 +298,7 @@ struct FlashTagStartSoundFuncTable {
     static bool Execute( FlashTag * );
     static int32_t GetType() { /* FUN_004416e0 */ return 15; }
 };
-static FlashTagVTable FlashTagStartSound = {
+inline FlashTagVTable FlashTagStartSound = {
     FlashTagStartSoundFuncTable::Execute, FlashTagDrawNOP, FlashTagNOP,
     FlashTagNOP, FlashTagStartSoundFuncTable::GetType };
 
@@ -308,7 +308,7 @@ struct FlashTagDefineBitsLosslessFuncTable {
     static void Initialize( FlashTag * );
     static int32_t GetType() { /* FUN_00441640 */ return 20; }
 };
-static FlashTagVTable FlashTagDefineBitsLossless = {
+inline FlashTagVTable FlashTagDefineBitsLossless = {
     FlashTagDefineBitsLosslessFuncTable::Execute, FlashTagDrawNOP,
     FlashTagDefineBitsLosslessFuncTable::Initialize, FlashTagNOP,
     FlashTagDefineBitsLosslessFuncTable::GetType };
@@ -318,7 +318,7 @@ struct FlashTagPlaceObject2FuncTable {
     static bool Execute( FlashTag * );
     static int32_t GetType() { /* FUN_004415f0 */ return 26; }
 };
-static FlashTagVTable FlashTagPlaceObject2 = {
+inline FlashTagVTable FlashTagPlaceObject2 = {
     FlashTagPlaceObject2FuncTable::Execute, FlashTagDrawNOP, FlashTagNOP,
     FlashTagNOP, FlashTagPlaceObject2FuncTable::GetType };
 
@@ -328,7 +328,7 @@ struct FlashTagRemoveObject2FuncTable {
     static bool Execute( FlashTag * );
     static int32_t GetType() { /* FUN_00441600 */ return 5; }
 };
-static FlashTagVTable FlashTagRemoveObject2 = {
+inline FlashTagVTable FlashTagRemoveObject2 = {
     FlashTagRemoveObject2FuncTable::Execute, FlashTagDrawNOP, FlashTagNOP,
     FlashTagNOP, FlashTagRemoveObject2FuncTable::GetType };
 
@@ -339,7 +339,7 @@ struct FlashTagDefineEditTextFuncTable {
     static void Initialize( FlashTag * );
     static int32_t GetType() { /* FUN_004416c0 */ return 37; }
 };
-static FlashTagVTable FlashTagDefineEditText = {
+inline FlashTagVTable FlashTagDefineEditText = {
     FlashTagDefineEditTextFuncTable::Execute,
     FlashTagDefineEditTextFuncTable::Draw,
     FlashTagDefineEditTextFuncTable::Initialize, FlashTagNOP,
@@ -350,7 +350,7 @@ struct FlashTagDefineSpriteFuncTable {
     static bool Execute( FlashTag * );
     static int32_t GetType() { /* FUN_00441660 */ return 39; }
 };
-static FlashTagVTable FlashTagDefineSprite = {
+inline FlashTagVTable FlashTagDefineSprite = {
     FlashTagDefineSpriteFuncTable::Execute, FlashTagDrawNOP, FlashTagNOP,
     FlashTagNOP, FlashTagDefineSpriteFuncTable::GetType };
 
@@ -359,7 +359,7 @@ struct FlashTagFrameLabelFuncTable {
     static bool Execute( FlashTag * );
     static int32_t GetType() { /* FUN_00413ab0 */ return 43; }
 };
-static FlashTagVTable FlashTagFrameLabel = {
+inline FlashTagVTable FlashTagFrameLabel = {
     FlashTagFrameLabelFuncTable::Execute, FlashTagDrawNOP, FlashTagNOP,
     FlashTagNOP, FlashTagFrameLabelFuncTable::GetType };
 
@@ -373,7 +373,7 @@ struct FlashTagDefineMorphShapeFuncTable {
                                 bool *param_4,
                                 int32_t param_5 );
 };
-static FlashTagVTable FlashTagDefineMorphShape = {
+inline FlashTagVTable FlashTagDefineMorphShape = {
     FlashTagDefineMorphShapeFuncTable::Execute, FlashTagDrawNOP, FlashTagNOP,
     FlashTagNOP, FlashTagDefineMorphShapeFuncTable::GetType };
 
@@ -384,7 +384,7 @@ struct FlashTagUnknownFuncTable {
     static void Initialize( FlashTag * );
     static int32_t GetType() { /* FUN_00441650 */ return 64; }
 };
-static FlashTagVTable FlashTagUnknown = {
+inline FlashTagVTable FlashTagUnknown = {
     FlashTagUnknownFuncTable::Execute, FlashTagDrawNOP,
     FlashTagUnknownFuncTable::Initialize, FlashTagNOP,
     FlashTagUnknownFuncTable::GetType };

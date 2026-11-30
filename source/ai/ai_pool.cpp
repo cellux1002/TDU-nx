@@ -39,7 +39,6 @@ static constexpr int32_t kFallbackCarID = 999;
 static constexpr int32_t kFallbackBikeID = 666;
 static constexpr int32_t kFallbackCarPhysicsID = 223;
 static constexpr int32_t kFallbackBikePhysicsID = 1502;
-static constexpr uint32_t kBikeCategoryHashcode = 0x35da5b5;
 
 // Disable AI traffic
 static bool gbDisableAITraffic = false;

@@ -85,3 +85,21 @@ private:
 
 extern Eigen::Vector4f DAT_00fac350;
 extern GSWorldStreaming *gpWorldStreaming;
+
+inline Eigen::Vector4f GetWorldStreamingShift() {
+    if ( gpWorldStreaming != nullptr && gpWorldStreaming->isEnabled() ) {
+        return gpWorldStreaming->getPosition();
+    }
+    return Eigen::Vector4f::Zero();
+}
+
+inline Matrix4x4f_t GetWorldStreamingShiftMatrix() {
+    Matrix4x4f_t matrix = Matrix4x4f_t::Identity();
+    if ( gpWorldStreaming != nullptr && gpWorldStreaming->isEnabled() ) {
+        const Eigen::Vector4f &shift = gpWorldStreaming->getPosition();
+        matrix.row( 3 ) =
+            Eigen::Vector4f( -shift.x(), -shift.y(), -shift.z(), 1.0f )
+                .transpose();
+    }
+    return matrix;
+}

@@ -29,10 +29,6 @@ static CmdLineArg CmdLineArgP2PFriendAccept( "p2p_friend_accept",
                                              } );
 #endif
 
-static uint32_t GetTickCountMs() {
-    return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
-}
-
 edNetGamespyManager::edNetGamespyManager()
     : state( S_Idle ),
       lastError( E_None ),

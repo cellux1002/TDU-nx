@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "entity_cinematic.h"
 
+#include "core/units.h"
 #include <cctype>
 
 #include "core/maths_helper.h"
@@ -43,7 +44,6 @@
 #include "online/p2p_game_service.h"
 #include "tdu_instance.h"
 
-static constexpr float kMillisecondsToSeconds = 0.001f; // FLOAT_00f4167c
 static constexpr float kCinematicPlaneUnset = -1.0f;    // FLOAT_00f41664
 
 namespace {
@@ -97,14 +97,6 @@ namespace {
 
     uint8_t *MutableRef( const void *pRef ) {
         return const_cast<uint8_t *>( static_cast<const uint8_t *>( pRef ) );
-    }
-
-    PhysicsVehicle *GetLocalPlayerPhysicsVehicle() {
-        CarState *pCarState = ( gpScenaric != nullptr )
-                                  ? gpScenaric->getLocalPlayer().getCarState()
-                                  : nullptr;
-        return ( pCarState != nullptr ) ? pCarState->getPhysicsVehicle()
-                                        : nullptr;
     }
 
     bool IsHUDGameMode() {

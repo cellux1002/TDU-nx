@@ -354,3 +354,7 @@ void SetClipVisible( FlashPlayer *pPlayer,
 bool ShowHudClip( FlashPlayer *pPlayer, const char *pClipPath );
 
 extern bool gGameMechsDebug; // DAT_010e7f37
+
+static constexpr uint32_t kSoloSpotType = 0xc0c0;
+static constexpr int32_t kRaceMessageBackToLobby = 10;
+static constexpr uint64_t kNetworkPlayerNameHashcode = 0x3383742;

@@ -157,3 +157,5 @@ private:
 };
 
 extern bool gDisplayDemoZones;
+
+CameraGPS *FindGPSCamera();

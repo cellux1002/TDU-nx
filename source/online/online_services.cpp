@@ -23,10 +23,6 @@
 static constexpr uint64_t kORBLostMessageHashcode = 0x5d5114ull;
 static constexpr int32_t kORBLostMessageDatabaseIndex = 0xb;
 
-static uint32_t GetTickCountMs() {
-    return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
-}
-
 void GetRPCHandlersRequest::reset() {
     // FUN_00417890
     bDone = false;

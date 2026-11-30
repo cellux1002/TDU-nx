@@ -50,12 +50,6 @@ static bool IsBike( const AiVehicle *pVehicle ) {
     return pCarState != nullptr && pCarState->getBody()->bIsBike;
 }
 
-static float GetEffectiveWidthRatio( const OptPathElem &elem ) {
-    return ( elem.OptWidthRatio != OptPath::kUnsetWidthRatio )
-               ? elem.OptWidthRatio
-               : elem.WidthRatio;
-}
-
 static float GetMaxWidthRatio( const AiRoadIt &it ) {
     const AiRoadProfile *pProfile = it.getEntity()->pProfile;
     return pProfile->OuterWidth / pProfile->InnerWidth;
@@ -72,23 +66,6 @@ static GameObject *GetChaseTarget( AiVehicle *pVehicle ) {
         return nullptr;
     }
     return pVehicle->getChaseController().getTarget();
-}
-
-static float
-ComputeWidthRatioXZ( const AiRoadIt &it, const float x, const float z ) {
-    // FUN_00944570
-    const Eigen::Vector4f left = it.computeWidthPosition( -1.0f );
-    const Eigen::Vector4f right = it.computeWidthPosition( 1.0f );
-    const float axisX = right.x() - left.x();
-    const float axisZ = right.z() - left.z();
-    float t = ( ( x - left.x() ) * axisX + ( z - left.z() ) * axisZ ) /
-              ( axisX * axisX + axisZ * axisZ );
-    if ( 0.0f > t ) {
-        t = 0.0f;
-    } else if ( t > 1.0f ) {
-        t = 1.0f;
-    }
-    return t * 2.0f - 1.0f;
 }
 
 static void ComputeCornersXZ( GameObject *pObject,

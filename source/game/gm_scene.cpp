@@ -3,6 +3,7 @@
 
 #include "ai/ai_pool.h"
 #include "ai/gs_ai.h"
+#include "core/units.h"
 
 #include "game/scenaric/mng_actor.h"
 #include "game/scenaric/entity/entity_cinematic.h"
@@ -538,7 +539,6 @@ namespace {
 } // namespace
 
 static constexpr float kCinematicIntroFadeTime = 500.0f; // DAT_00f417f4
-static constexpr float kMillisecondsToSeconds = 0.001f;  // FLOAT_00f4167c
 static constexpr float kCinematicFadeInDuration = 0.5f;  // FLOAT_00f41674
 
 void GameModeScene::IntroExtToIntroInCallback( void *pData, void *pSource ) {

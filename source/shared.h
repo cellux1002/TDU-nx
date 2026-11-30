@@ -62,7 +62,7 @@ template <typename T, typename R> constexpr T Align( T value, R to ) {
     return ( value + ( to - 1 ) ) & ~( ( to - 1 ) );
 }
 
-static std::string IntegerToHexString( const size_t w,
+inline std::string IntegerToHexString( const size_t w,
                                        const size_t hex_len = sizeof( size_t )
                                                               << 1 ) {
     static constexpr const char *kDigits = "0123456789ABCDEF";

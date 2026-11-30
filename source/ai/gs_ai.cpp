@@ -52,11 +52,6 @@ static constexpr int32_t kSignalOrangeDurationMs = 5000; // DAT_00faa998
 
 static float gSignalSyncTime = -1.0f; // DAT_00fa9094
 
-static uint32_t GetTickCountMs() {
-    // FUN_00606ed0
-    return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
-}
-
 static AiPool gAiPool;                         // DAT_01451070
 static AiBotPersonalities gAiBotPersonalities; // DAT_014775a0
 static RandomGen gAiRandom;                    // DAT_00fa9120

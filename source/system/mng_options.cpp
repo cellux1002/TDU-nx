@@ -59,7 +59,6 @@ static constexpr uint64_t GetUnitSystemLabel( const int32_t unitType ) {
            ( ( unitType != 0 ) ? kUnitSystemLabelStride : 0ull );
 }
 
-static constexpr int32_t kBDDMenus = 0;
 static constexpr int32_t kBDDTutorial = 11;
 
 static constexpr uint64_t kKeepVideoSettingsHashcode =

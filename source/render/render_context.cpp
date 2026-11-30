@@ -1844,7 +1844,7 @@ void RenderContext::submitDrawListToBucket( DrawList *param_2 ) {
 
         // If no material bound, use simple VS/PS (vertex color/no lighting)
         if ( peVar7 == nullptr ) {
-            peVar7 = DAT_00f4751c;
+            peVar7 = DAT_00fe6d50.pMaterial; // DAT_00f4751c
         }
 
         SetupGraph *peVar4 = param_2->getSetupAtIndex( iVar6 );
@@ -2445,7 +2445,8 @@ void RenderContext::retrieveShadersForMaterial( Material *param_1,
 
             ShaderPermutationFlags local_59;
             local_59.PermutationHashcode = 0xb9bae7f43dafe4f6;
-            local_59.PermutationFlags.pCustomFlags[0] = param_1 == DAT_00f47514;
+            local_59.PermutationFlags.pCustomFlags[0] =
+                param_1 == DAT_00fe67f0.pMaterial; // DAT_00f47514
 
             bool bFoundPermutations =
                 retrieveVSPSForFlags( local_59, &pVS, &pPS );
@@ -2639,8 +2640,8 @@ void RenderContext::releaseCachedShaderInstances() {
 
 void RenderContext::FUN_00513610() {
     // FUN_00513610
-    prepareMaterial( DAT_00f47514 );
-    prepareMaterial( DAT_00f4751c );
+    prepareMaterial( DAT_00fe67f0.pMaterial ); // DAT_00f47514
+    prepareMaterial( DAT_00fe6d50.pMaterial ); // DAT_00f4751c
 
     gEdRender.createUnknownTextures();
 }

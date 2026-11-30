@@ -148,14 +148,21 @@ inline bool IsActionDown( DeviceAction *param_1 ) {
     return false;
 }
 
-static float ReadActionAxis( DeviceAction *pAction ) {
+inline float ReadActionAxis( DeviceAction *pAction ) {
     if ( pAction == nullptr || pAction->NumAddedChannels == 0 ) {
         return 0.0f;
     }
     return pAction->FUN_00434e40( 0.0f );
 }
 
-static float ApplyInputDeadZone( float value, float deadZone ) {
+inline float ReadActionCursor( DeviceAction *pAction ) {
+    if ( pAction == nullptr || pAction->NumAddedChannels == 0 ) {
+        return 0.0f;
+    }
+    return pAction->FUN_00434bc0( 0.0f, 1.0f );
+}
+
+inline float ApplyInputDeadZone( float value, float deadZone ) {
     return value >= deadZone ? ( value - deadZone ) / ( 1.0f - deadZone )
                              : 0.0f;
 }

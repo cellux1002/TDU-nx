@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "opentdu_settings.h"
 
+#include "core/format.h"
 #include "filesystem/gs_file.h"
 #include "game/first_person_mode.h"
 #include "game/vehicle/vehicle_base.h"
@@ -53,16 +54,6 @@ static bool GetSettingsPath( std::filesystem::path &outPath,
     outPath /= profileName;
     outPath /= kSettingsFilename;
     return true;
-}
-
-// TODO: Share with gs_config
-static std::string Trim( const std::string &string ) {
-    const size_t first = string.find_first_not_of( " \t\r\n" );
-    if ( first == std::string::npos ) {
-        return std::string();
-    }
-    const size_t last = string.find_last_not_of( " \t\r\n" );
-    return string.substr( first, last - first + 1 );
 }
 
 static void ApplySetting( const std::string &key, const std::string &value ) {
@@ -169,8 +160,8 @@ namespace OpenTDUSettings {
                 continue;
             }
 
-            ApplySetting( Trim( line.substr( 0, equals ) ),
-                          Trim( line.substr( equals + 1 ) ) );
+            ApplySetting( TrimWhitespace( line.substr( 0, equals ) ),
+                          TrimWhitespace( line.substr( equals + 1 ) ) );
         }
 
         // Applied once so that resetting the defaults does not recreate the
@@ -267,13 +258,14 @@ namespace OpenTDUSettings {
             if ( equals == std::string::npos ) {
                 continue;
             }
-            const std::string key = Trim( line.substr( 0, equals ) );
+            const std::string key = TrimWhitespace( line.substr( 0, equals ) );
             // DrawDistance: the level (far impostor field) loads before the
             // profile settings are applied
             if ( StringCmpI( key.c_str(), "MaxVisiblePlayers" ) == 0 ||
                  StringCmpI( key.c_str(), "DrawDistance" ) == 0 ||
                  StringCmpI( key.c_str(), "NightLights" ) == 0 ) {
-                ApplySetting( key, Trim( line.substr( equals + 1 ) ) );
+                ApplySetting( key,
+                              TrimWhitespace( line.substr( equals + 1 ) ) );
             }
         }
         if ( !gbMaxVisiblePlayersFromCmdLine ) {

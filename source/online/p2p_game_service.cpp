@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "p2p_game_service.h"
 
+#include "core/units.h"
 #include "online/lobby_network_service.h"
 #include "game/mission/gm_mission.h"
 #include "game/lobby/gm_lobby.h"
@@ -74,7 +75,7 @@ int32_t gActiveNetworkTimings = 1;
 static CP2PGameService gP2PGameService;
 CP2PGameService *gpCP2PGameService = &gP2PGameService; // DAT_010e75f8
 
-static uint64_t GetTickCountMs() {
+static uint64_t GetTickCountMs64() {
     return uint64_t( MonotonicToMs( GetTimeMonotonic() ) );
 }
 
@@ -627,7 +628,7 @@ void P2PPlayer::setupForP2PLogin( const edNetSessionClientDesc &session ) {
     }
     groupIndex = -1;
     electConfirmTick = 0u;
-    nextStrengthTick = uint32_t( GetTickCountMs() );
+    nextStrengthTick = uint32_t( GetTickCountMs64() );
 
     const CarConfig *pConfig = FindCarConfig( car.dbCarID );
     car.setCarName( ( pConfig != nullptr ) ? pConfig->FullName.c_str() : "" );
@@ -761,16 +762,16 @@ void P2PPlayer::activate( const edNetAddress &peerAddress,
         gpCP2PGameService->getReplicationMutex() );
     bActive = true;
     bReachable = false;
-    lastCheckTick = uint32_t( GetTickCountMs() );
+    lastCheckTick = uint32_t( GetTickCountMs64() );
     relayFallbackTick =
-        uint32_t( GetTickCountMs() ) +
+        uint32_t( GetTickCountMs64() ) +
         uint32_t( gNetConfig.getInt( "P2P_RELAY_FALLBACK_DT" ) );
     setMaster( bMaster );
     setState( S_Joining );
     bLocal = false;
     car.setPhysicsEnabled( true );
     address = peerAddress;
-    lastReceiveTick = uint32_t( GetTickCountMs() ) + 3000u;
+    lastReceiveTick = uint32_t( GetTickCountMs64() ) + 3000u;
     bIgnored = false;
     probeAnswerCount = 0u;
     lastProbeTick = 0u;
@@ -781,7 +782,7 @@ void P2PPlayer::activate( const edNetAddress &peerAddress,
     }
     groupIndex = -1;
     electConfirmTick = 0u;
-    nextStrengthTick = uint32_t( GetTickCountMs() );
+    nextStrengthTick = uint32_t( GetTickCountMs64() );
     lastKnownPosition = Eigen::Vector4f::Zero();
     bPausedGhost = false;
     car.setTimeline( CP2PGameService::GetTimeMs() );
@@ -823,7 +824,7 @@ bool CP2PGameService::onIncomingAction( edNetActionClient::Request &request ) {
     if ( senderIndex != -1 ) {
         P2PPlayer *pSender = getPlayer( senderIndex );
         pSender->getNetStats().onIncomingMessage( message.getWrittenSize() );
-        pSender->setLastReceiveTick( uint32_t( GetTickCountMs() ) );
+        pSender->setLastReceiveTick( uint32_t( GetTickCountMs64() ) );
         if ( !pSender->isReachable() ) {
             OTDU_LOG_DEBUG( "-OK I Can Peer2Peer with player (%d=%s)\n",
                             senderIndex, pSender->getName() );
@@ -1146,7 +1147,7 @@ bool CP2PGameService::onCheckMessage( edStore &message,
         if ( gpPlayerData->isOnline() ) {
             message.readInteger();
             const int32_t delay = rand() % 2000;
-            checkKickTick = uint32_t( GetTickCountMs() ) + 1000u + delay;
+            checkKickTick = uint32_t( GetTickCountMs64() ) + 1000u + delay;
             if ( bInvalidPack ) {
                 bCheckInvalidPack = true;
             }
@@ -1189,7 +1190,6 @@ void CP2PGameService::refreshSpeedSamples() {
     // FUN_008550a0
     static constexpr uint32_t kStartDelayMs = 3000u;     // 0xbb8
     static constexpr uint32_t kSampleIntervalMs = 500u;  // 0x1f4
-    static constexpr float kMsToSeconds = 0.001f;        // FLOAT_00f4167c
     static constexpr float kMaxWheelGroundGap = 5.0f;    // DAT_00f41750
     static constexpr float kMinAirborneHeight = 3.0f;    // DAT_00f416b4
     static constexpr float kInvNumSamples = 1.0f / 6.0f; // DAT_00f418c4
@@ -1204,7 +1204,7 @@ void CP2PGameService::refreshSpeedSamples() {
         return;
     }
 
-    const uint32_t now = uint32_t( GetTickCountMs() );
+    const uint32_t now = uint32_t( GetTickCountMs64() );
     if ( speedSampleStartTick == 0u ) {
         speedSampleStartTick = now;
         return;
@@ -1242,7 +1242,8 @@ void CP2PGameService::refreshSpeedSamples() {
     moved.y() = 0.0f;
     const uint32_t sample = speedSampleIndex - 1u;
     speedSampleSpeeds[sample] =
-        moved.norm() / ( float( now - speedSampleLastTick ) * kMsToSeconds );
+        moved.norm() /
+        ( float( now - speedSampleLastTick ) * kMillisecondsToSeconds );
 
     const float wheelGap = GetAverageWheelGroundGap( *pVehicle );
     if ( wheelGap <= kMaxWheelGroundGap ) {
@@ -1273,7 +1274,7 @@ void CP2PGameService::refreshSpeedSamples() {
         const float acceleration =
             ( speedSampleSpeeds[i] - speedSampleSpeeds[i - 1] ) /
             ( float( speedSampleTicks[i] - speedSampleTicks[i - 1] ) *
-              kMsToSeconds );
+              kMillisecondsToSeconds );
         speedSamplePeaks[1] = std::max( speedSamplePeaks[1], acceleration );
 
         const float height = speedSampleHeights[i];
@@ -1361,7 +1362,7 @@ void CP2PGameService::onCheckPhysAndPack( const int32_t userID,
     }
 
     if ( !actionClient.callAction( gpOnline->getServices().Check, message, {},
-                                   GetTickCountMs() ) ) {
+                                   GetTickCountMs64() ) ) {
         OTDU_LOG_DEBUG( "CP2PGameService::OnCheckPhysAndPack =>FAILED no "
                         "more Action Available\n" );
         return;
@@ -1411,7 +1412,8 @@ void CP2PGameService::dropOffline() {
 
 void CP2PGameService::refreshCheckKick() {
     // FUN_0085cb70 (anti-cheat kick)
-    if ( checkKickTick != 0u && uint32_t( GetTickCountMs() ) > checkKickTick ) {
+    if ( checkKickTick != 0u &&
+         uint32_t( GetTickCountMs64() ) > checkKickTick ) {
         checkKickTick = 1u;
         dropOffline();
     }
@@ -1437,7 +1439,8 @@ bool CP2PGameService::callGameMaster( const edStore &message,
                                       const uint32_t intervalMs,
                                       const uint32_t retries ) {
     return actionClient.callAction( gpOnline->getServices().GameMaster, message,
-                                    {}, GetTickCountMs(), intervalMs, retries );
+                                    {}, GetTickCountMs64(), intervalMs,
+                                    retries );
 }
 
 bool CP2PGameService::hasGameMaster() {
@@ -1860,7 +1863,7 @@ bool CP2PGameService::onP2PLogin( edNetActionClient::Request &request,
         buildSessionInfos( index, sessionInfos, netTime );
     request.BufferID =
         netBufferBank.addBuffer( sessionInfos, sessionInfosSize,
-                                 kSessionInfosLifetimeMs, GetTickCountMs() );
+                                 kSessionInfosLifetimeMs, GetTickCountMs64() );
     request.BufferSize = sessionInfosSize;
 
     sendIncomingPlayer( index );
@@ -1961,7 +1964,7 @@ bool CP2PGameService::onIncomingPlayer( edNetActionClient::Request &request ) {
     }
 
     incomingPlayerCount++;
-    pPlayer->setLastReceiveTick( uint32_t( GetTickCountMs() ) );
+    pPlayer->setLastReceiveTick( uint32_t( GetTickCountMs64() ) );
     if ( pSessionListener != nullptr ) {
         pSessionListener->onPlayerJoined( index );
     }
@@ -1986,7 +1989,7 @@ bool CP2PGameService::onKeepAlive( edStore &message,
 
     P2PPlayer *pPlayer = getPlayer( index );
     if ( pPlayer != nullptr && pPlayer->isActive() ) {
-        pPlayer->setLastReceiveTick( uint32_t( GetTickCountMs() ) );
+        pPlayer->setLastReceiveTick( uint32_t( GetTickCountMs64() ) );
     }
     return true;
 }
@@ -2074,7 +2077,7 @@ bool CP2PGameService::queryP2PLogin( const edNetAddress &host,
     login.writeObject( loginPlayer.getDesc() );
     login.writeByte( gpScenaric->isP2PLoginFromInvite() ? 1 : 0 );
 
-    loginStartTick = uint32_t( GetTickCountMs() );
+    loginStartTick = uint32_t( GetTickCountMs64() );
     const edNetAddress loginHost = host;
     if ( !sendToPeer(
              host, login, true, kLoginIntervalMs, kLoginRetries,
@@ -2112,7 +2115,7 @@ void CP2PGameService::onP2PLoginAnswer( const edNetActionClient::Reply &reply,
     }
 
     OTDU_LOG_DEBUG( "[P2PSession] P2PLogin to host took %u ms\n",
-                    uint32_t( GetTickCountMs() ) - loginStartTick );
+                    uint32_t( GetTickCountMs64() ) - loginStartTick );
     const int32_t index = reply.pReply->readInteger();
     if ( reply.BufferID == 0u || index == -1 ) {
         OTDU_LOG_DEBUG( "_cb_queryp2plogin CRC_A_P2PLOGIN => P2PLogin Failed "
@@ -2153,7 +2156,7 @@ void CP2PGameService::onP2PLoginAnswer( const edNetActionClient::Reply &reply,
             }
             onSessionInfos( host, infos );
         },
-        GetTickCountMs() );
+        GetTickCountMs64() );
 }
 
 void CP2PGameService::onSessionInfos( const edNetAddress &host,
@@ -2170,10 +2173,10 @@ void CP2PGameService::onSessionInfos( const edNetAddress &host,
 
     bIsLobbying = ( infos.readByte() == 1 );
     sessionBlackList.clear();
-    netClockLocalMs = uint32_t( GetTickCountMs() );
+    netClockLocalMs = uint32_t( GetTickCountMs64() );
     netClockServerMs = infos.readUInteger();
     gameState = GS_Ready;
-    sessionUpdateTick = uint32_t( GetTickCountMs() );
+    sessionUpdateTick = uint32_t( GetTickCountMs64() );
 
     while ( infos.isWithinBounds() ) {
         const uint32_t index = infos.readByte();
@@ -2241,7 +2244,7 @@ void CP2PGameService::onSessionInfos( const edNetAddress &host,
                             pPlayer->getAddress().toString().c_str() );
         }
         pPlayer->setLastReceiveTick(
-            uint32_t( GetTickCountMs() ) +
+            uint32_t( GetTickCountMs64() ) +
             uint32_t( gNetConfig.getInt( "P2P_TIMEOUT" ) ) );
         if ( pSessionListener != nullptr ) {
             pSessionListener->onPlayerJoined( descIndex );
@@ -2262,7 +2265,7 @@ void CP2PGameService::onSessionInfos( const edNetAddress &host,
         pSessionListener->onPlayerJoined( yourIndex );
     }
     if ( !FreeRideMgr.isActive() ) {
-        probeStartTick = uint32_t( GetTickCountMs() );
+        probeStartTick = uint32_t( GetTickCountMs64() );
         bProbeInProgress = true;
     }
     OTDU_LOG_INFO( "Joined P2P session %u as player %d (%d players)\n", gameID,
@@ -2508,7 +2511,7 @@ void CP2PGameService::newGameMasterRequired() {
         if ( localPlayerIndex == gameMasterIndex ) {
             bGameMasterConfirmed = false;
             sessionUpdateTick =
-                uint32_t( GetTickCountMs() ) + kSessionUpdateIntervalMs;
+                uint32_t( GetTickCountMs64() ) + kSessionUpdateIntervalMs;
             if ( pSessionListener != nullptr ) {
                 pSessionListener->onBecameGameMaster();
             }
@@ -2581,7 +2584,7 @@ bool CP2PGameService::isLocalGameMaster() {
 
 uint32_t CP2PGameService::getNetTimeMs() const {
     // FUN_00417080
-    return netClockServerMs - netClockLocalMs + uint32_t( GetTickCountMs() );
+    return netClockServerMs - netClockLocalMs + uint32_t( GetTickCountMs64() );
 }
 
 bool CP2PGameService::sendToPeer( const edNetAddress &destination,
@@ -2599,7 +2602,7 @@ bool CP2PGameService::sendToPeer( const edNetAddress &destination,
     }
     const uint16_t requestCRC = message.getStreamCRC();
     return pTransport->sendReliable(
-        destination, message, GetTickCountMs(), intervalMs, retries,
+        destination, message, GetTickCountMs64(), intervalMs, retries,
         [this, destination, requestCRC, callback = std::move( callback )](
             const edNetActionClient::Reply &reply ) {
             if ( callback ) {
@@ -2742,7 +2745,7 @@ void CP2PGameService::refreshSpotDensity() {
          FreeRideMgr.isActive() || sessionSpotHashcode == 0ull ) {
         return;
     }
-    const uint32_t now = uint32_t( GetTickCountMs() );
+    const uint32_t now = uint32_t( GetTickCountMs64() );
     if ( now <= densityUpdateTick +
                     uint32_t( gNetConfig.getInt( "DENSITY_SPOTS_DT" ) ) ) {
         return;
@@ -2872,7 +2875,7 @@ bool CP2PGameService::sendGetSessionInfos( const uint32_t sessionGameID ) {
     edStore message;
     request.write( message );
     actionClient.callAction( gpOnline->getServices().GameMaster, message, {},
-                             GetTickCountMs(), kGetSessionInfosIntervalMs,
+                             GetTickCountMs64(), kGetSessionInfosIntervalMs,
                              kGetSessionInfosRetries );
     return true;
 }
@@ -3223,7 +3226,7 @@ bool CP2PGameService::hasRemoteCarBudget() {
 }
 
 void CP2PGameService::refreshRemoteCarBudget() {
-    const uint32_t now = uint32_t( GetTickCountMs() );
+    const uint32_t now = uint32_t( GetTickCountMs64() );
     if ( now < nextRemoteCarBudgetTick ) {
         return;
     }
@@ -3334,7 +3337,7 @@ void CP2PGameService::sendNewConfig() {
 void CP2PGameService::tickDebugSession() {
 #ifdef OTDU_DEVBUILD
     if ( gDebugP2PLeaveAfterMs != 0u && sessionPlayerCount > 1 ) {
-        const uint64_t now = GetTickCountMs();
+        const uint64_t now = GetTickCountMs64();
         if ( gDebugP2PLeaveDeadlineMs == 0ull ) {
             gDebugP2PLeaveDeadlineMs = now + gDebugP2PLeaveAfterMs;
         } else if ( now >= gDebugP2PLeaveDeadlineMs ) {
@@ -3371,7 +3374,7 @@ void CP2PGameService::tickDebugSession() {
     if ( gDebugP2PRaceName[0] != '\0' && sessionPlayerCount > 1 &&
          gpActiveGM != nullptr && gpTestDriveInstance != nullptr &&
          gpTestDriveInstance->getActiveGameMode() == GM_FreeRide ) {
-        const uint64_t now = GetTickCountMs();
+        const uint64_t now = GetTickCountMs64();
         if ( gDebugP2PRaceDeadlineMs == 0ull ) {
             gDebugP2PRaceDeadlineMs = now + gDebugP2PRaceAfterMs;
         } else if ( now >= gDebugP2PRaceDeadlineMs &&
@@ -3401,7 +3404,7 @@ void CP2PGameService::tickDebugSession() {
     if ( gDebugP2PMapAfterMs != 0u && sessionPlayerCount > 1 &&
          gpActiveGM != nullptr && gpTestDriveInstance != nullptr &&
          gpTestDriveInstance->getActiveGameMode() == GM_FreeRide ) {
-        const uint64_t now = GetTickCountMs();
+        const uint64_t now = GetTickCountMs64();
         if ( gDebugP2PMapDeadlineMs == 0ull ) {
             gDebugP2PMapDeadlineMs = now + gDebugP2PMapAfterMs;
         } else if ( now >= gDebugP2PMapDeadlineMs ) {
@@ -3414,7 +3417,7 @@ void CP2PGameService::tickDebugSession() {
     }
 
     if ( gDebugP2PFriendAfterMs != 0u && sessionPlayerCount > 1 ) {
-        const uint64_t now = GetTickCountMs();
+        const uint64_t now = GetTickCountMs64();
         if ( gDebugP2PFriendDeadlineMs == 0ull ) {
             gDebugP2PFriendDeadlineMs = now + gDebugP2PFriendAfterMs;
         } else if ( now >= gDebugP2PFriendDeadlineMs ) {
@@ -3440,7 +3443,7 @@ void CP2PGameService::tickDebugSession() {
          gpPlayerData->getLoadedSave() != nullptr &&
          gpScenaric->getLocalPlayer().getCarState() != nullptr &&
          !gpActiveGameMode->isMessageBoxVisible() ) {
-        const uint64_t now = GetTickCountMs();
+        const uint64_t now = GetTickCountMs64();
         if ( gDebugLobbySpotDeadlineMs == 0ull ) {
             gDebugLobbySpotDeadlineMs = now + 5000ull;
         } else if ( now >= gDebugLobbySpotDeadlineMs ) {
@@ -3687,7 +3690,7 @@ void CP2PGameService::getSessionTimeOfDay( TimeOfDay &outTime ) const {
 
 void CP2PGameService::startProxy( const edNetAddress &orbAddress ) {
     // FUN_0062cfc0
-    proxy.start( socket, orbAddress, pProxyHostInterface, GetTickCountMs() );
+    proxy.start( socket, orbAddress, pProxyHostInterface, GetTickCountMs64() );
 }
 
 void CP2PGameService::stopProxy() {
@@ -3776,7 +3779,7 @@ void CP2PGameService::refresh() {
     refreshSpeedSamples();
     pollSocket();
 
-    const uint64_t now = GetTickCountMs();
+    const uint64_t now = GetTickCountMs64();
     proxy.tick( now );
     actionClient.tick( now );
     netBufferClient.tick( now );
@@ -3936,9 +3939,9 @@ void CP2PGameService::refresh() {
     }
 
     refreshSpotDensity();
-    if ( gameID != 0u && uint32_t( GetTickCountMs() ) >
+    if ( gameID != 0u && uint32_t( GetTickCountMs64() ) >
                              sessionUpdateTick + kSessionUpdateIntervalMs ) {
-        sessionUpdateTick = uint32_t( GetTickCountMs() );
+        sessionUpdateTick = uint32_t( GetTickCountMs64() );
         if ( pLocal != nullptr && pLocal->isMaster() &&
              gameState == GS_Ready ) {
             if ( FreeRideMgr.isActive() ) {
@@ -3979,7 +3982,7 @@ void CP2PGameService::refresh() {
             if ( !pPlayer->isActive() || pPlayer->isLocal() ) {
                 continue;
             }
-            if ( uint32_t( GetTickCountMs() ) >
+            if ( uint32_t( GetTickCountMs64() ) >
                  pPlayer->getLastReceiveTick() +
                      uint32_t( keepAliveTolerance ) ) {
                 OTDU_LOG_INFO( "P2P player %d (%s / %s) timed out\n", i,
@@ -3995,7 +3998,7 @@ void CP2PGameService::refresh() {
             }
             if ( proxy.getRelayMode() == edNetProxy::RM_Fallback &&
                  !pPlayer->isReachable() &&
-                 uint32_t( GetTickCountMs() ) >
+                 uint32_t( GetTickCountMs64() ) >
                      pPlayer->getRelayFallbackTick() &&
                  !proxy.isRouted( pPlayer->getAddress() ) ) {
                 OTDU_LOG_INFO( "P2P player %d (%s / %s) unreachable, relaying "
@@ -4005,11 +4008,11 @@ void CP2PGameService::refresh() {
                 proxy.registerRoute( pPlayer->getAddress() );
             }
             if ( FreeRideMgr.isActive() && !pPlayer->isReachable() &&
-                 uint32_t( GetTickCountMs() ) >
+                 uint32_t( GetTickCountMs64() ) >
                      pPlayer->getLastCheckTick() +
                          uint32_t( gNetConfig.getInt(
                              "P2P_CHECK_THIS_PLAYER_DT" ) ) ) {
-                pPlayer->setLastCheckTick( uint32_t( GetTickCountMs() ) );
+                pPlayer->setLastCheckTick( uint32_t( GetTickCountMs64() ) );
                 sendCheckThisPlayer( i );
             }
         }
@@ -4078,7 +4081,7 @@ bool CP2PGameService::changeSessionMode( const int32_t mode ) {
         installPlayer( 0, localDesc, true );
         bGameMasterConfirmed = true;
         bRefreshEnabled = true;
-        densityUpdateTick = uint32_t( GetTickCountMs() ) +
+        densityUpdateTick = uint32_t( GetTickCountMs64() ) +
                             uint32_t( gNetConfig.getInt( "DENSITY_SPOTS_DT" ) );
 
         P2PPlayer *pLocal = getLocalPlayer();
@@ -4108,7 +4111,7 @@ bool CP2PGameService::changeSessionMode( const int32_t mode ) {
             return false;
         }
 
-        densityUpdateTick = uint32_t( GetTickCountMs() ) +
+        densityUpdateTick = uint32_t( GetTickCountMs64() ) +
                             uint32_t( gNetConfig.getInt( "DENSITY_SPOTS_DT" ) );
         const edNetAddress host = hostAddress;
         clearCurrentSession();
@@ -4159,7 +4162,7 @@ bool CP2PGameService::changeSessionMode( const int32_t mode ) {
             if ( !pPlayer->isActive() ) {
                 continue;
             }
-            pPlayer->setLastReceiveTick( uint32_t( GetTickCountMs() ) +
+            pPlayer->setLastReceiveTick( uint32_t( GetTickCountMs64() ) +
                                          kSessionModeKeepAliveGraceMs );
             if ( i != localPlayerIndex &&
                  mode != SM_FromCurrentListKeepCarstate ) {
@@ -4315,7 +4318,7 @@ void CP2PGameService::desactivateIsolatedPlayers( const bool bKeepCarState ) {
         }
         if ( pPlayer->getState() == P2PPlayer::S_KeptBySplit ) {
             pPlayer->setState( P2PPlayer::S_InGame );
-            pPlayer->setLastReceiveTick( uint32_t( GetTickCountMs() ) +
+            pPlayer->setLastReceiveTick( uint32_t( GetTickCountMs64() ) +
                                          kSessionModeKeepAliveGraceMs );
             if ( i != localPlayerIndex && !bKeepCarState ) {
                 uninstallRemoteCar( i );
@@ -4366,13 +4369,13 @@ bool CP2PGameService::uninstallRemoteCar( const int32_t index ) {
 
 uint32_t CP2PGameService::GetTimeMs() {
     // FUN_00852aa0 (P2PGetTime * 1000)
-    return uint32_t( GetTickCountMs() );
+    return uint32_t( GetTickCountMs64() );
 }
 
 double CP2PGameService::GetTimeSeconds() {
     // FUN_00852aa0
-    static const uint64_t kOriginMs = GetTickCountMs();
-    return double( GetTickCountMs() - kOriginMs ) * 0.001;
+    static const uint64_t kOriginMs = GetTickCountMs64();
+    return double( GetTickCountMs64() - kOriginMs ) * 0.001;
 }
 
 float CP2PGameService::getPeerRoundTripSeconds( const int32_t index ) const {
@@ -4572,7 +4575,7 @@ int32_t CP2PGameService::countProbedPlayers() {
 void CP2PGameService::tickProbe() {
     // FUN_00853c70
     static constexpr uint32_t kProbeIntervalMs = 500u;
-    const uint32_t now = uint32_t( GetTickCountMs() );
+    const uint32_t now = uint32_t( GetTickCountMs64() );
     if ( now >= probeStartTick +
                     uint32_t( gNetConfig.getInt( "P2P_PROBETIMEOUT" ) ) ) {
         bProbeInProgress = false;
@@ -4710,7 +4713,7 @@ bool CP2PGameService::onCheckThisPlayerRequest( edStore &message,
     answer.writeInteger( int32_t( gameID ) );
     answer.writeByte( uint8_t( checkIndex ) );
     answer.writeInteger( int32_t( pChecked->getUserID() ) );
-    answer.writeInteger( int32_t( uint32_t( GetTickCountMs() ) -
+    answer.writeInteger( int32_t( uint32_t( GetTickCountMs64() ) -
                                   pChecked->getLastReceiveTick() ) );
     WriteMatrix( answer, transform );
     sendUnreliableToPlayer( senderIndex, answer );
@@ -4742,7 +4745,7 @@ void CP2PGameService::snapUnreachablePlayer( const int32_t index,
          !pPlayer->isActive() || pPlayer->isReachable() ) {
         return;
     }
-    const uint32_t now = uint32_t( GetTickCountMs() );
+    const uint32_t now = uint32_t( GetTickCountMs64() );
     if ( now <=
          pPlayer->getLastReceiveTick() +
              uint32_t( gNetConfig.getInt( "P2P_CHECK_THIS_PLAYER_DT" ) ) ) {
@@ -4989,7 +4992,7 @@ bool CP2PGameService::onViewpointUpdate( edStore &message,
 
 void CP2PGameService::sendViewpointUpdate( P2PPlayer &local ) {
     // FUN_00854650
-    local.setViewpointSendTick( uint32_t( GetTickCountMs() ) );
+    local.setViewpointSendTick( uint32_t( GetTickCountMs64() ) );
     const Eigen::Vector4f &position = local.getLastKnownPosition();
     edStore message;
     message.updateCRC( edNetRPC::EViewpointUpdate() );
@@ -5025,7 +5028,7 @@ void CP2PGameService::refreshViewpoint() {
         pLocal->setLastKnownPosition( pose.row( 3 ).transpose() );
     }
     if ( pLocal->getViewpointSendTick() + 300u <
-         uint32_t( GetTickCountMs() ) ) {
+         uint32_t( GetTickCountMs64() ) ) {
         sendViewpointUpdate( *pLocal );
     }
 }

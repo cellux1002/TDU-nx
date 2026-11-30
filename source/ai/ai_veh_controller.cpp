@@ -7,6 +7,7 @@
 #include "ai/ai_opt_path.h"
 #include "ai/ai_pool.h"
 #include "ai/ai_pool_traffic.h"
+#include "ai/ai_road_iterator.h"
 #include "ai/ai_road_shape.h"
 #include "ai/ai_vehicle.h"
 #include "ai/ai_veh_nav_opponent.h"
@@ -28,10 +29,6 @@ static constexpr int32_t kRouteCapacity = 32;
 static constexpr int32_t kMaxNumCandidates = 16;
 static constexpr float kMinWeightSum = 0.001f;      // DAT_00f4167c
 static constexpr float kDebugLineEpsilon = 1.0e-5f; // DAT_00f41710
-
-static AiRoadMap::Junction *GetEndJunction( const AiRoadIt &it ) {
-    return it.bWay ? it.pRoad->pJunctionEnd : it.pRoad->pJunctionBegin;
-}
 
 bool HasAccessibleExit( const AiRoadIt &it ) {
     // FUN_00924790

@@ -14,6 +14,7 @@
 #include "ai/gs_ai.h"
 #include "core/color.h"
 #include "core/maths_helper.h"
+#include "core/units.h"
 #include "debug/debug_graph.h"
 #include "debug/ed_debug_text.h"
 #include "game/game_object.h"
@@ -804,7 +805,6 @@ static void AppendSpeedLimit( char *pText,
                               const AiRoadMap &roadMap,
                               const AiRoadMap::Entity &entity ) {
     static constexpr float kSpeedLimitScale = 1.0f; // DAT_00faa990
-    static constexpr float kMsToKmh = 3.6f;         // DAT_00f41768
 
     int32_t index = entity.SpeedLimitIndice;
     if ( roadMap.getNumSpeedLimits() <= index ) {

@@ -22,14 +22,6 @@ static inline DBEntryCarShop *GetCurrentShop() {
                : nullptr;
 }
 
-static inline void SetDetailEnabled( const uint32_t detailHash,
-                                     const bool bEnabled ) {
-    TDUDetail *pDetail = gpDetails->getDetailByHash( detailHash );
-    if ( pDetail != nullptr ) {
-        pDetail->setEnabled( bEnabled );
-    }
-}
-
 static inline int32_t GetNumColors( const AvatarClotheCursor &cursor ) {
     return static_cast<const AvatarClothePart *>( cursor.getResult() )
         ->getNumColors();

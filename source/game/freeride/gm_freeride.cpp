@@ -109,7 +109,6 @@ static inline int32_t GetExtraChallengeAvatarType( const Entity *pChallenge ) {
 }
 static constexpr uint64_t kRefusalNoPassenger2Hashcode = 0x3c3ae62;
 static constexpr uint64_t kRefusalRestrictionHashcode = 0x578ae9;
-static constexpr uint64_t kBikeCategoryHashcode = 0x35da5b5;
 static constexpr uint64_t kShoppingGirlQuestionHashcode = 0x52f709;
 static constexpr uint64_t kHitchHikerQuestionHashcode = 0x9de2b9;
 static constexpr uint64_t kConvoyQuestionHashcode = 0x5a9829;
@@ -117,19 +116,8 @@ static constexpr uint64_t kTransporterQuestionHashcode = 0x591189;
 static constexpr uint64_t kExtraChallengeQuestionHashcode = 0x547da9;
 static constexpr uint64_t kNoPassengerBrandHashcode = 0x3540681;
 
-static Eigen::Vector4f GetWorldShift() {
-    if ( gpWorldStreaming != nullptr && gpWorldStreaming->isEnabled() ) {
-        return gpWorldStreaming->getPosition();
-    }
-    return Eigen::Vector4f::Zero();
-}
-
 static bool IsMapScreenshotCapturing() {
     return gpMngMapScreenshot != nullptr && gpMngMapScreenshot->isCapturing();
-}
-
-static uint32_t GetTickCountMs() {
-    return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
 }
 
 GMFreeride::GMFreeride()
@@ -1688,7 +1676,7 @@ bool GMFreeride::enterExtraChallenge( EntityExtraChallenge *pChallenge ) {
     pExtraChallengeIntroCine->setGameModeInterface( this );
     pExtraChallengeIntroCine->setStopWhenSkipped( bStopWhenSkipped );
     pExtraChallengeIntroCine->setAsyncActorLoad( true );
-    frame.row( 3 ).head<3>() -= GetWorldShift().head<3>().transpose();
+    frame.row( 3 ).head<3>() -= GetWorldStreamingShift().head<3>().transpose();
     pExtraChallengeIntroCine->setTransformOffset( frame );
     pExtraChallengeIntroCine->setRestoreCineMix( false );
     if ( ( gpMngFade->getTransitionFlags() & 1u ) == 0 ) {

@@ -2,6 +2,7 @@
 #include "game_mech_speed_gauge.h"
 
 #include "ai/ai_game_session.h"
+#include "core/units.h"
 #include "database/gs_database.h"
 #include "debug/ed_debug_text.h"
 #include "flash/entities/flash_entity.h"
@@ -16,10 +17,6 @@
 
 static constexpr float kNoSpeed = -1.0f;                // FLOAT_00f41664
 static constexpr float kSpeedParamScale = 0.01f;        // DAT_00f416d4
-static constexpr float kKmhToMs = 0.2777778f;           // DAT_00f41868
-static constexpr float kMsToKmh = 3.6f;                 // DAT_00f41768
-static constexpr float kMsToMph = 2.2374146f;           // DAT_00f419f4
-static constexpr float kKmhToMph = 0.621504f;           // DAT_00f418c0
 static constexpr float kGaugeSpeedScale = 0.010285715f; // DAT_00f41fa0
 static constexpr float kGaugeCursorTravel = -142.0f;    // DAT_00f41f9c
 static constexpr float kGaugeFrameScale = -999.0f;      // DAT_00f41f98
@@ -122,7 +119,7 @@ bool GameMechSpeedGauge::setupHUD() {
     SetClipVisible( pPlayer, "HUD/speed_gauge/cursor_max", false );
 
     const float displayedTarget = gpPlayerData->isUsingImperialUnits()
-                                      ? targetSpeed * kKmhToMph
+                                      ? targetSpeed * kKmToMiles
                                       : targetSpeed;
     pPlayer->setVariableValueNonLinked( "/:m_SpeedUnit", GetSpeedUnitText() );
     pPlayer->setVariableValue( "/:speed_min",

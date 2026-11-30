@@ -13,11 +13,10 @@
 #include "player_data/player_data_interface.h"
 #include "player_data/saved_garage.h"
 #include "render/camera/camera_game.h"
+#include "render/camera/camera_mode.h"
 #include "render/camera/gs_camera.h"
 
 static constexpr const char *kDefaultGarageBank = "Interior/GPH_L3A.bnk";
-static constexpr int32_t kInteriorCameraMode = 7;
-static constexpr int32_t kShowcaseCameraMode = 6;
 static constexpr float kPageFadeDuration = 0.5f; // FLOAT_00f41674
 
 static inline int32_t GetNumCarsPerPage() {

@@ -7,7 +7,7 @@
 extern bool gDisableAssert;
 extern bool gBreakOnAssertFailure; // DAT_00f47931
 
-[[noreturn]] static void OnFatalError() { abort(); }
+[[noreturn]] inline void OnFatalError() { abort(); }
 
 #if OTDU_MSVC
 #define OTDU_TRIGGER_BREAKPOINT __debugbreak();

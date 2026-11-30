@@ -12,7 +12,6 @@ static constexpr int32_t kRaceMessageVote = 1;
 static constexpr int32_t kRaceMessageSplit = 2;
 static constexpr int32_t kRaceMessageMatrix = 7;
 static constexpr int32_t kRaceMessageFinishedNoReason = 9;
-static constexpr int32_t kRaceMessageBackToLobby = 10;
 static constexpr int32_t kRaceMessageFinished = 11;
 static constexpr int32_t kMaxNetworkedRaceMessage = 11;
 static constexpr uint32_t kGameMessageBufferSize = 0x80;

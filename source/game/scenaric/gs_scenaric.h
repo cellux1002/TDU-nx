@@ -20,6 +20,7 @@ class MngActor;
 
 class MngHud;
 class CarState;
+class PhysicsVehicle;
 class EntityDriver;
 class EntityAvatarPassenger;
 class EntityPassengerGoodies;
@@ -479,3 +480,6 @@ bool IsWooshImpostor( uint64_t instanceHashcode, int32_t gridIndex );
 extern std::vector<uint64_t> gRemovedSpots;
 extern bool gbWooshEnabled;
 extern bool gbDisplayWooshDebug;
+
+PhysicsVehicle *GetLocalPlayerPhysicsVehicle();
+void ReleaseLocalPlayerCar();

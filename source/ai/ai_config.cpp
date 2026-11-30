@@ -58,14 +58,6 @@ static inline void ResetDistrib( AIDistrib &distrib ) {
     }
 }
 
-static inline float ParseFloatAttrib( const CMarkup &xml,
-                                      const char *pName,
-                                      const float fallback ) {
-    const std::string value = xml.getAttrib( pName );
-    return value.empty() ? fallback
-                         : static_cast<float>( atof( value.c_str() ) );
-}
-
 static void ParseDistrib( CMarkup &xml, AIDistrib &distrib ) {
     xml.intoElem();
 
@@ -340,7 +332,7 @@ void AIConfig::parse( const char *pXml ) {
                     AIZoneVehicle &vehicle = zone.Vehicles[vehicleIndex];
                     vehicle.DatabaseId = atoi( idAttrib.c_str() );
                     vehicle.Frequency =
-                        ParseFloatAttrib( xml, "frequency", 0.0f );
+                        ParseAttribFloat( xml, "frequency", 0.0f );
                 }
                 vehicleIndex++;
             }
@@ -361,15 +353,15 @@ void AIConfig::parse( const char *pXml ) {
             if ( !idAttrib.empty() ) {
                 physics.DatabaseId = atoi( idAttrib.c_str() );
                 physics.BrakingDistC1 =
-                    ParseFloatAttrib( xml, "braking_dist_c1", 0.3f );
+                    ParseAttribFloat( xml, "braking_dist_c1", 0.3f );
                 physics.BrakingDistC2 =
-                    ParseFloatAttrib( xml, "braking_dist_c2", 0.033f );
+                    ParseAttribFloat( xml, "braking_dist_c2", 0.033f );
                 physics.TurningSpeedC1 =
-                    ParseFloatAttrib( xml, "turning_speed_c1", 2.8f );
+                    ParseAttribFloat( xml, "turning_speed_c1", 2.8f );
                 physics.TurningSpeedC2 =
-                    ParseFloatAttrib( xml, "turning_speed_c2", 0.0f );
+                    ParseAttribFloat( xml, "turning_speed_c2", 0.0f );
                 physics.HandlingMark =
-                    ParseFloatAttrib( xml, "handling_mark", 100.0f );
+                    ParseAttribFloat( xml, "handling_mark", 100.0f );
 
                 const std::string frictionAttrib =
                     xml.getAttrib( "friction_lat" );
@@ -380,7 +372,7 @@ void AIConfig::parse( const char *pXml ) {
                 }
 
                 physics.LogMaxSpeed =
-                    ParseFloatAttrib( xml, "log_max_speed", 0.0f );
+                    ParseAttribFloat( xml, "log_max_speed", 0.0f );
             }
             NumVehiclePhysics++;
         }

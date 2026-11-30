@@ -5,6 +5,7 @@
 #include "2dm.h"
 #include "camera/camera_game.h"
 #include "camera/gs_camera.h"
+#include "core/units.h"
 #include "draw_list.h"
 #include "frustum.h"
 #include "gs_render.h"
@@ -38,16 +39,14 @@ static constexpr float kInvReferenceHeight = 1.0f / 720.0f; // DAT_00f418b8
 static constexpr float k43AspectCorrection = 0.75f;         // DAT_00f416a4
 static constexpr float kGlyphAdvanceScale = 0.05f;          // DAT_00f41778
 
-static constexpr float kMetersToKilometers = 0.001f;    // FLOAT_00f4167c
 static constexpr float kMetersToYards = 1.0936133f;     // DAT_00f418bc
-static constexpr float kKilometersToMiles = 0.6213712f; // DAT_00f418c0
 static constexpr float kMaxDistanceInMeters = 1000.0f;  // DAT_00f41718
 
 void FormatDistance( char *pDest, size_t destSize, float distanceInMeters ) {
     // FUN_006ca260
     if ( gpPlayerData->isUsingImperialUnits() ) {
         const float distanceInMiles =
-            distanceInMeters * kMetersToKilometers * kKilometersToMiles;
+            distanceInMeters * kMetersToKilometers * kKmToMiles;
         if ( distanceInMiles < 1.0f ) {
             snprintf( pDest, destSize, "%uyrd",
                       (uint32_t)( distanceInMeters * kMetersToYards ) );

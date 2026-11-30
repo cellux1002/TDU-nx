@@ -4,6 +4,7 @@
 #include "ai/gs_ai.h"
 #include "core/crypto/tea.h"
 #include "core/ed_store.h"
+#include "core/units.h"
 #include "database/gs_database.h"
 #include "core/time.h"
 #include "flash/gs_flash.h"
@@ -39,10 +40,7 @@ static constexpr uint64_t kCurrentCaptionHashcode = 0x37bf702ull;
 static constexpr uint64_t kCurrentLevelHashcode = 0x3a502d2ull;
 
 // How long a level up / achievement unlock panel stays up.
-static constexpr float kPopupDisplayDuration = 12.0f;            // DAT_00f41850
-static constexpr float kMetresToKilometres = 0.001f;             // DAT_00f4167c
-static constexpr float kKilometresToMiles = 0.6215040683746338f; // DAT_00f418c0
-static constexpr int32_t kBDDMenus = 0;
+static constexpr float kPopupDisplayDuration = 12.0f; // DAT_00f41850
 static constexpr int32_t kBDDAchievement =
     int32_t( AchievementsData::kAchievementDatabaseIndex );
 
@@ -144,8 +142,8 @@ int32_t AchievementsData::getTotalRoadLength() {
     // FUN_0089d240
     if ( totalRoadLength < 0 && gpAI != nullptr ) {
         const float length = GetRoadNetworkLength( &gpAI->getRoadMap(), true );
-        totalRoadLength = static_cast<int32_t>( length * kMetresToKilometres *
-                                                kKilometresToMiles );
+        totalRoadLength =
+            static_cast<int32_t>( length * kMetersToKilometers * kKmToMiles );
     }
     return totalRoadLength;
 }
@@ -154,8 +152,8 @@ int32_t AchievementsData::getExploredRoadLength() {
     // FUN_0089d2a0
     if ( exploredRoadLength < 0 && gpAI != nullptr ) {
         const float length = GetRoadNetworkLength( &gpAI->getRoadMap(), false );
-        exploredRoadLength = static_cast<int32_t>(
-            length * kMetresToKilometres * kKilometresToMiles );
+        exploredRoadLength =
+            static_cast<int32_t>( length * kMetersToKilometers * kKmToMiles );
     }
     return exploredRoadLength;
 }

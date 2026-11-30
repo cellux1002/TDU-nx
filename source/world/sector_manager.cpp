@@ -15,6 +15,7 @@
 #include "gs_world_streaming.h"
 #include "otdu_lights.h"
 #include "world/gs_world.h"
+#include "world/pmi_format.h"
 #include "world/streaming_manager.h"
 #include "mng_electrical_network.h"
 #include "mng_ocean.h"
@@ -24,15 +25,10 @@
 #include "world/pst.h"
 #include "physics/gs_physics.h"
 
-constexpr uint32_t kPMIMagic = 0x494d502e; // ".PMI"
-
 // ".PMI" prop-instance decode constants (the original packs each transform
 // component as a 16-bit short scaled by these factors).
-constexpr float kScaleFactor = 1.0f / 16384.0f; // DAT_00f41ec0 (0x38800080)
-constexpr float kRotationFactor =               // DAT_00f41ec4 (0x38c910a4)
-    2.0f * 3.14159265358979f / 65536.0f;        // radians per short
-constexpr float kPositionFactor = 1.0f / 64.0f; // DAT_00f41ebc (0x3c800080)
-constexpr float kPositionOffset = 128.0f;       // DAT_00f4176c
+constexpr float kRotationFactor =        // DAT_00f41ec4 (0x38c910a4)
+    2.0f * 3.14159265358979f / 65536.0f; // radians per short
 constexpr float kCellMetricFactor =
     1.0f / 65536.0f; // DAT_00f41678 (0x37800080)
 
@@ -69,15 +65,15 @@ static inline Matrix4x4f_t DecodePMITransform( const uint16_t *pInstance,
                                                const float cellSizeY,
                                                const float offsetX,
                                                const float offsetZ ) {
-    const float scaleX = pInstance[3] * kScaleFactor;
-    const float scaleY = pInstance[4] * kScaleFactor;
-    const float scaleZ = pInstance[5] * kScaleFactor;
+    const float scaleX = pInstance[3] * kPMIScaleFactor;
+    const float scaleY = pInstance[4] * kPMIScaleFactor;
+    const float scaleZ = pInstance[5] * kPMIScaleFactor;
     const float rotX = pInstance[6] * kRotationFactor;
     const float rotY = pInstance[7] * kRotationFactor;
     const float rotZ = pInstance[8] * kRotationFactor;
-    const float posX = pInstance[0] * kPositionFactor - kPositionOffset;
+    const float posX = pInstance[0] * kPMIPositionFactor - kPMIPositionOffset;
     const float posY = pInstance[1] * cellSizeY + originY;
-    const float posZ = pInstance[2] * kPositionFactor - kPositionOffset;
+    const float posZ = pInstance[2] * kPMIPositionFactor - kPMIPositionOffset;
 
     Eigen::Vector3f scale( scaleX, scaleY, scaleZ );
     Matrix4x4f_t transform = MakeScaleMatrix( scale );
@@ -120,8 +116,8 @@ static inline void InstanciatePMI( SectorGeometry &geometry,
     grid.cells.assign( kGridDim * kGridDim, {} );
     grid.cellSize = kGridCellSize;
     grid.stride = kGridDim;
-    grid.originX = offsetX - kPositionOffset;
-    grid.originZ = offsetZ - kPositionOffset;
+    grid.originX = offsetX - kPMIPositionOffset;
+    grid.originZ = offsetZ - kPMIPositionOffset;
     grid.bValid = true;
 
     geometry.dynamicProps.reset();
@@ -171,7 +167,8 @@ static inline void InstanciatePMI( SectorGeometry &geometry,
                     if ( pModel != nullptr ) {
                         pModel->MIInpostor.Angle =
                             pInstance[7] * kRotationFactor;
-                        pModel->MIInpostor.Scale = pInstance[3] * kScaleFactor;
+                        pModel->MIInpostor.Scale =
+                            pInstance[3] * kPMIScaleFactor;
                     }
 
                     pInstanceEntity->propagateTransform( transform, true );
@@ -379,17 +376,18 @@ static void DecodeImpostorInstance( const uint16_t *pInst,
     const float rotX = pInst[6] * kRotationFactor;
     const float rotY = pInst[7] * kRotationFactor;
     const float rotZ = pInst[8] * kRotationFactor;
-    const float scaleY = pInst[4] * kScaleFactor;
-    const float localX = pInst[0] * kPositionFactor - kPositionOffset;
-    const float localZ = pInst[2] * kPositionFactor - kPositionOffset;
+    const float scaleY = pInst[4] * kPMIScaleFactor;
+    const float localX = pInst[0] * kPMIPositionFactor - kPMIPositionOffset;
+    const float localZ = pInst[2] * kPMIPositionFactor - kPMIPositionOffset;
     const float localY = static_cast<float>( pInst[1] ) * cellSizeY + originY;
 
     // Grid 0 (impostor billboards) scales uniformly by scaleY; grid 1 (dynamic
     // objects) keeps the per-axis scale.
     Eigen::Vector3f scale =
-        ( gridIndex == 0 ) ? Eigen::Vector3f( scaleY, scaleY, scaleY )
-                           : Eigen::Vector3f( pInst[3] * kScaleFactor, scaleY,
-                                              pInst[5] * kScaleFactor );
+        ( gridIndex == 0 )
+            ? Eigen::Vector3f( scaleY, scaleY, scaleY )
+            : Eigen::Vector3f( pInst[3] * kPMIScaleFactor, scaleY,
+                               pInst[5] * kPMIScaleFactor );
 
     // M = Scale * RotX * RotZ * RotY, then world translation (rebased into the
     // streaming frame by adding gridOrigin).

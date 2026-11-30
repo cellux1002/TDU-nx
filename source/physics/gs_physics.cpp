@@ -3,6 +3,7 @@
 
 #include "config/gs_config.h"
 #include "core/arg_parser.h"
+#include "core/units.h"
 #include "debug/debug_graph.h"
 #include "gs_timer.h"
 #include "gs_physicsfx.h"
@@ -1743,7 +1744,6 @@ static constexpr int32_t kCarTesterCxSpinUpTicks = 50;
 static constexpr float kCarTesterCxOmegaTolerance = 1.0f;     // FLOAT_00f4165c
 static constexpr float kCarTesterRealBrakeScale = 1.6666666f; // DAT_00f421c8
 static constexpr float kCarTesterRadPerSecToRpm = 9.549296f;  // DAT_00f41698
-static constexpr float kCarTesterMsToMph = 2.2374146f;        // DAT_00f419f4
 static constexpr float kCarTesterCoefToPercent = 100.0f;      // DAT_00f41708
 
 bool IsCarTesterActive() { return gCarTesterState != 0; }
@@ -2378,8 +2378,7 @@ void GSPhysics::tickCarTester( const float deltaTime ) {
                                omegaTarget * kCarTesterRadPerSecToRpm );
         gEdDebugText.drawText( "error %2.4f delta %2.4f  ",
                                gCarTesterOmegaError, errorDelta );
-        gEdDebugText.drawText( "Max Speed  : %2.4f",
-                               speed * kCarTesterMsToMph );
+        gEdDebugText.drawText( "Max Speed  : %2.4f", speed * kMsToMph );
 
         // Retail also writes the lean-scaled drag pair (Cx * 0.7 and
         // Cx * 1.4286), which the port's aero model does not have.
@@ -2644,7 +2643,6 @@ void GSPhysics::selectCarTesterMenuEntry( const int32_t menuKey ) {
 static bool gbSecretIslandTeleporterEnabled = true;       // DAT_00fab50c
 static constexpr float kSecretIslandTriggerRadius = 5.0f; // DAT_00f41750
 static constexpr float kSecretIslandMinSpeedKmh = 50.0f;  // DAT_00fab508
-static constexpr float kMsToKmh = 3.6f;                   // DAT_00f41768
 static const Eigen::Vector4f kSecretIslandMainland( 63515.0f,
                                                     224.0f,
                                                     46303.0f,

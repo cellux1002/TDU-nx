@@ -4,6 +4,7 @@
 #include "core/crypto/tea.h"
 #include "core/ed_store.h"
 #include "core/format.h"
+#include "core/units.h"
 #include "database/gs_database.h"
 #include "flash/implementation/flash_player.h"
 #include "flash/mng_flash_localize.h"
@@ -289,7 +290,6 @@ static_assert(
 static constexpr uint32_t kCommonStringDB = 0;
 static constexpr uint64_t kMetricUnitHashcode = 0x5daec3ull;
 static constexpr uint64_t kImperialUnitHashcode = 0x5c2823ull;
-static constexpr float kKilometresToMiles = 0.6215040683746338f; // DAT_00f418c0
 static constexpr float kSecondsToHours = 0.00027777778450399637f;
 static constexpr float kSecondsToMinutes = 0.01666666753590107f;
 static constexpr float kPercentScale = 100.0f;             // DAT_00f41708
@@ -713,7 +713,7 @@ void SavedExtraChallenges::appendDistanceLine( const uint64_t labelHashcode,
     const bool bImperial =
         ( gpPlayerData != nullptr ) && gpPlayerData->isUsingImperialUnits();
     if ( bImperial ) {
-        value = value * kKilometresToMiles;
+        value = value * kKmToMiles;
     }
 
     const char *pUnit =

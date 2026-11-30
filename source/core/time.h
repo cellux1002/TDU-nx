@@ -3,35 +3,35 @@
 #include "system/ed_sys.h"
 
 #ifdef OTDU_WIN32
-static LARGE_INTEGER gPerformanceCounterFrequency;
+inline const LARGE_INTEGER &GetPerformanceCounterFrequency() {
+    static const LARGE_INTEGER frequency = []() {
+        LARGE_INTEGER value = {};
+        QueryPerformanceFrequency( &value );
+        return value;
+    }();
+    return frequency;
+}
 
-namespace {
-    static double init_info() {
-        if ( gPerformanceCounterFrequency.QuadPart == 0 ) {
-            BOOL BVar1 = QueryPerformanceFrequency(
-                (LARGE_INTEGER *)&gPerformanceCounterFrequency );
-            if ( BVar1 == FALSE ) {
-                return 0.0;
-            }
-        }
+inline double GetPerformanceCounterFrequencyInv() {
+    static const double frequencyInv =
+        GetPerformanceCounterFrequency().QuadPart != 0
+            ? 1.0 / (double)GetPerformanceCounterFrequency().QuadPart
+            : 0.0;
+    return frequencyInv;
+}
 
-        return 1.0 / (double)gPerformanceCounterFrequency.QuadPart;
-    }
-} // namespace
-static double gPerformanceCounterFrequencyInv = init_info();
-
-static uint64_t GetTimeMonotonic() {
+inline uint64_t GetTimeMonotonic() {
     LARGE_INTEGER local_c;
     BOOL BVar1 = QueryPerformanceCounter( &local_c );
     return BVar1 ? local_c.QuadPart : 0ull;
 }
 
-static double MonotonicToMs( uint64_t param_1 ) {
+inline double MonotonicToMs( uint64_t param_1 ) {
     return static_cast<double>( (double)param_1 * 1000.0 /
-                                gPerformanceCounterFrequency.QuadPart );
+                                GetPerformanceCounterFrequency().QuadPart );
 }
 
-static float GetTimeSeconds() {
+inline float GetTimeSeconds() {
     DWORD DVar1 = GetTickCount();
     float fVar2 = (float)DVar1;
 
@@ -42,51 +42,57 @@ static float GetTimeSeconds() {
     return fVar2 * 0.001f;
 }
 
-static float GetTimePrecise() {
+inline float GetTimePrecise() {
     LARGE_INTEGER local_c;
     BOOL BVar1 = QueryPerformanceCounter( &local_c );
     return ( BVar1 == FALSE )
                ? 0.0f
                : static_cast<float>( local_c.QuadPart *
-                                     gPerformanceCounterFrequencyInv );
+                                     GetPerformanceCounterFrequencyInv() );
 }
 #elif defined( OTDU_UNIX )
 
 #if defined( OTDU_MACOS )
 #include <mach/mach_time.h>
-static mach_timebase_info_data_t g_time_info;
-static void __attribute__( ( constructor ) ) init_info() {
-    mach_timebase_info( &g_time_info );
+inline const mach_timebase_info_data_t &GetMachTimebaseInfo() {
+    static const mach_timebase_info_data_t info = []() {
+        mach_timebase_info_data_t value = {};
+        mach_timebase_info( &value );
+        return value;
+    }();
+    return info;
 }
 
-static uint64_t GetTimeMonotonic() { return mach_absolute_time(); }
+inline uint64_t GetTimeMonotonic() { return mach_absolute_time(); }
 
-static double MonotonicToMs( uint64_t param_1 ) {
-    uint64_t nanoseconds = ( param_1 * g_time_info.numer ) / g_time_info.denom;
+inline double MonotonicToMs( uint64_t param_1 ) {
+    const mach_timebase_info_data_t &timebase = GetMachTimebaseInfo();
+    uint64_t nanoseconds = ( param_1 * timebase.numer ) / timebase.denom;
     double seconds = (double)nanoseconds / 1e6;
     return seconds;
 }
 
-static float GetTimeSeconds() {
+inline float GetTimeSeconds() {
     uint64_t machTime = mach_absolute_time();
-    uint64_t nanoseconds = ( machTime * g_time_info.numer ) / g_time_info.denom;
+    const mach_timebase_info_data_t &timebase = GetMachTimebaseInfo();
+    uint64_t nanoseconds = ( machTime * timebase.numer ) / timebase.denom;
     double seconds = (double)nanoseconds / 1e9;
 
     return static_cast<float>( seconds );
 }
 #else
-static uint64_t GetTimeMonotonic() {
+inline uint64_t GetTimeMonotonic() {
     struct timespec t;
     clock_gettime( CLOCK_MONOTONIC, &t );
     return t.tv_sec * 1000000000UL + t.tv_nsec;
 }
 
-static double MonotonicToMs( uint64_t param_1 ) {
+inline double MonotonicToMs( uint64_t param_1 ) {
     // TODO: Probably not correct
     return param_1 / 1000000.0;
 }
 
-static float GetTimeSeconds() {
+inline float GetTimeSeconds() {
     struct timespec t;
     clock_gettime( CLOCK_MONOTONIC, &t );
     return float( t.tv_sec ) + float( t.tv_nsec ) * 1e-9f;
@@ -103,7 +109,7 @@ inline double GetTimePreciseBaseSeconds() {
     return baseSeconds;
 }
 
-static float GetTimePrecise() {
+inline float GetTimePrecise() {
     struct timespec t;
     clock_gettime( CLOCK_MONOTONIC, &t );
 
@@ -112,11 +118,16 @@ static float GetTimePrecise() {
 }
 #endif
 
-static float GetDeltaTimeSeconds() {
+inline float GetDeltaTimeSeconds() {
     // FUN_0099f070
     // Subtract start time in 64-bit before converting to float to avoid
     // catastrophic cancellation (GetTimeSeconds uses absolute boot time, whose
     // ULP at large values exceeds a typical frame delta).
     uint64_t elapsed = GetTimeMonotonic() - gEdSys.startTimeMonotonic;
     return static_cast<float>( MonotonicToMs( elapsed ) / 1000.0 );
+}
+
+inline uint32_t GetTickCountMs() {
+    // FUN_00606ed0
+    return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
 }

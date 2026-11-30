@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "ai_road_shape.h"
 
+#include "ai/ai_road_map.h"
 #include "ai/gs_ai.h"
 #include "game/game_object.h"
 
@@ -8,8 +9,7 @@
 #include "core/maths_helper.h"
 #include "system/system_shared.h"
 
-static constexpr float kMaxVerticalGap = 2.0f;          // DAT_00f416b0
-static constexpr float kFarDistanceSq = 10000000000.0f; // DAT_00f41b80
+static constexpr float kMaxVerticalGap = 2.0f; // DAT_00f416b0
 
 uint32_t gRoadShapeUseCounter = 0;  // DAT_010e740c
 bool gbUniformRoadFraction = false; // DAT_016a2c3b

@@ -39,10 +39,6 @@ static const char *kFreeRideStateStrings[CP2PFreeRideMgr::FRS_Count] = {
     "Initial_Query_GetSessionsInfos_Joining_XBL",
 };
 
-static uint32_t GetTickCountMs() {
-    return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
-}
-
 void FRGroup::clear() {
     // FUN_00860570
     CreationTime = 0.0f;

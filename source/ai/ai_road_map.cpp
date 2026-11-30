@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "ai_road_map.h"
 
+#include "ai/ai_road_map.h"
 #include "ai/ai_road_shape.h"
 #include "player_data/gs_playerdata.h"
 #include "player_data/player_data_interface.h"
@@ -9,7 +10,6 @@
 
 static constexpr uint32_t kDensityZoneHackRoadID = 0x552;
 static constexpr float kNearestRoadSearchExtent = 500.0f; // DAT_00faa994
-static constexpr float kFarDistanceSq = 10000000000.0f;   // DAT_00f41b80
 static constexpr int32_t kMaxNearestRoadClusters = 9;
 static constexpr int32_t kMaxNearestRoadCandidates = 8;
 

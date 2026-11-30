@@ -5,6 +5,8 @@
 #include "core/maths_helper.h"
 #include "flash/implementation/flash_player.h"
 #include "physics/gs_physics.h"
+#include "render/camera/camera_mode.h"
+#include "render/camera/gs_camera.h"
 #include "render/hiearchy_node.h"
 #include "system/ed_sys.h"
 #include "world/gs_mng_resources.h"
@@ -720,4 +722,9 @@ void CameraGPS::computeOrbitalTransitionPose( const int32_t fromZoom,
     outPose.AspectRatio = to.AspectRatio * blend + from.AspectRatio * invBlend;
     outPose.NearPlane = to.NearPlane * blend + from.NearPlane * invBlend;
     outPose.FarPlane = to.FarPlane * blend + from.FarPlane * invBlend;
+}
+
+CameraGPS *FindGPSCamera() {
+    return static_cast<CameraGPS *>( gpCamera->findCameraWithMode(
+        kGPSCameraMode, gpCamera->getBoundCarState() ) );
 }

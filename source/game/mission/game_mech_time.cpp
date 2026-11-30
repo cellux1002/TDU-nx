@@ -2,6 +2,7 @@
 #include "game_mech_time.h"
 
 #include "core/format.h"
+#include "core/units.h"
 #include "debug/ed_debug_text.h"
 #include "flash/implementation/flash_player.h"
 #include "flash/implementation/flash_sprite.h"
@@ -12,7 +13,6 @@
 #include "game/scenaric/gs_scenaric.h"
 #include "gs_timer.h"
 
-static constexpr float kCentisecondsPerSecond = 100.0f;    // DAT_00f41708
 static constexpr float kMillisecondsToCentiseconds = 0.1f; // FLOAT_00f41668
 static constexpr float kPenaltyRatioScale = 0.1f;          // FLOAT_00f41668
 static constexpr float kNoFinalTime = -1.0f;               // FLOAT_00f41664

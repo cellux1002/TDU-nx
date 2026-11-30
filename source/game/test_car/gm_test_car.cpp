@@ -3,6 +3,7 @@
 
 #include "ai/ai_pool.h"
 #include "ai/gs_ai.h"
+#include "core/units.h"
 #include "database/gs_database.h"
 #include "flash/entities/flash_entity.h"
 #include "flash/implementation/flash_player.h"
@@ -32,7 +33,6 @@
 #include "world/streaming_manager.h"
 
 static constexpr uint64_t kPauseQuitTextHashcode = 0x39c477full;
-static constexpr float kCentisecondsPerSecond = 100.0f; // DAT_00f41708
 
 static int32_t gTestCarID = -1;                     // DAT_010e7c8c
 static int32_t gTestCarPaintIndex = -1;             // DAT_00f91ca0
@@ -40,28 +40,6 @@ static int32_t gTestCarRimID = -1;                  // DAT_00f91ca4
 static int32_t gTestCarInteriorID = -1;             // DAT_00f91ca8
 static float gTestDuration = 20.0f;                 // DAT_00f91cac
 static AvatarConfiguration gPassengerConfiguration; // DAT_016964b0
-
-static void ReleaseLocalPlayerCar() {
-    LocalPlayer &localPlayer = gpScenaric->getLocalPlayer();
-    CarState *pLocalCar = localPlayer.getCarState();
-    if ( pLocalCar == nullptr ) {
-        return;
-    }
-
-    EntityDriver *pDriver = pLocalCar->getDriver();
-    if ( pDriver != nullptr ) {
-        pLocalCar->unloadDriver();
-        gpScenaric->getAvatarManager().releaseAvatar( pDriver );
-    }
-
-    if ( pLocalCar->getPhysicsVehicle() != nullptr ) {
-        pLocalCar->getPhysicsVehicle()->setSecondaryDrivingControl( nullptr );
-    }
-
-    gpCarState->unloadVehicle( pLocalCar, false, false );
-    localPlayer.setCarState( nullptr );
-    gpCamera->setBoundCarState( nullptr );
-}
 
 void GMTestCar::SetTestCar( const int32_t carID,
                             const int32_t paintIndex,

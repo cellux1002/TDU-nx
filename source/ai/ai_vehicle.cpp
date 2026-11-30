@@ -1,5 +1,6 @@
 #include "shared.h"
 #include "ai_vehicle.h"
+#include "core/units.h"
 #include "online/p2p_game_service.h"
 
 #include "ai/ai_bot_manager.h"
@@ -22,7 +23,6 @@
 #include "physics/vehicle/physics_vehicle.h"
 #include "world/otdu_lights.h"
 
-static constexpr float kKmhToMs = 0.27777779f;     // FLOAT_00f41868
 static constexpr float kDefaultMaxSpeed = 45.0f;   // FLOAT_00f41808
 static constexpr float kSpeedSmoothing = 0.8f;     // DAT_00faa9a8
 static constexpr float kSpeedEpsilon = 1.0e-4f;    // DAT_00f41760

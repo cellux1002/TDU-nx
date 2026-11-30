@@ -3,6 +3,7 @@
 
 #include "ai/ai_opt_path.h"
 #include "ai/ai_road_query.h"
+#include "core/units.h"
 #include "database/gs_database.h"
 #include "game/scenaric/event_parameters.h"
 #include "player_data/gs_playerdata.h"
@@ -15,10 +16,12 @@
 #include "game/scenaric/mng_spots.h"
 #include "game/scenaric/spots.h"
 #include "render/camera/camera_gps.h"
+#include "render/camera/camera_mode.h"
 #include "render/camera/gs_camera.h"
 #include "render/gs_render.h"
 #include "render/render_scene.h"
 #include "tdu_instance.h"
+#include "world/gs_world_streaming.h"
 
 MngTracRoad *gpMngTracRoad = nullptr; // DAT_010e7cf8
 
@@ -26,12 +29,10 @@ static bool gbTraceRoad = true;           // DAT_00f945d8
 static int32_t gTraceRoadDetailMode = 4;  // DAT_00f945dc (4 = no override)
 static bool gbWireframeTraceRoad = false; // DAT_010e7cfc
 
-static constexpr int32_t kGPSCameraMode = 3;
 static constexpr int32_t kMaxNumPrimitives = 0x226;
 static constexpr int32_t kMaxNumVertices = 0x1194;
 static constexpr ColorRGBA kRibbonColor = 0x00ff3232u; // DAT_00fab8fc..904
 static constexpr uint32_t kExtraChallengeRecordFlag = 0x10;
-static constexpr uint8_t kSpotTypeChallenge = 7;
 
 static constexpr float kMinRibbonWidth = 15.0f;       // DAT_00fab918
 static constexpr float kMaxRibbonWidth = 150.0f;      // DAT_00fab920
@@ -43,11 +44,6 @@ static constexpr float kMaxCameraDistance = 15000.0f; // DAT_00fab910
 static constexpr float kViewBoxExtent = 999999.0f;
 static constexpr float kMinRibbonDirectionSq = 0.01f;
 
-static CameraGPS *FindGPSCamera() {
-    return static_cast<CameraGPS *>( gpCamera->findCameraWithMode(
-        kGPSCameraMode, gpCamera->getBoundCarState() ) );
-}
-
 static float LerpClamped( const float minValue,
                           const float maxValue,
                           const float offset,
@@ -56,17 +52,6 @@ static float LerpClamped( const float minValue,
     const float upper = std::max( minValue, maxValue );
     const float lower = std::min( minValue, maxValue );
     return std::max( std::min( value, upper ), lower );
-}
-
-static Matrix4x4f_t ComputeWorldShiftMatrix() {
-    Matrix4x4f_t matrix = Matrix4x4f_t::Identity();
-    if ( gpWorldStreaming != nullptr && gpWorldStreaming->isEnabled() ) {
-        const Eigen::Vector4f &shift = gpWorldStreaming->getPosition();
-        matrix.row( 3 ) =
-            Eigen::Vector4f( -shift.x(), -shift.y(), -shift.z(), 1.0f )
-                .transpose();
-    }
-    return matrix;
 }
 
 MngTracRoad::MngTracRoad()
@@ -317,12 +302,11 @@ void FormatRouteDistance( const float distanceKm, char *pOutText ) {
     // FUN_00783310
     static constexpr uint64_t kMilesHashcode = 0x5f3563;
     static constexpr uint64_t kKilometersHashcode = 0x60bc03;
-    static constexpr float kKilometersToMiles = 0.621504f;
 
     float distance = distanceKm;
     uint64_t unitHashcode = kKilometersHashcode;
     if ( gpPlayerData->isUsingImperialUnits() ) {
-        distance *= kKilometersToMiles;
+        distance *= kKmToMiles;
         unitHashcode = kMilesHashcode;
     }
     sprintf( pOutText, "%.1f %s", distance,
@@ -525,7 +509,7 @@ void MngTracRoad::buildRibbon( const int32_t numRibbonPoints,
 
     const ePrimitiveType primitiveType =
         gbWireframeTraceRoad ? PT_LineStrip : PT_TriangleStrip;
-    Matrix4x4f_t shiftMatrix = ComputeWorldShiftMatrix();
+    Matrix4x4f_t shiftMatrix = GetWorldStreamingShiftMatrix();
     drawList.setActiveTransformMatrix( shiftMatrix );
     drawList.beginPrimitive( primitiveType, numRibbonPoints * 2 );
 

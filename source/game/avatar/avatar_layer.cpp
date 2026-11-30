@@ -15,7 +15,7 @@
 static constexpr int32_t kNoPose = AvatarPoseLayer::AP_Count;
 static constexpr uint32_t kHelmetBoneID = 0xd93741e5;
 
-static inline int32_t GetAvatarGender( const EntityAvatar *pAvatar ) {
+int32_t GetAvatarGender( const EntityAvatar *pAvatar ) {
     // FUN_007f73d0
     return pAvatar->getPooledEntry()->Body.getAvatarPart()->Gender;
 }

@@ -30,11 +30,6 @@ static constexpr float kTeleportAngularVelocity = 1.0f; // FLOAT_00f4165c
 static constexpr float kPhantomModeDuration = 2.0f;     // 0x40000000
 static constexpr int32_t kTeleportLane = 0;
 
-static PhysicsVehicle *GetLocalPhysicsVehicle() {
-    CarState *pCarState = gpScenaric->getLocalPlayer().getCarState();
-    return ( pCarState != nullptr ) ? pCarState->getPhysicsVehicle() : nullptr;
-}
-
 static void ClearZoneMessage( FlashPlayer *pPlayer ) {
     pPlayer->setVariableValueNonLinked( "/:demo_zone_txt", "" );
     pPlayer->setVariableValueNonLinked( "/:demo_zone_timer", "" );
@@ -127,7 +122,7 @@ bool GameMechOutOfZone::processOutOfZone( const eStateProcess process ) {
         return false;
     }
     case SP_Update: {
-        PhysicsVehicle *pVehicle = GetLocalPhysicsVehicle();
+        PhysicsVehicle *pVehicle = GetLocalPlayerPhysicsVehicle();
         if ( pVehicle == nullptr ) {
             return false;
         }
@@ -174,7 +169,7 @@ bool GameMechOutOfZone::processInZone( const eStateProcess process ) {
     }
 
     if ( process == SP_Update ) {
-        PhysicsVehicle *pVehicle = GetLocalPhysicsVehicle();
+        PhysicsVehicle *pVehicle = GetLocalPlayerPhysicsVehicle();
         if ( pVehicle != nullptr ) {
             [[maybe_unused]] const Matrix4x4f_t carFrame =
                 pVehicle->getChassisWorldMatrix();
@@ -194,7 +189,7 @@ bool GameMechOutOfZone::processTeleporting( const eStateProcess process ) {
                 nullptr, this );
         }
 
-        PhysicsVehicle *pVehicle = GetLocalPhysicsVehicle();
+        PhysicsVehicle *pVehicle = GetLocalPlayerPhysicsVehicle();
         if ( pVehicle != nullptr ) {
             const Matrix4x4f_t carFrame = pVehicle->getChassisWorldMatrix();
             {
@@ -240,7 +235,7 @@ bool GameMechOutOfZone::processTeleporting( const eStateProcess process ) {
             return false;
         }
 
-        PhysicsVehicle *pVehicle = GetLocalPhysicsVehicle();
+        PhysicsVehicle *pVehicle = GetLocalPlayerPhysicsVehicle();
         if ( pVehicle != nullptr ) {
             PhysicsLock lock;
             pVehicle->resetToTransform( teleportFrame, true );
@@ -259,7 +254,7 @@ bool GameMechOutOfZone::processTeleporting( const eStateProcess process ) {
         return false;
     }
     case SP_Term: {
-        PhysicsVehicle *pVehicle = GetLocalPhysicsVehicle();
+        PhysicsVehicle *pVehicle = GetLocalPlayerPhysicsVehicle();
         if ( pVehicle != nullptr ) {
             {
                 PhysicsLock lock;

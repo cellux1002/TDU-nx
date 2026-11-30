@@ -26,7 +26,7 @@ static constexpr float kSpriteAtlasFrameWidth = 0.0625f; // DAT_00f41acc (1/16)
 
 // Resolves the render object (bounding sphere) bound to the instance's first
 // LOD; the original dereferences the chain unguarded.
-static const RenderObject *GetImpostorRenderObject( Instance *pInstance ) {
+const RenderObject *GetImpostorRenderObject( Instance *pInstance ) {
     Render3DDHashEntry *pHashEntry = pInstance->getLOD( 0 ).pHashcode;
     if ( pHashEntry == nullptr ) {
         return nullptr;

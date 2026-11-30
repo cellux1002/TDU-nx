@@ -36,11 +36,6 @@ static constexpr uint8_t kOpaque = 0xffu;
 static constexpr uint32_t kPadConfigIgnition = 3u;
 static constexpr uint32_t kPadConfigBike = 4u;
 
-static uint32_t GetTickMs() {
-    // FUN_00606ed0
-    return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
-}
-
 static VehicleBase *GetDisplayVehicle( CarState *pCar ) {
     // FUN_008af010
     VehicleBase *pVehicle = pCar->getVehicleInstance();
@@ -251,8 +246,8 @@ void SpectatorController::exit() {
 
 void SpectatorController::scheduleAutoSwitch() {
     // FUN_0085ef80
-    autoSwitchTick =
-        uint32_t( rand() % kAutoSwitchMinMs ) + kAutoSwitchMinMs + GetTickMs();
+    autoSwitchTick = uint32_t( rand() % kAutoSwitchMinMs ) + kAutoSwitchMinMs +
+                     GetTickCountMs();
 }
 
 void SpectatorController::setFade( const uint8_t r,
@@ -260,7 +255,7 @@ void SpectatorController::setFade( const uint8_t r,
                                    const uint8_t b,
                                    const uint8_t alpha ) {
     // FUN_0085ef40
-    fadeStartTick = GetTickMs();
+    fadeStartTick = GetTickCountMs();
     fadeTargetAlpha = alpha;
     fadeR = r;
     fadeG = g;
@@ -329,7 +324,7 @@ void SpectatorController::selectPlayer( const int32_t playerIndex ) {
 
 void SpectatorController::update() {
     // FUN_0085f730
-    const uint32_t now = GetTickMs();
+    const uint32_t now = GetTickCountMs();
     if ( !gpCP2PGameService->isInSession() ) {
         exit();
         return;
@@ -338,7 +333,7 @@ void SpectatorController::update() {
     P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
     bool bSwitched = false;
     if ( pLocal == nullptr ) {
-        lastValidTick = GetTickMs();
+        lastValidTick = GetTickCountMs();
         return;
     }
 
@@ -398,7 +393,7 @@ void SpectatorController::update() {
         }
         if ( numCandidates == 0 ) {
             gpCamera->resetVehicleCameraSelection();
-            lastValidTick = GetTickMs();
+            lastValidTick = GetTickCountMs();
             exit();
             return;
         }
@@ -409,7 +404,7 @@ void SpectatorController::update() {
     P2PPlayer *pSpectated = gpCP2PGameService->getPlayer( spectatedIndex );
     if ( pSpectated == nullptr ) {
         gpCP2PGameService->setSpectatedPlayerIndex( -1 );
-        lastValidTick = GetTickMs();
+        lastValidTick = GetTickCountMs();
         return;
     }
 
@@ -418,7 +413,7 @@ void SpectatorController::update() {
     PhysicsVehicle *pVehicle =
         ( pCar != nullptr ) ? pCar->getPhysicsVehicle() : nullptr;
     if ( pVehicle == nullptr || !pVehicle->isActive() ) {
-        lastValidTick = GetTickMs();
+        lastValidTick = GetTickCountMs();
         return;
     }
 
@@ -440,7 +435,7 @@ void SpectatorController::update() {
         if ( pVehicleCamera != nullptr ) {
             pVehicleCamera->setTarget( target );
         }
-        lastValidTick = GetTickMs();
+        lastValidTick = GetTickCountMs();
         return;
     }
 
@@ -449,7 +444,7 @@ void SpectatorController::update() {
         gpMngHud->FUN_006e6a00( pCar );
     }
     if ( !IsWorldStreamedAround( pLocal->getLastKnownPosition() ) ) {
-        lastValidTick = GetTickMs();
+        lastValidTick = GetTickCountMs();
         return;
     }
 

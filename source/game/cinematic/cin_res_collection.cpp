@@ -3,6 +3,7 @@
 
 #include "ai/ai_pool.h"
 #include "ai/gs_ai.h"
+#include "render/camera/camera_mode.h"
 #include "tdu_instance.h"
 
 #include "game/cinematic/cinematic_music_emitter.h"
@@ -69,8 +70,6 @@
 
 // TDU_PNJ row index in the game database
 static constexpr int32_t kPNJDatabaseIndex = 0x10;
-
-static constexpr int32_t kCinematicCameraMode = 0xa; // DAT_00f143b4
 
 static constexpr float kCinematicReferenceAspectRatio = 1.7777778f;
 static constexpr float kSkinnedPropCullRadius = 100.0f; // DAT_00f41708

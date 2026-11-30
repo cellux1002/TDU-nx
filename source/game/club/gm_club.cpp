@@ -71,11 +71,6 @@ static constexpr int32_t kNumSessionPanelLines = 16;
 static constexpr int32_t kMaxSessionRetries = 10;
 static constexpr int32_t kNetworkAvatarType = 2;
 static constexpr uint32_t kEntityFlagNetworkAvatar = 8u;
-
-static uint32_t GetTickCountMs() {
-    // FUN_00606ed0
-    return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
-}
 static constexpr uint32_t kSessionRetryDelayMs = 5000u;
 static constexpr uint32_t kGameMasterDelayMs = 3000u;
 static constexpr uint64_t kClubNewsTitleHashcode = 0x584804ull; // _CLUB_TITLE
@@ -103,16 +98,6 @@ static constexpr uint64_t kJoinFailed3Hashcode = 0x598084ull;
 static constexpr uint64_t kJoinedClubMessageHashcode = 0x51b854ull;
 static constexpr uint64_t kLeavingMemberTextHashcode =
     0x3517e94ull; // _LEAVING_MEMBER_TEXT
-
-static void SetDetailEnabled( const uint32_t detailHash, const bool bEnabled ) {
-    if ( gpDetails == nullptr ) {
-        return;
-    }
-    TDUDetail *pDetail = gpDetails->getDetailByHash( detailHash );
-    if ( pDetail != nullptr ) {
-        pDetail->setEnabled( bEnabled );
-    }
-}
 
 static void SetFrontEndMoviesWaiting( const bool bWaiting ) {
     const int32_t numMovies = gpFlash->getNumMovies( 1 );
@@ -285,8 +270,10 @@ void GMClub::reset() {
     gpCP2PGameService->changeSessionMode( CP2PGameService::SM_None );
     gpCP2PGameService->setSessionListener( this );
 
-    SetDetailEnabled( kDetailHashBirds, false );
-    SetDetailEnabled( kDetailHashPapers, false );
+    if ( gpDetails != nullptr ) {
+        SetDetailEnabled( kDetailHashBirds, false );
+        SetDetailEnabled( kDetailHashPapers, false );
+    }
     gpAI->setTrafficCategories( false, 0u );
     if ( gpMngWorld != nullptr ) {
         gpMngWorld->setDisableStreamingOnCar( true );

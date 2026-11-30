@@ -6,12 +6,6 @@
 #include "online/net/ed_net_rpc.h"
 
 namespace edNetReplayStream {
-    static std::string ReadString( edStore &in, const uint32_t maxLength ) {
-        std::vector<char> buffer( maxLength + 1u, '\0' );
-        in.readStringNoAlloc( buffer.data(), maxLength );
-        return std::string( buffer.data() );
-    }
-
     void WriteNetClient( edStore &out, const edNetAddress &address ) {
         // FUN_00624b40
         edStore client;
@@ -73,13 +67,13 @@ namespace edNetReplayStream {
              resource.compareStreamCRC( edNetRPC::Resource() ) != 0 ) {
             return false;
         }
-        Name = ReadString( resource, kMaxNameLength );
+        Name = ReadStoreString( resource, kMaxNameLength );
         if ( !ParseNetClient( resource, Owner ) ) {
             return false;
         }
         Type = resource.readUShort();
         Revision = resource.readUInteger();
-        DisplayName = ReadString( resource, kMaxNameLength );
+        DisplayName = ReadStoreString( resource, kMaxNameLength );
         return resource.getStatus() == 0;
     }
 

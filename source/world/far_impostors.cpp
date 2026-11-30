@@ -21,6 +21,8 @@
 #include "world/area_geometry.h"
 #include "world/gs_world_streaming.h"
 #include "world/impostor.h"
+#include "world/mng_impostor.h"
+#include "world/pmi_format.h"
 #include "world/sector_manager.h"
 #include "world/streaming_manager.h"
 #include "world/world_level.h"
@@ -33,11 +35,8 @@
 #include <fstream>
 
 // .PMI decode constants (see sector_manager.cpp)
-static constexpr float kScaleFactor = 1.0f / 16384.0f; // DAT_00f41ec0
-static constexpr float kRotationFactor =               // DAT_00f41ec4
+static constexpr float kRotationFactor = // DAT_00f41ec4
     2.0f * 3.14159265358979f / 65536.0f;
-static constexpr float kPositionFactor = 1.0f / 64.0f; // DAT_00f41ebc
-static constexpr float kPositionOffset = 128.0f;       // DAT_00f4176c
 
 static constexpr float kCellSize = 768.0f;
 static constexpr float kSectorCenterOffset = 384.0f;
@@ -90,18 +89,6 @@ static VertexLayoutAttribute gFarImpostorExpandedVertexLayout[] = {
      0x3}, // Up, color (Texcoord3)
     kVertexLayoutSentinel
 };
-
-static const RenderObject *GetImpostorRenderObject( Instance *pInstance ) {
-    Render3DDHashEntry *pHashEntry = pInstance->getLOD( 0 ).pHashcode;
-    if ( pHashEntry == nullptr ) {
-        return nullptr;
-    }
-    RenderFile::Section *pObjectSection = pHashEntry->pEntry;
-    if ( pObjectSection == nullptr ) {
-        return nullptr;
-    }
-    return (const RenderObject *)( pObjectSection + 1 );
-}
 
 static Matrix4x4f_t ComputeImpostorBillboardMatrix() {
     const Matrix4x4f_t &camToWorld =
@@ -414,7 +401,7 @@ void FarImpostorField::bindTypes( Level &level ) {
 
     maxScale = 0.0f;
     for ( uint32_t i = 0; i < pHeader->NumRuns; i++ ) {
-        maxScale = Max( maxScale, pRuns[i].MaxScale * kScaleFactor );
+        maxScale = Max( maxScale, pRuns[i].MaxScale * kPMIScaleFactor );
     }
 
     OTDU_LOG_INFO( "Far impostors: %u/%u type(s) bound\n", numBound,
@@ -489,11 +476,11 @@ bool FarImpostorField::createGPUResources() {
                 const FarImpostorPack::Record &record =
                     pRecords[run.FirstRecord + n];
                 const uint32_t cellX = Min<uint32_t>(
-                    static_cast<uint32_t>( record.X * kPositionFactor /
+                    static_cast<uint32_t>( record.X * kPMIPositionFactor /
                                            kGPUCellSize ),
                     kGPUCellsPerAxis - 1 );
                 const uint32_t cellZ = Min<uint32_t>(
-                    static_cast<uint32_t>( record.Z * kPositionFactor /
+                    static_cast<uint32_t>( record.Z * kPMIPositionFactor /
                                            kGPUCellSize ),
                     kGPUCellsPerAxis - 1 );
                 cellRecords[cellZ * kGPUCellsPerAxis + cellX].push_back(
@@ -529,17 +516,17 @@ bool FarImpostorField::createGPUResources() {
                         ( static_cast<uint32_t>( record.Color >> kGPUGreyShift )
                           << 19 );
                     const Eigen::Vector3f position(
-                        info.WorldCorner.x() + record.X * kPositionFactor -
-                            kPositionOffset,
+                        info.WorldCorner.x() + record.X * kPMIPositionFactor -
+                            kPMIPositionOffset,
                         record.Y * sector.CellSizeY + sector.OriginY,
-                        info.WorldCorner.z() + record.Z * kPositionFactor -
-                            kPositionOffset );
+                        info.WorldCorner.z() + record.Z * kPMIPositionFactor -
+                            kPMIPositionOffset );
                     float *pInstance = pInstances + nextInstance * 4;
                     pInstance[0] = position.x();
                     pInstance[1] = position.y();
                     pInstance[2] = position.z();
                     pInstance[3] = static_cast<float>( packed );
-                    gpuScales[nextInstance] = record.Scale * kScaleFactor;
+                    gpuScales[nextInstance] = record.Scale * kPMIScaleFactor;
                     boundsMin = boundsMin.cwiseMin( position );
                     boundsMax = boundsMax.cwiseMax( position );
                     nextInstance++;

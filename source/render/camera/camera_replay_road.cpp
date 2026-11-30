@@ -87,13 +87,6 @@ static inline int32_t Rand15() {
     return static_cast<int32_t>( rand() & 0x7fff );
 }
 
-static inline Eigen::Vector4f GetShiftWorldPosition() {
-    if ( gpWorldStreaming->isEnabled() ) {
-        return gpWorldStreaming->getPosition();
-    }
-    return Eigen::Vector4f::Zero();
-}
-
 static inline float
 BlendClamped( const float from, const float to, const float ratio ) {
     const float value = ( to - from ) * ratio + from;
@@ -297,7 +290,7 @@ void CameraReplayRoad::resetFollowShot( const Matrix4x4f_t &carMatrix,
                    carMatrix.row( 2 ).transpose() * kFollowBackOffset +
                    carMatrix.row( 0 ).transpose() * side * kFollowSideOffset;
 
-    const Eigen::Vector4f shift = GetShiftWorldPosition();
+    const Eigen::Vector4f shift = GetWorldStreamingShift();
     AiRoadLocation location;
     ProjectOnRoad( shotPosition + shift, nullptr, nullptr, false, &location );
 
@@ -408,7 +401,7 @@ void CameraReplayRoad::resetRoadSideShot( const Matrix4x4f_t &carMatrix ) {
     Eigen::Vector4f forward = carMatrix.row( 2 ).transpose();
     forward.y() = 0.0f;
 
-    const Eigen::Vector4f shift = GetShiftWorldPosition();
+    const Eigen::Vector4f shift = GetWorldStreamingShift();
     shotPosition = carMatrix.row( 3 ).transpose() +
                    forward * ( gRPLSwapLength * kRoadSideDistanceRatio ) +
                    shift;
@@ -443,7 +436,7 @@ void CameraReplayRoad::resetRoadSideShot( const Matrix4x4f_t &carMatrix ) {
 
 void CameraReplayRoad::updateFollowShot( const float deltaTime,
                                          const float carDistance ) {
-    const Eigen::Vector4f shift = GetShiftWorldPosition();
+    const Eigen::Vector4f shift = GetWorldStreamingShift();
     AiRoadLocation location;
     ProjectOnRoad( shotPosition + shift, nullptr, nullptr, false, &location );
 

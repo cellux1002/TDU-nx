@@ -41,7 +41,7 @@ struct TestDriveString8 {
     operator uint64_t() { return AsInteger64; }
 };
 
-static TestDriveString8 TestDriveConcatToString8( const char *pContent,
+inline TestDriveString8 TestDriveConcatToString8( const char *pContent,
                                                   size_t contentLength ) {
     // TODO: Did they implement an already existing algorithm; or is it
     // something custom?
@@ -61,11 +61,11 @@ static TestDriveString8 TestDriveConcatToString8( const char *pContent,
     return output;
 }
 
-static TestDriveString8 TestDriveConcatToString8( const char *pString ) {
+inline TestDriveString8 TestDriveConcatToString8( const char *pString ) {
     return TestDriveConcatToString8( pString, strlen( pString ) );
 }
 
-static TestDriveString8 TestDriveConcatToString8( const std::string &string ) {
+inline TestDriveString8 TestDriveConcatToString8( const std::string &string ) {
     return TestDriveConcatToString8( string.c_str(), string.length() );
 }
 

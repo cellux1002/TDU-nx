@@ -6,6 +6,7 @@
 
 class Instance;
 class RenderScene;
+struct RenderObject;
 struct Material;
 
 // Tree/prop billboard renderer; batches are filled each frame by WorldStreaming
@@ -197,3 +198,5 @@ bool ComputeImpostorBillboardVisible( MngImpostor *pMng,
                                       MassInstanceImpostor &inst );
 extern float gHideDistanceForUnitBSphere;
 extern MngImpostorSimple *gpMngImpostorSimple;
+
+const RenderObject *GetImpostorRenderObject( Instance *pInstance );

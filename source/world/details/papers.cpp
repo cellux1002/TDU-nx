@@ -2,6 +2,7 @@
 #include "papers.h"
 
 #include "audio/gs_ambiance.h"
+#include "core/units.h"
 #include "physics/gs_cloth_system.h"
 #include "physics/replay.h"
 #include "game/vehicle/car_state.h"
@@ -40,7 +41,6 @@ static constexpr float kLeafScale = 1.3f;           // DAT_00f41dfc
 static constexpr float kWakeMinDistanceSq = 0.001f; // FLOAT_00f4167c
 static constexpr float kWakeMaxDistanceSq = 25.0f;  // DAT_00f41834
 static constexpr float kWakeLift = 0.5f;            // FLOAT_00f41674
-static constexpr float kWakeSpeedToKmh = 3.6f;      // DAT_00f41768
 static constexpr float kWakeSlowSpeed = 20.0f;      // DAT_00f03ee0
 static constexpr float kWakeFastSpeed = 40.0f;      // DAT_00f41b70
 static constexpr float kWakeSlowStrength = 0.5f;    // DAT_00f416dc
@@ -281,8 +281,7 @@ void Papers::applyWind( Paper &paper, const Eigen::Vector4f &wind ) {
                                  delta.z(), 0.0f );
             wake.normalize();
 
-            const float speedKmh =
-                carState.getBody()->SpeedInKmh * kWakeSpeedToKmh;
+            const float speedKmh = carState.getBody()->SpeedInKmh * kMsToKmh;
             float strength = kWakeSlowStrength;
             if ( speedKmh >= kWakeSlowSpeed ) {
                 strength = ( speedKmh >= kWakeFastSpeed ) ? kWakeFastStrength

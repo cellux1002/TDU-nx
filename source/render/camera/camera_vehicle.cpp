@@ -3,6 +3,7 @@
 
 #include "config/gs_config.h"
 #include "core/maths_helper.h"
+#include "core/units.h"
 #include "gs_camera.h"
 #include "gs_timer.h"
 #include "game/vehicle/car_state.h"
@@ -42,12 +43,10 @@ static constexpr float kFixedFwdStep =
     20.0f; // DAT_00f03ee0 (in-car target forward step)
 static constexpr float kLeanCross = 1.0f;              // DAT_00fab3c8
 static constexpr float kLeanFwd = -3.0f;               // DAT_00fab3cc
-static constexpr float kMetersPerSecToKmh = 3.6f;      // DAT_00f41768
 static constexpr float kSweepMargin = 0.5f;            // FLOAT_00f7c80c
 static constexpr float kSweepNormalY = 0.75f;          // DAT_00f416a4
 static constexpr float kSweepBodyPad = 1.0f;           // DAT_00fab3a8
 static constexpr float kSweepBodyLift = 1.5f;          // DAT_00fab3a4
-static constexpr float kKmhToMeterPerSec = 0.2777778f; // DAT_00f41868
 static constexpr float kBlurSpeedScale = 0.2f;   // DAT_00f41730 (km/h -> byte)
 static constexpr float kBlurOutputScale = 0.04f; // DAT_00f41980
 static constexpr float kBlurIntensityScale = 30.0f; // DAT_00fab38c
@@ -516,7 +515,7 @@ bool CameraVehicle::tick( float deltaTime, bool param_1, bool param_2 ) {
         }
         const float loIn = (float)fovLerp.MinInput;
         const float hiIn = (float)fovLerp.MaxInput;
-        const float speedKmh = speed * kMetersPerSecToKmh;
+        const float speedKmh = speed * kMsToKmh;
         const float t =
             ( hiIn != loIn ) ? ( speedKmh - loIn ) / ( hiIn - loIn ) : 0.0f;
         const float fovDeg =
@@ -536,8 +535,8 @@ bool CameraVehicle::tick( float deltaTime, bool param_1, bool param_2 ) {
     } else {
         float t = 0.0f;
         if ( ( vehicleFlags & 0x80 ) != 0 && (int32_t)gEditCameraFlags >= 0 ) {
-            const float loIn = (float)fovLerp.MinInput * kKmhToMeterPerSec;
-            const float hiIn = (float)fovLerp.MaxInput * kKmhToMeterPerSec;
+            const float loIn = (float)fovLerp.MinInput * kKmhToMs;
+            const float hiIn = (float)fovLerp.MaxInput * kKmhToMs;
             t = ( hiIn > loIn ) ? ( speed - loIn ) / ( hiIn - loIn ) : 0.0f;
             t = std::min( 1.0f, std::max( 0.0f, t ) );
         }
@@ -1795,7 +1794,7 @@ void CameraVehicle::applySpeedShake( PhysicsVehicle *pPhys, float deltaTime ) {
 
     const float chassisSpeed =
         ( pPhys != nullptr ) ? pPhys->getChassisVelocity().norm() : 0.0f;
-    const float speedKmh = chassisSpeed * kMetersPerSecToKmh;
+    const float speedKmh = chassisSpeed * kMsToKmh;
 
     const float speedRampLo = shakeMaxSpeed * kShakeSpeedByte;
     const float speedRampHi = (float)shakeMaxSpeed2 * kShakeSpeedByte;
@@ -1942,8 +1941,7 @@ void CameraVehicle::updateMotionBlur( PhysicsVehicle *pPhys ) {
 
     const float blurMin = (float)intensity.MinOutput * kBlurOutputScale;
     const float blurMax = (float)intensity.MaxOutput * kBlurOutputScale;
-    const float speedInput =
-        forwardSpeed * kMetersPerSecToKmh * kBlurSpeedScale;
+    const float speedInput = forwardSpeed * kMsToKmh * kBlurSpeedScale;
 
     float blur =
         ( ( speedInput - (float)intensity.MinInput ) * ( blurMax - blurMin ) ) /

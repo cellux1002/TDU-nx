@@ -2,6 +2,7 @@
 #include "gs_config.h"
 
 #include "core/logger.h"
+#include "core/units.h"
 
 #include "input/ed_dev.h"
 #include "input/gs_device.h"
@@ -9,8 +10,6 @@
 
 #include "player_data/gs_playerdata.h"
 #include "render/camera/gs_camera.h"
-
-static constexpr float kMphToMs = 0.44694445f; // DAT_00f41860
 
 void GSConfig::registerDeviceCommands() {
     registerCommand( "USEAUTOMATIC", [&]( const char *pArg ) {

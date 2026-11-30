@@ -33,10 +33,6 @@ namespace {
     // See material_upgrader.
     constexpr uint32_t kSectionAlign = 16;
 
-    inline uint32_t AlignUp( uint32_t v, uint32_t a ) {
-        return ( v + ( a - 1 ) ) & ~( a - 1 );
-    }
-
     struct PointerFixup {
         uint32_t FieldNativeOffset;
         uint32_t TargetDiskOffset;
@@ -60,7 +56,7 @@ namespace {
             return (uint32_t)( (const uint8_t *)pField - Blob.data() );
         }
         uint32_t reserve( uint32_t size, uint32_t align = 1 ) {
-            uint32_t off = AlignUp( (uint32_t)Blob.size(), align );
+            uint32_t off = Align( (uint32_t)Blob.size(), align );
             Blob.resize( off + size, 0 );
             return off;
         }
@@ -252,7 +248,7 @@ namespace {
             // Leaf payloads are padded to 16 so DataSize stays == Size and the
             // next section is 16-aligned. Array headers have no own payload.
             uint32_t ownPayload =
-                AlignUp( payloadNativeSize( ds, parentType ), kSectionAlign );
+                Align( payloadNativeSize( ds, parentType ), kSectionAlign );
             uint32_t payloadOff = reserve( ownPayload );
             emitPayload( ds, parentType, payloadOff );
             uint32_t dataSize = kSectionHeaderSize + ownPayload;
@@ -299,7 +295,7 @@ void *UpgradeSceneBlob( const void *pDiskBlob, size_t *pOutSize ) {
         s += sec->Size;
     }
 
-    uint32_t totalSize = AlignUp( (uint32_t)up.Blob.size(), kSectionAlign );
+    uint32_t totalSize = Align( (uint32_t)up.Blob.size(), kSectionAlign );
     up.Blob.resize( totalSize, 0 );
 
     void *pNative = std::malloc( totalSize );

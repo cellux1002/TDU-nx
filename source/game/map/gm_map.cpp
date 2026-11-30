@@ -4,6 +4,7 @@
 #include "ai/ai_pool.h"
 #include "ai/ai_road_query.h"
 #include "ai/gs_ai.h"
+#include "render/camera/camera_mode.h"
 
 #include "tdu_instance.h"
 #include "imgui.h"
@@ -63,7 +64,6 @@ static constexpr float kDemoZoneMinRow = 7.0f;        // DAT_00f41844
 static constexpr float kDemoOffsetMax = 60000.0f;     // DAT_00f41b98
 static constexpr float kDemoOffsetStep = 100.0f;      // DAT_00f41708
 
-static constexpr int32_t kGPSCameraMode = 3;
 static constexpr float kMapFocusMoveMinDistance = 10.0f;      // FLOAT_00f4166c
 static constexpr float kMapFocusMoveDuration = 2.5f;          // DAT_00fab950
 static constexpr float kMapExitHopHeight = 5000.0f;           // DAT_00fab944
@@ -110,11 +110,6 @@ static constexpr FlashMessage kMsgTarget = FlashMessage( "targ" );
 static constexpr FlashMessage kMsgTargetOff = FlashMessage( "tgfo" );
 static constexpr FlashMessage kMsgZoomIn = FlashMessage( "zoin" );
 static constexpr FlashMessage kMsgZoomOut = FlashMessage( "zoou" );
-
-static PhysicsVehicle *GetLocalPlayerPhysicsVehicle() {
-    CarState *pCarState = gpScenaric->getLocalPlayer().getCarState();
-    return ( pCarState != nullptr ) ? pCarState->getPhysicsVehicle() : nullptr;
-}
 
 static void SetLocalPlayerCarPaused( PhysicsVehicle *pPhysicsVehicle,
                                      const bool bPaused ) {
@@ -186,13 +181,6 @@ static void SetClipVisibleFlag( FlashClip &clip, const bool bVisible ) {
     gpPreviousActiveFlashResource = gpActiveFlashResource;
     uint32_t &flags = clip.pSprite->getDisplayList()->getFlagsRW();
     flags = bVisible ? ( flags | 1u ) : ( flags & ~1u );
-}
-
-static float ReadMapCursorAction( DeviceAction *pAction ) {
-    if ( pAction == nullptr || pAction->NumAddedChannels == 0 ) {
-        return 0.0f;
-    }
-    return pAction->FUN_00434bc0( 0.0f, 1.0f );
 }
 
 static void MapExitHopCallback( void *pUser, CameraGPS::Pose &pose ) {
@@ -1602,13 +1590,10 @@ void GMMap::updateCursor( const float deltaTime ) {
         ( pPlayerConfig->pMenuUp->Flags & 1 ) != 0 ||
         ( pPlayerConfig->pMenuDown->Flags & 1 ) != 0;
 
-    const float inputLeft =
-        ReadMapCursorAction( pPlayerConfig->pMapCursorLeft );
-    const float inputRight =
-        ReadMapCursorAction( pPlayerConfig->pMapCursorRight );
-    const float inputUp = ReadMapCursorAction( pPlayerConfig->pMapCursorUp );
-    const float inputDown =
-        ReadMapCursorAction( pPlayerConfig->pMapCursorDown );
+    const float inputLeft = ReadActionCursor( pPlayerConfig->pMapCursorLeft );
+    const float inputRight = ReadActionCursor( pPlayerConfig->pMapCursorRight );
+    const float inputUp = ReadActionCursor( pPlayerConfig->pMapCursorUp );
+    const float inputDown = ReadActionCursor( pPlayerConfig->pMapCursorDown );
 
     const bool bMouseMoved = gpDevice->getMouseState().FUN_00980000();
     const Eigen::Vector2f mouse( gEdFlash.Input.MouseCoordinates[0],

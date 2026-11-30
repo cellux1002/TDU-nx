@@ -14,6 +14,7 @@
 #include "config/gs_config.h"
 #include "core/format.h"
 #include "core/maths_helper.h"
+#include "core/units.h"
 #include "database/gs_database.h"
 #include "filesystem/gs_file.h"
 #include "flash/gs_flash.h"
@@ -54,7 +55,6 @@ AiCopMng gAiCopMng; // DAT_01450ca0
 
 static constexpr float kFarAwayDistance = 1.0e8f; // DAT_00f41a50
 static constexpr int32_t kPoliceCarID = 0x7f0;
-static constexpr float kMillimetersToMeters = 0.001f; // FLOAT_00f4167c
 
 static AiVehicleList &GetPoliceList( const eAiVehicleCategory category ) {
     return gpAI->getAIPool()->getList( AiPool::AVL_FirstCategory +
@@ -223,13 +223,6 @@ static constexpr uint64_t kInstantFineChasedHashcode = 0x3360754;
 static constexpr uint64_t kInstantFineNoMoneyHashcode = 0x3548bd4;
 static constexpr uint64_t kInstantFineOnlineHashcode = 0x3bdd4f4;
 static constexpr int32_t kInstantFineDatabaseIndex = 0xb;
-
-static Eigen::Vector4f GetWorldShift() {
-    if ( gpWorldStreaming != nullptr && gpWorldStreaming->isEnabled() ) {
-        return gpWorldStreaming->getPosition();
-    }
-    return Eigen::Vector4f::Zero();
-}
 
 static void ComputeArrestTeleportLocation( AiVehicle *pVehicle,
                                            AiRoadIt &outIt,
@@ -1258,7 +1251,7 @@ void AiCopMng::computeArrestCinematicFrame( Matrix4x4f_t &outFrame ) const {
     outFrame.row( 3 ) = Eigen::Vector4f::Zero().transpose();
     MatrixRotateX( outFrame, -pitch );
     MatrixRotateZ( outFrame, roll );
-    position.head<3>() -= GetWorldShift().head<3>();
+    position.head<3>() -= GetWorldStreamingShift().head<3>();
     outFrame.row( 3 ) = position.transpose();
 }
 

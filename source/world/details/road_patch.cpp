@@ -8,6 +8,7 @@
 #include "render/material.h"
 #include "render/render_context.h"
 #include "render/render_scene.h"
+#include "world/pmi_format.h"
 
 #include "world/gs_world.h"
 #include "world/gs_world_streaming.h"
@@ -16,12 +17,8 @@
 
 RoadPatch *gpRoadPatch = nullptr;
 
-constexpr uint32_t kPMIMagic = 0x494d502e;      // ".PMI"
-constexpr float kScaleFactor = 1.0f / 16384.0f; // DAT_00f41ec0
 constexpr float kRotationFactor =
     2.0f * 3.14159265358979f / 65536.0f;             // DAT_00f41ec4
-constexpr float kPositionFactor = 1.0f / 64.0f;      // DAT_00f41ebc
-constexpr float kPositionOffset = 128.0f;            // DAT_00f4176c
 constexpr float kCellMetricFactor = 1.0f / 65536.0f; // DAT_00f41678
 
 constexpr uint32_t kPRPSMagic = 0x50525053; // "SPRP" LE
@@ -275,17 +272,17 @@ void RoadPatch::installSectorProps( Sector *pSector, void *pPMIResource ) {
 
         for ( uint16_t n = 0; n < instanceCount; n++ ) {
             if ( slot.numProps < kMaxPropsPerSlot ) {
-                const float scaleX = pInstance[3] * kScaleFactor;
-                const float scaleY = pInstance[4] * kScaleFactor;
-                const float scaleZ = pInstance[5] * kScaleFactor;
+                const float scaleX = pInstance[3] * kPMIScaleFactor;
+                const float scaleY = pInstance[4] * kPMIScaleFactor;
+                const float scaleZ = pInstance[5] * kPMIScaleFactor;
                 const float rotX = pInstance[6] * kRotationFactor;
                 const float rotY = pInstance[7] * kRotationFactor;
                 const float rotZ = pInstance[8] * kRotationFactor;
                 const float posX =
-                    pInstance[0] * kPositionFactor - kPositionOffset;
+                    pInstance[0] * kPMIPositionFactor - kPMIPositionOffset;
                 const float posY = pInstance[1] * cellSizeY + originY;
                 const float posZ =
-                    pInstance[2] * kPositionFactor - kPositionOffset;
+                    pInstance[2] * kPMIPositionFactor - kPMIPositionOffset;
 
                 Eigen::Vector3f scale( scaleX, scaleY, scaleZ );
                 Matrix4x4f_t transform = MakeScaleMatrix( scale );
@@ -298,7 +295,7 @@ void RoadPatch::installSectorProps( Sector *pSector, void *pPMIResource ) {
                 RoadPatchProp &prop = slot.props[slot.numProps];
                 prop.hashcode = hashcode;
                 prop.transform = transform;
-                prop.scale = pInstance[3] * kScaleFactor;
+                prop.scale = pInstance[3] * kPMIScaleFactor;
                 const uint8_t colorByte =
                     static_cast<uint8_t>( pInstance[10] & 0xff );
                 prop.color = 0xff000000u | ( colorByte << 16 ) |

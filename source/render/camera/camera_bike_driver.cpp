@@ -15,13 +15,6 @@ static constexpr float kFovDistanceScale = 0.006666667f; // DAT_00f42134
 static constexpr float kFovAtanScale = 7.5f;             // DAT_00fab3f4
 static constexpr float kFovRangeScale = 0.25f;           // DAT_00fab3f8
 
-static Eigen::Vector4f GetStreamingShift() {
-    if ( gpWorldStreaming->isEnabled() ) {
-        return gpWorldStreaming->getPosition();
-    }
-    return Eigen::Vector4f::Zero();
-}
-
 CameraBikeDriver::CameraBikeDriver()
     : CameraGame(),
       shiftedRoadPosition( Eigen::Vector4f::Zero() ),
@@ -58,8 +51,9 @@ bool CameraBikeDriver::tick( float deltaTime, bool param_1, bool param_2 ) {
         Eigen::Vector4f velocity = pPhysicsVehicle->getBikeRiderVelocity();
         velocity.y() = 0.0f;
 
-        Eigen::Vector4f predictedTarget =
-            shiftedTarget + GetStreamingShift() + velocity * kVelocityLookAhead;
+        Eigen::Vector4f predictedTarget = shiftedTarget +
+                                          GetWorldStreamingShift() +
+                                          velocity * kVelocityLookAhead;
         predictedTarget.w() = 1.0f;
 
         AiRoadLocation roadLocation;
@@ -67,7 +61,7 @@ bool CameraBikeDriver::tick( float deltaTime, bool param_1, bool param_2 ) {
                        &roadLocation );
 
         shiftedRoadPosition =
-            roadLocation.Frame.row( 3 ).transpose() - GetStreamingShift() +
+            roadLocation.Frame.row( 3 ).transpose() - GetWorldStreamingShift() +
             Eigen::Vector4f( 0.0f, kCameraHeight, 0.0f, 0.0f );
         shiftedRoadPosition.w() = 1.0f;
         roadUpVector = kWorldUpVector;

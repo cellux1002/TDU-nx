@@ -1,4 +1,5 @@
 #include "shared.h"
+#include "core/units.h"
 
 #include "physics_vehicle.h"
 
@@ -231,7 +232,6 @@ bool gVehicleESPEnabled = true;
 
 constexpr float kOmegaToRpm = 9.549296f;       // DAT_00f41698 (60 / 2pi)
 constexpr float kRpmToRadPerSec = 0.10472f;    // DAT_00f418ac (2pi / 60)
-constexpr float kKmhToMs = 0.2777778f;         // km/h -> m/s
 constexpr float kFinalDriveRedlineFrac = 0.9f; // FLOAT_00f8a26c
 constexpr float kRevRateSmoothing = 0.05f;
 constexpr float kRevLogMinGearTime = 0.15f;
@@ -246,7 +246,6 @@ constexpr float kChrono1000m = 1000.0f;          // DAT_00f41718
 constexpr float kChrono80mph = 35.755554f;       // DAT_00f42114
 constexpr float kChrono70mph = 31.286112f;       // DAT_00f42110
 constexpr float kChrono60mphBrake = 26.816668f;  // DAT_00f4210c
-constexpr float kChronoMphToMs = 0.44694445f;    // DAT_00f41860
 constexpr float kChronoQuarterMile = 0.25f;      // DAT_00f416dc
 constexpr float kMetresToFeet = 3.28084f;        // DAT_00f42118
 constexpr float kMetresToMiles = 0.000621371f;   // DAT_00f42120
@@ -3435,7 +3434,6 @@ void PhysicsVehicle::updateGripModulation( float chassisSpeed ) {
     constexpr float kAssistBias = 0.2f;             // DAT_00f41730
     constexpr float kPercent = 100.0f;              // DAT_00f41708
     constexpr float kAssistCeil = 1.25f;            // DAT_00f41870
-    constexpr float kMsToKmh = 3.6f;                // DAT_00f41768
     constexpr float kStandstillSpeedHi = 1.0f;      // DAT_00fab5c0
     constexpr float kStandstillSpeedLo = 0.25f;     // DAT_00fab5c4
     constexpr float kStandstillGripFloor = 0.1f;    // DAT_00fab5c8
@@ -4866,7 +4864,7 @@ void PhysicsVehicle::updateChrono( float dt ) {
     }
 
     if ( c.BrakeState == CBS_WaitForSpeed ) {
-        const float targetSpeed = c.BrakeTargetSpeed * kChronoMphToMs;
+        const float targetSpeed = c.BrakeTargetSpeed * kMphToMs;
         if ( c.PreviousSpeed > targetSpeed && targetSpeed > speed &&
              inputBrake > 0.0f ) {
             c.BrakeState = CBS_Braking;

@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "avatar_catalog_scene.h"
 
+#include "render/camera/camera_mode.h"
 #include "tdu_instance.h"
 
 #include "config/gs_config.h"
@@ -802,10 +803,9 @@ EntityCamera *AvatarCatalogScene::findSelectedCamera() {
 void AvatarCatalogScene::setGameCamera( const EntityCamera *pCameraEntity ) {
     // FUN_008f8930
     static constexpr int32_t kCameraModeBase = 0;
-    static constexpr int32_t kCameraModeCinematic = 10;
 
     if ( pCameraEntity == nullptr ) {
-        gpCamera->setCameraMode( kCameraModeCinematic, 0, 1.0f );
+        gpCamera->setCameraMode( kCinematicCameraMode, 0, 1.0f );
         return;
     }
 

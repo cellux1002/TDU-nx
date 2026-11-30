@@ -2,6 +2,7 @@
 #include "mng_houses.h"
 
 #include "config/gs_config.h"
+#include "core/color.h"
 #include "core/format.h"
 #include "database/gs_database.h"
 #include "filesystem/gs_file.h"
@@ -21,7 +22,6 @@
 #include "world/mng_sector_name.h"
 
 static constexpr const char *kDefaultDistrictName = "Ohau";
-static constexpr float kAlphaToByte = 2.55f; // DAT_00f41ecc
 
 static int CompareHouseEntries( const void *pA, const void *pB ) {
     // LAB_00797540

@@ -11,6 +11,8 @@
 class PlayerSave;
 class IPlayerData;
 class CarDesc;
+class Driver;
+class Garage;
 struct AvatarConfiguration;
 
 static constexpr const char *kPlayerSaveContextName =
@@ -198,6 +200,9 @@ private:
 extern float gSeatPosition[2];
 
 extern GSPlayerData *gpPlayerData;
+
+Driver *GetLoadedDriver();
+Garage *GetLoadedGarage();
 
 namespace TestDrive {
     const AvatarConfiguration *GetSavedAvatarConfiguration();

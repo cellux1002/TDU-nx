@@ -56,20 +56,20 @@ struct DeluxeSurfaceSettings {
     float EnvMap[4];
 };
 
-static DeluxeSurfaceSettings gSolidSurfaceSettings = {
+static constexpr DeluxeSurfaceSettings gSolidSurfaceSettings = {
     // DAT_f99470
     1.0f,
     9.0f,
     { 0.6f, 2.0f, 0.3f, 1.0f }
 };
-static DeluxeSurfaceSettings gMetalSurfaceSettings = {
+static constexpr DeluxeSurfaceSettings gMetalSurfaceSettings = {
     // DAT_f99488
     1.0f,
     4.0f,
     { 0.6f, 2.0f, 0.3f, 2.0f }
 };
 
-static ColorRGBA ScaleDeluxeColor( const ColorRGBA &color, const float scale ) {
+inline ColorRGBA ScaleDeluxeColor( const ColorRGBA &color, const float scale ) {
     ColorRGBA scaled;
     for ( int32_t i = 0; i < 3; i++ ) {
         scaled[i] = (uint8_t)FloatToInt( (float)color[i] * scale );
@@ -78,7 +78,7 @@ static ColorRGBA ScaleDeluxeColor( const ColorRGBA &color, const float scale ) {
     return scaled;
 }
 
-static void ComputeDeluxeShades( const ColorRGBA &param_2,
+inline void ComputeDeluxeShades( const ColorRGBA &param_2,
                                  const ePaintType paintType,
                                  ColorRGBA *pOutDarkened,
                                  ColorRGBA *pOutSpecular ) {
@@ -120,18 +120,16 @@ static constexpr float kCalibratedMetalFlipRatio = 0.36f;
 static constexpr float kCalibratedMetalSpecularRatio = 0.83f;
 static constexpr uint8_t kCalibratedSolidSpecular = 0x26;
 
-static DeluxeSurfaceSettings gCalibratedMetalSurfaceSettings = {
-    1.0f,
-    9.0f,
-    { 0.6f, 2.0f, 0.3f, 1.0f }
+static constexpr DeluxeSurfaceSettings gCalibratedMetalSurfaceSettings = {
+    1.0f, 9.0f, { 0.6f, 2.0f, 0.3f, 1.0f }
 };
 
-static bool IsSolidDeluxePaint( const ePaintType paintType ) {
+inline bool IsSolidDeluxePaint( const ePaintType paintType ) {
     return paintType == ePaintType::PT_CustomSolid ||
            paintType == ePaintType::PT_CustomSolidTwoTones;
 }
 
-static void ComputeCalibratedDeluxeShades( const ColorRGBA &color,
+inline void ComputeCalibratedDeluxeShades( const ColorRGBA &color,
                                            const ePaintType paintType,
                                            ColorRGBA *pOutFlip,
                                            ColorRGBA *pOutSpecular ) {
@@ -153,7 +151,7 @@ static void ComputeCalibratedDeluxeShades( const ColorRGBA &color,
 
 // True when the flip colour is still the one the paint shop derives from the
 // main colour (i.e. it was not picked by the player).
-static bool IsAutoDarkenedColor( const ColorRGBA &color,
+inline bool IsAutoDarkenedColor( const ColorRGBA &color,
                                  const ColorRGBA &flip ) {
     ColorRGBA darkened;
     ColorRGBA unused;
@@ -163,7 +161,7 @@ static bool IsAutoDarkenedColor( const ColorRGBA &color,
            flip.B == darkened.B;
 }
 
-static bool IsPaintShaderGUID( const uint64_t guid, const bool bNPaint ) {
+inline bool IsPaintShaderGUID( const uint64_t guid, const bool bNPaint ) {
     if ( !bNPaint ) {
         return guid == 0x183157b81c6c7357ull || guid == 0xb39c35015789e65cull ||
                guid == 0xabcdeffedcbaabcdull;
@@ -174,7 +172,7 @@ static bool IsPaintShaderGUID( const uint64_t guid, const bool bNPaint ) {
            guid == 0x6638348331d66466ull;
 }
 
-static bool IsPaintOrTwoTonesShaderGUID( const uint64_t guid,
+inline bool IsPaintOrTwoTonesShaderGUID( const uint64_t guid,
                                          const bool bNPaint ) {
     if ( IsPaintShaderGUID( guid, bNPaint ) ) {
         return true;
@@ -185,17 +183,17 @@ static bool IsPaintOrTwoTonesShaderGUID( const uint64_t guid,
                             guid == 0x111157b8bc6c7111ull );
 }
 
-static bool IsCarInteriorShaderGUID( const uint64_t guid ) {
+inline bool IsCarInteriorShaderGUID( const uint64_t guid ) {
     return guid == 0xb39c35015789e65cull || guid == 0x69f07f72719bf862ull ||
            guid == 0xcab12190a00d5c4eull;
 }
 
-static bool IsCarMaterialShaderGUID( const uint64_t guid ) {
+inline bool IsCarMaterialShaderGUID( const uint64_t guid ) {
     return guid == 0x183157b81c6c7357ull || guid == 0x1b38348331d3942aull ||
            guid == 0xc288dfc455ae5ef8ull;
 }
 
-static bool IsCarPaintShaderGUID( const uint64_t guid ) {
+inline bool IsCarPaintShaderGUID( const uint64_t guid ) {
     return guid == 0x213157b8bc6c7363ull || guid == 0x222157b8bc6c7222ull ||
            guid == 0x111157b8bc6c7111ull;
 }
@@ -222,7 +220,7 @@ static const InteriorTextureRemap kRemapPoolB[2][5] = {
     {{ 1, 1 }, { 2, 2 }, { 3, 3 }, { 4, 5 }, { -1, -1 }}, // _N
 };
 
-static void RefreshClonedMaterialFlags( Material *pMaterial,
+inline void RefreshClonedMaterialFlags( Material *pMaterial,
                                         const bool bNPaint ) {
     // FUN_008b9980
     MaterialParameter *pParameters = ( pMaterial != nullptr )

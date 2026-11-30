@@ -30,10 +30,6 @@ static constexpr float kAgcTargetPeak = 0.5f;
 static constexpr float kAgcMaxGain = 16.0f;
 static constexpr float kAgcReleasePerFrame = 1.06f; // ~0.5 dB per 20 ms
 
-static uint32_t GetTickCountMs() {
-    return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
-}
-
 static float GetFramePeak( const int16_t *pSamples, const int32_t count ) {
     // FUN_0064bb40
     int32_t peak = 0;

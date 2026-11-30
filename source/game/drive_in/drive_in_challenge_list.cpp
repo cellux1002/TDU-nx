@@ -3,6 +3,7 @@
 
 #include "core/format.h"
 #include "core/time.h"
+#include "core/units.h"
 #include "database/gs_database.h"
 #include "flash/gs_flash.h"
 #include "flash/implementation/flash_player.h"
@@ -24,16 +25,9 @@ void ResetDriveInListRefreshTime() { gDriveInListRefreshTime = 0u; }
 
 static constexpr double kListRewardRatio = 0.9; // DAT_00f417c8
 static constexpr float kScoreToSpeed = 0.001f;  // DAT_00f4167c
-static constexpr float kMsToMph = 2.2374146f;   // DAT_00f419f4
-static constexpr float kMsToKmh = 3.6f;         // DAT_00f41768
 static constexpr uint64_t kSpeedUnitImperialHashcode = 0x5a7a73ull;
 static constexpr uint64_t kSpeedUnitMetricHashcode = 0x5438e3ull;
 static constexpr int32_t kMaxGameTypeIndex = 7;
-
-static uint32_t GetTickCountMs() {
-    // FUN_00606ed0
-    return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
-}
 
 static bool CompareRecords( const int32_t indexA,
                             const int32_t indexB,

@@ -24,11 +24,6 @@ static constexpr size_t kMaxVariableNameLength = 0x20;
 static const char *const kNewsClip = "pop_news";
 static const char *const kNewsTextVar = "/:NewsTxt";
 
-static uint32_t GetTickMs() {
-    // FUN_00606ed0
-    return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
-}
-
 P2PNewsPopup::P2PNewsPopup()
     : entries{},
       readIndex( 0 ),
@@ -38,7 +33,7 @@ P2PNewsPopup::P2PNewsPopup()
       mutex(),
       openTimeMs( 0u ),
       openDurationMs( kDefaultOpenDurationMs ),
-      lastMailCheckTimeMs( GetTickMs() ),
+      lastMailCheckTimeMs( GetTickCountMs() ),
       openKind( PK_Normal ) {
     // FUN_00865aa0
 }
@@ -120,7 +115,7 @@ bool P2PNewsPopup::HandleCommand( const char *pText ) {
     }
 
     if ( StringCmpI( pText, "chkmail" ) == 0 ) {
-        gpOnline->setNewsPollDeadline( GetTickMs() + kChkMailDelayMs );
+        gpOnline->setNewsPollDeadline( GetTickCountMs() + kChkMailDelayMs );
         return false;
     }
 
@@ -128,12 +123,12 @@ bool P2PNewsPopup::HandleCommand( const char *pText ) {
 }
 
 void P2PNewsPopup::backdateMailCheck( const uint32_t backdateMs ) {
-    lastMailCheckTimeMs = GetTickMs() - backdateMs;
+    lastMailCheckTimeMs = GetTickCountMs() - backdateMs;
 }
 
 void P2PNewsPopup::tick() {
     // FUN_00865e30
-    if ( bOpen && openTimeMs + openDurationMs < GetTickMs() ) {
+    if ( bOpen && openTimeMs + openDurationMs < GetTickCountMs() ) {
         FlashPlayer *pPlayer = gpFlash->getFlashPlayer( "GENERAL" );
         if ( pPlayer != nullptr ) {
             if ( openKind == PK_Normal ) {
@@ -155,7 +150,7 @@ void P2PNewsPopup::tick() {
         ScopedMutexLock lock( &mutex );
         if ( numPending > 0 ) {
             const Entry &entry = entries[readIndex];
-            openTimeMs = GetTickMs();
+            openTimeMs = GetTickCountMs();
             openDurationMs = entry.DurationMs;
             openKind = entry.Kind;
             if ( HandleCommand( entry.Text ) ) {
@@ -183,11 +178,11 @@ void P2PNewsPopup::tick() {
         }
     }
 
-    if ( lastMailCheckTimeMs + kMailCheckPeriodMs < GetTickMs() ) {
+    if ( lastMailCheckTimeMs + kMailCheckPeriodMs < GetTickCountMs() ) {
         if ( gpScenaric->isMailboxUpdated() ) {
             push( PK_Little, kMailPopupDurationMs, "" );
             gpScenaric->setMailboxUpdated( false );
         }
-        lastMailCheckTimeMs = GetTickMs();
+        lastMailCheckTimeMs = GetTickCountMs();
     }
 }

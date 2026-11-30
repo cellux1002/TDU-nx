@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "gm_dressing.h"
 
+#include "game/avatar/avatar_layer.h"
 #include "tdu_instance.h"
 
 #include "core/maths_helper.h"
@@ -89,11 +90,6 @@ static constexpr std::pair<FlashMessage, int32_t> kFaceSliderMessages[] = {
     {FlashMessage( "crwi" ), 30}
 };
 
-static inline Eigen::Vector4f GetStreamOrigin() {
-    return gpWorldStreaming->isEnabled() ? gpWorldStreaming->getPosition()
-                                         : Eigen::Vector4f::Zero();
-}
-
 static inline void DisableDetail( const uint32_t detailHash ) {
     TDUDetail *pDetail = gpDetails->getDetailByHash( detailHash );
     if ( pDetail != nullptr ) {
@@ -103,10 +99,6 @@ static inline void DisableDetail( const uint32_t detailHash ) {
 
 static inline Frustum &GetNearFrustum() {
     return gpRender->getRenderPass<RP_Near>().pScene->getFrustumWrite();
-}
-
-static inline int32_t GetAvatarGender( const EntityAvatar *pAvatar ) {
-    return pAvatar->getPooledEntry()->Body.getAvatarPart()->Gender;
 }
 
 static AvatarClotheCursor *
@@ -330,7 +322,7 @@ void GMDressing::tick( float deltaTime, float totalTime ) {
     if ( pCurrentSpot != nullptr && pIntroCinematic != nullptr &&
          ( pIntroCinematic->getFlags() & 0x14u ) == 0 ) {
         if ( bIntroIsInteriorCinematic ) {
-            const Eigen::Vector4f streamOrigin = GetStreamOrigin();
+            const Eigen::Vector4f streamOrigin = GetWorldStreamingShift();
             Matrix4x4f_t interiorFrame = scene.getInteriorTransform();
             interiorFrame( 3, 0 ) -= streamOrigin.x();
             interiorFrame( 3, 1 ) -= streamOrigin.y();
@@ -567,7 +559,7 @@ void GMDressing::onInteriorReady() {
 
     placeAvatarsOnEntryNode();
 
-    const Eigen::Vector4f streamOrigin = GetStreamOrigin();
+    const Eigen::Vector4f streamOrigin = GetWorldStreamingShift();
     Eigen::Vector3f reflectionNormal( 0.0f, 0.0f, -1.0f );
     HiearchyNode *pRootNode = scene.getRootNode();
     Instance *pReflectNode =
@@ -974,7 +966,7 @@ void GMDressing::setHeadMode( const bool bHeadMode ) {
 }
 
 void GMDressing::placeAvatarsOnEntryNode() {
-    const Eigen::Vector4f streamOrigin = GetStreamOrigin();
+    const Eigen::Vector4f streamOrigin = GetWorldStreamingShift();
     ScenaricBank &interiorEntities = scene.getBank();
     for ( int32_t i = 0; i < interiorEntities.getEntityCount(); i++ ) {
         Entity *pEntity = interiorEntities.getEntity( i );

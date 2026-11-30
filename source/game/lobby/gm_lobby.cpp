@@ -1,7 +1,9 @@
 #include "shared.h"
 #include "gm_lobby.h"
 
+#include "core/units.h"
 #include "game/drive_in/drive_in_challenge_list.h"
+#include "game/game_mechanism.h"
 
 #include "gs_timer.h"
 #include "tdu_instance.h"
@@ -85,15 +87,7 @@ static constexpr float kGridRowSpacing = -3.5f;        // DAT_00f41c6c
 static constexpr float kGridRollingShift = -2.25f;     // DAT_00f41c70
 static constexpr float kMaxTeleportDistance = 8000.0f; // DAT_00f4177c
 
-static uint32_t GetTickCountMs() {
-    return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
-}
-
 static constexpr uint64_t kClubWaitingHashcode = 0x3b863c2;
-
-static inline Driver *GetDriver() {
-    return gpPlayerData->getLoadedSave()->getDriver();
-}
 
 static void ShowLocalPlayerCar( const bool bShow ) {
     // FUN_0075c8c0
@@ -817,7 +811,7 @@ void GMLobby::quitLobby() {
     gpEdNetGamespyManager->deleteSessionMultiChallenge();
     PauseLocalPlayerCarPhysics();
 
-    const Driver *pDriver = GetDriver();
+    const Driver *pDriver = GetLoadedDriver();
     const uint64_t teamSpotHashcode =
         uint64_t( pDriver->TeamSpotID ) |
         ( uint64_t( pDriver->field4_0x24 ) << 32ull );
@@ -1577,7 +1571,7 @@ void GMLobby::onActionAnswer( const int32_t senderIndex,
     const uint8_t result = pReply->readByte();
     P2PPlayer *pSender = gpCP2PGameService->getPlayer( senderIndex );
     OTDU_LOG_DEBUG( "CLUB : %s RECEIVED ANSWER %s (OK = %d) from %s\n",
-                    GetDriver()->ClubName,
+                    GetLoadedDriver()->ClubName,
                     ( answerCRC == edNetRPC::ACreateInterClub() )
                         ? "CRC_A_CREATE_INTER_CLUB"
                         : "CRC_A_FIND_JOIN_INTER_CLUB",
@@ -1589,7 +1583,6 @@ bool GMLobby::onGameModeAction( const int32_t senderIndex,
                                 edStore &message,
                                 edStore &reply ) {
     // FUN_007606b0
-    static constexpr int32_t kRaceMessageBackToLobby = 10;
 
     const uint16_t crc = message.getStreamCRC();
     if ( crc == edNetRPC::EGMechanics() ) {
@@ -1996,8 +1989,6 @@ bool GMLobby::updateNbGames() {
 void GMLobby::updateRecordsAndRewards() {
     // FUN_0075e1a0
     static constexpr uint64_t kNoRecordHashcode = 0x3a8ac52;
-    static constexpr float kMetersPerSecondToMph = 2.2374146f;
-    static constexpr float kMetersPerSecondToKmh = 3.6f;
     static constexpr float kSilverRewardRatio = 0.25f;
     static constexpr float kBronzeRewardRatio = 0.1f;
 
@@ -2045,10 +2036,10 @@ void GMLobby::updateRecordsAndRewards() {
             float speed = pRanking->getChallengeBestScore( spotHashcode );
             const char *pUnit = nullptr;
             if ( gpPlayerData->isUsingImperialUnits() ) {
-                speed *= kMetersPerSecondToMph;
+                speed *= kMsToMph;
                 pUnit = commonDatabase.CommonStrings[0];
             } else {
-                speed *= kMetersPerSecondToKmh;
+                speed *= kMsToKmh;
                 pUnit = commonDatabase.CommonStrings[1];
             }
             snprintf( text, sizeof( text ), "%.2f %s", speed, pUnit );

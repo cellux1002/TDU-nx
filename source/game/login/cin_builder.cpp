@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "cin_builder.h"
 
+#include "core/format.h"
 #include "game/cinematic/cinematic_format.h"
 #include "core/binary_helpers.h"
 #include "core/hash/crc32.h"
@@ -131,13 +132,6 @@ static void AppendChunk( std::vector<uint8_t> &blob,
     Append<uint32_t>( blob, magic );
     Append<uint32_t>( blob, uint32_t( size ) );
     blob.insert( blob.end(), pPayload, pPayload + size );
-}
-
-static bool HasSuffixI( const std::string &string, const char *pSuffix ) {
-    const size_t suffixLength = strlen( pSuffix );
-    return string.size() >= suffixLength &&
-           StringCmpI( string.c_str() + string.size() - suffixLength,
-                       pSuffix ) == 0;
 }
 
 static void SamplePathRelative( const std::vector<CinCameraKey> &keys,

@@ -1,5 +1,6 @@
 #include "shared.h"
 #include "gs_scenaric.h"
+#include "core/units.h"
 #include "game/drive_in/drive_in_challenge_list.h"
 
 #include "core/hash/crc32.h"
@@ -63,8 +64,6 @@ bool gbWooshEnabled = false;         // DAT_010e7c30
 bool gbDisplayWooshDebug = true;     // gDisplayWooshDebug
 
 static int32_t gDemoVideoIndex = 0; // DAT_010e7c34
-
-static constexpr float kWooshSpeedToKmh = 3.6f; // DAT_00f41768
 
 bool IsWooshImpostor( uint64_t instanceHashcode, int32_t gridIndex ) {
     // FUN_00803340
@@ -918,7 +917,7 @@ void GSScenaric::updateWooshVoices( float listenerSpeed ) {
         return;
     }
 
-    const float speedKmh = listenerSpeed * kWooshSpeedToKmh;
+    const float speedKmh = listenerSpeed * kMsToKmh;
     const float volume = Saturate( ( speedKmh - wooshMinSpeed ) /
                                    ( wooshMaxSpeed - wooshMinSpeed ) );
 
@@ -1797,4 +1796,33 @@ void GSScenaric::sendToICEChallengers( const uint16_t crc,
             sendToICEChallenger( int32_t( challenger.ID ), crc, stake );
         }
     }
+}
+
+PhysicsVehicle *GetLocalPlayerPhysicsVehicle() {
+    CarState *pCarState = ( gpScenaric != nullptr )
+                              ? gpScenaric->getLocalPlayer().getCarState()
+                              : nullptr;
+    return ( pCarState != nullptr ) ? pCarState->getPhysicsVehicle() : nullptr;
+}
+
+void ReleaseLocalPlayerCar() {
+    LocalPlayer &localPlayer = gpScenaric->getLocalPlayer();
+    CarState *pLocalCar = localPlayer.getCarState();
+    if ( pLocalCar == nullptr ) {
+        return;
+    }
+
+    EntityDriver *pDriver = pLocalCar->getDriver();
+    if ( pDriver != nullptr ) {
+        pLocalCar->unloadDriver();
+        gpScenaric->getAvatarManager().releaseAvatar( pDriver );
+    }
+
+    if ( pLocalCar->getPhysicsVehicle() != nullptr ) {
+        pLocalCar->getPhysicsVehicle()->setSecondaryDrivingControl( nullptr );
+    }
+
+    gpCarState->unloadVehicle( pLocalCar, false, false );
+    localPlayer.setCarState( nullptr );
+    gpCamera->setBoundCarState( nullptr );
 }

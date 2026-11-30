@@ -8,6 +8,7 @@
 #include "ai/gs_ai.h"
 #include "core/ed_store.h"
 #include "core/random/bcpl.h"
+#include "core/units.h"
 #include "database/gs_database.h"
 #include "input/gs_device.h"
 #include "filesystem/gs_file.h"
@@ -20,7 +21,6 @@ static constexpr float kMinFrequency = 1.0e-4f;        // DAT_00f41760
 static constexpr float kMaxSpawnWidth = 2.1f;          // FLOAT_00f7c3d0
 static constexpr float kMaxSpawnLength = 5.3f;         // FLOAT_00f7c3d4
 static constexpr float kMaxSpawnHeight = 2.0f;         // FLOAT_00f7c3d8
-static constexpr float kMetersToMillimeters = 1000.0f; // FLOAT_00f41718
 
 int32_t RandomWeightedIndex( RandomGen &random,
                              const float *pWeights,

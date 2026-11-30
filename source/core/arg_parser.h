@@ -46,7 +46,7 @@ struct CmdLineArg {
     ArgParserRegister::ParserHandle_t handle;
 };
 
-static bool ParseArgValueFromCmdLine( const char *pArgValue,
+inline bool ParseArgValueFromCmdLine( const char *pArgValue,
                                       char *pParsedValue,
                                       const size_t parseValueMaxLength ) {
     for ( int32_t i = 0; i < gCmdLineArgCount; i++ ) {

@@ -5,6 +5,7 @@
 #include "ai/ai_pool.h"
 #include "ai/ai_road_shape.h"
 #include "ai/gs_ai.h"
+#include "core/units.h"
 #include "flash/gs_flash.h"
 #include "flash/implementation/flash_player.h"
 #include "flash/implementation/flash_resource.h"
@@ -24,7 +25,6 @@
 
 MngGPS *gpMngGPS = nullptr; // DAT_010e8008
 
-static constexpr float kKmToMiles = 0.621504f;            // DAT_00f418c0
 static constexpr float kSameObjectiveDistanceSq = 0.001f; // DAT_00f4167c
 static constexpr float kArrivalRadiusSq = 3600.0f;        // DAT_00f41740
 static constexpr float kRouteUpdateDelay = 0.5f;          // DAT_00f41674

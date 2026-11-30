@@ -82,7 +82,7 @@ static inline int32_t FloatToInt( float value ) {
     return (int32_t)value;
 }
 
-static float UIntToFloat( const int32_t value ) {
+inline float UIntToFloat( const int32_t value ) {
     return static_cast<float>( static_cast<uint32_t>( value ) );
 }
 

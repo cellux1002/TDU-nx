@@ -2,6 +2,7 @@
 #include "mng_hud.h"
 
 #include "config/gs_config.h"
+#include "core/units.h"
 #include "database/gs_database.h"
 #include "filesystem/gs_file.h"
 #include "flash/flash_callbacks_register.h"
@@ -54,8 +55,6 @@
 
 MngHud *gpMngHud = nullptr; // DAT_010e7fbc
 
-static constexpr float kMeterSecToKmh = 3.6f;    // DAT_00f41768
-static constexpr float kKmToMiles = 0.621504f;   // DAT_00f418c0
 static constexpr float kRadSecToRpm = 9.549296f; // DAT_00f41698 (60 / 2pi)
 static constexpr float kCarNameDuration = 2.0f;  // DAT_00f416b0
 
@@ -2163,7 +2162,7 @@ void MngHud::tick( float deltaTime, float totalTime ) {
         }
     }
 
-    float speed = pBody->SpeedInKmh * kMeterSecToKmh;
+    float speed = pBody->SpeedInKmh * kMsToKmh;
     const float rpm = pBody->Omega * kRadSecToRpm;
 
     const char *pGearName;

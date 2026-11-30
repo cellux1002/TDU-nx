@@ -67,7 +67,6 @@
 
 MissionInfo *gpMissionInfo = nullptr; // DAT_013d1a68
 
-static constexpr uint32_t kSoloSpotType = 0xc0c0;
 static constexpr uint32_t kMultiSpotType = 0xc0c1;
 static constexpr uint32_t kClubSpotType = 0xc0c2;
 static constexpr int32_t kMissionSpawnMode = 1;
@@ -82,7 +81,6 @@ static constexpr FlashMessage kMsgRestart = FlashMessage( "rest" );
 static constexpr FlashMessage kMsgGoChallenge = FlashMessage( "goch" );
 static constexpr FlashMessage kMsgCountdown = FlashMessage( "321g" );
 static constexpr FlashMessage kMsgContinue = FlashMessage( "cont" );
-static constexpr int32_t kRaceMessageBackToLobby = 10;
 static constexpr int32_t kBackToLobbyDelayMs = 10000;
 static constexpr FlashMessage kMsgRequestRestart = FlashMessage( "rqre" );
 static constexpr FlashMessage kMsgResults = FlashMessage( "resu" );

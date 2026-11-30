@@ -9,6 +9,8 @@
 #include "ai/ai_road_shape.h"
 #include "ai/gs_ai.h"
 #include "core/maths_helper.h"
+#include "core/units.h"
+#include "game/game_mechanism.h"
 #include "game/mission/gm_mission.h"
 #include "game/avatar/avatar_clothes.h"
 #include "game/avatar/gs_avatar.h"
@@ -37,21 +39,12 @@
 #include "world/gs_world.h"
 #include "world/gs_world_streaming.h"
 
-static constexpr uint32_t kSoloSpotType = 0xc0c0;
-static constexpr float kMillisecondsPerSecond = 1000.0f; // DAT_00f41718
 static constexpr float kPenaltyCreditsScale = 10.0f;     // FLOAT_00f4166c
 static constexpr float kRoadStartT = 0.1f;               // FLOAT_00f41668
 static constexpr float kRoadEndT = 0.9f;                 // DAT_00f416a0
 static constexpr uint64_t kPassengerAvatarHashcode = 0xffa1845bfa4713bcull;
 static constexpr int32_t kShoppingGirlAvatarType = 5;
 static constexpr int32_t kHitchHikerAvatarType = 7;
-
-static Eigen::Vector4f GetWorldShift() {
-    if ( gpWorldStreaming != nullptr && gpWorldStreaming->isEnabled() ) {
-        return gpWorldStreaming->getPosition();
-    }
-    return Eigen::Vector4f::Zero();
-}
 
 static void ResetAIPoolForPlayer() {
     AiPool *pAIPool = gpAI->getAIPool();
@@ -61,7 +54,7 @@ static void ResetAIPoolForPlayer() {
     gpAI->setPauseTraffic( false );
 }
 
-static void ReleaseLocalPlayerCar() {
+static void ReleaseLocalPlayerCarState() {
     LocalPlayer &localPlayer = gpScenaric->getLocalPlayer();
     CarState *pLocalCar = localPlayer.getCarState();
     if ( pLocalCar == nullptr ) {
@@ -115,7 +108,8 @@ bool MissionExtraChallenge::executeAction( int32_t action,
         pOutroCinematic = nullptr;
         if ( pLoopCinematic != nullptr ) {
             Matrix4x4f_t frame = outroFrame;
-            frame.row( 3 ).head<3>() -= GetWorldShift().head<3>().transpose();
+            frame.row( 3 ).head<3>() -=
+                GetWorldStreamingShift().head<3>().transpose();
             pLoopCinematic->setTransformOffset( frame );
             pLoopCinematic->start( true );
         }
@@ -255,7 +249,7 @@ void MissionExtraChallenge::setup( MngActor *pActorManager,
             pConvoy->getCarID(), int32_t( pConvoy->getCarColorID() ),
             int32_t( pConvoy->getCarRimID() ),
             int32_t( pConvoy->getCarInteriorColorID() ) );
-        ReleaseLocalPlayerCar();
+        ReleaseLocalPlayerCarState();
         bInfAllButCollision = false;
         return;
     }
@@ -484,7 +478,8 @@ void MissionExtraChallenge::end( const bool bWon ) {
     gpPhysics->setPlayerSlowDownForced( true );
     pOutroCinematic->setGameModeInterface( this );
     Matrix4x4f_t shiftedFrame = outroFrame;
-    shiftedFrame.row( 3 ).head<3>() -= GetWorldShift().head<3>().transpose();
+    shiftedFrame.row( 3 ).head<3>() -=
+        GetWorldStreamingShift().head<3>().transpose();
     pOutroCinematic->setTransformOffset( shiftedFrame );
     pOutroCinematic->setRestoreCineMix( false );
     pOutroCinematic->start( true );
@@ -523,7 +518,7 @@ void MissionExtraChallenge::cleanup() {
         if ( localPlayer.getCarState() != nullptr ) {
             pDriver = localPlayer.getCarState()->getDriver();
             localPlayer.getCarState()->unloadDriver();
-            ReleaseLocalPlayerCar();
+            ReleaseLocalPlayerCarState();
         }
 
         VehicleSpawnParams params;
@@ -561,7 +556,8 @@ void MissionExtraChallenge::cleanup() {
         Matrix4x4f_t frame = pStartCheckpoint->getModelMatrix();
         AlignFrameOnRoad( frame );
         gpWorld->setPreviousTransform( frame );
-        frame.row( 3 ).head<3>() -= GetWorldShift().head<3>().transpose();
+        frame.row( 3 ).head<3>() -=
+            GetWorldStreamingShift().head<3>().transpose();
         CarState *pLocalCar = gpScenaric->getLocalPlayer().getCarState();
         if ( pLocalCar != nullptr ) {
             pLocalCar->getBody()->WorldMatrix = frame;

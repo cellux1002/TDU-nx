@@ -43,10 +43,6 @@ static constexpr int32_t kMaxICEOpponents = 7;
 static constexpr const char *kHudInstantPath = "/HUD/instant";
 static constexpr const char *kHudInstantRelativePath = "HUD/instant";
 
-static uint32_t GetTickCountMs() {
-    return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
-}
-
 #ifdef OTDU_DEVBUILD
 static float gDebugICChallengeDelay = -1.0f;
 static float gDebugICChallengeTimer = 0.0f;

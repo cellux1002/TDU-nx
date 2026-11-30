@@ -3,18 +3,18 @@
 
 #include "ai/ai_game_session.h"
 #include "core/format.h"
+#include "core/units.h"
 #include "database/gs_database.h"
 #include "debug/ed_debug_text.h"
 #include "flash/implementation/flash_player.h"
 #include "flash/implementation/flash_sprite.h"
+#include "game/game_mechanism.h"
 #include "game/gm_world.h"
 #include "game/mission/game_mech_race_hud.h"
 #include "game/mission/game_mech_time.h"
 #include "game/scenaric/event_parameters.h"
 
-static constexpr float kSecondsPerCentisecond = 0.01f; // DAT_00f416d4
-static constexpr float kNoFinalTime = -1.0f;           // FLOAT_00f41664
-static constexpr uint64_t kNetworkPlayerNameHashcode = 0x3383742;
+static constexpr float kNoFinalTime = -1.0f;        // FLOAT_00f41664
 static constexpr const char *kNoTime = "--'--\"--"; // 0x00f37758
 
 GameMechEliminator::GameMechEliminator( GameMechanism *pOwnerMech )

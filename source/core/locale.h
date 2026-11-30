@@ -156,7 +156,7 @@ static constexpr PlayerDataLanguage kLangPT( 0x7074 );
 static constexpr PlayerDataLanguage kLangDE( 0x6465 );
 
 #if OTDU_WIN32
-static eLocale GetLocaleFromSystem() {
+inline eLocale GetLocaleFromSystem() {
     LCID LVar1 = GetUserDefaultLCID();
     switch ( PRIMARYLANGID( LVar1 ) ) {
     case LANG_CHINESE:                       // Chinese
@@ -192,7 +192,7 @@ static eLocale GetLocaleFromSystem() {
     return L_Unknown;
 }
 #elif OTDU_UNIX
-static const char *GetSystemLocaleName() {
+inline const char *GetSystemLocaleName() {
     for ( const char *pVar : { "LC_ALL", "LC_MESSAGES", "LANG" } ) {
         const char *pValue = getenv( pVar );
         if ( pValue != nullptr && pValue[0] != '\0' ) {
@@ -202,7 +202,7 @@ static const char *GetSystemLocaleName() {
     return "C";
 }
 
-static eLocale GetLocaleFromSystem() {
+inline eLocale GetLocaleFromSystem() {
     const char *pLocale = GetSystemLocaleName();
 
     if ( strstr( pLocale, "zh_" ) ) {
@@ -236,7 +236,7 @@ static eLocale GetLocaleFromSystem() {
 #endif
 
 #if OTDU_WIN32
-static uint32_t GetCountryCodeFromSystem() {
+inline uint32_t GetCountryCodeFromSystem() {
     char pCountryCode[8] = {};
     if ( GetLocaleInfoA( LOCALE_USER_DEFAULT, LOCALE_ICOUNTRY, pCountryCode,
                          sizeof( pCountryCode ) ) > 0 ) {
@@ -247,7 +247,7 @@ static uint32_t GetCountryCodeFromSystem() {
 #elif OTDU_UNIX
 // Unix has no LOCALE_ICOUNTRY: map the locale region (ll_RR) to the dialing
 // code Windows reports for it.
-static uint32_t GetCountryCodeFromSystem() {
+inline uint32_t GetCountryCodeFromSystem() {
     struct RegionCountryCode {
         const char *pRegion;
         uint32_t CountryCode;
@@ -390,7 +390,7 @@ static inline int32_t GetUTF8CodepointLength( const char *pStr ) {
     return 1;
 }
 
-static int32_t ToUTF8( int32_t maxChars,
+inline int32_t ToUTF8( int32_t maxChars,
                        char *pDest,
                        const char *pSource,
                        const int32_t destSize ) {

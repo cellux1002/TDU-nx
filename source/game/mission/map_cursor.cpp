@@ -10,25 +10,13 @@
 #include "input/gs_device.h"
 #include "input/input_device.h"
 #include "render/camera/camera_gps.h"
+#include "render/camera/camera_mode.h"
 #include "render/camera/gs_camera.h"
 
 static constexpr float kMapFocusDefault = 0.5f; // FLOAT_00f41674
 static constexpr float kNoZoomCursor = -1.0f;   // FLOAT_00f41664
 static constexpr float kCursorPadSpeedY = 0.5f; // DAT_00fab960
 static constexpr float kCursorPadSpeedX = 0.5f; // DAT_00fab964
-static constexpr int32_t kCameraModeGPS = 3;
-
-static CameraGPS *FindGPSCamera() {
-    return static_cast<CameraGPS *>( gpCamera->findCameraWithMode(
-        kCameraModeGPS, gpCamera->getBoundCarState() ) );
-}
-
-static float ReadCursorAction( DeviceAction *pAction ) {
-    if ( pAction == nullptr || pAction->NumAddedChannels == 0 ) {
-        return 0.0f;
-    }
-    return pAction->FUN_00434bc0( 0.0f, 1.0f );
-}
 
 MapCursor::MapCursor()
     : cursorX( kMapFocusDefault ),
@@ -59,10 +47,10 @@ void MapCursor::update( FlashPlayer *pPlayer, const float deltaTime ) {
     float inputUp = 0.0f;
     float inputDown = 0.0f;
     if ( pPlayerConfig != nullptr ) {
-        inputLeft = ReadCursorAction( pPlayerConfig->pMapCursorLeft );
-        inputRight = ReadCursorAction( pPlayerConfig->pMapCursorRight );
-        inputUp = ReadCursorAction( pPlayerConfig->pMapCursorUp );
-        inputDown = ReadCursorAction( pPlayerConfig->pMapCursorDown );
+        inputLeft = ReadActionCursor( pPlayerConfig->pMapCursorLeft );
+        inputRight = ReadActionCursor( pPlayerConfig->pMapCursorRight );
+        inputUp = ReadActionCursor( pPlayerConfig->pMapCursorUp );
+        inputDown = ReadActionCursor( pPlayerConfig->pMapCursorDown );
     }
 
     const bool bMouseMoved = gpDevice->getMouseState().FUN_00980000();

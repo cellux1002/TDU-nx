@@ -410,10 +410,6 @@ void GSOnline::reset() {
     gpCP2PGameService->resetTrackerTables();
 }
 
-static uint32_t GetTickCountMs() {
-    return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
-}
-
 void GSOnline::refreshUserMap() {
     // FUN_0087c030
     const Driver *pDriver = gpScenaric->getLocalPlayer().getDriver();

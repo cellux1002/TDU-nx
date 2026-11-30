@@ -97,13 +97,6 @@ static float GetAmbianceVolumeFactor() {
                                  : 1.0f;
 }
 
-static Eigen::Vector3f GetWorldShift() {
-    if ( gpWorldStreaming != nullptr && gpWorldStreaming->isEnabled() ) {
-        return gpWorldStreaming->getPosition().head<3>();
-    }
-    return Eigen::Vector3f::Zero();
-}
-
 float AircraftPath::getCurveU( uint32_t index ) const {
     if ( index == kInvalidIndex || index >= NumPathPoints ) {
         return -1.0f;
@@ -331,7 +324,7 @@ void Aircraft::updateSound( bool bCineShifted ) {
 
     Eigen::Vector3f position = pInstance->getModelMatrix().row( 3 ).head<3>();
     if ( bCineShifted ) {
-        position += GetWorldShift();
+        position += GetWorldStreamingShift().head<3>();
     }
 
     pSoundInstance->setPosition(
@@ -431,7 +424,8 @@ void Aircraft::updateCinematic( AircraftPathFlights &owner,
          pCinematic != nullptr && !pCinematic->isPlaying() &&
          bCineDriven == 0 && bCineWindowLatched == 0 ) {
         Matrix4x4f_t transformOffset = aircraftMatrix;
-        transformOffset.row( 3 ).head<3>() -= GetWorldShift();
+        transformOffset.row( 3 ).head<3>() -=
+            GetWorldStreamingShift().head<3>();
 
         pCinematic->setGameModeInterface( this );
         pCinematic->setPlane( static_cast<EntityActor *>( pInstance ) );

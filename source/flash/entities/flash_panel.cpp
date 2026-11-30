@@ -3,6 +3,7 @@
 
 #include "config/gs_config.h"
 #include "core/format.h"
+#include "core/units.h"
 #include "database/gs_database.h"
 #include "filesystem/gs_file.h"
 #include "flash/mng_flash_localize.h"
@@ -219,7 +220,6 @@ void FlashPanelCarSpecs::tick() {
     refresh( pCar, false );
 }
 
-static constexpr float kKmToMiles = 0.621504f;         // DAT_00f418c0
 static constexpr float kNmToLbFt = 0.737463f;          // DAT_00f42190
 static constexpr double kKgToLbs = 2.2046226218487757; // DAT_00f42188
 static constexpr float kRatioToPercent = 0.01f;        // DAT_00f416d4
@@ -230,7 +230,6 @@ static constexpr float kSpeedBarOrigin = 190.0f;       // DAT_00f41f8c
 static constexpr float kSpeedBarScale = 0.4f;          // DAT_00f4175c
 static constexpr float kBrakingBarOrigin = 170.0f;     // DAT_00f42180
 static constexpr float kBrakingBarScale = -1.3513514f; // DAT_00f4217c
-static constexpr uint64_t kNoWindowsTypeHashcode = 0x4a1475b;
 
 static constexpr bool kIntegrityCheckPassed =
     true; // Toggled (in the original pcode) if Securom tampering has been

@@ -25,12 +25,12 @@ struct FramebufferAttachments {
         nullptr, nullptr, nullptr, nullptr };
 };
 
-static bool IsDepthStencilFormat( eViewFormat format ) {
+inline bool IsDepthStencilFormat( eViewFormat format ) {
     return format == eViewFormat::VF_D16 || format == eViewFormat::VF_D24S8 ||
            format == eViewFormat::VF_D24S8F;
 }
 
-static bool IsBlockCompressedFormat( eViewFormat format ) {
+inline bool IsBlockCompressedFormat( eViewFormat format ) {
     return format == eViewFormat::VF_DXT1 || format == eViewFormat::VF_DXT2 ||
            format == eViewFormat::VF_DXT3 || format == eViewFormat::VF_DXT4 ||
            format == eViewFormat::VF_DXT5 ||

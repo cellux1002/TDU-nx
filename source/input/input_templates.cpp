@@ -2,6 +2,7 @@
 #include "input_templates.h"
 
 #include "config/gs_config.h"
+#include "core/format.h"
 #include "database/port_strings.h"
 #include "flash/mng_flash_localize.h"
 #include "flash/modal_message_box.h"
@@ -23,15 +24,6 @@ static std::string gPromptDeviceKey;
 static std::string gPromptTemplateID;
 static uint32_t gDevicesRevision = 0;
 static bool gbRebindRequested = false;
-
-static std::string Trim( const std::string &string ) {
-    const size_t first = string.find_first_not_of( " \t\r\n" );
-    if ( first == std::string::npos ) {
-        return std::string();
-    }
-    const size_t last = string.find_last_not_of( " \t\r\n" );
-    return string.substr( first, last - first + 1 );
-}
 
 static std::string Unquote( const std::string &string ) {
     if ( string.size() >= 2 && string.front() == '"' && string.back() == '"' ) {
@@ -129,7 +121,7 @@ static bool ParseMatchRule( const std::string &value,
     const std::string kind = value.substr( 0, separator );
     const std::string argument =
         ( separator != std::string::npos )
-            ? ToLower( Unquote( Trim( value.substr( separator ) ) ) )
+            ? ToLower( Unquote( TrimWhitespace( value.substr( separator ) ) ) )
             : std::string();
 
     if ( StringCmpI( kind.c_str(), "Gamepad" ) == 0 ) {
@@ -166,7 +158,7 @@ static bool LoadTemplate( const std::filesystem::path &path,
         if ( comment != std::string::npos ) {
             line.erase( comment );
         }
-        line = Trim( line );
+        line = TrimWhitespace( line );
         if ( line.empty() ) {
             continue;
         }
@@ -188,8 +180,8 @@ static bool LoadTemplate( const std::filesystem::path &path,
             continue;
         }
 
-        const std::string key = Trim( line.substr( 0, equals ) );
-        const std::string value = Trim( line.substr( equals + 1 ) );
+        const std::string key = TrimWhitespace( line.substr( 0, equals ) );
+        const std::string value = TrimWhitespace( line.substr( equals + 1 ) );
 
         if ( section == S_Template ) {
             if ( StringCmpI( key.c_str(), "Name" ) == 0 ) {
@@ -211,7 +203,7 @@ static bool LoadTemplate( const std::filesystem::path &path,
             binding.ChannelName = Unquote( value.substr( 0, separator ) );
             binding.bInverted =
                 separator != std::string::npos &&
-                StringCmpI( Trim( value.substr( separator ) ).c_str(),
+                StringCmpI( TrimWhitespace( value.substr( separator ) ).c_str(),
                             kInvertedFlag ) == 0;
             outTemplate.Bindings.push_back( binding );
         }

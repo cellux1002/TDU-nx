@@ -2,6 +2,7 @@
 #include "scene_shop.h"
 
 #include "gm_shop.h"
+#include "render/camera/camera_mode.h"
 
 #include "config/gs_config.h"
 #include "filesystem/gs_file.h"
@@ -38,8 +39,6 @@
 #include "render/camera/gs_camera.h"
 
 static constexpr const char *kDefaultShopBank = "Interior/ICD_15B.bnk";
-static constexpr int32_t kInteriorCameraMode = 7;
-static constexpr int32_t kShowcaseCameraMode = 6;
 static constexpr float kCarFadeDuration = 0.5f; // FLOAT_00f41674
 
 static constexpr uint32_t kDetailsRTSize = 0x100;

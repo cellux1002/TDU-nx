@@ -3,11 +3,13 @@
 
 #include "ai/ai_game_session.h"
 #include "core/format.h"
+#include "core/units.h"
 #include "database/gs_database.h"
 #include "debug/ed_debug_text.h"
 #include "flash/gs_flash.h"
 #include "flash/implementation/flash_player.h"
 #include "flash/implementation/flash_sprite.h"
+#include "game/game_mechanism.h"
 #include "game/gm_world.h"
 #include "game/mission/custom_race.h"
 #include "game/mission/game_mech_time.h"
@@ -24,11 +26,7 @@
 #include "player_data/saved_ranking.h"
 #include "tdu_instance.h"
 
-static constexpr float kCentisecondsPerSecond = 100.0f;      // DAT_00f41708
-static constexpr float kSecondsPerCentisecond = 0.01f;       // DAT_00f416d4
-static constexpr float kMillisecondsToSeconds = 0.001f;      // FLOAT_00f4167c
 static constexpr float kTemplateSwapDelay = 3.0f;            // DAT_00f416b4
-static constexpr float kMetersPerSecondToKmh = 3.6f;         // DAT_00f41768
 static constexpr float kExtraChallengeMaxStartSpeed = 10.0f; // FLOAT_00f4166c
 static constexpr float kNoFinalTime = -1.0f;                 // FLOAT_00f41664
 static constexpr uint32_t kLedTypeStart = 1;
@@ -37,7 +35,6 @@ static constexpr uint32_t kLedTypeCheckpoint = 3;
 static constexpr int32_t kMaxEventSlots = 16;
 static constexpr int32_t kRaceMessageSplit = 2;
 static constexpr int32_t kMsgCheckpointValidated = 5;
-static constexpr uint64_t kNetworkPlayerNameHashcode = 0x3383742;
 static constexpr uint64_t kRankingWinMessageHashcode = 0x394d632;
 static constexpr uint64_t kRankingLoseMessageHashcode = 0x38fcd22;
 static constexpr const char *kNoTime = "--'--\"--"; // 0x00f37758
@@ -84,10 +81,6 @@ static float DistanceToCheckpoint( CarState *pCarState,
         pCheckpoint->getModelMatrix().row( 3 ).transpose();
     delta.y() = 0.0f;
     return delta.dot( delta );
-}
-
-static FlashPlayer *GetHudPlayer() {
-    return ( gpMngHud != nullptr ) ? gpMngHud->getHudPlayer() : nullptr;
 }
 
 GameMechRaceHUD::GameMechRaceHUD( GameMechanism *pOwnerMech )
@@ -392,7 +385,7 @@ void GameMechRaceHUD::UpdatePositionHud( FlashPlayer *pPlayer,
 
 void GameMechRaceHUD::updateCountersHud() {
     // FUN_0072e5d0
-    FlashPlayer *pPlayer = GetHudPlayer();
+    FlashPlayer *pPlayer = GetHudFlashPlayer();
     GameParticipant *pLocal = pMech->getGameSession()->getLocalParticipant();
     if ( pLocal == nullptr ) {
         return;
@@ -425,7 +418,7 @@ bool GameMechRaceHUD::showCheckpointGap( const uint32_t recordTime,
                                          const uint32_t time,
                                          bool bShowGap ) {
     // FUN_0072e450
-    FlashPlayer *pPlayer = GetHudPlayer();
+    FlashPlayer *pPlayer = GetHudFlashPlayer();
     bool bBetter = false;
     int32_t gap = 0;
     if ( recordTime != 0 ) {
@@ -457,7 +450,7 @@ bool GameMechRaceHUD::showCheckpointGap( const uint32_t recordTime,
 
 void GameMechRaceHUD::showBottomGap( const int32_t gap ) {
     // FUN_0072e3f0
-    FlashPlayer *pPlayer = GetHudPlayer();
+    FlashPlayer *pPlayer = GetHudFlashPlayer();
     char gapText[0x20];
     FormatCentisecondsGap( gapText, gap );
     pPlayer->setVariableValueNonLinked( "/:IsBottomCheckGreen", "1" );
@@ -467,7 +460,7 @@ void GameMechRaceHUD::showBottomGap( const int32_t gap ) {
 
 bool GameMechRaceHUD::setupHUD() {
     // FUN_0072eb00
-    FlashPlayer *pPlayer = GetHudPlayer();
+    FlashPlayer *pPlayer = GetHudFlashPlayer();
     ShowHudClip( pPlayer, "/HUD/time" );
     if ( bShowCheckpointHud ) {
         ShowHudClip( pPlayer, "/HUD/checkpoints" );
@@ -760,7 +753,7 @@ bool GameMechRaceHUD::onMessage( Entity *pSender,
         if ( pMech->getMechType() == GameMechanism::MT_ExtraChallenge &&
              pPassed->CheckpointIndex == 2 &&
              gpScenaric->getLocalPlayer().getCarState()->getBody()->SpeedInKmh *
-                     kMetersPerSecondToKmh >
+                     kMsToKmh >
                  kExtraChallengeMaxStartSpeed ) {
             return true;
         }
@@ -795,7 +788,7 @@ bool GameMechRaceHUD::onMessage( Entity *pSender,
 
     if ( pMech->getCurrentState() == GameMechanism::MS_Running &&
          pCheckpoint->getLEDData()->Type == kLedTypeCheckpoint ) {
-        FlashPlayer *pPlayer = GetHudPlayer();
+        FlashPlayer *pPlayer = GetHudFlashPlayer();
         const int32_t bonusMs =
             int32_t( gpScenaric->getSelectedEventParameters()
                          .getCheckpointBonus()
@@ -948,7 +941,7 @@ bool GameMechRaceHUD::onMechStateProcess( const int32_t state,
             ( pMech != nullptr ) ? pMech->getGameSession() : nullptr;
         if ( pSession != nullptr &&
              pSession->getLocalParticipant() != nullptr ) {
-            UpdatePositionHud( GetHudPlayer(),
+            UpdatePositionHud( GetHudFlashPlayer(),
                                pSession->getLocalParticipant()
                                    ->getSessionParams()
                                    .LastPosition,
