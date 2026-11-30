@@ -624,7 +624,12 @@ public:
 
     int32_t getProgress( int32_t *pOutTotal ) const override {
         // FUN_0089da70
-        return countDealers( pOutTotal );
+        int32_t numDealers = 0;
+        const int32_t numUnlocked = countDealers( &numDealers );
+        if ( pOutTotal != nullptr ) {
+            *pOutTotal = numDealers;
+        }
+        return ( numDealers > 0 && numUnlocked == numDealers ) ? 1 : 0;
     }
 
     int32_t getDetailedProgress( int32_t *pOutTotal ) const override {
