@@ -25,6 +25,8 @@
 #include "world/pst.h"
 #include "physics/gs_physics.h"
 
+#include <algorithm>
+
 // ".PMI" prop-instance decode constants (the original packs each transform
 // component as a 16-bit short scaled by these factors).
 constexpr float kRotationFactor =        // DAT_00f41ec4 (0x38c910a4)
@@ -704,6 +706,24 @@ static void SetupImpostorGrid1Materials(
     }
 }
 
+static void SortImpostorCell( std::vector<MassInstanceImpostor *> &cell ) {
+    // FUN_006fd550
+    std::stable_sort( cell.begin(), cell.end(),
+                      []( const MassInstanceImpostor *pLeft,
+                          const MassInstanceImpostor *pRight ) {
+                          return pLeft->MaxLODDist > pRight->MaxLODDist;
+                      } );
+}
+
+static void SortImpostorCells( ImpostorGrid &grid ) {
+    // FUN_0042f950
+    for ( std::vector<MassInstanceImpostor *> &cell : grid.cells ) {
+        if ( cell.size() > 1 ) {
+            SortImpostorCell( cell );
+        }
+    }
+}
+
 static void BuildImpostorGrid( SectorGeometry &geometry,
                                uint32_t gridIndex,
                                const void *pPMI,
@@ -899,6 +919,7 @@ static void BuildImpostorGrid( SectorGeometry &geometry,
         pType = pInstance;
     }
 
+    SortImpostorCells( grid );
     grid.bBuilt = true;
 }
 
