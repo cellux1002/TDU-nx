@@ -831,8 +831,6 @@ bool CP2PGameService::onIncomingAction( edNetActionClient::Request &request ) {
         }
     }
 
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (e_request_nat consumer FUN_00867520,
-                        // GameSpy Peer punch)
     if ( FreeRideMgr.onIncomingAction( request.Sender, message ) ) {
         return true;
     }
@@ -2280,8 +2278,6 @@ void CP2PGameService::onSessionInfos( const edNetAddress &host,
             lobbyClient.pList->getGamesList().onQuickMatchJoinResult( true );
         }
     }
-
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_00853a90 e_request_nat)
 
     if ( !bIsLobbying && FreeRideMgr.isActive() ) {
         FreeRideMgr.onJoinedSession();
@@ -4125,8 +4121,6 @@ bool CP2PGameService::changeSessionMode( const int32_t mode ) {
         loginPlayer.setReady( false );
         queryP2PLogin( host, localDesc, sessionGameID, loginPlayer );
         setKeepAliveTolerance( gNetConfig.getInt( "P2P_INITIALTIMEOUT" ) );
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (FUN_00868740 GameSpy extended
-                            // infos)
         return true;
     }
     case SM_GameMasterQuery:

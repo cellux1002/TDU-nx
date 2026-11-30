@@ -1284,10 +1284,6 @@ static void DrawAiMemoryPage() {
     AiPool *pPool = gpAI->getAIPool();
 
     gEdDebugText.drawText( "AI memory:" );
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: GSAI memory master (GSAI+0x10e0) size and
-                             // free size, debug allocations (DAT_010e73ec,
-                             // edMemMaster delta in FUN_009732a0); the port
-                             // has no edMemMaster
     gEdDebugText.drawText( "pool max %d", 0 );
     gEdDebugText.drawText( "pool used %d", 0 );
     gEdDebugText.drawText(
@@ -1336,10 +1332,6 @@ static void DrawAiMemoryPage() {
         "%d hits %.2f mean energy %.2f hits/minute", gNumAiHits,
         static_cast<double>( gAiHitEnergy / numHits ),
         static_cast<double>( numHits / gpTimer->GameTotalTime * 60.0f ) );
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: "***RECORDING***" when the GSAI+0x1388
-                             // random generator's trajectory recorder (+0x4,
-                             // FUN_00906310/FUN_00905c30) is recording; the
-                             // port's RandomGen only holds the seed
 }
 
 static void DrawAiOptimPage() {

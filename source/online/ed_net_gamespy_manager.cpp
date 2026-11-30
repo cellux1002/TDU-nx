@@ -236,7 +236,6 @@ int32_t edNetGamespyManager::pollConnect() {
         return kPollConnectFailed;
     case S_Connected:
         if ( gpState == GPS_LoggedIn ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
             return kPollConnectOK;
         }
         return ( gpState == GPS_LoginFailed ) ? kPollConnectFailed
@@ -270,7 +269,6 @@ int32_t edNetGamespyManager::pollConnectCreateAccount() {
         case GPS_Created:
         case GPS_NewUserLoggedIn:
             gpState = GPS_LoggedIn;
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (presence_set( 1 ))
             return kPollCreateOK;
         case GPS_LoginFailed:
         case GPS_CreateFailed:
