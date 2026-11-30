@@ -5,7 +5,6 @@
 #include "bike_roll_limit_constraint.h"
 
 #include "core/maths_helper.h"
-#include "core/random/lcg.h"
 
 #include "input/gs_device.h"
 #include "physics/physics_config.h"
@@ -23,6 +22,7 @@
 #include "player_data/player_data_interface.h"
 #include "player_data/saved_garage.h"
 #include "ai/ai_vehicle.h"
+#include "render/camera/camera_vehicle.h"
 #include "core/mutex.h"
 #include "core/arg_parser.h"
 
@@ -283,8 +283,6 @@ constexpr float kTireCoolRate = 0.8f;           // DAT_00f416d0
 constexpr float kTireBurnThreshold = 0.5f;      // DAT_00f41674
 constexpr float kTireHeatMinSpeed = 2.7777779f; // DAT_00f41bf4
 constexpr float kTireHeatMinOmega = 2.0943952f; // DAT_00f42024
-
-static uint32_t gPhysicsRandomSeed = 0; // DAT_010e7480
 
 // Anti-roll bars from the original pcode (disabled in the original game)
 bool gVehicleAntiRoll = false;
@@ -3802,8 +3800,8 @@ void PhysicsVehicle::OnStep(
                                     kRumbleAmountMax / kRumbleSpeedSpan,
                                 0.0f, kRumbleAmountMax ) *
                     kRumblePeriodScale;
-                wheelRumbleTimer[i] = RandGaussian( gPhysicsRandomSeed, period,
-                                                    period * kRumbleSpread );
+                wheelRumbleTimer[i] =
+                    CameraRandomGaussian( period, period * kRumbleSpread );
 
                 const float ramp = kRumbleAccelMin +
                                    ( ( contactSpeed - kRumbleSpeedMin ) *

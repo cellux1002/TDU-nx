@@ -194,8 +194,8 @@ bool WriteIGEFile( IGEFileRequest * /*pRequest*/,
     return true;
 }
 
-static int32_t gIGESortMode = 0;     // DAT_010e7c3c
-static bool gbIGESortInverted = false; // DAT_010e7c40
+int32_t gIGESortMode = 0;       // DAT_010e7c3c
+bool gbIGESortInverted = false; // DAT_010e7c40
 
 static constexpr uint64_t kIGEStorageErrorHashcode = 0x55aff4;
 static constexpr wchar_t kIGEContextDisplayName[] = L"Game Mode Editor Files";

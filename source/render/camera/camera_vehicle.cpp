@@ -86,8 +86,6 @@ static constexpr float kImpactTargetFactor = 1.5f; // DAT_00f416b8
 static constexpr float kShakeSpeedByte = 5.0f; // km/h per ShakeSpeed* byte
 static constexpr float kShakeHarmonic = 0.5f;  // FLOAT_00f41674 (2nd harmonic)
 static constexpr float kBumpTimeRate = 0.0333333f; // DAT_00f41e2c
-static constexpr float kGaussRadius = -2.0f;       // DAT_00f417d0 (Box-Muller)
-static constexpr float kGaussScale = 0.15f;        // DAT_00f41af8
 static constexpr float kHalfToFull = 2.0f;         // DAT_00f416b0
 
 static constexpr float kCeilingClearance = 3.0f;           // DAT_00fab3ac
@@ -153,17 +151,7 @@ float CameraRandom01() {
 
 float CameraRandomGaussian( float center, float spread ) {
     // FUN_008e23e0
-    const float u1 = CameraRandom01();
-    const float u2 = CameraRandom01();
-    const float radius = std::sqrt( std::log( u1 ) * kGaussRadius );
-    float normalized =
-        kShakeHarmonic + kGaussScale * radius * std::cos( u2 * kTwoPI );
-    if ( !( 0.0f <= normalized ) ) {
-        normalized = 0.0f;
-    } else if ( kOne < normalized ) {
-        normalized = kOne;
-    }
-    return ( normalized * kHalfToFull - kOne ) * spread + center;
+    return RandGaussian( gCameraRandomSeed, center, spread );
 }
 
 static void ImpactShakeIntegrate( float deltaTime ) {

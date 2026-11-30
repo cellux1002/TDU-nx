@@ -23,7 +23,7 @@
 
 static constexpr const char *kedSysName = "edSys"; // DAT_00f3e924
 
-edSys gEdSys = {}; // DAT_00fa9d30
+edSys gEdSys = {}; // DAT_01699070
 
 uint32_t gWindowWidth = 0u;     // DAT_00fac8d4
 uint32_t gWindowHeight = 0u;    // DAT_00fac8d8

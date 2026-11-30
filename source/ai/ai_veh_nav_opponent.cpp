@@ -4,6 +4,7 @@
 #include "ai/ai_config.h"
 #include "ai/ai_cop_manager.h"
 #include "ai/ai_debug_draw.h"
+#include "ai/ai_path_optimiser.h"
 #include "ai/ai_pool.h"
 #include "ai/ai_road_shape.h"
 #include "ai/ai_vehicle.h"
@@ -79,8 +80,6 @@ static bool IsRoundRobinTurn( const AiVehicle *pVehicle ) {
     return gpAI->getAIPool()->getNextOpponentIndex() ==
            pVehicle->getCarStateIndex();
 }
-
-static bool gbForceOpponentRebuild = false; // DAT_010e73d1
 
 static float ComputeRoadFraction( const AiRoadIt &it ) {
     return it.pRoad->getShape()->computeRoadFraction( it );
@@ -1349,7 +1348,7 @@ bool AiVehNavOpponent::seedPathFromRoute() {
 
     situation.updateRoute();
     if ( path.getNumPoints() != 0 ) {
-        if ( !gbForceOpponentRebuild && !isMyRoundRobinTurn() ) {
+        if ( !gbPathOptFreeNearCar && !isMyRoundRobinTurn() ) {
             return false;
         }
         situation.updateLineIndex();
@@ -1378,7 +1377,7 @@ void AiVehNavOpponent::updateGrid() {
     if ( pLoco == nullptr ) {
         return;
     }
-    if ( gbForceOpponentRebuild ) {
+    if ( gbPathOptFreeNearCar ) {
         pLoco->setManualInputs( 1.0f, 0.0f, 0.0f, 0.0f, 0.0f );
         return;
     }
@@ -1683,7 +1682,7 @@ void AiVehNavOpponent::updateLine( const bool bNoOptim ) {
         }
     }
 
-    const bool bMyTurn = gbForceOpponentRebuild || isMyRoundRobinTurn();
+    const bool bMyTurn = gbPathOptFreeNearCar || isMyRoundRobinTurn();
     if ( ( bRebuild && bMyTurn ) || lineA.getCount() < 4 ) {
         if ( bRebuild ) {
             path.reset( true );
@@ -1725,7 +1724,7 @@ void AiVehNavOpponent::updateLineFinished() {
         }
     }
 
-    const bool bMyTurn = gbForceOpponentRebuild || isMyRoundRobinTurn();
+    const bool bMyTurn = gbPathOptFreeNearCar || isMyRoundRobinTurn();
     if ( ( bRebuild && bMyTurn ) || lineA.getCount() < 4 ) {
         if ( bRebuild ) {
             rebuildPath();
@@ -2320,7 +2319,7 @@ void AiVehNavOpponent::avoidObstacles() {
     if ( situation.isBikeRiderDown() ) {
         return;
     }
-    if ( !gbForceOpponentRebuild && !isMyRoundRobinTurn() ) {
+    if ( !gbPathOptFreeNearCar && !isMyRoundRobinTurn() ) {
         return;
     }
     if ( lineA.getCount() <= 1 ) {

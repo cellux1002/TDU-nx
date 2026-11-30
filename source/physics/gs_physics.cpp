@@ -971,16 +971,15 @@ static constexpr float kSupportProbeDepth = 40.0f;
 
 static void FUN_00607370() {
     // FUN_00607370
-    // Some kind of global linked list to keep track of mutexes?
-    // Does not seem to be useful at runtime (so it could be a debug leftover)
-    OTDU_UNIMPLEMENTED;
+    // Some kind of global linked list to keep track of mutexes (presumably for
+    // debug report) Does not seem to be useful at runtime (so it could be a
+    // debug leftover)
 }
 
 static void FUN_006072c0() {
     // FUN_006072c0
     // Same as FUN_00607370 (registers to the same global list) but registers a
     // thread
-    OTDU_UNIMPLEMENTED;
 }
 
 using PhysicsClock_t = std::chrono::steady_clock;

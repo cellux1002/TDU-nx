@@ -62,8 +62,6 @@ std::vector<uint64_t> gRemovedSpots; // DAT_010dfe08 / DAT_010e7d24
 bool gbWooshEnabled = false;         // DAT_010e7c30
 bool gbDisplayWooshDebug = true;     // gDisplayWooshDebug
 
-static bool BOOL_010e7c40 = false;  // DAT_010e7c40
-static int32_t DAT_010e7c3c = 0;    // DAT_010e7c3c
 static int32_t gDemoVideoIndex = 0; // DAT_010e7c34
 
 static constexpr float kWooshSpeedToKmh = 3.6f; // DAT_00f41768
@@ -130,8 +128,8 @@ GSScenaric::GSScenaric()
       bDelockChallengesRoad( true ),
       bInstantChallengeEnabled( false ) {
     // FUN_00804720
-    BOOL_010e7c40 = false;
-    DAT_010e7c3c = 0;
+    gbIGESortInverted = false;
+    gIGESortMode = 0;
 
     for ( ObjectiveMarker &objective : objectives ) {
         objective.Type = "";

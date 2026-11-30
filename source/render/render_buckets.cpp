@@ -21,6 +21,55 @@
 // Default (or global) Light Setup?
 LightSetupNode DAT_00fe89f8; // DAT_00fe89f8
 
+// DAT_00f71ef8
+RenderBucket gRenderBuckets[kNumRenderBuckets] = {
+    RenderBucket{0x00, "CAR",                  0, 0.0f},
+    RenderBucket{0x01, "CAR_ALPHATEST",        0, 0.0f},
+    RenderBucket{0x02, "AVATAR",               0, 0.0f},
+    RenderBucket{0x03, "AVATAR_ALPHATEST",     0, 0.0f},
+    RenderBucket{0x04, "BUILDING",             0, 0.0f},
+    RenderBucket{0x05, "BUILDING_ALPHATEST",   0, 0.0f},
+    RenderBucket{0x06, "VEGETATION",           8, 0.0f},
+    RenderBucket{0x07, "VEGETATION_ALPHATEST", 8, 0.0f},
+    RenderBucket{0x08, "OPAQUE",               0, 0.0f},
+    RenderBucket{0x09, "ALPHATEST",            0, 0.0f},
+    RenderBucket{0x0a, "ROAD",                 0, 0.0f},
+    RenderBucket{0x0b, "HEIGHTMAP",            0, 0.0f},
+    RenderBucket{0x0c, "HEIGHTMAP_ALPHATEST",  0, 0.0f},
+    RenderBucket{0x0d, "HEIGHTMAP_ALPHA",      0, 0.0f},
+    RenderBucket{0x0e, "WATER_SEA",            0, 0.0f},
+    RenderBucket{0x0f, "WATER",                0, 0.0f},
+    RenderBucket{0x10, "WATER_FULLALPHA",      0, 0.0f},
+    RenderBucket{0x11, "CLOUD",                0, 0.0f},
+    RenderBucket{0x12, "CLOUD_FULLALPHA",      0, 0.0f},
+    RenderBucket{0x13, "ROAD_PATCH",           0, 0.0f},
+    RenderBucket{0x14, "SHADOW",               0, 0.0f},
+    RenderBucket{0x15, "HARDINST",             0, 0.0f},
+    RenderBucket{0x16, "FULLALPHA_FAR",        0, 0.0f},
+    RenderBucket{0x17, "IMPOSTOR",             0, 0.0f},
+    RenderBucket{0x18, "IMPOSTOR_FAR",         0, 0.0f},
+    RenderBucket{0x19, "TALLGRASS",            0, 0.0f},
+    RenderBucket{0x1a, "ELECTRICAL",           0, 0.0f},
+    RenderBucket{0x1b, "AVATAR_ALPHA",         0, 0.0f},
+    RenderBucket{0x1c, "BUILDING_ALPHA",       0, 0.0f},
+    RenderBucket{0x1d, "BUILDING_FULLALPHA",   0, 0.0f},
+    RenderBucket{0x1e, "AVATAR_FULLALPHA_0",   0, 0.0f},
+    RenderBucket{0x1f, "AVATAR_FULLALPHA_1",   0, 0.0f},
+    RenderBucket{0x20, "AVATAR_FULLALPHA_2",   0, 0.0f},
+    RenderBucket{0x21, "AVATAR_FULLALPHA_3",   0, 0.0f},
+    RenderBucket{0x22, "CAR_ALPHA",            0, 0.0f},
+    RenderBucket{0x23, "VEGETATION_ALPHA",     8, 0.0f},
+    RenderBucket{0x24, "VEGETATION_FULLALPHA", 8, 0.0f},
+    RenderBucket{0x25, "SHADOW_PLANE",         0, 0.0f},
+    RenderBucket{0x26, "ALPHA",                0, 0.0f},
+    RenderBucket{0x27, "SHADOW_INT",           0, 0.0f},
+    RenderBucket{0x28, "FULLALPHA",            0, 0.0f},
+    RenderBucket{0x29, "SUN",                  0, 0.0f},
+    RenderBucket{0x2a, "FRONTEND",             4, 0.0f},
+    RenderBucket{0x2b, "VIDEO",                4, 0.0f},
+    RenderBucket{0x2c, "PROFILE",              4, 0.0f},
+};
+
 uint32_t gNumRenderBuckets = 0;                    // DAT_00faf470
 RenderBucketSelector_t gpBucketSelector = nullptr; // DAT_00faf474
 RenderBucketData *gRenderBucketDatas = nullptr;    // DAT_00faf478

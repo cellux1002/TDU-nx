@@ -86,10 +86,4 @@ private:
     bool bInitialized;
     bool bStarted;
     bool bCaptureWarned;
-
-    float debugMaxRawPeak;
-    float debugMaxPeak;
-    uint32_t debugCapturedFrames;
-    uint32_t debugSentFrames;
-    uint16_t debugStartStamp;
 };

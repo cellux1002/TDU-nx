@@ -2564,8 +2564,6 @@ bool GMClub::onGameModeAction( const int32_t senderIndex,
         return onCreateInterClubRequest( senderIndex, message, reply );
     }
     if ( message.compareStreamCRC( edNetRPC::RJoinInterClub() ) == 0 ) {
-        // Retail never sends it: its only builder FUN_007aa110 has no caller,
-        // so the wire layout of its session record is unknown
         OTDU_UNIMPLEMENTED_ONCE; // TODO: CLUBS (r_join_inter_club receiver
                                  // 0x7ac8c4)
         return false;

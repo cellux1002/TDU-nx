@@ -43,6 +43,8 @@ struct IGEFileRequest {
 };
 
 extern IGEFileRequest gIGEFileRequest;
+extern int32_t gIGESortMode;   // DAT_010e7c3c
+extern bool gbIGESortInverted; // DAT_010e7c40
 
 bool LoadIGEFile( IGEFileRequest *pRequest,
                   const char *pName,

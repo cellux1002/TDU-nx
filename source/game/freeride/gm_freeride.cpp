@@ -261,11 +261,6 @@ void GMFreeride::initialize() {
         gpScenaric->setICEnabled( false );
     }
 
-    if ( gpTestDriveInstance->getPreviousGameMode() != GM_Map ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: GSPUB (FUN_007c10c0: restore the 16
-                                 // ad billboard textures)
-    }
-
     GameModeWorld::initialize();
 }
 
@@ -1008,9 +1003,6 @@ void GMFreeride::destroy() {
     if ( gpScenaric != nullptr ) {
         gpScenaric->getSpotList().despawnSectorSpotMeshes();
     }
-
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: GSPUB (FUN_0067d8b0: cancel the ad
-                             // network request)
 
     const ScenaricBank::eBankState bankState = spotBank.getState();
     if ( bankState != ScenaricBank::BBS_Unused &&
