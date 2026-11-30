@@ -915,56 +915,6 @@ void GSAircraft::setMapViewMaterials( const bool bMapView ) {
     }
 }
 
-void GSAircraft::spawnAircrafts() {
-    // FUN_009033f0 + FUN_009033a0
-    if ( bAircraftsSpawned || gpScenaric == nullptr ) {
-        return;
-    }
-    bAircraftsSpawned = true;
-
-    buildAircraftModelGroups();
-
-    ScenaricBank *pPathBank = gpScenaric->getAircraftsPathsBank();
-    if ( pPathBank == nullptr ) {
-        return;
-    }
-
-    int32_t numPathEntities = 0;
-    for ( int32_t i = 0; i < pPathBank->getEntityCount(); i++ ) {
-        Entity *pEntity = pPathBank->getEntity( i );
-        if ( pEntity == nullptr ||
-             pEntity->getType() != eEntityType::ET_ACPA ) {
-            continue;
-        }
-        numPathEntities++;
-
-        EntityAircraftPath *pPathEntity =
-            static_cast<EntityAircraftPath *>( pEntity );
-
-        const uint32_t numPoints = pPathEntity->getPathPointCount();
-        if ( originalPaths.size() >= kMaxOriginalPaths || numPoints <= 2 ||
-             numPoints >= EntityAircraftPath::kMaxPathPoints ) {
-            continue;
-        }
-
-        originalPaths.push_back( std::make_unique<AircraftPathFlights>() );
-        originalPaths.back()->initialize( pPathEntity );
-    }
-
-    int32_t numAircrafts = 0;
-    for ( std::unique_ptr<AircraftPathFlights> &pPath : originalPaths ) {
-        pPath->spawnAircrafts( mngActor, pAudioClient );
-        numAircrafts += static_cast<int32_t>( pPath->getNumAircrafts() );
-    }
-
-    OTDU_LOG_DEBUG( "Spawned %d aircraft(s) on %d of %d path(s); aircraft "
-                    "models per group: %d/%d\n",
-                    numAircrafts, static_cast<int32_t>( originalPaths.size() ),
-                    numPathEntities,
-                    static_cast<int32_t>( aircraftModelGroups[0].numModels ),
-                    static_cast<int32_t>( aircraftModelGroups[1].numModels ) );
-}
-
 bool gbScenaricPlanePhysics = true;
 
 namespace {

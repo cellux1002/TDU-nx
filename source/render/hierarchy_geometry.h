@@ -1,7 +1,7 @@
 #pragma once
 
 struct HiearchyNode;
-struct Instance;
+class Instance;
 
 struct HierarchyTriangleSoup {
     std::vector<Eigen::Vector3f> Vertices;
