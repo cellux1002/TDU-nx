@@ -1126,20 +1126,13 @@ void EntityDriver::tick( GameMechanism *pGameMech,
     }
 
     EntityAvatar::tick( pGameMech, deltaTime, totalTime );
-
-    if ( pCarState != nullptr ) {
-        if ( DriverState == DS_Car ) {
-            applyDriveBaseAnim();
-        } else if ( DriverState == DS_Bike ) {
-            applyRideBaseAnim();
-        }
-    }
 }
 
 void EntityDriver::processDriverState( float deltaTime ) {
     // FUN_007efef0
     switch ( DriverState ) {
     case DS_Car:
+        applyDriveBaseAnim();
         updateStandDriveRatio( deltaTime );
         updateBodyPositionFSM( deltaTime );
         updateGearRatios( deltaTime );
@@ -1147,6 +1140,7 @@ void EntityDriver::processDriverState( float deltaTime ) {
         updateIKTargets();
         break;
     case DS_Bike:
+        applyRideBaseAnim();
         updateBikeRideState( deltaTime );
         updateBikeIKTargets();
         break;
@@ -1198,6 +1192,8 @@ void EntityDriver::applyDriveBaseAnim() {
         bMustPlayAnims = false;
         return;
     }
+
+    resetAnimationChannels();
 
     static constexpr int32_t kPlayOrder[kNumDriverAnims] = { 0, 1, 3, 2,
                                                              4, 5, 6 };
