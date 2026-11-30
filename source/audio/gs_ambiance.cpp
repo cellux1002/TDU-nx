@@ -43,6 +43,11 @@ GSAmbiance::GSAmbiance() : GameSystem(), Mutex() {
 
 GSAmbiance::~GSAmbiance() {
     // FUN_0040e540
+    // OTDU_ADDITION: fix for out of order service dtor calls
+    // (https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited/issues/584)
+    if ( gpAmbiance == this ) {
+        gpAmbiance = nullptr;
+    }
 }
 
 bool GSAmbiance::loadCommonConfig() {
