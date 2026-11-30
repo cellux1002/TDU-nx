@@ -887,6 +887,15 @@ bool GSFile::isUsingFilemap() const {
     return false;
 }
 
+bool GSFile::getBankSize( const char *pFilename, uint32_t *pSize ) {
+    if ( !bFilemapActive ) {
+        return findFileOutsideFilemap( pFilename, pSize );
+    }
+    FileMapEntry *entry = nullptr;
+    FileMap *map = nullptr;
+    return resolveFileInFilemaps( pFilename, &entry, &map, pSize );
+}
+
 bool GSFile::fileExists( const char *pFilename ) {
     // FUN_009a4fe0
     if ( bFilemapActive ) {

@@ -175,6 +175,7 @@ public:
     void flushPendingAsync();
 
     bool fileExists( const char *pFilename );
+    bool getBankSize( const char *pFilename, uint32_t *pSize );
     bool isUsingFilemap() const;
 
     static bool SaveFile( const char *pFilename,

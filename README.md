@@ -57,6 +57,9 @@ Extract the archive to your TestDriveUnlimited folder.
 | -freeride | Launch freeride (alias for '-gm 1') |
 | -login | Launch login screen (alias for '-gm 24') |
 | -profile (name) | Launch game with a specific profile (must match savegame name) |
+| `-bigbnk` | Allow oversized vehicle banks. Useful for mods whose car bodies, interiors, or wheels appear invisible because their banks exceed the standard buffer size. |
+
+For example, run `.\OpenTDU_x64.exe -bigbnk` from the game folder in PowerShell. The option is off by default. When enabled, OpenTDU allocates extra memory only for vehicle banks that need it.
 
 ### Video
 | Command | Description |
