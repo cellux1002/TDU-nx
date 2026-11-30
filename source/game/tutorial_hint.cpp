@@ -5,6 +5,7 @@
 #include "config/gs_config.h"
 #include "game/gm_world.h"
 #include "game/mng_ingame_menu.h"
+#include "game/freeride/mng_fr_meeting_ic.h"
 #include "game/scenaric/entity/base_entity.h"
 #include "game/scenaric/entity/entity_factory.h"
 #include "game/scenaric/game_intro_tutorial.h"
@@ -12,6 +13,7 @@
 #include "game/scenaric/spots.h"
 #include "game/vehicle/car_state.h"
 #include "input/input_device.h"
+#include "online/p2p_game_service.h"
 #include "player_data/gs_playerdata.h"
 #include "render/camera/camera_vehicle.h"
 #include "render/camera/gs_camera.h"
@@ -176,7 +178,28 @@ TutorialHintInstantChallenge::TutorialHintInstantChallenge()
 
 bool TutorialHintInstantChallenge::isConditionMet() {
     // FUN_004055c0
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (nearest P2P player in range)
+    P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
+    if ( pLocal == nullptr || pLocal->getCarState() == nullptr ) {
+        return false;
+    }
+
+    const Matrix4x4f_t localWorld =
+        pLocal->getCarState()->getBody()->WorldMatrix;
+    const int32_t localIndex = gpCP2PGameService->getLocalPlayerIndex();
+    for ( int32_t i = 0; i < gpCP2PGameService->getMaxPlayers(); i++ ) {
+        P2PPlayer *pPlayer = gpCP2PGameService->getPlayer( i );
+        if ( i == localIndex || pPlayer == nullptr ||
+             pPlayer->getCarState() == nullptr ||
+             !pPlayer->getCar().isPhysicsEnabled() ) {
+            continue;
+        }
+        const Eigen::Vector4f position =
+            pPlayer->getCarState()->getBody()->WorldMatrix.row( 3 ).transpose();
+        if ( GetSquaredDistanceInICZone( localWorld, position ) !=
+             kICZoneNoCandidate ) {
+            return true;
+        }
+    }
     return false;
 }
 

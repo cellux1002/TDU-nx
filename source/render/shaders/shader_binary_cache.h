@@ -2,8 +2,9 @@
 
 #include <unordered_map>
 
-#include "render/gs_render_helper.h"
 #include "render/material.h"
+#include "render/render_device.h"
+#include "render/shaders/shader_types.h"
 
 struct Material;
 struct GPUShader;
@@ -113,8 +114,6 @@ static constexpr const char *kShadersRootFolder = "opentdu_data/";
 static constexpr const char *kShadersD3D9Folder = "d3d9/";
 static constexpr const char *kShadersRebuiltPack = "shader_cache";
 static constexpr const char *kShaderTableExtension = ".bin";
-
-using ShaderBytecode_t = std::tuple<void *, uint64_t>;
 
 class ShaderBinaryCache {
 public:

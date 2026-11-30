@@ -1,3 +1,5 @@
+#include "shared.h"
+
 #include <map>
 #include <sstream>
 #include <unordered_map>

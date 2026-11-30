@@ -2,10 +2,6 @@
 
 class TestDriveGameInstance;
 
-#ifdef OTDU_USE_IMGUI
-#include "imgui.h"
-#endif
-
 class GameSystem {
 public:
     inline void setStaticallyAllocated( bool param_1 ) {

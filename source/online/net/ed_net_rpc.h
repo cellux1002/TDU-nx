@@ -22,6 +22,11 @@ namespace edNetRPC {
     // coreresquests service discovery
     uint16_t RGetRequestHandlersEx();
     uint16_t AGetRequestHandlersEx();
+    uint16_t RLogStat();
+
+    // Stats server time (photo upload frequency)
+    uint16_t RGetServerTime();
+    uint16_t AGetServerTime();
 
     // Database (USERDATABASE handler): login
     uint16_t RLoginPC();
@@ -129,6 +134,36 @@ namespace edNetRPC {
     uint16_t AOpenFile();
     uint16_t RGetFile();
     uint16_t AGetFile();
+    uint16_t RPutFile();
+    uint16_t APutFile();
+    uint16_t RFileExists();
+    uint16_t AFileExists();
+    uint16_t RRenameFile();
+    uint16_t ARenameFile();
+
+    uint16_t RCustomChallengeRequestCP();
+    uint16_t ACustomChallengeRequestCP();
+    uint16_t RCustomChallengeCheck();
+    uint16_t ACustomChallengeCheck();
+    uint16_t RCustomChallengeList();
+    uint16_t ACustomChallengeList();
+    uint16_t RCustomChallengeCount();
+    uint16_t ACustomChallengeCount();
+    uint16_t RCustomChallengeIsValid();
+    uint16_t ACustomChallengeIsValid();
+    uint16_t ECustomChallengeParticipate();
+    uint16_t ECustomChallengeClear();
+    uint16_t RCustomChallengeSetCP();
+    uint16_t ACustomChallengeSetCP();
+    uint16_t RCustomChallengeSetTime();
+    uint16_t ACustomChallengeSetTime();
+    uint16_t ECustomChallengeSet();
+    uint16_t RGetDriverInfos();
+    uint16_t AGetDriverInfos();
+    uint16_t RLoginChanged();
+    uint16_t ALoginChanged();
+    uint16_t CheckRCheckString();
+    uint16_t CheckACheckString();
 
     // Stats / Savegame (sent right after login, never waited on)
     uint16_t EUserStatisticsUpdateV2();
@@ -176,6 +211,9 @@ namespace edNetRPC {
     uint16_t EPlayerPosLobby();
     uint16_t ECarHasChanged();
     uint16_t EPlayerHonking();
+    uint16_t EViewpointUpdate();
+    uint16_t EVoicePacket();
+    uint16_t EWeatherSync();
     uint16_t EPlayerWindows();
     uint16_t EPlayerLights(); // OTDU_ADDITION
     uint16_t RMessage();
@@ -241,6 +279,8 @@ namespace edNetRPC {
     uint16_t RSessionDensity();
     uint16_t ASessionDensity();
     uint16_t EUpdateSpotDensityByID();
+    uint16_t EP2PInvite();
+    uint16_t EQueryP2P();
     uint16_t ERequestNatForward();
     uint16_t EUpdateGameSessionPlayerInfosEx();
     uint16_t SessionFreeRide();

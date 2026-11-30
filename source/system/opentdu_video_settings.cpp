@@ -10,6 +10,8 @@
 #include "render/gs_render.h"
 #include "render/mng_env_map.h"
 #include "render/postfx/effects/postfx_hdri.h"
+#include "render/render_buckets.h"
+#include "render/render_device.h"
 
 static constexpr int32_t kFrameRateCaps[] = { 0, 30, 60, 120, 144, 240 };
 // kAutoHDRPeakNits first
@@ -84,7 +86,8 @@ bool OpenTDUVideoSettings::ImmediateSettings::operator==(
            LODQuality == other.LODQuality && Gamma == other.Gamma &&
            HDRPaperWhite == other.HDRPaperWhite && HDRPeak == other.HDRPeak &&
            HDRHighlights == other.HDRHighlights &&
-           bSoftHighlights == other.bSoftHighlights;
+           bSoftHighlights == other.bSoftHighlights &&
+           bSmoothLOD == other.bSmoothLOD;
 }
 
 OpenTDUVideoSettings::OpenTDUVideoSettings()
@@ -104,6 +107,7 @@ OpenTDUVideoSettings::CaptureImmediateSettings() {
     settings.HDRPeak = GetDevice()->getHDRPeakNits();
     settings.HDRHighlights = GetDevice()->getHDRHighlightStrength();
     settings.bSoftHighlights = gbSoftHighlights;
+    settings.bSmoothLOD = gbLODCrossfade;
     return settings;
 }
 
@@ -119,6 +123,7 @@ void OpenTDUVideoSettings::RestoreImmediateSettings(
     GetDevice()->setHDRPeakNits( settings.HDRPeak );
     GetDevice()->setHDRHighlightStrength( settings.HDRHighlights );
     gbSoftHighlights = settings.bSoftHighlights;
+    gbLODCrossfade = settings.bSmoothLOD;
 }
 
 std::vector<OptionsTab>
@@ -255,6 +260,16 @@ OpenTDUVideoSettings::buildTabs( FlashPlayer *pPlayer ) {
     };
     row.Step = [saveImmediate]( int32_t ) {
         gbDebugEnvMapDenseReflection = !gbDebugEnvMapDenseReflection;
+        saveImmediate();
+    };
+    tabs[1].Rows.push_back( row );
+
+    row = OptionsRow();
+    row.Type = eOptionsRowType::ORT_Checkbox;
+    row.GetLabel = portLabel( PS_SmoothLOD );
+    row.IsChecked = []() { return gbLODCrossfade; };
+    row.Step = [saveImmediate]( int32_t ) {
+        gbLODCrossfade = !gbLODCrossfade;
         saveImmediate();
     };
     tabs[1].Rows.push_back( row );

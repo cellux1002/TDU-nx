@@ -4,12 +4,16 @@
 #include "ai/ai_config.h"
 #include "ai/ai_cop_manager.h"
 #include "ai/ai_debug_draw.h"
+#include "ai/ai_opt_path.h"
+#include "ai/ai_path_optimiser.h"
 #include "ai/ai_pool.h"
+#include "ai/ai_road_iterator.h"
 #include "ai/ai_road_shape.h"
 #include "ai/ai_vehicle.h"
 #include "ai/gs_ai.h"
 #include "core/maths_helper.h"
 #include "core/random/bcpl.h"
+#include "core/units.h"
 #include "debug/ed_debug_text.h"
 #include "game/gm_base.h"
 #include "game/scenaric/gs_scenaric.h"
@@ -80,8 +84,6 @@ static bool IsRoundRobinTurn( const AiVehicle *pVehicle ) {
            pVehicle->getCarStateIndex();
 }
 
-static bool gbForceOpponentRebuild = false; // DAT_010e73d1
-
 static float ComputeRoadFraction( const AiRoadIt &it ) {
     return it.pRoad->getShape()->computeRoadFraction( it );
 }
@@ -114,16 +116,6 @@ static bool IsPoliceTargetAhead( const AiVehicle *pCop,
                             targetLoc.LocationRoad.FractionMax ) *
                           0.5f;
     return copLoc.bWay ? copU < targetU : targetU < copU;
-}
-
-static const AiRoadMap::Junction *GetEndJunction( const AiRoadIt &it ) {
-    return it.bWay ? it.pRoad->pJunctionEnd : it.pRoad->pJunctionBegin;
-}
-
-static float GetEffectiveWidthRatio( const OptPathElem &elem ) {
-    return ( elem.OptWidthRatio != OptPath::kUnsetWidthRatio )
-               ? elem.OptWidthRatio
-               : elem.WidthRatio;
 }
 
 static void ComputeOuterLaneRatios( const AiRoadProfile *pProfile,
@@ -1349,7 +1341,7 @@ bool AiVehNavOpponent::seedPathFromRoute() {
 
     situation.updateRoute();
     if ( path.getNumPoints() != 0 ) {
-        if ( !gbForceOpponentRebuild && !isMyRoundRobinTurn() ) {
+        if ( !gbPathOptFreeNearCar && !isMyRoundRobinTurn() ) {
             return false;
         }
         situation.updateLineIndex();
@@ -1378,7 +1370,7 @@ void AiVehNavOpponent::updateGrid() {
     if ( pLoco == nullptr ) {
         return;
     }
-    if ( gbForceOpponentRebuild ) {
+    if ( gbPathOptFreeNearCar ) {
         pLoco->setManualInputs( 1.0f, 0.0f, 0.0f, 0.0f, 0.0f );
         return;
     }
@@ -1683,7 +1675,7 @@ void AiVehNavOpponent::updateLine( const bool bNoOptim ) {
         }
     }
 
-    const bool bMyTurn = gbForceOpponentRebuild || isMyRoundRobinTurn();
+    const bool bMyTurn = gbPathOptFreeNearCar || isMyRoundRobinTurn();
     if ( ( bRebuild && bMyTurn ) || lineA.getCount() < 4 ) {
         if ( bRebuild ) {
             path.reset( true );
@@ -1725,7 +1717,7 @@ void AiVehNavOpponent::updateLineFinished() {
         }
     }
 
-    const bool bMyTurn = gbForceOpponentRebuild || isMyRoundRobinTurn();
+    const bool bMyTurn = gbPathOptFreeNearCar || isMyRoundRobinTurn();
     if ( ( bRebuild && bMyTurn ) || lineA.getCount() < 4 ) {
         if ( bRebuild ) {
             rebuildPath();
@@ -2320,7 +2312,7 @@ void AiVehNavOpponent::avoidObstacles() {
     if ( situation.isBikeRiderDown() ) {
         return;
     }
-    if ( !gbForceOpponentRebuild && !isMyRoundRobinTurn() ) {
+    if ( !gbPathOptFreeNearCar && !isMyRoundRobinTurn() ) {
         return;
     }
     if ( lineA.getCount() <= 1 ) {
@@ -2610,8 +2602,6 @@ void AiVehNavOpponent::resetOnCheckpointRoad() {
 
 void AiVehNavOpponent::debugText() {
     // FUN_009556e0
-    static constexpr float kMsToKmh = 3.6f;          // DAT_00f41768
-    static constexpr float kKmhToMs = 0.2777778f;    // DAT_00f41868
     static constexpr float kMaxLowestSpeed = 300.0f; // DAT_00f4183c
 
     if ( gbDisplayVehicleLocInfo ) {

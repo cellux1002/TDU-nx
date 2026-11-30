@@ -2,6 +2,7 @@
 #include "mng_ingame_menu.h"
 
 #include "core/arg_parser.h"
+#include "core/units.h"
 #include "gm_base.h"
 #include "tdu_instance.h"
 #include "gm_world.h"
@@ -59,8 +60,6 @@ static constexpr InGameMenuEntry kInGameMenuNames[] = {
     {"chrono",  5.0f}, // IGM_Chrono
 };
 
-constexpr uint64_t kNoWindowsTypeHashcode = 0x4a1475b;
-
 // Localized name of each driving help level
 static constexpr uint64_t kDrivingHelpLevelHashcodes[] = {
     0x03326ae2, 0x0341ad22, 0x0350ef62, 0x03b7ee92 }; // DAT_00f9c440
@@ -78,7 +77,6 @@ constexpr int32_t kNumPlayerSlots = 10;
 constexpr uint64_t kPlayersMenuEntryHashcode = 0x33a3312;
 
 constexpr float kChronoBrakeTestSpeedMph = 60.0f;             // FLOAT_00f41744
-constexpr float kMetersPerSecToMph = 2.2374146f;              // DAT_00f419f4
 constexpr float kMphToKmh = 1.609f;                           // DAT_00f421c0
 constexpr float kFeetToMeters = 0.3048f;                      // DAT_00f421c4
 constexpr float kChronoArcadeBrakeDistanceScale = 1.6666666f; // DAT_00f421c8
@@ -588,13 +586,6 @@ void MngInGameMenu::updatePlayersMenu( FlashPlayer *pPlayer ) {
         int32_t( gpCP2PGameService->isSessionIsolated() ) );
 }
 
-static PhysicsVehicle *GetLocalPlayerPhysVehicle() {
-    CarState *pCarState = ( gpScenaric != nullptr )
-                              ? gpScenaric->getLocalPlayer().getCarState()
-                              : nullptr;
-    return ( pCarState != nullptr ) ? pCarState->getPhysicsVehicle() : nullptr;
-}
-
 bool MngInGameMenu::onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
     // FUN_006b8750
     if ( pPlayer == nullptr ) {
@@ -624,7 +615,7 @@ bool MngInGameMenu::onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
         updateMenuTimeout();
         CurrentPlayer = -1;
 
-        if ( PhysicsVehicle *pVehicle = GetLocalPlayerPhysVehicle() ) {
+        if ( PhysicsVehicle *pVehicle = GetLocalPlayerPhysicsVehicle() ) {
             pVehicle->resetChrono();
         }
         return true;
@@ -637,7 +628,7 @@ bool MngInGameMenu::onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
         OpenedMenu = IGM_None;
         StateMenu = IGMS_Closed;
 
-        if ( PhysicsVehicle *pVehicle = GetLocalPlayerPhysVehicle() ) {
+        if ( PhysicsVehicle *pVehicle = GetLocalPlayerPhysicsVehicle() ) {
             pVehicle->resetChrono();
         }
 
@@ -651,7 +642,7 @@ bool MngInGameMenu::onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
     }
 
     case FlashMessage( "chro" ): { // the chrono page restarts the speed run
-        if ( PhysicsVehicle *pVehicle = GetLocalPlayerPhysVehicle() ) {
+        if ( PhysicsVehicle *pVehicle = GetLocalPlayerPhysicsVehicle() ) {
             pVehicle->armChrono();
             pVehicle->armBrakeChrono( kChronoBrakeTestSpeedMph );
             MaxSpeedImperial = -1.0f; // FLOAT_00f41664
@@ -1039,7 +1030,7 @@ void MngInGameMenu::changeDrivingMode( bool bNext, bool bPlayAnim ) {
 
     refreshDrivingHelpLabel();
 
-    PhysicsVehicle *pVehicle = GetLocalPlayerPhysVehicle();
+    PhysicsVehicle *pVehicle = GetLocalPlayerPhysicsVehicle();
     if ( pVehicle != nullptr && gpPlayerData != nullptr ) {
         pVehicle->setDrivingHelpLevel( gpPlayerData->getDrivingHelpLevel() );
     }
@@ -1170,8 +1161,7 @@ void MngInGameMenu::updateChronoMenu() {
 
     const bool bImperial = gpPlayerData->isUsingImperialUnits();
     const bool bMetric = !bImperial;
-    const float speedMph =
-        pCarState->getBody()->SpeedInKmh * kMetersPerSecToMph;
+    const float speedMph = pCarState->getBody()->SpeedInKmh * kMsToMph;
 
     const bool bCompleted = ( chrono.T100kmh > 0.0f || bImperial ) &&
                             ( chrono.T60mph > 0.0f || bMetric ) &&

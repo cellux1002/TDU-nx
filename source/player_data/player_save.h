@@ -15,13 +15,26 @@
 #include "saved_road_discovery.h"
 #include "saved_string_table.h"
 
+#include "online/net/ed_net_custom_challenge.h"
+
 // Magic the 'playersave' stream starts with.
 static constexpr int32_t kPlayerSaveMagic = 0x5d;
 
 extern int32_t gSaveStreamRevision;
+
+struct NetResourceData {
+    uint16_t IDNum;
+    char pName[32];
+    char pURL[50];
+    char pFilename[50];
+};
+OTDU_SIZE_MUST_MATCH( NetResourceData, 134 );
 extern int32_t gSaveStreamTrailer;
 
 class PlayerSave : public IPlayerData {
+public:
+    static constexpr int32_t kNumNetResources = 10;
+
 public:
     Driver *getDriver() override { return &driver; }
     AchievementsData *getAchievements() override { return &achievements; }
@@ -38,6 +51,10 @@ public:
     SavedStringTable *getStringTable() override { return &stringTable; }
     SavedExtraChallenges *getExtraChallenges() override {
         return &extraChallenges;
+    }
+    edNetCustomChallenge::DriverInfos *getDriverInfos() override {
+        // FUN_00415cf0
+        return &driverInfos;
     }
     bool isReady() const override {
         return numPendingOperations == 0 && bInitialized;
@@ -90,15 +107,25 @@ private:
     SavedNewsList newsList;
     uint32_t nextCarUniqueID;
     SavedItemTable itemTable;
+    edNetCustomChallenge::DriverInfos driverInfos; // +0x4da58
     SavedAvatar avatar;
     SavedRoadDiscovery roadDiscovery;
     SavedStringTable stringTable;
     AchievementsData achievements;
     SavedExtraChallenges extraChallenges;
     SavedExtraChallengesNotifier extraChallengesNotifier;
+    int32_t unknownInt57a20;
     int32_t numPendingOperations;
     bool bInitialized;
     bool bProfilePromptPending;
     uint32_t serverTime;
     int32_t saveIndex;
+    int32_t unknownInt66be8;
+    bool bUnknownBool66bec;
+    bool bUnknownBool66bed;
+    CarDesc ebayCar;
+    int32_t ebayQueryCount;
+    std::array<NetResourceData, kNumNetResources> radioResources;
+    std::array<NetResourceData, kNumNetResources> advertisingResources;
+    int32_t unknownInt676e8;
 };

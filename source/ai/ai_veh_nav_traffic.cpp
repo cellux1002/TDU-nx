@@ -18,6 +18,7 @@
 #include "game/scenaric/gs_scenaric.h"
 #include "game/vehicle/car_state.h"
 #include "gs_timer.h"
+#include "physics/vehicle/physics_vehicle.h"
 #include "render/draw_list.h"
 
 static constexpr float kDefaultFollowSpeed = 150.0f; // DAT_00f4182c

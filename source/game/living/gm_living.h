@@ -7,6 +7,7 @@
 #include "flash/entities/flash_panel.h"
 #include "game/first_person_mode.h"
 #include "game/mng_logo_display.h"
+#include "game/mng_net_resource.h"
 #include "online/online_services.h"
 #include "render/mng_reflection.h"
 
@@ -52,6 +53,12 @@ public:
                         void *param_3,
                         void *pData = nullptr ) override;
     void restartLoopCinematic();
+    bool uploadPhoto( const char *pTitle,
+                      const char *pResourceName,
+                      const char *pFileName,
+                      uint8_t *pBuffer,
+                      const uint32_t size,
+                      const bool bOwnsBuffer );
     bool isDrawnInFakeDOF() override {
         // FUN_0042cf80
         return sceneLiving.getContent()->isDrawnInDOFPass();
@@ -99,4 +106,5 @@ private:
     std::shared_ptr<NewsPostStatus> pClubNewsPost;              // +0x11beec
     int32_t clubMailIndex;                                      // +0x11bf04
     bool bClubPromptPending;                                    // +0x11bf08
+    MngNetResource mngNetResource;                              // +0x11bf10
 };

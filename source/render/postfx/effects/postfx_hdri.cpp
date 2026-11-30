@@ -16,7 +16,7 @@
 #include "render/postfx/postfx_renderer.h"
 #include "render/render_context.h"
 #include "render/ed_render.h"
-#include "render/vulkan/render_device.h"
+#include "render/render_device.h"
 #include "render/state_cache.h"
 #include "render/shaders/shader_constant_map.h"
 #include "render/shaders/shader_types.h"

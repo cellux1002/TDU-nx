@@ -162,7 +162,9 @@ void main() {
     // height, see buildings.frag).
     out_ObjectPosition = vec4( in_Position0.xyz, normal.y );
 #ifdef BUILDING_FADE
-    out_Texcoord6.y = 1.0 - max( ( gVSLODDist.y - 0.5 ) * 2.0, 0.0 );
+    out_Texcoord6.y = tdu_lod_retail_fade( gVSLODDist )
+                          ? 1.0 - max( ( gVSLODDist.y - 0.5 ) * 2.0, 0.0 )
+                          : 1.0;
 #endif
 
     out_Color0 = vec4( 1.0 );

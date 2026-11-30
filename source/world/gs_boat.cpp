@@ -20,6 +20,10 @@
 #include "game/scenaric/entity/entity_boat_path.h"
 #include "game/scenaric/entity/entity_factory.h"
 
+#ifdef OTDU_USE_IMGUI
+#include "imgui.h"
+#endif
+
 GSBoat *gpBoat = nullptr;
 
 static constexpr float kCurveHandleFactor = 1.0f / 3.0f; // DAT_00f41764
@@ -601,7 +605,6 @@ GSBoat::GSBoat()
       pHornBoat( nullptr ),
       timeSinceLastHorn( 0.0f ),
       hornInterval( 0.0f ),
-      bBoatsSpawned( false ),
       pDebugDrawList( nullptr ) {
     // FUN_008e8fb0
     OTDU_ASSERT( gpBoat == nullptr );
@@ -641,27 +644,11 @@ bool GSBoat::initialize( TestDriveGameInstance *param_2 ) {
     pathElementPool = std::make_unique<BoatPathEntry[]>( kPathElementPoolSize );
     numUsedPathElements = 0;
 
-    return true;
-}
-
-void GSBoat::spawnBoats() {
-    // FUN_008e9be0
-    if ( bBoatsSpawned || gpScenaric == nullptr ) {
-        return;
-    }
-    bBoatsSpawned = true;
-
-    if ( pathElementPool == nullptr ) {
-        pathElementPool =
-            std::make_unique<BoatPathEntry[]>( kPathElementPoolSize );
-        numUsedPathElements = 0;
-    }
-
     buildBoatModelGroups();
 
     ScenaricBank *pPathBank = gpScenaric->getBoatsPathsBank();
     if ( pPathBank == nullptr ) {
-        return;
+        return true;
     }
 
     int32_t numPathEntities = 0;
@@ -697,6 +684,8 @@ void GSBoat::spawnBoats() {
         static_cast<int32_t>( boatModelGroups[1].numModels ),
         static_cast<int32_t>( boatModelGroups[2].numModels ),
         static_cast<int32_t>( numUsedPathElements ) );
+
+    return true;
 }
 
 void GSBoat::tick( float totalTime, float deltaTime ) {
@@ -912,8 +901,6 @@ void GSBoat::terminate() {
     for ( BoatModelGroup &group : boatModelGroups ) {
         group.numModels = 0;
     }
-
-    bBoatsSpawned = false;
 
     releaseDebugDrawList();
 }

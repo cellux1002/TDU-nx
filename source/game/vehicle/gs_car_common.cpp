@@ -3,6 +3,10 @@
 
 #include "config/gs_config.h"
 
+#ifdef OTDU_USE_IMGUI
+#include "imgui.h"
+#endif
+
 GSCarCommon *gpCarCommon = nullptr;
 
 GSCarCommon::GSCarCommon()

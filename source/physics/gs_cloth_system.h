@@ -1,13 +1,11 @@
 #pragma once
 
-#include "shared.h"
-
 #include "core/maths_helper.h"
 #include "game/gs_base.h"
 #include "render/draw_list.h"
+#include "world/sector_manager.h"
 
 struct Material;
-class Sector;
 
 static constexpr uint32_t kNumClothInstances = 0x14;
 static constexpr uint32_t kClothSimBufferSize = 0x2800;
@@ -31,10 +29,7 @@ struct ClothParticle {
 };
 OTDU_SIZE_MUST_MATCH( ClothParticle, 0xa0 );
 
-struct ClothInstance {
-    void *pRegistration = nullptr;
-    ClothInstance *pPrev = nullptr;
-    ClothInstance *pNext = nullptr;
+struct ClothInstance : public SectorListener {
     int32_t State = 0;
     uint8_t bVisible = 0;
     uint8_t bGroundCollision = 0;
@@ -63,7 +58,8 @@ struct ClothInstance {
                 int32_t numNeighbors );
     void simulate( float deltaTime );
     void buildGeometry( DrawList &drawList );
-    void unregister();
+    void onSectorReset() override;
+    void unbindSector();
 
 private:
     ClothParticle &particleAt( int32_t row, int32_t col ) {

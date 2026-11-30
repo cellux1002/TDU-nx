@@ -3,9 +3,10 @@
 #include "camera_game.h"
 
 #include "core/mutex.h"
-#include "physics/gs_physics.h"
+#include "physics/physics_types.h"
 
 class CarState;
+struct CameraPhantomOverlap;
 
 class CameraShowcase : public CameraGame {
 public:

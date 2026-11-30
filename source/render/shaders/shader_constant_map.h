@@ -126,7 +126,7 @@ struct ShaderTextureMap {
     }
 };
 
-static void FillShaderConstantsMap( ShaderConstantsMap &param_1 ) {
+inline void FillShaderConstantsMap( ShaderConstantsMap &param_1 ) {
     // FUN_006036f0
     param_1.initialize();
     param_1.fillVertexFloatMap();
@@ -399,7 +399,7 @@ static void FillShaderConstantsMap( ShaderConstantsMap &param_1 ) {
     param_1.FloatPS.pConstants[0x3ae] = 0;
 }
 
-static void FillShaderConstantsMap1( ShaderConstantsMap &param_1 ) {
+inline void FillShaderConstantsMap1( ShaderConstantsMap &param_1 ) {
     // FUN_006034c0
     param_1.initialize();
     param_1.fillVertexFloatMap();

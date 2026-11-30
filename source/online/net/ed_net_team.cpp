@@ -12,18 +12,6 @@ namespace edNetTeam {
     static constexpr const char *kTeamMemberDetailsSignature =
         "STeamMemberDetails 06/07/2006";
 
-    static std::string ReadString( edStore &in, const uint32_t maxLength ) {
-        std::vector<char> buffer( maxLength + 1u, '\0' );
-        in.readStringNoAlloc( buffer.data(), maxLength );
-        return std::string( buffer.data() );
-    }
-
-    static void WriteString( edStore &out,
-                             const std::string &value,
-                             const uint32_t maxLength ) {
-        out.writeString( value.substr( 0, maxLength ).c_str() );
-    }
-
     static bool
     PopObject( edStore &in, std::vector<uint8_t> &buffer, edStore &outStore ) {
         outStore.bindExternalBuffer( buffer.data(), uint32_t( buffer.size() ) );
@@ -35,10 +23,10 @@ namespace edNetTeam {
         // FUN_00417cd0
         edStore details;
         details.updateCRC( edNetRPC::MessageID( kTeamDetailsSignature ) );
-        WriteString( details, Description, kMaxDescriptionLength );
-        WriteString( details, Name, kMaxNameLength );
-        WriteString( details, Text2, kMaxNameLength );
-        WriteString( details, Text3, kMaxNameLength );
+        WriteStoreString( details, Description, kMaxDescriptionLength );
+        WriteStoreString( details, Name, kMaxNameLength );
+        WriteStoreString( details, Text2, kMaxNameLength );
+        WriteStoreString( details, Text3, kMaxNameLength );
         details.writeInteger( int32_t( TeamID ) );
         details.writeInteger( int32_t( Reputation ) );
         details.writeInteger( int32_t( Level ) );
@@ -57,10 +45,10 @@ namespace edNetTeam {
                  edNetRPC::MessageID( kTeamDetailsSignature ) ) != 0 ) {
             return false;
         }
-        Description = ReadString( details, kMaxDescriptionLength );
-        Name = ReadString( details, kMaxNameLength );
-        Text2 = ReadString( details, kMaxNameLength );
-        Text3 = ReadString( details, kMaxNameLength );
+        Description = ReadStoreString( details, kMaxDescriptionLength );
+        Name = ReadStoreString( details, kMaxNameLength );
+        Text2 = ReadStoreString( details, kMaxNameLength );
+        Text3 = ReadStoreString( details, kMaxNameLength );
         TeamID = details.readUInteger();
         Reputation = details.readUInteger();
         Level = details.readUInteger();
@@ -77,8 +65,8 @@ namespace edNetTeam {
         member.writeInteger( int32_t( UserID ) );
         member.writeInteger( int32_t( TeamID ) );
         member.writeULongLong( Field08 );
-        WriteString( member, Nickname, kMaxNameLength );
-        WriteString( member, Text2, kMaxNameLength );
+        WriteStoreString( member, Nickname, kMaxNameLength );
+        WriteStoreString( member, Text2, kMaxNameLength );
         member.writeInteger( Field30 );
         member.writeInteger( Field34 );
         member.writeInteger( int32_t( Rights ) );
@@ -99,8 +87,8 @@ namespace edNetTeam {
         UserID = member.readUInteger();
         TeamID = member.readUInteger();
         Field08 = member.readULongLong();
-        Nickname = ReadString( member, kMaxNameLength );
-        Text2 = ReadString( member, kMaxNameLength );
+        Nickname = ReadStoreString( member, kMaxNameLength );
+        Text2 = ReadStoreString( member, kMaxNameLength );
         Field30 = member.readInteger();
         Field34 = member.readInteger();
         Rights = member.readUInteger();

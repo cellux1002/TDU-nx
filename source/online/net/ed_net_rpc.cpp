@@ -284,6 +284,75 @@ namespace edNetRPC {
         AGetFile,
         "ednetresourceorb::a_getfile(byte errcode,uint fileid,uint "
         "offset,ushort nexttimewait,buffer datas=NULL)" )
+    OTDU_NET_MESSAGE_ID(
+        RPutFile,
+        "ednetresourceorb::r_putfile(uint fileid,uint offset,buffer datas)" )
+    OTDU_NET_MESSAGE_ID(
+        APutFile,
+        "ednetresourceorb::a_putfile(byte errcode,uint fileid,uint offset)" )
+    OTDU_NET_MESSAGE_ID( RFileExists,
+                         "ednetresourceorb::r_fileexists(byte facility,uint "
+                         "user_id,string filename)" )
+    OTDU_NET_MESSAGE_ID( AFileExists,
+                         "ednetresourceorb::a_fileexists(byte errcode)" )
+    OTDU_NET_MESSAGE_ID( RRenameFile,
+                         "ednetresourceorb::r_renamefile(byte facility,uint "
+                         "user_id,string filename_currrent_name,string "
+                         "filename_new_name)" )
+    OTDU_NET_MESSAGE_ID( ARenameFile,
+                         "ednetresourceorb::a_renamefile(byte errcode)" )
+
+    OTDU_NET_MESSAGE_ID( RCustomChallengeRequestCP,
+                         "Database::r_custom_challenge_requestcp()" )
+    OTDU_NET_MESSAGE_ID( ACustomChallengeRequestCP,
+                         "Database::a_custom_challenge_requestcp()" )
+    OTDU_NET_MESSAGE_ID( RCustomChallengeCheck,
+                         "Database::r_custom_challenge_check(uint)" )
+    OTDU_NET_MESSAGE_ID(
+        ACustomChallengeCheck,
+        "Database::a_custom_challenge_check(uint,string,unique)" )
+    OTDU_NET_MESSAGE_ID(
+        RCustomChallengeList,
+        "Database::r_custom_challenge_list(startat,popularity,xuid,hc)" )
+    OTDU_NET_MESSAGE_ID( ACustomChallengeList,
+                         "Database::a_custom_challenge_list(uint*,name,car,"
+                         "theme,event,popularity,nresult,xuid,xuid,byte)" )
+    OTDU_NET_MESSAGE_ID( RCustomChallengeCount,
+                         "Database::r_custom_challenge_count()" )
+    OTDU_NET_MESSAGE_ID( ACustomChallengeCount,
+                         "Database::a_custom_challenge_count()" )
+    OTDU_NET_MESSAGE_ID( RCustomChallengeIsValid,
+                         "Database::r_custom_challenge_is_valid(uint,uint,"
+                         "char)" )
+    OTDU_NET_MESSAGE_ID( ACustomChallengeIsValid,
+                         "Database::a_custom_challenge_is_valid(bool,uint,"
+                         "uint,char)" )
+    OTDU_NET_MESSAGE_ID( ECustomChallengeParticipate,
+                         "Database::e_custom_challenge_participate(uint,"
+                         "uint)" )
+    OTDU_NET_MESSAGE_ID( ECustomChallengeClear,
+                         "Database::e_custom_challenge_clear(uint)" )
+    OTDU_NET_MESSAGE_ID( RCustomChallengeSetCP,
+                         "Database::r_custom_challenge_setcp(uint,uint)" )
+    OTDU_NET_MESSAGE_ID( ACustomChallengeSetCP,
+                         "Database::a_custom_challenge_setcp(uint,uint)" )
+    OTDU_NET_MESSAGE_ID( RCustomChallengeSetTime,
+                         "Database::r_custom_challenge_settime(uint,uint,uint,"
+                         "uint)" )
+    OTDU_NET_MESSAGE_ID( ACustomChallengeSetTime,
+                         "Database::a_custom_challenge_settime(uint,uint,uint,"
+                         "uint)" )
+    OTDU_NET_MESSAGE_ID( ECustomChallengeSet,
+                         "Database::e_custom_challenge_set(uint,uint,uint,"
+                         "uint,uint,string,uint)" )
+    OTDU_NET_MESSAGE_ID( RGetDriverInfos,
+                         "Database::r_getdriverinfos(uint)WithTeamSpotHash" )
+    OTDU_NET_MESSAGE_ID( AGetDriverInfos,
+                         "Database::a_getdriverinfos(byte,uint,string,uint)" )
+    OTDU_NET_MESSAGE_ID( RLoginChanged, "Database::r_loginchanged(char*)" )
+    OTDU_NET_MESSAGE_ID( ALoginChanged, "Database::a_loginchanged()" )
+    OTDU_NET_MESSAGE_ID( CheckRCheckString, "Check::r_check_string(char*)" )
+    OTDU_NET_MESSAGE_ID( CheckACheckString, "Check::a_check_string(char*)" )
 
     OTDU_NET_MESSAGE_ID(
         EUserStatisticsUpdateV2,
@@ -428,8 +497,15 @@ namespace edNetRPC {
                          "CP2GameAction::e_car_has_changed(byte index,int "
                          "car_id,int car_color,int rimIndice,int "
                          "interiorIndice)" )
+    OTDU_NET_MESSAGE_ID(
+        EViewpointUpdate,
+        "CP2GameAction::e_viewpoint_update(byte index,edVector3 pos)" )
     OTDU_NET_MESSAGE_ID( EPlayerHonking,
                          "CP2GameAction::e_player_honking(byte index)" )
+    OTDU_NET_MESSAGE_ID( EVoicePacket, "CP2GameAction::e_voice_packet()V1" )
+    OTDU_NET_MESSAGE_ID(
+        EWeatherSync,
+        "CP2GameAction::e_weather_sync(float time,float speed_coef)" )
     OTDU_NET_MESSAGE_ID(
         EPlayerWindows,
         "CP2GameAction::e_player_windows(byte index,byte direction)" )
@@ -553,6 +629,12 @@ namespace edNetRPC {
     OTDU_NET_MESSAGE_ID( AGetDensityMapByLevelEx2Plus,
                          "gpstracker::a_get_density_map_by_level_ex2_plus("
                          "buffer map,uint players)" )
+    OTDU_NET_MESSAGE_ID( EP2PInvite,
+                         "coreresquests::e_p2pinvite(uint gameid,byte err,"
+                         "object serverdesc)" )
+    OTDU_NET_MESSAGE_ID( EQueryP2P,
+                         "coreresquests::e_queryp2p(uint sessionid,uint "
+                         "userid,object clientdesc)" )
     OTDU_NET_MESSAGE_ID( ERequestNatForward,
                          "coreresquests::e_request_nat_forward(uint gameid, "
                          "uint userid, int index, int cookie)" )
@@ -589,6 +671,17 @@ namespace edNetRPC {
         "session_id_in,ushort "
         "request_crc_in[COREREQUESTS_MAX_GETRPC_HANDLERS_EX],object "
         "context=NULL)" )
+    OTDU_NET_MESSAGE_ID( RGetServerTime, "Stats::r_getservertime()" )
+    OTDU_NET_MESSAGE_ID( AGetServerTime,
+                         "Stats::a_getservertime(uint timesec,uint "
+                         "timesecgmt)" )
+    OTDU_NET_MESSAGE_ID(
+        RLogStat,
+        "coreresquests::r_logstat(string "
+        "clientname[LOGSTAT_MAX_CLIENT_NAME],string "
+        "application_name[LOGSTAT_MAX_APP_NAME],string "
+        "section[LOGSTAT_MAX_SECTION_NAME],string "
+        "event[LOGSTAT_MAX_EVENT_NAME],ushort status,uint count)" )
     OTDU_NET_MESSAGE_ID(
         AGetRequestHandlersEx,
         "coreresquests::a_get_request_handlers_ex((ushort request_crc_in,uint "

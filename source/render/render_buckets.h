@@ -4,6 +4,7 @@
 #include "core/recycling_allocator.h"
 #include "instance.h"
 
+#include <cmath>
 #include <list>
 
 struct Primitive;
@@ -81,54 +82,7 @@ struct RenderBucket {
     float Time;
 };
 
-// DAT_00f71ef8
-static RenderBucket gRenderBuckets[45] = {
-    RenderBucket{0x00, "CAR",                  0, 0.0f},
-    RenderBucket{0x01, "CAR_ALPHATEST",        0, 0.0f},
-    RenderBucket{0x02, "AVATAR",               0, 0.0f},
-    RenderBucket{0x03, "AVATAR_ALPHATEST",     0, 0.0f},
-    RenderBucket{0x04, "BUILDING",             0, 0.0f},
-    RenderBucket{0x05, "BUILDING_ALPHATEST",   0, 0.0f},
-    RenderBucket{0x06, "VEGETATION",           8, 0.0f},
-    RenderBucket{0x07, "VEGETATION_ALPHATEST", 8, 0.0f},
-    RenderBucket{0x08, "OPAQUE",               0, 0.0f},
-    RenderBucket{0x09, "ALPHATEST",            0, 0.0f},
-    RenderBucket{0x0a, "ROAD",                 0, 0.0f},
-    RenderBucket{0x0b, "HEIGHTMAP",            0, 0.0f},
-    RenderBucket{0x0c, "HEIGHTMAP_ALPHATEST",  0, 0.0f},
-    RenderBucket{0x0d, "HEIGHTMAP_ALPHA",      0, 0.0f},
-    RenderBucket{0x0e, "WATER_SEA",            0, 0.0f},
-    RenderBucket{0x0f, "WATER",                0, 0.0f},
-    RenderBucket{0x10, "WATER_FULLALPHA",      0, 0.0f},
-    RenderBucket{0x11, "CLOUD",                0, 0.0f},
-    RenderBucket{0x12, "CLOUD_FULLALPHA",      0, 0.0f},
-    RenderBucket{0x13, "ROAD_PATCH",           0, 0.0f},
-    RenderBucket{0x14, "SHADOW",               0, 0.0f},
-    RenderBucket{0x15, "HARDINST",             0, 0.0f},
-    RenderBucket{0x16, "FULLALPHA_FAR",        0, 0.0f},
-    RenderBucket{0x17, "IMPOSTOR",             0, 0.0f},
-    RenderBucket{0x18, "IMPOSTOR_FAR",         0, 0.0f},
-    RenderBucket{0x19, "TALLGRASS",            0, 0.0f},
-    RenderBucket{0x1a, "ELECTRICAL",           0, 0.0f},
-    RenderBucket{0x1b, "AVATAR_ALPHA",         0, 0.0f},
-    RenderBucket{0x1c, "BUILDING_ALPHA",       0, 0.0f},
-    RenderBucket{0x1d, "BUILDING_FULLALPHA",   0, 0.0f},
-    RenderBucket{0x1e, "AVATAR_FULLALPHA_0",   0, 0.0f},
-    RenderBucket{0x1f, "AVATAR_FULLALPHA_1",   0, 0.0f},
-    RenderBucket{0x20, "AVATAR_FULLALPHA_2",   0, 0.0f},
-    RenderBucket{0x21, "AVATAR_FULLALPHA_3",   0, 0.0f},
-    RenderBucket{0x22, "CAR_ALPHA",            0, 0.0f},
-    RenderBucket{0x23, "VEGETATION_ALPHA",     8, 0.0f},
-    RenderBucket{0x24, "VEGETATION_FULLALPHA", 8, 0.0f},
-    RenderBucket{0x25, "SHADOW_PLANE",         0, 0.0f},
-    RenderBucket{0x26, "ALPHA",                0, 0.0f},
-    RenderBucket{0x27, "SHADOW_INT",           0, 0.0f},
-    RenderBucket{0x28, "FULLALPHA",            0, 0.0f},
-    RenderBucket{0x29, "SUN",                  0, 0.0f},
-    RenderBucket{0x2a, "FRONTEND",             4, 0.0f},
-    RenderBucket{0x2b, "VIDEO",                4, 0.0f},
-    RenderBucket{0x2c, "PROFILE",              4, 0.0f},
-};
+extern RenderBucket gRenderBuckets[kNumRenderBuckets]; // DAT_00f71ef8
 
 // OTDU_ADDITION: front-to-back ordering of opaque buckets
 struct RenderBucketData;
@@ -136,6 +90,33 @@ static constexpr bool kOpaqueDepthSort = false;
 static constexpr float kNoSortDepth = 3.402823466e+38f;
 bool IsOpaqueDepthSortBucket( const uint32_t bucketIndex );
 void SortBucketFrontToBack( RenderBucketData &bucket );
+
+// OTDU_ADDITION: LOD crossfade
+static constexpr uint32_t kLODDitherEnabled = 1u;
+static constexpr uint32_t kLODDitherOutgoing = 2u;
+static constexpr uint32_t kLODDitherIncoming = 4u;
+static constexpr float kLODCrossfadeBand = 0.25f;
+static constexpr float kLODCrossfadeMinSphereDistance = 2.0f;
+static constexpr int32_t kLODCrossfadeLevels = 8;
+inline int32_t GetLODCrossfadeLevel( const float crossfade ) {
+    const int32_t level =
+        static_cast<int32_t>( std::ceil( crossfade * kLODCrossfadeLevels ) );
+    return level < 1
+               ? 1
+               : ( level > kLODCrossfadeLevels ? kLODCrossfadeLevels : level );
+}
+inline float GetLODCrossfadeLevelThreshold( const int32_t level ) {
+    return static_cast<float>( level ) / kLODCrossfadeLevels;
+}
+
+struct LODCrossfade {
+    int32_t LODIndex = -1; // -1 = the instance's active LOD
+    float Threshold = 0.0f;
+    uint32_t Flags = 0u; // kLODDither*
+};
+
+extern bool gbLODCrossfade;
+extern LODCrossfade gPendingLODCrossfade;
 
 struct TransformMatrixCommand {
     Matrix4x4f_t ModelMatrix = Matrix4x4f_t::Identity();
@@ -145,6 +126,7 @@ struct TransformMatrixCommand {
     Instance *pInstance = nullptr;
     const SetupGraph *pSetup = nullptr;
     float SortDepth = kNoSortDepth; // OTDU_ADDITION (see kOpaqueDepthSort)
+    LODCrossfade Crossfade;         // OTDU_ADDITION
 
     void
     execute( uint32_t isHeightmap, Primitive *param_3, InstanceLOD *param_4 );

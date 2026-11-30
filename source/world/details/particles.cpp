@@ -2,6 +2,7 @@
 #include "particles.h"
 
 #include "core/maths_helper.h"
+#include "world/pmi_format.h"
 
 #include "render/camera/camera_game.h"
 #include "render/camera/gs_camera.h"
@@ -13,12 +14,8 @@
 
 Particles *gpParticlesDetail = nullptr;
 
-constexpr uint32_t kPMIMagic = 0x494d502e;      // ".PMI"
-constexpr float kScaleFactor = 1.0f / 16384.0f; // DAT_00f41ec0
 constexpr float kRotationFactor =
     2.0f * 3.14159265358979f / 65536.0f;             // DAT_00f41ec4
-constexpr float kPositionFactor = 1.0f / 64.0f;      // DAT_00f41ebc
-constexpr float kPositionOffset = 128.0f;            // DAT_00f4176c
 constexpr float kCellMetricFactor = 1.0f / 65536.0f; // DAT_00f41678
 
 constexpr float kVisibilityDistance = 300.0f; // DAT_00f4183c
@@ -209,17 +206,17 @@ void Particles::installSector( Sector *pSector, void *pPMIResource ) {
 
         for ( uint16_t n = 0; n < instanceCount; n++ ) {
             if ( group.numRecords < kMaxRecordsPerGroup ) {
-                const float scaleX = pInstance[3] * kScaleFactor;
-                const float scaleY = pInstance[4] * kScaleFactor;
-                const float scaleZ = pInstance[5] * kScaleFactor;
+                const float scaleX = pInstance[3] * kPMIScaleFactor;
+                const float scaleY = pInstance[4] * kPMIScaleFactor;
+                const float scaleZ = pInstance[5] * kPMIScaleFactor;
                 const float rotX = pInstance[6] * kRotationFactor;
                 const float rotY = pInstance[7] * kRotationFactor;
                 const float rotZ = pInstance[8] * kRotationFactor;
                 const float posX =
-                    pInstance[0] * kPositionFactor - kPositionOffset;
+                    pInstance[0] * kPMIPositionFactor - kPMIPositionOffset;
                 const float posY = pInstance[1] * cellSizeY + originY;
                 const float posZ =
-                    pInstance[2] * kPositionFactor - kPositionOffset;
+                    pInstance[2] * kPMIPositionFactor - kPMIPositionOffset;
 
                 Eigen::Vector3f scale( scaleX, scaleY, scaleZ );
                 Matrix4x4f_t transform = MakeScaleMatrix( scale );

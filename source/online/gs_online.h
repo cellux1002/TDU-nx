@@ -2,7 +2,7 @@
 
 namespace TestDrive {
     namespace CRC {
-        static uint32_t Protocol = 1;
+        extern uint32_t Protocol; // DAT_00f56aa4
     }
 } // namespace TestDrive
 
@@ -10,6 +10,7 @@ namespace TestDrive {
 
 #include "online/net/ed_net_proxy.h"
 #include "online_services.h"
+#include "online/net/ed_net_custom_challenge.h"
 #include "online/lobby_session_client.h"
 #include "online/spectator_controller.h"
 
@@ -203,6 +204,7 @@ public:
 
     bool setServerLogin( const char *pLogin, const char *pPassword );
     bool setServerAddress( const char *pAddress, const int32_t port );
+    inline const char *getServerAddress() const { return pServerAddress; }
 
     void setLobbying( bool bEnabled );
     void setLobbyAddress( const char *pAddress, const int32_t port );
@@ -237,6 +239,51 @@ public:
     int32_t sendEbayBuy( const uint32_t driverID,
                          const uint32_t bidID,
                          const uint16_t garageSlot );
+    // Database::*custom_challenge* (drive-in); return the request id, -1 on
+    // failure. Answers land in GSScenaric::DriveInData / the list below, then
+    // reach the database listener (gLobbyNetworkService +0x8).
+    // CSysMessageMgr::CheckStringForProfanity (DAT_011ecfa4)
+    struct StringCheck {
+        bool bDone = false;     // +0x4
+        bool bSuccess = false;  // +0x5
+        bool bAnswered = false; // +0xc
+        bool bProfane = false;  // +0xd
+    };
+    inline const StringCheck &getStringCheck() const { return stringCheck; }
+    void resetStringCheck();
+    bool sendCheckString( const uint32_t driverID, const char *pText );
+
+    int32_t sendGetDriverInfos( const uint32_t driverID );
+    int32_t sendCustomChallengeIsValid();
+    int32_t sendCustomChallengeSet( const uint32_t duration,
+                                    const uint32_t fee,
+                                    const uint32_t reward,
+                                    const uint32_t field4,
+                                    const char *pName,
+                                    const uint32_t gameType,
+                                    const uint32_t field7 );
+    int32_t sendCustomChallengeClear();
+    int32_t sendCustomChallengeCount();
+    int32_t sendCustomChallengeList( const uint32_t startAt,
+                                     const uint32_t pageSize );
+    int32_t sendCustomChallengeParticipate( const uint32_t challengeID );
+    int32_t sendCustomChallengeSetTime( const uint32_t challengeID,
+                                        const uint32_t score,
+                                        const uint32_t carID,
+                                        const uint32_t igeCRC );
+    int32_t sendCustomChallengeSetCheckpoints( const uint32_t challengeID,
+                                               const uint32_t score,
+                                               const uint32_t carID,
+                                               const uint32_t *pCheckpoints,
+                                               const uint32_t igeCRC );
+    int32_t sendCustomChallengeRequestCheckpoints( const uint32_t challengeID );
+    inline uint32_t getCustomChallengeCount() const {
+        return customChallengeCount; // DAT_014cffb8
+    }
+    inline const edNetCustomChallenge::ListReply &
+    getCustomChallengeList() const {
+        return customChallengeList; // DAT_014cffbc (the answer store)
+    }
     void uploadUserStatistics();
     void addChallengeLeaderboard( const eChallengeLeaderboard kind,
                                   const uint64_t spotHashcode,
@@ -315,8 +362,12 @@ private:
     uint32_t serverTime;
     std::vector<uint8_t> identityBuffer;
     ClubChallengeContext clubChallengeContext; // +0xbd56
-    uint32_t ebayCheckTimeMs;                  // +0xbd9c
-    uint32_t ebayCheckCursor;                  // +0xbda0
+    uint32_t customChallengeCheckTimeMs;       // +0xa714
+    uint32_t customChallengeCount;
+    edNetCustomChallenge::ListReply customChallengeList;
+    StringCheck stringCheck;
+    uint32_t ebayCheckTimeMs; // +0xbd9c
+    uint32_t ebayCheckCursor; // +0xbda0
     bool bORBFromIni;
 
     bool bXBLModeSecure;
@@ -339,6 +390,18 @@ private:
         const edNetActionClient::Reply &reply, const int32_t requestID )>;
     int32_t callDatabase( const edStore &request,
                           DatabaseReplyHandler_t &&onReply );
+    // bEmptyReplyOK: e_* events answer with an empty a_callaction, handed to
+    // onReply with a null pReply
+    int32_t callDatabase( const edStore &request,
+                          DatabaseReplyHandler_t &&onReply,
+                          const uint32_t intervalMs,
+                          const uint32_t retries,
+                          const bool bEmptyReplyOK = false );
+    int32_t callCustomChallenge( const edStore &request );
+    void onCustomChallengeReply( edStore *pReply, const int32_t requestID );
+    void onGetDriverInfosReply( edStore &reply, const int32_t requestID );
+    void tickCustomChallengeCheck();
+    int32_t sendCustomChallengeCheck( const uint32_t driverID );
     void notifyDatabaseListener( const uint16_t replyID,
                                  const uint8_t status,
                                  const int32_t requestID );

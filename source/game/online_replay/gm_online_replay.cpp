@@ -30,10 +30,6 @@ static const Eigen::Vector4f kCameraTarget( 34780.0f, 234.0f, 34332.0f, 0.0f );
 static constexpr eGameMode kExitGameMode = GM_Living; // DAT_00f99428
 static bool gbAnyKeyExits = false;                    // DAT_00f9942c
 
-static uint32_t GetTickMs() {
-    return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
-}
-
 static void FlushStreaming() {
     StreamingManager *pStreaming = gpWorld->getStreamingManager();
     pStreaming->sectorManager.bNeedStreamUpdate = true;
@@ -100,7 +96,7 @@ void GMOnlineReplay::reset() {
 
 void GMOnlineReplay::tick( float deltaTime, float totalTime ) {
     // FUN_009bcd60
-    const uint32_t nowMs = GetTickMs();
+    const uint32_t nowMs = GetTickCountMs();
     GameModeScene::tick( deltaTime, totalTime );
     gpCamera->findCamera( gpCamera->getBoundCarState() );
     gpWorld->setStreamingPosition( &cameraPosition );

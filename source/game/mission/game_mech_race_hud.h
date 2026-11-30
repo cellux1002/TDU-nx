@@ -20,6 +20,7 @@ public:
     inline int32_t getNumSteps() const { return numSteps; }
     inline GameParticipant *getRankingHead() const { return pRankingHead; }
     inline const uint32_t *getCurrentTimes() const { return pCurrentTimes; }
+    inline uint32_t *getRecordTimes() const { return pRecordTimes; }
     inline int32_t getNumLaps() const { return numLaps; }
     inline void setNumLaps( const int32_t laps ) { numLaps = laps; }
     inline void setNumSteps( const int32_t steps ) { numSteps = steps; }

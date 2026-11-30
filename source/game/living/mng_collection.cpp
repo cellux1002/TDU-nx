@@ -11,10 +11,16 @@
 #include "game/mng_hud.h"
 #include "game/vehicle/car_desc.h"
 #include "gm_living.h"
+#include "database/gs_database.h"
+#include "flash/gs_flash.h"
+#include "flash/mng_flash_localize.h"
+#include "online/gs_online.h"
+#include "online/net/ed_net_config.h"
 #include "player_data/achievements_data.h"
 #include "player_data/saved_extra_challenges.h"
 #include "player_data/gs_playerdata.h"
 #include "player_data/player_data_interface.h"
+#include "player_data/saved_string_table.h"
 #include "render/gs_render.h"
 
 MngCollection *gpMngCollection = nullptr; // DAT_010e7d10
@@ -23,11 +29,20 @@ static constexpr uint64_t kNoStorageHashcode = 0x55aff4ull; // DAT_0055aff4
 static constexpr uint64_t kUploadFailedHashcode = 0x5d5114ull;
 static constexpr uint64_t kWaitPopupHashcode = 0x38aeb22ull;
 static constexpr float kWaitPopupDuration = 3.0f;
+static constexpr uint64_t kUploadWaitHashcode = 0x3b863c2ull;
+static constexpr float kUploadWaitDuration = 4.0f;
+static constexpr uint64_t kUploadTooSoonHoursHashcode = 0x33a36faull;
+static constexpr uint64_t kUploadTooSoonDaysHashcode = 0x375b95aull;
+static constexpr uint64_t kUploadTitleHashcode = 0x5b2e34ull;
+static constexpr uint64_t kUploadNameHashcode = 0x3466812ull;
+static constexpr const char *kLastUploadKey = "PHOTOUTC";
+static constexpr const char *kUploadFileName = "screenshot.jpg";
 
 static constexpr const char *kThumbnailClipName = "lurephoto";
 static constexpr const char *kBigPhotoClipName = "lurebig";
 
-MngCollection::MngCollection() : Manager() {
+MngCollection::MngCollection()
+    : Manager(), pServerTime( std::make_shared<ServerTimeStatus>() ) {
     // FUN_009d1700
     gpMngCollection = this;
 }
@@ -61,8 +76,22 @@ void MngCollection::tick( float /*deltaTime*/, float /*totalTime*/ ) {
     // FUN_009d2530
     drawSlotCounter = 1;
 
-    if ( bUploadPending ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (photo upload result)
+    if ( !bUploadPending || !pServerTime->bDone ) {
+        return;
+    }
+    bUploadPending = false;
+
+    FlashPlayer *pGeneralPlayer = gpFlash->getFlashPlayer( "GENERAL" );
+    if ( pGeneralPlayer != nullptr ) {
+        pGeneralPlayer->showFrame( "w_out", "/waiting", false );
+    }
+
+    if ( pServerTime->hasSucceeded() ) {
+        uploadSelectedPhoto();
+    } else if ( pServerTime->hasFailed() ) {
+        TestDrive::DisplayModalPrompt(
+            false, kUploadFailedHashcode, 0xb, nullptr, nullptr, nullptr, 0,
+            nullptr, true, false, MPT_Warning, gpFlashMessageBox );
     }
 }
 
@@ -81,7 +110,9 @@ void MngCollection::terminate() {
     bigPhoto.destroy();
     pBigPhotoMaterial = nullptr;
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: GMLIVING (statistics screen)
+    if ( SavedExtraChallenges *pStats = getStatistics() ) {
+        pStats->closeStatisticsScreen();
+    }
 }
 
 void MngCollection::clearAlbumMaterials() {
@@ -146,7 +177,13 @@ void MngCollection::openAlbum() {
         return;
     }
 
-    pPlayer->setVariableValue( "/:IsUploadPhoto", int32_t( 0 ) );
+    IPlayerData *pSave =
+        ( gpPlayerData != nullptr ) ? gpPlayerData->getLoadedSave() : nullptr;
+    const int32_t bUploadAllowed =
+        ( pSave != nullptr && pSave->isReady() )
+            ? gNetConfig.getInt( "PHOTO_UPLOAD_ALLOWED" )
+            : 0;
+    pPlayer->setVariableValue( "/:IsUploadPhoto", bUploadAllowed );
 
     const int32_t lastPageCount = numPhotos % kNumPhotosPerPage;
     pPlayer->setVariableValue(
@@ -315,6 +352,79 @@ void MngCollection::deleteSelectedPhoto() {
 
     closeAlbum();
     openAlbum();
+}
+
+bool MngCollection::uploadSelectedPhoto() {
+    // FUN_009d1ff0
+    IPlayerData *pSave = gpPlayerData->getLoadedSave();
+    SavedStringTable *pStringTable = pSave->getStringTable();
+    const char *pLastUpload = pStringTable->findValue( kLastUploadKey );
+    const int32_t uploadFrequency =
+        gNetConfig.getInt( "PHOTO_UPLOAD_FREQUENCY" );
+    const uint32_t nowHours = pServerTime->TimeSec / 3600u;
+    if ( pLastUpload != nullptr &&
+         nowHours <= uint32_t( atoi( pLastUpload ) + uploadFrequency * 24 ) ) {
+        uint64_t hashcode = kUploadTooSoonDaysHashcode;
+        if ( uploadFrequency == 1 ) {
+            gpMngFlashLocalize->setSysVar( "UPLOAD_FQ", int32_t( 24 ) );
+            hashcode = kUploadTooSoonHoursHashcode;
+        } else {
+            gpMngFlashLocalize->setSysVar( "UPLOAD_FQ", uploadFrequency );
+        }
+        TestDrive::DisplayModalPrompt( false, hashcode, 0, nullptr, nullptr,
+                                       nullptr, 0, nullptr, true, false,
+                                       MPT_Warning, gpFlashMessageBox );
+        gpMngFlashLocalize->clearAllSysVar();
+        return false;
+    }
+
+    FlashPlayer *pPlayer = getFlashPlayer();
+    if ( pPlayer == nullptr || pOwner == nullptr ) {
+        return false;
+    }
+    const int32_t page = pPlayer->getVariableAsInt( "/:indexPhoto" );
+    const int32_t photoIndex = page * kNumPhotosPerPage + getSelectedSlot();
+
+    if ( !gpFile->openContextAsCurrent( kPhotoContext, kPhotoContextDisplay,
+                                        true ) ) {
+        return false;
+    }
+
+    char filename[512] = {};
+    void *pContent = nullptr;
+    uint32_t contentSize = 0u;
+    const bool bLoaded =
+        gpFile->getFileNameInContext( "CURRENT", kPhotoPattern, photoIndex,
+                                      filename, sizeof( filename ) ) &&
+        gpFile->loadFileFromContext( "CURRENT", filename, &pContent,
+                                     &contentSize ) &&
+        contentSize != 0u;
+    gpFile->closeCurrentContext();
+    if ( !bLoaded ) {
+        TestDrive::Free( pContent );
+        return false;
+    }
+
+    // MngNetResource releases its buffer with delete[]
+    uint8_t *pBuffer = new uint8_t[contentSize];
+    memcpy( pBuffer, pContent, contentSize );
+    TestDrive::Free( pContent );
+
+    const char *pTitle =
+        gpDatabase->getStringByHashcode( 11, kUploadTitleHashcode );
+    const char *pName =
+        gpDatabase->getStringByHashcode( 0, kUploadNameHashcode );
+    if ( !pOwner->uploadPhoto( pTitle, pName, kUploadFileName, pBuffer,
+                               contentSize, true ) ) {
+        delete[] pBuffer;
+        return false;
+    }
+
+    char pValue[32];
+    snprintf( pValue, sizeof( pValue ), "%u", nowHours );
+    pStringTable->setValue( kLastUploadKey, pValue );
+    gpPlayerData->requestSave( 1 );
+    return true;
 }
 
 void MngCollection::publishAchievementHeader() {
@@ -599,7 +709,15 @@ bool MngCollection::onMessage( FlashMessage *pMessage ) {
         return true;
 
     case FlashMessage( "upph" ): // upload the selected photo
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (photo upload)
+        if ( !bUploadPending ) {
+            bUploadPending = true;
+            gpOnline->getServices().sendGetServerTime( pServerTime );
+            if ( gpFlashMessageBox != nullptr ) {
+                gpFlashMessageBox->display( kUploadWaitHashcode,
+                                            kUploadWaitDuration, 0, nullptr,
+                                            nullptr, false );
+            }
+        }
         return true;
 
     default:

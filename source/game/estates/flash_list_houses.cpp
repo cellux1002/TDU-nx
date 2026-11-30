@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "flash_list_houses.h"
 
+#include "core/color.h"
 #include "gm_estates.h"
 
 #include "core/format.h"
@@ -19,7 +20,6 @@
 
 static constexpr const char *kDefaultDistrictName = "Ohau";
 static constexpr const char *kBonusRealtorName = "ERE_BONUS";
-static constexpr float kAlphaToByte = 2.55f; // DAT_00f41ecc
 
 static bool IsBonusHouse( const DBEntryHouse *pHouse ) {
     return pHouse != nullptr &&

@@ -8,6 +8,10 @@
 #include "filesystem/gs_file.h"
 #include "render/particles/gs_particles.h"
 
+#ifdef OTDU_USE_IMGUI
+#include "imgui.h"
+#endif
+
 GSPhysicsFX *gpPhysicsFX = nullptr; // DAT_010e7c5c
 
 // eMaterialType -> FX material LUT

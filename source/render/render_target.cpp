@@ -6,6 +6,7 @@
 #include "frame_graph.h"
 #include "gs_render.h"
 #include "gs_render_helper.h"
+#include "render/render_device.h"
 
 static RenderTargetPool gRenderTargetPool = {};
 static RenderTarget *gBackbuffer = nullptr; // DAT_00faf454

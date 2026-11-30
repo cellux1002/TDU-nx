@@ -1,6 +1,9 @@
 #include "shared.h"
 #include "mng_spots.h"
 
+#include "core/units.h"
+#include "game/scenaric/mng_spots.h"
+#include "render/camera/camera_mode.h"
 #include "tdu_instance.h"
 #include "flash/flash_callbacks_register.h"
 #include "flash/gs_flash.h"
@@ -46,11 +49,11 @@
 #include "render/camera/gs_camera.h"
 #include "world/gs_world.h"
 #include "world/mng_sector_name.h"
+#include "world/gs_world_streaming.h"
 #include "world/streaming_manager.h"
 
 MngSpots *gpMngSpots = nullptr; // DAT_010e7d28
 
-static constexpr int32_t kGPSCameraMode = 3;
 static constexpr int32_t kNumOnlineRecords =
     int32_t( edNetGPSTracker::kMaxTrackUsers );
 static constexpr int32_t kNumExtraVisibleRecords = kNumOnlineRecords;
@@ -60,7 +63,6 @@ static constexpr float kSpotHeightQueryMinY = -1000.0f;   // DAT_00f419c4
 static constexpr float kSpotHeightQueryMaxY = 1000.0f;    // DAT_00f41718
 static constexpr uint8_t kSpotTypeCarDealer = 1;
 static constexpr uint8_t kSpotTypeBikeDealer = 2;
-static constexpr uint8_t kSpotTypeChallenge = 7;
 static constexpr int32_t kMaxPlayerLevel = 5;
 static constexpr int32_t kNoRecordID = -1;
 static constexpr int32_t kIconVerticesPerRecord = 12;
@@ -87,10 +89,8 @@ static constexpr uint64_t kLockedTextRentedCarTuning = 0x3778a32ull;
 static constexpr uint64_t kConvoyRestriction = 0x38ff432ull;
 static constexpr float kChallengeInfoDelay = 0.5f;       // FLOAT_00f41674
 static constexpr float kOneThird = 0.33333334f;          // DAT_00f41764
-static constexpr float kKilometersToMiles = 0.62150407f; // DAT_00f418c0
 static constexpr const char *kSpotDisplayNameBookmark =
     "bookmark"; // DAT_00f970d4
-static constexpr uint64_t kBikeCategoryHashcode = 0x35da5b5;
 static constexpr int32_t kBrandDatabaseIndex = 6;
 static constexpr int32_t kHouseDatabaseIndex = 7;
 static constexpr int32_t kCarShopDatabaseIndex = 8;
@@ -306,17 +306,6 @@ static constexpr uint32_t kDensityPalette[256] = {
     0x58037e, 0x57027e, 0x57017e, 0x56007d,
 };
 
-static Matrix4x4f_t ComputeWorldShiftMatrix() {
-    Matrix4x4f_t matrix = Matrix4x4f_t::Identity();
-    if ( gpWorldStreaming != nullptr && gpWorldStreaming->isEnabled() ) {
-        const Eigen::Vector4f &shift = gpWorldStreaming->getPosition();
-        matrix.row( 3 ) =
-            Eigen::Vector4f( -shift.x(), -shift.y(), -shift.z(), 1.0f )
-                .transpose();
-    }
-    return matrix;
-}
-
 static void PushOctagonFan( DrawList &drawList,
                             const float centerX,
                             const float height,
@@ -388,11 +377,6 @@ static bool IsRoadUnreachable( const SavedRoadDiscovery *pRoads,
     // FUN_0040aae0
     return pRoads->isRoadLocked( roadID, roadSegment ) ||
            !IsRoadAvailable( roadID );
-}
-
-static CameraGPS *FindGPSCamera() {
-    return static_cast<CameraGPS *>( gpCamera->findCameraWithMode(
-        kGPSCameraMode, gpCamera->getBoundCarState() ) );
 }
 
 static inline bool IsPlayerFilterActive() {
@@ -1286,7 +1270,7 @@ void MngSpots::pushDensityMap() {
             pStreaming->sectorManager.numSubSectors * 0x300 ) ) *
         ( 1.0f / kNumDensityRows );
 
-    Matrix4x4f_t shiftMatrix = ComputeWorldShiftMatrix();
+    Matrix4x4f_t shiftMatrix = GetWorldStreamingShiftMatrix();
     densityDrawList.reset();
     densityDrawList.setActiveMaterial( pSpotMaterial );
     densityDrawList.setActiveTransformMatrix( shiftMatrix );
@@ -1316,7 +1300,7 @@ void MngSpots::resetChallengeConeList() {
     if ( pSpotMaterial == nullptr ) {
         return;
     }
-    Matrix4x4f_t shiftMatrix = ComputeWorldShiftMatrix();
+    Matrix4x4f_t shiftMatrix = GetWorldStreamingShiftMatrix();
     challengeConeDrawList.reset();
     challengeConeDrawList.setActiveMaterial( pSpotMaterial );
     challengeConeDrawList.setActiveTransformMatrix( shiftMatrix );
@@ -2228,8 +2212,9 @@ void MngSpots::refreshSpotInfoPanel() {
             }
         } break;
         case kSpotTypeDriveIn:
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
-            pMapPlayer->setVariableValue( "/:IsSpotLocked", 1 );
+            pMapPlayer->setVariableValue(
+                "/:IsSpotLocked",
+                gpOnline->getServices().isDriveInAvailable() ? 0 : 1 );
             break;
         case kSpotTypeChallenge:
             refreshChallengeInfoPanel( true );
@@ -2446,7 +2431,7 @@ void MngSpots::refreshExtraChallengePanel( EntityExtraChallenge *pChallenge ) {
                                   &distance );
     const char *pUnit = "km";
     if ( gpPlayerData->isUsingImperialUnits() ) {
-        distance *= kKilometersToMiles;
+        distance *= kKmToMiles;
         pUnit = "mi.";
     }
     char distanceText[64];
@@ -3036,8 +3021,8 @@ uint32_t MngSpots::computeIconColor( const MapSpotRecord *pRecord ) const {
              pSave->getAchievements()->isRewardLocked( kRewardBikeDealer ) ) {
             return kColorDimmed;
         }
-        if ( pSpot->Type == 6 ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+        if ( pSpot->Type == 6 &&
+             !gpOnline->getServices().isDriveInAvailable() ) {
             return kColorDimmed;
         }
         if ( pSpot->Type == 8 && pSpot->SubType == 9 &&

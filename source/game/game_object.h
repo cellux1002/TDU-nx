@@ -144,6 +144,22 @@ public:
         uint32_t SpawnsReceived = 0u;
     };
 
+    enum eNetTestState : int32_t {
+        NTS_Stopped = 0,
+        NTS_Sender = 1,
+        NTS_Receiver = 2,
+    };
+
+    struct NetTest {
+        int32_t State = NTS_Stopped; // +0x0
+        uint64_t StartCounter = 0u;  // +0x8
+        uint64_t BaseClockMs = 0u;   // +0x10
+        uint64_t ClockMs = 0u;       // +0x18
+        float LastTime = 0.0f;       // +0x20
+        float SendPeriod = 0.0f;     // +0x24
+        int32_t Counter = 0;         // +0x28
+    };
+
 public:
     GameObjectDico();
 
@@ -165,9 +181,13 @@ public:
     bool onUnreliableAction( edStore &message, const int32_t senderIndex );
 
     inline NetCounters &getNetCounters() { return netCounters; }
+    inline const NetTest &getNetTest() const { return netTest; }
+    void resetNetTest( const eNetTestState state );
 
 private:
     void removeOverlapping();
+    void tickNetTest();
+    void onNetTestReceived( edStore &message );
 
 private:
     uint32_t idCounter;
@@ -177,8 +197,10 @@ private:
     std::array<uint8_t, kNetMessageCapacity> netMessageBuffer;
     edStore netMessage;
     NetCounters netCounters;
+    NetTest netTest;
 };
 
 float GetSessionTime();
 
 extern GameObjectDico gGameObjectDico;
+extern bool gbPauseOnOverlap;

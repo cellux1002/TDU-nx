@@ -2,6 +2,7 @@
 #include "vehicle_particles.h"
 
 #include "core/maths_helper.h"
+#include "core/units.h"
 
 #include "render/instance.h"
 #include "render/particles/gs_particles.h"
@@ -18,7 +19,6 @@
 
 bool gEnableParticles = true; // DAT_00f7f199
 
-constexpr float kSpeedToKmh = 3.6f;                // DAT_00f41768
 constexpr float kMinDebrisCarSpeed = 10.8f;        // DAT_00f41f24
 constexpr float kMinDebrisWheelSpeed = 3.0f;       // DAT_00f41f20
 constexpr float kBurnMinFraction = 0.02f;          // DAT_00f7f19c
@@ -135,7 +135,7 @@ void VehicleParticles::update( VehicleBase *pVehicle ) {
 
     const uint32_t numWheels = pCarState->getNumWheels();
     const CarBodyState &body = *pCarState->getBody();
-    const float speedKmh = body.SpeedInKmh * kSpeedToKmh;
+    const float speedKmh = body.SpeedInKmh * kMsToKmh;
     const bool bIsTraffic =
         pCarState->getOwner() == CarState::eOwner::CSO_Traffic;
 

@@ -64,3 +64,11 @@ void GSDetails::terminate() {
         pDetailsList[i]->terminate();
     }
 }
+
+void SetDetailEnabled( const uint32_t detailHash, const bool bEnabled ) {
+    // FUN_008a7630
+    TDUDetail *pDetail = gpDetails->getDetailByHash( detailHash );
+    if ( pDetail != nullptr ) {
+        pDetail->setEnabled( bEnabled );
+    }
+}

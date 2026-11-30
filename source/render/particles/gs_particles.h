@@ -1,7 +1,5 @@
 #pragma once
 
-#include "shared.h"
-
 #include "game/gs_base.h"
 
 #include "filesystem/bank.h"

@@ -108,10 +108,6 @@ void CameraFirstPerson::initialize() {
     setFOV( kFieldOfView * kDegToRad );
 }
 
-static PlayerConfiguration *GetPlayerInput() {
-    return ( gpConfig != nullptr ) ? gpConfig->pPlayerConfig : nullptr;
-}
-
 void CameraFirstPerson::updateLook() {
     float yawDelta = 0.0f;
     float pitchDelta = 0.0f;
@@ -126,7 +122,7 @@ void CameraFirstPerson::updateLook() {
             pMouse->getChannelValue( "UP" ) * lookSensitivity * invert;
     }
 
-    const PlayerConfiguration *pInput = GetPlayerInput();
+    const PlayerConfiguration *pInput = GetPlayerConfig();
     if ( pInput != nullptr && gpTimer != nullptr ) {
         const float step = kPadLookSpeed * gpTimer->SystemDeltaTime;
         yawDelta += ( ReadActionAxis( pInput->pWalkLookRight ) -
@@ -145,7 +141,7 @@ void CameraFirstPerson::updateLook() {
 bool CameraFirstPerson::tick( float deltaTime, bool param_1, bool param_2 ) {
     const bool bInputCaptured = IsFirstPersonInputCaptured();
 
-    PlayerConfiguration *pInput = GetPlayerInput();
+    PlayerConfiguration *pInput = GetPlayerConfig();
 
     float forwardInput = 0.0f;
     float strafeInput = 0.0f;

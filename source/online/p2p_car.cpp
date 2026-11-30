@@ -4,6 +4,7 @@
 #include "ai/ai_oriented_box.h"
 #include "ai/ai_pool.h"
 #include "core/maths_helper.h"
+#include "core/time.h"
 #include "database/gs_database.h"
 #include "game/avatar/avatar_configuration.h"
 #include "game/scenaric/avatar_manager.h"
@@ -112,12 +113,6 @@ MakeRotationEulerXYZ( const float x, const float y, const float z ) {
     MatrixRotateY( matrix, y );
     MatrixRotateZ( matrix, z );
     return matrix;
-}
-
-static void ClearWheelSpin( PhysicsVehicle &vehicle ) {
-    // FUN_00828810
-    (void)vehicle;
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (zeroes +0x94 of every Havok wheel)
 }
 
 static void ClampRemoteToStreaming( PhysicsVehicle &vehicle,
@@ -291,12 +286,120 @@ void P2PPositionHistory::push( const Eigen::Vector4f &position,
     Count = std::min( Count + 1, kNumSamples );
 }
 
+static FILE *gpFilterLog = nullptr; // DAT_010e75ec
+
+static FILE *GetFilterLog() {
+    if ( gpFilterLog == nullptr ) {
+        gpFilterLog = fopen( "filterlog.txt", "wt" );
+    }
+    return gpFilterLog;
+}
+
+void P2PPositionHistory::fit() {
+    // FUN_008692e0
+    static constexpr double kInvNumSamples = 1.0 / 30.0; // DAT_00f419e8
+
+    double t1 = 0.0;
+    double t2 = 0.0;
+    double t3 = 0.0;
+    double t4 = 0.0;
+    double x0 = 0.0;
+    double x1 = 0.0;
+    double x2 = 0.0;
+    double z0 = 0.0;
+    double z1 = 0.0;
+    double z2 = 0.0;
+    for ( int32_t i = 0; i < kNumSamples; i++ ) {
+        const double t = double( Times[i] );
+        const double x = double( Positions[i].x() );
+        const double z = double( Positions[i].z() );
+        t1 += t;
+        t2 += t * t;
+        t3 += t * t * t;
+        t4 += t * t * t * t;
+        x0 += x;
+        x1 += x * t;
+        x2 += x * t * t;
+        z0 += z;
+        z1 += z * t;
+        z2 += z * t * t;
+    }
+    t1 *= kInvNumSamples;
+    t2 *= kInvNumSamples;
+    t3 *= kInvNumSamples;
+    t4 *= kInvNumSamples;
+    x0 *= kInvNumSamples;
+    x1 *= kInvNumSamples;
+    x2 *= kInvNumSamples;
+    z0 *= kInvNumSamples;
+    z1 *= kInvNumSamples;
+    z2 *= kInvNumSamples;
+
+    const double c00 = t4 * t2 - t3 * t3;
+    const double c01 = t3 * t2 - t4 * t1;
+    const double c02 = t3 * t1 - t2 * t2;
+    const double c11 = t4 - t2 * t2;
+    const double c12 = t2 * t1 - t3;
+    const double c22 = t2 - t1 * t1;
+    const double invDeterminant = 1.0 / ( c01 * t1 + c02 * t2 + c00 );
+    FitX[0] = ( c00 * x0 + c01 * x1 + c02 * x2 ) * invDeterminant;
+    FitX[1] = ( c01 * x0 + c11 * x1 + c12 * x2 ) * invDeterminant;
+    FitX[2] = ( c02 * x0 + c12 * x1 + c22 * x2 ) * invDeterminant;
+    FitZ[0] = ( c00 * z0 + c01 * z1 + c02 * z2 ) * invDeterminant;
+    FitZ[1] = ( c01 * z0 + c11 * z1 + c12 * z2 ) * invDeterminant;
+    FitZ[2] = ( c02 * z0 + c12 * z1 + c22 * z2 ) * invDeterminant;
+
+    if ( gpCP2PGameService->getQoSConfig().DebugMode != 1 ) {
+        return;
+    }
+    FILE *pLog = GetFilterLog();
+    if ( pLog == nullptr ) {
+        return;
+    }
+    fprintf( pLog, "Parameters = %f %f %f %f %f %f %f\n",
+             double( float( uint32_t( MonotonicToMs( GetTimeMonotonic() ) ) ) *
+                     0.001f ),
+             FitX[0], FitX[1], FitX[2], FitZ[0], FitZ[1], FitZ[2] );
+    for ( int32_t i = 0; i < kNumSamples; i++ ) {
+        fprintf( pLog, "   %d %f %f %f\n", i, double( Times[i] ),
+                 double( Positions[i].x() ), double( Positions[i].z() ) );
+    }
+}
+
+const Eigen::Vector4f &P2PPositionHistory::evaluateFit( const uint32_t nowMs ) {
+    // FUN_0086a2d0
+    static constexpr uint32_t kRefitIntervalMs = 500u;
+
+    if ( Count < kNumSamples ) {
+        return Positions[Index];
+    }
+    LastSampleMs = std::max( LastSampleMs, nowMs );
+    if ( LastFitMs + kRefitIntervalMs < LastSampleMs ) {
+        LastFitMs = LastSampleMs;
+        fit();
+    }
+
+    const float t = float( LastSampleMs ) * 0.001f;
+    FitOutput.x() =
+        ( t * float( FitX[2] ) + float( FitX[1] ) ) * t + float( FitX[0] );
+    FitOutput.y() = Positions[Index].y();
+    FitOutput.z() =
+        ( t * float( FitZ[2] ) + float( FitZ[1] ) ) * t + float( FitZ[0] );
+    if ( gpCP2PGameService->getQoSConfig().DebugMode == 1 ) {
+        FILE *pLog = GetFilterLog();
+        if ( pLog != nullptr ) {
+            const Eigen::Vector4f &latest = Positions[Index];
+            fprintf( pLog, "In/Out = %f %f %f %f %f \n", double( t ),
+                     double( latest.x() ), double( latest.z() ),
+                     double( FitOutput.x() ), double( FitOutput.z() ) );
+        }
+    }
+    return FitOutput;
+}
+
 const Eigen::Vector4f &P2PPositionHistory::sample( const uint32_t nowMs ) {
     // FUN_0086b140
-    (void)nowMs;
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_0086a2d0 quadratic fit into
-                             // +0x270, refit every 500 ms; only the debug
-                             // mode fprintf reads it)
+    evaluateFit( nowMs );
 
     // FUN_0086a420
     const Eigen::Vector4f &latest = Positions[Index];
@@ -333,12 +436,27 @@ bool P2PCorrectionRecord::startHermite( const Eigen::Vector4f &from,
                                         const Eigen::Quaternionf &toRotation,
                                         const float duration ) {
     // FUN_0086c480
+    if ( !startHermitePosition( from, to, fromVelocity, toVelocity,
+                                duration ) ) {
+        return false;
+    }
+    RotationFrom = fromRotation;
+    RotationTo = toRotation;
+    return true;
+}
+
+bool P2PCorrectionRecord::startHermitePosition(
+    const Eigen::Vector4f &from,
+    const Eigen::Vector4f &to,
+    const Eigen::Vector4f &fromVelocity,
+    const Eigen::Vector4f &toVelocity,
+    const float duration ) {
+    // FUN_0086ae60
     if ( IsCorrectionTooFar( from, to ) ) {
         Time = -1.0f;
         return false;
     }
 
-    // FUN_0086ae60
     Offset = Eigen::Vector4f::Zero();
     From = from;
     To = to;
@@ -366,8 +484,6 @@ bool P2PCorrectionRecord::startHermite( const Eigen::Vector4f &from,
     HermiteZ[3] = 0.0f;
     Time = 0.0f;
     Duration = duration;
-    RotationFrom = fromRotation;
-    RotationTo = toRotation;
     return true;
 }
 
@@ -1027,6 +1143,10 @@ void CP2PCar::refresh( const int32_t playerIndex ) {
     if ( pCar != nullptr ) {
         VehicleBase *pDisplay = pCar->getVehicleInstance();
         EntityDriver *pDriver = pCar->getDriver();
+        if ( pPlayer != pLocal && pDisplay != nullptr &&
+             pDisplay->isInitialized() ) {
+            pDisplay->setShouldDraw( ( carStateFlags & CSF_Displayed ) != 0 );
+        }
         if ( pDisplay != nullptr && pDriver != nullptr && !ghost.bPhotoMode ) {
             if ( pDisplay->shouldDraw() ) {
                 if ( pDriver->getInstanceRefCount() < 1 ) {
@@ -1222,7 +1342,7 @@ static void HardSetRemoteCar( PhysicsVehicle &vehicle,
     // FUN_0086c620
     vehicle.setPostponedMatrix( received );
     vehicle.setVelocity( Eigen::Vector3f::Zero(), nullptr, false, -1 );
-    vehicle.requestPostponedMatrix( received );
+    vehicle.requestPostponedMatrix( received, false );
     vehicle.requestPostponedAngularVelocity( Eigen::Vector3f::Zero() );
 }
 
@@ -1263,7 +1383,49 @@ static void RetimeLinear( PhysicsVehicle &vehicle,
     current.row( 2 ) = received.row( 2 );
     vehicle.setPostponedMatrix( current );
     vehicle.setVelocity( linearVelocity, &angularVelocity, false, -1 );
-    vehicle.requestPostponedMatrix( current );
+    vehicle.requestPostponedMatrix( current, false );
+}
+
+static void RetimeHermitePosition( PhysicsVehicle &vehicle,
+                                   P2PCorrectionRecord &record,
+                                   const Matrix4x4f_t &received,
+                                   Eigen::Vector4f target,
+                                   const Eigen::Vector4f &velocity,
+                                   const Eigen::Vector4f &angular,
+                                   const float roundTripMean,
+                                   const float correctionDT ) {
+    // FUN_0086c620
+    const Eigen::Vector3f linearVelocity = velocity.head<3>();
+    const Eigen::Vector3f angularVelocity = angular.head<3>();
+    Matrix4x4f_t current = vehicle.getChassisWorldMatrix();
+    const float error = ( target - GetRow( current, 3 ) ).norm();
+    if ( !IsCorrectionTooFar( GetRow( current, 3 ), target ) &&
+         error > kLinearCorrectionMinError ) {
+        current( 3, 1 ) += ( target.y() - current( 3, 1 ) ) / 3.0f;
+        vehicle.setPostponedMatrix( current );
+        vehicle.setVelocity( linearVelocity, &angularVelocity, false, -1 );
+    }
+
+    target += velocity * ( correctionDT + roundTripMean );
+    const Eigen::Vector4f bodyVelocity = vehicle.getChassisVelocity();
+    if ( !record.startHermitePosition( GetRow( current, 3 ), target,
+                                       bodyVelocity, velocity,
+                                       correctionDT ) ) {
+        if ( record.isBlending() ) {
+            return;
+        }
+        vehicle.setPostponedMatrix( received );
+        vehicle.setVelocity( linearVelocity, &angularVelocity, false, -1 );
+        return;
+    }
+
+    current.row( 0 ) = received.row( 0 );
+    current.row( 1 ) = received.row( 1 );
+    current.row( 2 ) = received.row( 2 );
+
+    vehicle.setPostponedMatrix( current );
+    vehicle.setVelocity( linearVelocity, &angularVelocity, false, -1 );
+    vehicle.requestPostponedMatrix( current, false );
 }
 
 static void RetimeHermite( PhysicsVehicle &vehicle,
@@ -1307,7 +1469,7 @@ static void RetimeHermite( PhysicsVehicle &vehicle,
     ClampRemoteToStreaming( vehicle, GetRow( current, 3 ), flags );
     vehicle.setPostponedMatrix( current );
     vehicle.setVelocity( linearVelocity, &angularVelocity, false, -1 );
-    vehicle.requestPostponedMatrix( current );
+    vehicle.requestPostponedMatrix( current, false );
     vehicle.requestPostponedAngularVelocity( angularVelocity );
 }
 
@@ -1432,7 +1594,9 @@ static void RetimePhysics( edStore &message, const int32_t argumentIndex ) {
                       correctionDT );
         return;
     case 2:
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (mode 2, 0x86cde4..0x86d082)
+        RetimeHermitePosition(
+            *pVehicle, record, received, target, velocity, angular,
+            service.getPeerRoundTripMean( playerIndex ), correctionDT );
         return;
     case 3:
         RetimeHermite( *pVehicle, record, received, target, velocity, angular,
@@ -1484,7 +1648,7 @@ static void ApplyMinimalUpdate( edStore &message,
     ClampRemoteToStreaming( *pVehicle, position, flags );
     ClearReplicatedLeanWheeling( *pVehicle,
                                  pPeer->getReplication().StateBlock );
-    pVehicle->requestPostponedMatrix( pose );
+    pVehicle->requestPostponedMatrix( pose, false );
     pVehicle->requestPostponedVelocity( Eigen::Vector3f::Zero() );
 }
 
@@ -1552,10 +1716,6 @@ void P2PCarReceiver::forwardInput( PhysicsVehicle &vehicle,
                     ( flags & CSF_PermanentGhost ) == 0 ) {
             vehicle.requestPhantomMode( 1, 0.0f );
         }
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (0x86d61c..0x86d675: CarDisplay+0x14
-                            // and the avatar  +0x1c18 refcount follow
-                            // CSF_Displayed; render objects, move them to
-                            // CP2PCar::refresh on the main thread)
     }
 
     pPeer->getNetStats().ReceivedStepCount++;
@@ -1567,7 +1727,7 @@ void P2PCarReceiver::forwardInput( PhysicsVehicle &vehicle,
     vehicle.setHonkRequest( p2pCar.isHonking() );
     if ( !p2pCar.isPhysicsEnabled() && !vehicle.isPaused() ) {
         vehicle.setPostponedPause( 1 );
-        ClearWheelSpin( vehicle );
+        vehicle.clearTireHeat();
     }
 
     P2PCorrectionRecord &record = service.getCorrection( argument );
@@ -1605,9 +1765,19 @@ void P2PCarReceiver::forwardInput( PhysicsVehicle &vehicle,
             vehicle.setPostponedMatrix( pose );
             break;
         }
-        case 2:
-            OTDU_UNIMPLEMENTED; // TODO: ONLINE (mode 2 per-step blend)
+        case 2: {
+            pose = vehicle.getChassisWorldMatrix();
+            const Eigen::Vector4f current = GetRow( pose, 3 );
+            Eigen::Vector4f output =
+                *record.advanceHermite( current, deltaTime );
+            if ( bCorrect ) {
+                output.y() = current.y();
+                pose.row( 3 ) = output.transpose();
+            }
+            ClampRemoteToStreaming( vehicle, GetRow( pose, 3 ), flags );
+            vehicle.setPostponedMatrix( pose );
             break;
+        }
         case 3: {
             pose = vehicle.getChassisWorldMatrix();
             const Eigen::Vector4f current = GetRow( pose, 3 );
@@ -1621,7 +1791,7 @@ void P2PCarReceiver::forwardInput( PhysicsVehicle &vehicle,
             }
             ClampRemoteToStreaming( vehicle, GetRow( pose, 3 ), flags );
             if ( record.isBlending() ) {
-                vehicle.requestPostponedMatrix( pose );
+                vehicle.requestPostponedMatrix( pose, false );
             }
             break;
         }
@@ -1652,7 +1822,7 @@ void P2PCarReceiver::forwardInput( PhysicsVehicle &vehicle,
         }
     } else if ( !vehicle.isPaused() ) {
         vehicle.setPostponedPause( 1 );
-        ClearWheelSpin( vehicle );
+        vehicle.clearTireHeat();
     }
 }
 
@@ -1778,7 +1948,7 @@ void P2PCarSender::forwardInput( PhysicsVehicle &vehicle,
             service.queueUnreliableSend( i, message );
             pLocal->getNetStats().SentRetimeCount++;
         }
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE
+
         peerReplication.LastRetimeSentMs[0] = nowMs;
         peerReplication.LastRetimeSentMs[1] = nowMs;
     }

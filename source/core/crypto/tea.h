@@ -3,7 +3,7 @@
 static constexpr uint32_t kTEAKeysDefault[4] = {
     0x64EA432C, 0xF8A35B24, 0x18ECD81, 0x8326BEAC }; // DAT_00f99f28
 
-static void TestDriveTEADecrypt( uint32_t *pOutV,
+inline void TestDriveTEADecrypt( uint32_t *pOutV,
                                  const uint32_t *pInV,
                                  const uint32_t k[4] ) {
     uint32_t sum = 0xc6ef3720;
@@ -21,7 +21,7 @@ static void TestDriveTEADecrypt( uint32_t *pOutV,
     pOutV[1] = v1;
 }
 
-static void TestDriveTEAEncrypt( uint32_t *pOutV,
+inline void TestDriveTEAEncrypt( uint32_t *pOutV,
                                  const uint32_t *pInV,
                                  const uint32_t k[4] ) {
     uint32_t sum = 0;

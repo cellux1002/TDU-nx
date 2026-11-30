@@ -32,11 +32,6 @@ static Eigen::Vector4f GetLocalPlayerPosition() {
         3 );
 }
 
-static Eigen::Vector4f GetWorldShift() {
-    return gpWorldStreaming->isEnabled() ? gpWorldStreaming->getPosition()
-                                         : Eigen::Vector4f::Zero();
-}
-
 static Matrix4x4f_t OrthonormalizeMechaMatrix( const Matrix4x4f_t &matrix ) {
     const Eigen::Vector3f up = matrix.row( 1 ).head<3>().normalized();
     const Eigen::Vector3f right =
@@ -128,7 +123,7 @@ void EntityMechanism::updateStreaming() {
     if ( bPlayerPhysicsRunning ) {
         Eigen::Vector4f playerPosition = GetLocalPlayerPosition();
         if ( pEntity->isShifted() ) {
-            const Eigen::Vector4f shift = GetWorldShift();
+            const Eigen::Vector4f shift = GetWorldStreamingShift();
             playerPosition.x() -= shift.x();
             playerPosition.z() -= shift.z();
         }

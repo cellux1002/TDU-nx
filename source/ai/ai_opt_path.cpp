@@ -3,6 +3,8 @@
 
 #include "ai/ai_config.h"
 #include "ai/ai_debug_draw.h"
+#include "ai/ai_opt_path.h"
+#include "ai/ai_road_iterator.h"
 #include "ai/ai_road_shape.h"
 #include "ai/ai_veh_nav_opponent.h"
 #include "ai/ai_vehicle.h"
@@ -55,20 +57,10 @@ static bool IsZeroPosition( const Eigen::Vector4f &position ) {
            position.w() * position.w() <= threshold;
 }
 
-static float GetElemWidthRatio( const OptPathElem &elem ) {
-    return ( elem.OptWidthRatio != OptPath::kUnsetWidthRatio )
-               ? elem.OptWidthRatio
-               : elem.WidthRatio;
-}
-
 static const Eigen::Vector4f &GetElemPosition( const OptPathElem &elem ) {
     return ( elem.OptWidthRatio != OptPath::kUnsetWidthRatio )
                ? elem.OptPosition
                : elem.Position;
-}
-
-static AiRoadMap::Junction *GetExitJunction( const AiRoadIt &it ) {
-    return it.bWay ? it.pRoad->pJunctionEnd : it.pRoad->pJunctionBegin;
 }
 
 static AiRoadMap::Junction *GetEntryJunction( const AiRoadIt &it ) {
@@ -181,7 +173,7 @@ void OptPathSituation::refreshLast() {
     Last = pOptPath->back();
     LastWidthRatio = ( Last.Type == OptPathElem::ET_Empty )
                          ? kNoWidthRatio
-                         : GetElemWidthRatio( Last );
+                         : GetEffectiveWidthRatio( Last );
 }
 
 void OptPathSituation::refreshLastPathPoint() {
@@ -735,8 +727,7 @@ static bool HasRaisedSeparator( const AiRoadProfile *pProfile ) {
     return false;
 }
 
-static float
-ComputeWidthRatioXZ( const AiRoadIt &it, const float x, const float z ) {
+float ComputeWidthRatioXZ( const AiRoadIt &it, const float x, const float z ) {
     // FUN_00944570
     const Eigen::Vector4f left = it.computeWidthPosition( -1.0f );
     const Eigen::Vector4f right = it.computeWidthPosition( 1.0f );
@@ -1513,7 +1504,7 @@ bool OptPath::getNeighbourKey( const OptSpanKeys &keys,
         }
         outKey.x() = neighbourElem.It.pRoad->getShape()->computeRoadFraction(
             neighbourElem.It );
-        outKey.y() = GetElemWidthRatio( neighbourElem );
+        outKey.y() = GetEffectiveWidthRatio( neighbourElem );
         return true;
     }
     if ( !bNext ) {
@@ -1855,7 +1846,7 @@ float OptPathBuilder::computeWidthRatio( Eigen::Vector4f *pOutPosition,
     if ( pOutPosition != nullptr ) {
         *pOutPosition = OptPath::GetEffectivePosition( last );
         if ( it.pRoad->isOncomingOvertakeForbidden() ) {
-            const AiRoadMap::Junction *pJunction = GetExitJunction( last.It );
+            const AiRoadMap::Junction *pJunction = GetEndJunction( last.It );
             const int32_t side = pJunction->computeSideOfLine(
                 Eigen::Vector2f( pOutPosition->x(), pOutPosition->z() ) );
             const Eigen::Vector4f mouth =
@@ -1935,7 +1926,7 @@ void OptPathBuilder::pickNextRoadEntry( AiRoadIt &outEntry, float &outLength ) {
     // FUN_00944c30
     pSituation->refreshLast();
     const AiRoadIt &last = pSituation->Last.It;
-    const AiRoadMap::Junction *pJunction = GetExitJunction( last );
+    const AiRoadMap::Junction *pJunction = GetEndJunction( last );
     if ( pJunction == nullptr ) {
         return;
     }
@@ -2095,7 +2086,7 @@ bool OptPathBuilder::appendJunction( const AiRoadIt &last,
     }
 
     const AiRoadIt tailIt = pLine->back().It;
-    AiRoadMap::Junction *pJunction = GetExitJunction( tailIt );
+    AiRoadMap::Junction *pJunction = GetEndJunction( tailIt );
     if ( pJunction == nullptr || tailIt.pRoad == nullptr ) {
         return false;
     }
@@ -2198,7 +2189,7 @@ bool OptPathBuilder::appendJunction( const AiRoadIt &last,
 
     const AiRoadMap::Junction *pSecondJunction = ( pLine->getCount() > 0 )
                                                      ? pLine->back().pJunction
-                                                     : GetExitJunction( last );
+                                                     : GetEndJunction( last );
     elem.Position = Eigen::Vector4f( pointB.x(), pointB.y(), pointB.z(), 1.0f );
     elem.pJunction = pSecondJunction;
     elem.JunctionLocalX = pointB.x() - pSecondJunction->Position.X;
@@ -2433,7 +2424,7 @@ void OptPathBuilder::extendFull() {
             if ( pSituation->Last.RouteIndex != -1 ) {
                 break;
             }
-            if ( GetExitJunction( last ) == GetEntryJunction( from ) &&
+            if ( GetEndJunction( last ) == GetEntryJunction( from ) &&
                  last.pRoad != from.pRoad ) {
                 if ( !finishRoadAndCross( last, from, 0 ) ) {
                     break;
@@ -2449,7 +2440,7 @@ void OptPathBuilder::extendFull() {
         }
 
         if ( to.pRoad != last.pRoad ) {
-            if ( GetExitJunction( last ) == GetEntryJunction( from ) &&
+            if ( GetEndJunction( last ) == GetEntryJunction( from ) &&
                  last.pRoad != from.pRoad ) {
                 if ( !finishRoadAndCross( last, from, leg ) ) {
                     break;
@@ -2551,9 +2542,9 @@ void OptPathBuilder::resample() {
             pLine->setResampleCursor( i + 1 );
         }
         const Eigen::Vector4f positionA = GetElemPosition( elemA );
-        const float widthA = GetElemWidthRatio( elemA );
+        const float widthA = GetEffectiveWidthRatio( elemA );
         Eigen::Vector4f positionB = GetElemPosition( elemB );
-        float widthB = GetElemWidthRatio( elemB );
+        float widthB = GetEffectiveWidthRatio( elemB );
 
         if ( elemA.Type == OptPathElem::ET_Road &&
              elemB.Type == OptPathElem::ET_Road &&
@@ -2604,7 +2595,7 @@ void OptPathBuilder::resample() {
             } else if ( elemA.OptWidthRatio > OptPath::kUnsetWidthRatio ) {
                 const OptPathElem &elemC = pLine->at( i + 3 );
                 pLine->blendLateral( i, i + 3, elemA.OptWidthRatio,
-                                     GetElemWidthRatio( elemC ) );
+                                     GetEffectiveWidthRatio( elemC ) );
                 positionB = elemB.OptPosition;
                 widthB = elemB.OptWidthRatio;
             }

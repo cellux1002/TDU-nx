@@ -2,8 +2,6 @@
 
 #include <cstdint>
 
-#include "shared.h"
-
 class Animation;
 
 Eigen::Quaternionf BuildAimRotation( const Eigen::Vector3f &from,

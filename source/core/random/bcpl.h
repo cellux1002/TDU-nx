@@ -17,13 +17,15 @@ private:
 
 // floor( rand01 * range ), matching the original's
 // FloatToUint( (rng / 2^32) * range ).
-static uint32_t RandomBelow( RandomGen &randomGen, const uint32_t range ) {
+inline uint32_t RandomBelow( RandomGen &randomGen, const uint32_t range ) {
     const uint64_t r = randomGen.getRandomUint32();
     return static_cast<uint32_t>( ( r * range ) >> 32 );
 }
 
 // rng / 2^32 in [0, 1).
-static float RandomUnit( RandomGen &randomGen ) {
+inline float RandomUnit( RandomGen &randomGen ) {
     return static_cast<float>(
         static_cast<double>( randomGen.getRandomUint32() ) / 4294967296.0 );
 }
+
+static constexpr float kRandomToUnit = 2.3283064e-10f; // DAT_00f418e4

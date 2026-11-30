@@ -1,12 +1,11 @@
 #include "shared.h"
 #include "gs_config.h"
 
+#include "core/units.h"
 #include "input/gs_device.h"
 #include "render/camera/camera_replay_road.h"
 
 uint32_t gRPLConfig[5] = {}; // DAT_010d6f38
-
-static constexpr float kMphToMs = 0.44694445f; // DAT_00f41860
 
 static int32_t
 ParseFloats( const char *pArg, float *pValues, const int32_t count ) {

@@ -1,7 +1,5 @@
 #pragma once
 
-#include "shared.h"
-
 #include "core/color.h"
 #include "render/2db.h"
 #include "render/2dm.h"

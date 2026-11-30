@@ -50,14 +50,6 @@ static constexpr int32_t kNumHousesSoldCounter = CounterIndex( 0xf128 );
 static constexpr int32_t kSectorSize = 0x300;
 static constexpr const char *kRemovalCarPositionName = "PosCarRemoval";
 
-static void SetDetailEnabled( const uint32_t detailHash, const bool bEnabled ) {
-    // FUN_008a7630
-    TDUDetail *pDetail = gpDetails->getDetailByHash( detailHash );
-    if ( pDetail != nullptr ) {
-        pDetail->setEnabled( bEnabled );
-    }
-}
-
 static void SetAmbientDetailsEnabled( const bool bEnabled ) {
     SetDetailEnabled( kDetailHashBirds, bEnabled );
     SetDetailEnabled( kDetailHashPapers, bEnabled );
@@ -112,14 +104,6 @@ static void ExitToFreeride( GameMode *pGameMode ) {
     pGameMode->requestExit();
     gpTestDriveInstance->setNextGameMode( GM_FreeRide );
     gpPlayerData->requestSave( 2 );
-}
-
-static inline Driver *GetDriver() {
-    return gpPlayerData->getLoadedSave()->getDriver();
-}
-
-static inline Garage *GetGarage() {
-    return gpPlayerData->getLoadedSave()->getGarage();
 }
 
 GMEstates::GMEstates()
@@ -984,8 +968,8 @@ void GMEstates::changeHouse() {
 
 void GMEstates::updateMoneyState() {
     // FUN_00798fa0
-    uint32_t money = GetDriver()->getMoney();
-    Garage *pGarage = GetGarage();
+    uint32_t money = GetLoadedDriver()->getMoney();
+    Garage *pGarage = GetLoadedGarage();
 
     const EstatesHouses::Entry &entry = houses.getSelectedEntry();
     int32_t freeGarageSlots = pGarage->getNumGarageSlots() -
@@ -1011,7 +995,7 @@ void GMEstates::updateMoneyState() {
 
 void GMEstates::onCheckSellCapacity() {
     // FUN_00798f30
-    Garage *pGarage = GetGarage();
+    Garage *pGarage = GetLoadedGarage();
     const DBEntryHouse *pRetake = FindHouseEntry( retakeHouseHashcode );
     const int32_t freeGarageSlots = pGarage->getNumGarageSlots() -
                                     pGarage->getNumCars() -
@@ -1222,8 +1206,8 @@ void GMEstates::onSellHouse() {
 
 void GMEstates::relocateRetakeHouseCars( const uint64_t houseHashcode ) {
     // FUN_007992f0
-    Garage *pGarage = GetGarage();
-    Driver *pDriver = GetDriver();
+    Garage *pGarage = GetLoadedGarage();
+    Driver *pDriver = GetLoadedDriver();
 
     const int32_t numCars = pGarage->getNumCarsInHouse( houseHashcode );
     for ( int32_t i = 0; i < numCars; i++ ) {

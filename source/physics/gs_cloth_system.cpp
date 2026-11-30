@@ -146,7 +146,7 @@ GSClothSystem::GSClothSystem() : GameSystem(), pSimulationPool( nullptr ) {
 GSClothSystem::~GSClothSystem() {
     // FUN_008a8260
     for ( ClothInstance &cloth : clothes ) {
-        cloth.unregister();
+        cloth.detachFromSector();
     }
 }
 
@@ -495,10 +495,13 @@ void ClothInstance::updateSectorBinding() {
     }
 
     if ( pBoundSector != nullptr && pBoundSector->state != 1 ) {
-        pBoundSector = nullptr;
+        unbindSector();
     }
 
     if ( pSector != pBoundSector ) {
+        if ( pBoundSector != nullptr ) {
+            detachFromSector();
+        }
         pBoundSector = nullptr;
 
         RenderFile::Section *pShadowSection =
@@ -514,6 +517,7 @@ void ClothInstance::updateSectorBinding() {
             if ( pLayer != nullptr ) {
                 pLayer->pLayerTextures[1].pTextureSection = pShadowSection;
                 pBoundSector = pSector;
+                attachToSector( pSector );
             }
         }
     }
@@ -646,22 +650,14 @@ void ClothInstance::buildGeometry( DrawList &drawList ) {
     }
 }
 
-void ClothInstance::unregister() {
-    // FUN_008a8260 (inlined)
-    if ( pRegistration == nullptr ) {
-        return;
-    }
+void ClothInstance::onSectorReset() {
+    // FUN_008a80e0
+    unbindSector();
+}
 
-    if ( pPrev == nullptr ) {
-        OTDU_UNIMPLEMENTED;
-    } else {
-        pPrev->pNext = pNext;
+void ClothInstance::unbindSector() {
+    if ( pBoundSector != nullptr ) {
+        detachFromSector();
+        pBoundSector = nullptr;
     }
-    if ( pNext != nullptr ) {
-        pNext->pPrev = pPrev;
-    }
-
-    pRegistration = nullptr;
-    pPrev = nullptr;
-    pNext = nullptr;
 }

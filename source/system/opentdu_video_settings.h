@@ -24,6 +24,7 @@ private:
         float HDRPeak = 0.0f;
         float HDRHighlights = 0.0f;
         bool bSoftHighlights = false;
+        bool bSmoothLOD = false;
 
         bool operator==( const ImmediateSettings &other ) const;
     };

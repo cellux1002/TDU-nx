@@ -2,6 +2,7 @@
 #include "shop_logic.h"
 
 #include "online/gs_online.h"
+#include "render/camera/camera_mode.h"
 
 #include "config/gs_config.h"
 #include "database/gs_database.h"
@@ -69,7 +70,6 @@ static constexpr int32_t kCheatBikeID = 0x5dc;
 static constexpr uint32_t kTradeInDatabaseIndex = 11u;
 static constexpr uint64_t kTradeInEnoughMessageHashcode = 0x525494ull;
 
-static constexpr int32_t kShowcaseCameraMode = 6;
 static constexpr float kShowcaseCameraNearPlane = 0.18f;  // DAT_00f41ba0
 static constexpr float kShowcaseCameraFarPlane = 5000.0f; // DAT_00f41b54
 static constexpr uint64_t kRimsTitleHashcode = 0x3720bf2;
@@ -78,28 +78,6 @@ static constexpr uint64_t kInteriorTitleHashcode = 0x39cc572;
 static constexpr uint64_t kConfirmMessageHashcode = 0x38286b2;
 
 ShopLogic::ShopLogic() : pFlashPlayer( nullptr ), pOwner( nullptr ) {}
-
-static void ReleaseLocalPlayerCar() {
-    LocalPlayer &localPlayer = gpScenaric->getLocalPlayer();
-    CarState *pLocalCar = localPlayer.getCarState();
-    if ( pLocalCar == nullptr ) {
-        return;
-    }
-
-    EntityDriver *pDriver = pLocalCar->getDriver();
-    if ( pDriver != nullptr ) {
-        pLocalCar->unloadDriver();
-        gpScenaric->getAvatarManager().releaseAvatar( pDriver );
-    }
-
-    if ( pLocalCar->getPhysicsVehicle() != nullptr ) {
-        pLocalCar->getPhysicsVehicle()->setSecondaryDrivingControl( nullptr );
-    }
-
-    gpCarState->unloadVehicle( pLocalCar, false, false );
-    localPlayer.setCarState( nullptr );
-    gpCamera->setBoundCarState( nullptr );
-}
 
 static void SetAmbientDetailsEnabled( const bool bEnabled ) {
     if ( gpDetails == nullptr ) {
@@ -127,9 +105,9 @@ static void SetOptionTitle( FlashPlayer *pFlashPlayer,
     pFlashPlayer->setVariableValueNonLinked( "/:Option_title", title );
 }
 
-static void SetCurrentOptionPrice( FlashPlayer *pFlashPlayer,
-                                   const char *pOptionPriceVar,
-                                   const int32_t price ) {
+void SetCurrentOptionPrice( FlashPlayer *pFlashPlayer,
+                            const char *pOptionPriceVar,
+                            const int32_t price ) {
     char priceText[32];
     FormatMoneyString( priceText, price );
     pFlashPlayer->setVariableValueNonLinked( pOptionPriceVar, priceText );
@@ -149,7 +127,7 @@ static const char *GetColorName( const int32_t carID, int32_t paintIndex ) {
     return ( pColor != nullptr ) ? pColor->ColorName.pAsString : "";
 }
 
-static SpotMap *GetCurrentSpot() {
+SpotMap *GetCurrentSpot() {
     return gpScenaric->getSpotList().getWorldSpotChecked(
         gpScenaric->getCurrentSpotIndex() );
 }
@@ -1203,9 +1181,8 @@ static GarageSlot &GetCurrentGarageCar() {
 }
 
 static constexpr int32_t kMaxNumTuningBrands = 8;
-static constexpr uint32_t kCarPackDatabaseIndex = 0xd;
 
-static DBEntryCarShop *GetCurrentCarShop() {
+DBEntryCarShop *GetCurrentCarShop() {
     SpotMap *pSpot = GetCurrentSpot();
     return ( pSpot != nullptr )
                ? gpDatabase->getCarShopBySpotName( pSpot->Hashcode )

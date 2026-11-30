@@ -33,20 +33,15 @@
 
 MngFRMeetingIC *gpMngFRMeetingIC = nullptr;
 
-static constexpr float kICZoneHalfWidth = 10.0f;        // FLOAT_00f4166c
-static constexpr float kICZoneLength = 70.0f;           // DAT_00f41a14
-static constexpr float kICZoneNoCandidate = 1000000.0f; // DAT_00f03e70
-static constexpr float kChallengeBoxTimeout = 20.0f;    // DAT_00f03ee0
-static constexpr float kBlacklistTimeout = 30.0f;       // DAT_00f416e0
-static constexpr float kBotAnswerDelay = 3.0f;          // DAT_00f416b4
+static constexpr float kICZoneHalfWidth = 10.0f;     // FLOAT_00f4166c
+static constexpr float kICZoneLength = 70.0f;        // DAT_00f41a14
+static constexpr float kChallengeBoxTimeout = 20.0f; // DAT_00f03ee0
+static constexpr float kBlacklistTimeout = 30.0f;    // DAT_00f416e0
+static constexpr float kBotAnswerDelay = 3.0f;       // DAT_00f416b4
 static constexpr int32_t kMaxICEOpponents = 7;
 
 static constexpr const char *kHudInstantPath = "/HUD/instant";
 static constexpr const char *kHudInstantRelativePath = "HUD/instant";
-
-static uint32_t GetTickCountMs() {
-    return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
-}
 
 #ifdef OTDU_DEVBUILD
 static float gDebugICChallengeDelay = -1.0f;
@@ -99,9 +94,8 @@ static bool IsOverWLAN() {
            gpPlayerData->getOnlineOp( 0 );
 }
 
-static float
-GetSquaredDistanceInICZone( const Matrix4x4f_t &localWorld,
-                            const Eigen::Vector4f &opponentPosition ) {
+float GetSquaredDistanceInICZone( const Matrix4x4f_t &localWorld,
+                                  const Eigen::Vector4f &opponentPosition ) {
     // FUN_00791a10
     const Eigen::Vector4f delta =
         opponentPosition - localWorld.row( 3 ).transpose();

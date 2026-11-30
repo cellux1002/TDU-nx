@@ -302,3 +302,8 @@ static inline bool IsCarEntryValid( const DBEntryCarPhysicsData *pEntry ) {
     return ( pEntry->BitField & 1 ) != 0 && pEntry->Brand != nullptr &&
            ( pEntry->Brand->Flags & 1 ) != 0;
 }
+
+static constexpr int32_t kBDDMenus = 0;
+static constexpr uint32_t kCarPackDatabaseIndex = 0xd;
+static constexpr uint64_t kBikeCategoryHashcode = 0x35da5b5;
+static constexpr uint64_t kNoWindowsTypeHashcode = 0x4a1475b;

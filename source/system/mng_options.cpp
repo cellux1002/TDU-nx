@@ -1,4 +1,5 @@
 #include "shared.h"
+#include "online/ed_net_gamespy_manager.h"
 #include "mng_options.h"
 
 #include "audio/gs_audio.h"
@@ -26,6 +27,7 @@
 #include "render/ed_render.h"
 #include "online/p2p_game_service.h"
 #include "render/gs_render.h"
+#include "render/render_device.h"
 #include "system/ed_sys.h"
 
 #include "tdu_instance.h"
@@ -57,7 +59,6 @@ static constexpr uint64_t GetUnitSystemLabel( const int32_t unitType ) {
            ( ( unitType != 0 ) ? kUnitSystemLabelStride : 0ull );
 }
 
-static constexpr int32_t kBDDMenus = 0;
 static constexpr int32_t kBDDTutorial = 11;
 
 static constexpr uint64_t kKeepVideoSettingsHashcode =
@@ -226,7 +227,6 @@ void MngOptions::tick( float, float ) {
     }
 
     onLanguageChanged( false );
-
 }
 
 void MngOptions::terminate() {
@@ -1096,7 +1096,7 @@ void MngOptions::commitPlayerOptions() {
 
     SetPadConfig( uint32_t( pPlayer->getVariableAsInt( "/:PadConfig" ) ) );
     if ( gpConfig != nullptr ) {
-        gpConfig->parseDeviceIni();
+        gpConfig->parseDeviceIni( int32_t( localPlayerData.PadConfig ) );
     }
 
     localPlayerData.VoicesVolume = voicesVolumeSlider.getValue();
@@ -1107,7 +1107,9 @@ void MngOptions::commitPlayerOptions() {
     localPlayerData.bEnablePlayerVoices =
         pPlayer->getVariableAsInt( "/:IsPlayerVoices" ) != 0;
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+    if ( gpEdNetGamespyManager != nullptr ) {
+        gpEdNetGamespyManager->applyVoiceSettings();
+    }
 }
 
 void MngOptions::FUN_006c6db0() {

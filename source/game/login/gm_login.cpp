@@ -35,6 +35,7 @@
 #include "player_data/user_profile.h"
 #include "render/ed_render.h"
 #include "render/gs_render.h"
+#include "render/render_device.h"
 #include "system/ed_sys.h"
 #include "system/gs_pc_options.h"
 #include "game/scenaric/game_intro_tutorial.h"
@@ -147,10 +148,6 @@ static bool BOOL_010e7d18 = false; // DAT_010e7d18
 GMLogin *gpGMLogin = nullptr; // DAT_010e7d14
 
 void GMLogin::RequestNewGame() { BOOL_010e7d18 = true; }
-
-static uint32_t GetTickCountMs() {
-    return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
-}
 
 GMLogin::GMLogin()
     : GameMode(),
@@ -275,6 +272,8 @@ void GMLogin::reset() {
                                false );
     }
 
+    gpScenaric->setDemoModeActive( false );
+    gpScenaric->setClubChallengeKind( 0 );
     gpScenaric->clearObjectives();
 
     gpTestDriveInstance->clearGMChangeInProgressFlag();
@@ -284,7 +283,11 @@ void GMLogin::reset() {
 
     gpFlash->setLocalizedStrings();
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: FRONTEND
+    gMapActiveFilterMode = 1;
+    gMapChallengeFilterMask = 0xffffffffu;
+    gMapServiceFilterMask = 0xffffffffu;
+    gMapPlayerFilterMask = 0xffffffffu;
+    gMapBookmarkFilterMask = 0xffffffffu;
 
     gSavegameManager.toggleProfileChange();
 
@@ -644,8 +647,9 @@ void GMLogin::tick( float deltaTime, float totalTime ) {
         strncpy( pDriver->Nickname, localPlayerData.Nickname,
                  sizeof( pDriver->Nickname ) - 1 );
         pDriver->notify( 0u );
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (copy the nickname to the
-                                 // local P2PPlayer +0x20ec)
+        if ( P2PPlayer *pLocalPlayer = gpCP2PGameService->getLocalPlayer() ) {
+            pLocalPlayer->setNickname( localPlayerData.Nickname );
+        }
 
         gpEdNetGamespyManager->setNick( localPlayerData.Nickname );
         gpEdNetGamespyManager->setEmail( localPlayerData.Email );
@@ -1016,8 +1020,7 @@ void GMLogin::onConnectionFailed() {
         break;
     case 0x1f:
         prompt( 0x352ef1a, "_Invalid CD Key!!", 1, 0 );
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (DAT_00fa9884 = 2 when set:
-                                 // invalidate the cached CD key state)
+        gpCDKey->invalidateGameKey();
         break;
     default:
         prompt( 0x345337a, "_Connection failed.", 1, 0 );

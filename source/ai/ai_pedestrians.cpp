@@ -3,6 +3,7 @@
 
 #include "ai/ai_config.h"
 #include "core/maths_helper.h"
+#include "core/random/bcpl.h"
 #include "game/scenaric/entity/base_entity.h"
 #include "game/scenaric/entity/entity_factory.h"
 #include "game/scenaric/entity/entity_pedestrian.h"
@@ -19,7 +20,6 @@
 static constexpr uint32_t kRandomMultiplier = 0x7ff8a3ed;
 static constexpr uint32_t kRandomIncrement = 0x2aa01d31;
 static constexpr uint32_t kRandomHalfRange = 0x7fffffff;
-static constexpr float kRandomToUnit = 2.3283064e-10f; // DAT_00f418e4
 static constexpr float kVisibilityRadius = 0.5f;
 static constexpr float kCenterLineTolerance = 0.1f; // DAT_00f41668
 static constexpr float kEdgeEpsilon = 1e-05f;       // DAT_00f41710

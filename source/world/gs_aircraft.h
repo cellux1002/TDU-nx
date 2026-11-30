@@ -189,7 +189,6 @@ public:
     void draw( float deltaTime ) override;
     void terminate() override;
 
-    void spawnAircrafts();
     void setMapViewLOD( bool bMapView );
     void setMapViewMaterials( bool bMapView );
 
@@ -221,7 +220,6 @@ private:
 
     AudioClient *pAudioClient;
     bool bDrawAircrafts;
-    bool bAircraftsSpawned;
 };
 
 extern GSAircraft *gpAircraft;

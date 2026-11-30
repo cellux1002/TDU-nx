@@ -16,10 +16,6 @@
 #include "player_data/gs_playerdata.h"
 #include "player_data/player_data_interface.h"
 
-static uint32_t GetTickCountMs() {
-    return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
-}
-
 static uint64_t GetCurrentSpotHashcode() {
     SpotMap *pSpot = gpScenaric->getSpotList().getWorldSpotChecked(
         gpScenaric->getCurrentSpotIndex() );

@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "scene_interior.h"
 
+#include "render/camera/camera_mode.h"
 #include "tdu_instance.h"
 
 #include "core/maths_helper.h"
@@ -40,6 +41,7 @@
 #include "world/streaming_manager.h"
 #include "config/gs_config.h"
 #include "physics/gs_physics.h"
+#include "world/gs_world_streaming.h"
 
 bool gbSceneInteriorLeaving = false; // BOOL_00f7cfc8
 
@@ -53,7 +55,6 @@ static constexpr const char *kOceanLevelNode = "D_OCEAN";
 static constexpr float kUndergroundInteriorDepth = 50.0f; // DAT_00f41848
 static constexpr float kInteriorFovVsLodFactor = 0.5f;    // FLOAT_00f41674
 // Path Camera Index
-static constexpr int32_t kInteriorCameraMode = 7;
 static constexpr float kInteriorCameraNearPlane = 0.3f;   // FLOAT_00f416bc
 static constexpr float kInteriorCameraFarPlane = 5000.0f; // FLOAT_00f41b54
 static constexpr int32_t kMaxSpotSectorWaitTicks = 600;
@@ -127,11 +128,6 @@ Eigen::Vector4f SceneInterior::getWorldPosition() const {
 
     return Eigen::Vector4f( pSpot->X, pSpot->Y - kUndergroundInteriorDepth,
                             pSpot->Z, 1.0f );
-}
-
-static inline Eigen::Vector4f GetStreamOrigin() {
-    return gpWorldStreaming->isEnabled() ? gpWorldStreaming->getPosition()
-                                         : Eigen::Vector4f::Zero();
 }
 
 Matrix4x4f_t SceneInterior::getInteriorTransform() const {
@@ -224,7 +220,7 @@ void SceneInterior::focusCamera( const int32_t positionIndex ) {
     }
 
     Matrix4x4f_t cameraMatrix = pCameraEntity->getModelMatrix();
-    const Eigen::Vector4f streamOrigin = GetStreamOrigin();
+    const Eigen::Vector4f streamOrigin = GetWorldStreamingShift();
     cameraMatrix( 3, 0 ) -= streamOrigin.x();
     cameraMatrix( 3, 1 ) -= streamOrigin.y();
     cameraMatrix( 3, 2 ) -= streamOrigin.z();
@@ -286,7 +282,7 @@ void SceneInterior::moveCameraTo( const int32_t positionIndex ) {
         target.row( 2 ) *= -1.0f;
     }
 
-    const Eigen::Vector4f shiftOrigin = GetStreamOrigin();
+    const Eigen::Vector4f shiftOrigin = GetWorldStreamingShift();
     Matrix4x4f_t offset = Matrix4x4f_t::Identity();
     offset( 3, 0 ) = -shiftOrigin.x();
     offset( 3, 1 ) = -shiftOrigin.y();
@@ -306,7 +302,7 @@ void SceneInterior::startCameraPath( Path *pPath,
     }
 
     Matrix4x4f_t offset = getInteriorTransform();
-    const Eigen::Vector4f streamOrigin = GetStreamOrigin();
+    const Eigen::Vector4f streamOrigin = GetWorldStreamingShift();
     offset( 3, 0 ) -= streamOrigin.x();
     offset( 3, 1 ) -= streamOrigin.y();
     offset( 3, 2 ) -= streamOrigin.z();
@@ -732,7 +728,6 @@ void SceneInterior::setupShowcaseCamera( const int32_t positionIndex,
                                          const Matrix4x4f_t &carBoundingBox,
                                          const bool bNoBlend ) {
     // FUN_00774c60
-    static constexpr int32_t kShowcaseCameraMode = 6;
     static constexpr float kDefaultMaxDistance = 10.0f;    // FLOAT_00f4166c
     static constexpr float kMaxTargetDrift = 2.0f;         // DAT_00f416b0
     static constexpr float kMinDistanceMargin = 0.18f;     // DAT_00f41ba0
@@ -810,7 +805,6 @@ void SceneInterior::setupShowcaseCamera( const int32_t positionIndex,
 
 void SceneInterior::restoreInteriorCamera() {
     // FUN_00774660
-    static constexpr int32_t kInteriorCameraMode = 7;
 
     bShowcaseCamera = false;
     if ( pInteriorCamera != nullptr ) {

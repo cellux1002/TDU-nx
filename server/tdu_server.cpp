@@ -14,6 +14,7 @@
 #include "rpc/friends_requests.h"
 #include "rpc/news_requests.h"
 #include "rpc/team_requests.h"
+#include "rpc/custom_challenge_requests.h"
 #include "rpc/debug_requests.h"
 #include "rpc/session_master_requests.h"
 #include "rpc/replay_stream_requests.h"
@@ -57,6 +58,7 @@ bool Server::initialize() {
     RegisterEbayRequests( *this, pProxyService->getActionService() );
     RegisterNewsRequests( *this, pProxyService->getActionService() );
     RegisterTeamRequests( *this, pProxyService->getActionService() );
+    RegisterCustomChallengeRequests( *this, pProxyService->getActionService() );
     RegisterClubStatsRequests( *this, pProxyService->getActionService() );
     RegisterCarDealerRequests( *this, pProxyService->getActionService() );
     RegisterResourceORBRequests( *this, pProxyService->getActionService() );

@@ -9,6 +9,7 @@
 #include "ai/gs_ai.h"
 #include "core/cubic_bezier.h"
 #include "core/maths_helper.h"
+#include "core/units.h"
 #include "database/gs_database.h"
 #include "game/game_object.h"
 #include "gs_timer.h"
@@ -828,7 +829,6 @@ void AiSimBubble::spawnCops( const float totalTime ) {
     // FUN_0091a290
     static constexpr float kWideRoadDamRatio = -0.66f;    // DAT_00f42148
     static constexpr float kMediumRoadDamRatio = -0.5f;   // DAT_00f4186c
-    static constexpr float kMillimetersToMeters = 0.001f; // FLOAT_00f4167c
     static constexpr float kWideRoadCarLengths = 3.0f;    // DAT_00f416b4
     static constexpr float kMediumRoadCarLengths = 2.0f;  // DAT_00f416b0
     static constexpr int32_t kPoliceCarID = 0x7f0;

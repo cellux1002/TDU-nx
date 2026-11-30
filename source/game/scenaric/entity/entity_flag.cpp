@@ -163,10 +163,7 @@ void EntityFlag::unloadResources() {
     pCloth->State = 0;
     pCloth->pMaterial = nullptr;
     pCloth->bVisible = 0;
-    if ( pCloth->pBoundSector != nullptr ) {
-        pCloth->unregister();
-        pCloth->pBoundSector = nullptr;
-    }
+    pCloth->unbindSector();
     pCloth = nullptr;
 }
 

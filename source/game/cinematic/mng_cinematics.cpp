@@ -18,13 +18,6 @@ MngCinematics *gpMngCinematics = nullptr; // DAT_010e7fd0
 
 static constexpr float kProbeLift = 1.0f; // FLOAT_00f4165c
 
-static Eigen::Vector3f GetWorldShiftOrigin() {
-    if ( gpWorldStreaming != nullptr && gpWorldStreaming->isEnabled() ) {
-        return gpWorldStreaming->getPosition().head<3>();
-    }
-    return Eigen::Vector3f::Zero();
-}
-
 void ProjectActorOnGround( Entity *pActor,
                            bool bRebaseOnWorldShift,
                            bool bQueryPhysics ) {
@@ -35,7 +28,7 @@ void ProjectActorOnGround( Entity *pActor,
 
     Matrix4x4f_t matrix = pActor->getModelMatrix();
     if ( bRebaseOnWorldShift ) {
-        matrix.row( 3 ).head<3>() += GetWorldShiftOrigin();
+        matrix.row( 3 ).head<3>() += GetWorldStreamingShift().head<3>();
     }
     matrix( 3, 1 ) += kProbeLift;
     const Eigen::Vector4f probe = matrix.row( 3 ).transpose();
@@ -58,7 +51,7 @@ void ProjectActorOnGround( Entity *pActor,
         return;
     }
 
-    matrix.row( 3 ).head<3>() -= GetWorldShiftOrigin();
+    matrix.row( 3 ).head<3>() -= GetWorldStreamingShift().head<3>();
     matrix( 3, 1 ) = groundHeight;
     matrix( 3, 3 ) = 1.0f;
     pActor->setTransform( matrix, false );

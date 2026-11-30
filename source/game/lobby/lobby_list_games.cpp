@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "lobby_list_games.h"
 
+#include "core/units.h"
 #include "gm_lobby.h"
 #include "mng_lobby.h"
 
@@ -36,7 +37,6 @@ static constexpr uint64_t kNoRestrictionHashcode = 0x38ff432; // DAT_00f94198
 static constexpr uint64_t kEmptyArrayHashcode = 0x3834a02;
 static constexpr int32_t kUnknownLevel = 7;
 static constexpr int32_t kMaxDisplayedLevel = 5;
-static constexpr float kMetersToKilometers = 0.001f; // FLOAT_00f4167c
 
 static const char *GetGameModeName( const int32_t theme ) {
     // FUN_009af930 (DAT_00f68bf8)

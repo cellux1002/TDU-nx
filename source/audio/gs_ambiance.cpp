@@ -14,12 +14,15 @@
 #include "implementation/audio_sound_resource.h"
 #include "implementation/ed_audio_reverb.h"
 #include "render/camera/camera_gps.h"
+#include "render/camera/camera_mode.h"
 #include "render/camera/gs_camera.h"
 #include "core/binary_helpers.h"
 
-GSAmbiance *gpAmbiance = nullptr;
+#ifdef OTDU_USE_IMGUI
+#include "imgui.h"
+#endif
 
-static constexpr int32_t kGPSCameraMode = 3;
+GSAmbiance *gpAmbiance = nullptr;
 
 static constexpr uint32_t kZoneMagic = 0x5a445345; // 'ESDZ' // DAT_00fa9430
 static constexpr uint32_t kZoneDefinitionMagic =
@@ -40,6 +43,11 @@ GSAmbiance::GSAmbiance() : GameSystem(), Mutex() {
 
 GSAmbiance::~GSAmbiance() {
     // FUN_0040e540
+    // OTDU_ADDITION: fix for out of order service dtor calls
+    // (https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited/issues/584)
+    if ( gpAmbiance == this ) {
+        gpAmbiance = nullptr;
+    }
 }
 
 bool GSAmbiance::loadCommonConfig() {

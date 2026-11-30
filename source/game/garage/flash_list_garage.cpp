@@ -14,10 +14,6 @@
 static constexpr uint64_t kColumnLabelHashcodes[4] = {
     0x36d02e2, 0x3c31222, 0x362c9b2, 0x3649e72 };
 
-static inline Garage *GetGarage() {
-    return gpPlayerData->getLoadedSave()->getGarage();
-}
-
 FlashListGarageNotifier::FlashListGarageNotifier( FlashListGarage *pOwner )
     : FlashPanel(), pList( pOwner ) {}
 
@@ -46,7 +42,7 @@ void FlashListGarage::refreshSlots() {
         slot = -1;
     }
 
-    Garage *pGarage = GetGarage();
+    Garage *pGarage = GetLoadedGarage();
 
     int32_t numSlots = 0;
     for ( int32_t i = 0; i < kNumSlots; i++ ) {
@@ -58,7 +54,7 @@ void FlashListGarage::refreshSlots() {
 
 void FlashListGarage::refreshHouseNames() {
     // FUN_009c3c90
-    Garage *pGarage = GetGarage();
+    Garage *pGarage = GetLoadedGarage();
     Driver *pDriver = gpPlayerData->getLoadedSave()->getDriver();
     const GameDatabase &gameDB = gpDatabase->getGameDB();
     const uint32_t numHouses = gameDB.pNumItems[Garage::kHouseDatabaseIndex];
@@ -91,7 +87,7 @@ void FlashListGarage::refreshHouseNames() {
 bool FlashListGarage::compareSlots( const int32_t slotA,
                                     const int32_t slotB ) const {
     // FUN_009c3ae0
-    Garage *pGarage = GetGarage();
+    Garage *pGarage = GetLoadedGarage();
 
     switch ( selectedColumnIndex ) {
     case 0:
@@ -110,7 +106,7 @@ void FlashListGarage::rebuild() {
     refreshSlots();
     refreshHouseNames();
 
-    const int32_t numCars = GetGarage()->getNumCars();
+    const int32_t numCars = GetLoadedGarage()->getNumCars();
     for ( int32_t i = 0; i < numCars - 1; i++ ) {
         for ( int32_t j = i + 1; j < numCars; j++ ) {
             const bool bOrdered = compareSlots( slots[i], slots[j] );
@@ -128,7 +124,7 @@ int32_t FlashListGarage::getListLength() const {
         return 0;
     }
 
-    return GetGarage()->getNumCars();
+    return GetLoadedGarage()->getNumCars();
 }
 
 void FlashListGarage::open() {
@@ -167,7 +163,7 @@ void FlashListGarage::update( const int32_t param_2, const int32_t param_3 ) {
         return;
     }
 
-    Garage *pGarage = GetGarage();
+    Garage *pGarage = GetLoadedGarage();
     GarageSlot &car = pGarage->pCars[slot];
 
     if ( car.state == CarDesc::eState::CDS_PutOnEbay ) {
@@ -202,7 +198,7 @@ void FlashListGarage::update( const int32_t param_2, const int32_t param_3 ) {
 
 void FlashListGarage::selectedLineChanged() {
     // FUN_009c41a0
-    Garage *pGarage = GetGarage();
+    Garage *pGarage = GetLoadedGarage();
     const GarageSlot &car = pGarage->pCars[getSelectedSlot()];
     const bool bIsCarHere = pGarage->getHouseCarIndex( &car ) != -1;
 
@@ -218,7 +214,7 @@ void FlashListGarage::onGarageUpdated() {
         pGMGarage->watchCar( pDriver->CurrentCar );
     }
 
-    const int32_t numHouseCars = GetGarage()->getNumHouseCars();
+    const int32_t numHouseCars = GetLoadedGarage()->getNumHouseCars();
     if ( notifier.pMovie != nullptr ) {
         char numCars[32];
         snprintf( numCars, sizeof( numCars ), "%d", numHouseCars );

@@ -14,6 +14,9 @@ class SavedNewsList;
 class SavedRanking;
 class SavedRoadDiscovery;
 class SavedStringTable;
+namespace edNetCustomChallenge {
+    struct DriverInfos;
+}
 
 class IPlayerData {
 public:
@@ -38,6 +41,7 @@ public:
     virtual SavedStringTable *getStringTable() = 0;
     virtual AchievementsData *getAchievements() = 0;
     virtual SavedExtraChallenges *getExtraChallenges() = 0;
+    virtual edNetCustomChallenge::DriverInfos *getDriverInfos() = 0;
 
     virtual void buyCar( const uint32_t carConfigID,
                          const int32_t slot,

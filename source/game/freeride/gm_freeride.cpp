@@ -63,6 +63,10 @@
 #include "player_data/saved_road_discovery.h"
 #include "render/camera/camera_vehicle.h"
 
+#ifdef OTDU_USE_IMGUI
+#include "imgui.h"
+#endif
+
 static bool gbGPSFlyUpDone = false;     // DAT_010e7c90
 static int32_t gGPSFlyUpTargetMode = 0; // DAT_010dfe00
 
@@ -105,7 +109,6 @@ static inline int32_t GetExtraChallengeAvatarType( const Entity *pChallenge ) {
 }
 static constexpr uint64_t kRefusalNoPassenger2Hashcode = 0x3c3ae62;
 static constexpr uint64_t kRefusalRestrictionHashcode = 0x578ae9;
-static constexpr uint64_t kBikeCategoryHashcode = 0x35da5b5;
 static constexpr uint64_t kShoppingGirlQuestionHashcode = 0x52f709;
 static constexpr uint64_t kHitchHikerQuestionHashcode = 0x9de2b9;
 static constexpr uint64_t kConvoyQuestionHashcode = 0x5a9829;
@@ -113,19 +116,8 @@ static constexpr uint64_t kTransporterQuestionHashcode = 0x591189;
 static constexpr uint64_t kExtraChallengeQuestionHashcode = 0x547da9;
 static constexpr uint64_t kNoPassengerBrandHashcode = 0x3540681;
 
-static Eigen::Vector4f GetWorldShift() {
-    if ( gpWorldStreaming != nullptr && gpWorldStreaming->isEnabled() ) {
-        return gpWorldStreaming->getPosition();
-    }
-    return Eigen::Vector4f::Zero();
-}
-
 static bool IsMapScreenshotCapturing() {
     return gpMngMapScreenshot != nullptr && gpMngMapScreenshot->isCapturing();
-}
-
-static uint32_t GetTickCountMs() {
-    return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
 }
 
 GMFreeride::GMFreeride()
@@ -257,10 +249,6 @@ void GMFreeride::initialize() {
         gpScenaric->setICEnabled( false );
     }
 
-    if ( gpTestDriveInstance->getPreviousGameMode() != GM_Map ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: GSPUB
-    }
-
     GameModeWorld::initialize();
 }
 
@@ -319,7 +307,9 @@ void GMFreeride::reset() {
     gbGPSFlyUpDone = false;
     gGPSFlyUpTargetMode = 0;
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (local P2P player reset)
+    if ( P2PPlayer *pLocalPlayer = gpCP2PGameService->getLocalPlayer() ) {
+        pLocalPlayer->setInLobby( false );
+    }
 
     AiPool *pAIPool = gpAI->getAIPool();
     if ( !gpScenaric->getIntroTutorial().isActive() ) {
@@ -1001,8 +991,6 @@ void GMFreeride::destroy() {
     if ( gpScenaric != nullptr ) {
         gpScenaric->getSpotList().despawnSectorSpotMeshes();
     }
-
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: GSPUB
 
     const ScenaricBank::eBankState bankState = spotBank.getState();
     if ( bankState != ScenaricBank::BBS_Unused &&
@@ -1688,7 +1676,7 @@ bool GMFreeride::enterExtraChallenge( EntityExtraChallenge *pChallenge ) {
     pExtraChallengeIntroCine->setGameModeInterface( this );
     pExtraChallengeIntroCine->setStopWhenSkipped( bStopWhenSkipped );
     pExtraChallengeIntroCine->setAsyncActorLoad( true );
-    frame.row( 3 ).head<3>() -= GetWorldShift().head<3>().transpose();
+    frame.row( 3 ).head<3>() -= GetWorldStreamingShift().head<3>().transpose();
     pExtraChallengeIntroCine->setTransformOffset( frame );
     pExtraChallengeIntroCine->setRestoreCineMix( false );
     if ( ( gpMngFade->getTransitionFlags() & 1u ) == 0 ) {
@@ -1926,7 +1914,9 @@ void GMFreeride::OnSpotIntroFadeOut( void *pData, void * /*pSource*/ ) {
 
     gpMngFade->setTransitionFlags( gpMngFade->getTransitionFlags() | 8u );
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+    if ( gpCP2PGameService->FreeRideMgr.isActive() ) {
+        gpCP2PGameService->FreeRideMgr.deactivate();
+    }
     gpAI->setTrafficCategories( false, 2u );
 
     pFreeride->pIntroCine->launchSpotCine( pFreeride->pPendingSpot, 0.0f );

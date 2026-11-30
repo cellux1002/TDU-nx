@@ -14,6 +14,10 @@
 #include "car_state.h"
 #include "player_data/opentdu_settings.h"
 
+#ifdef OTDU_USE_IMGUI
+#include "imgui.h"
+#endif
+
 DirectionalLight gSunLight = {};           // DAT_00fa94b0
 LightSetupNode gCarDisplayLightSetup = {}; // DAT_0147aee0
 SetupGraph gCarDisplaySetupGraph = {};     // DAT_0147aed0

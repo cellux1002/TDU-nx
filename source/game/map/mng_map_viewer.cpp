@@ -16,6 +16,7 @@
 #include "game/scenaric/mng_spots.h"
 #include "game/scenaric/spots.h"
 #include "physics/gs_physics.h"
+#include "render/camera/camera_mode.h"
 #include "tdu_instance.h"
 #include "input/gs_device.h"
 #include "input/input_device.h"
@@ -31,8 +32,6 @@
 
 MngMapViewer *gpMngMapViewer = nullptr; // DAT_010e801c
 MapView *gpMapView = nullptr;           // DAT_010e8020
-
-static constexpr int32_t kGPSCameraMode = 3;
 
 static constexpr float kPanMinSpeed = 500.0f;            // DAT_00f417f4
 static constexpr float kPanMaxSpeed = 2000.0f;           // DAT_00f419a8
@@ -56,7 +55,6 @@ static constexpr float kCameraTransitionTime = 1.0f; // FLOAT_00f4165c
 static constexpr uint32_t kMapFilterLobbyIntra = 0x1ffdea;
 static constexpr uint32_t kMapFilterLobbyInter = 0x1ff9ea;
 static constexpr uint32_t kMapFilterLobby = 0x1ff5ea;
-static constexpr uint8_t kSpotTypeChallenge = 7;
 
 static constexpr FlashMessage kMsgMapOn = FlashMessage( "maon" );
 static constexpr FlashMessage kMsgMapOff = FlashMessage( "maof" );
@@ -85,11 +83,6 @@ static void SetSpotStreamActive( const bool bActive ) {
     spotStream.bDraw = bActive;
 }
 
-static CameraGPS *FindGPSCamera() {
-    return static_cast<CameraGPS *>( gpCamera->findCameraWithMode(
-        kGPSCameraMode, gpCamera->getBoundCarState() ) );
-}
-
 static FlashPlayer *GetMovieHudFlashPlayer() {
     MoviePlayer *pMoviePlayer =
         ( gpFlash != nullptr ) ? gpFlash->getMoviePlayer( 1, 0 ) : nullptr;
@@ -111,13 +104,6 @@ static float ScaleScrollInput( const float value,
     return ( maxSpeed - minSpeed ) * ( clampedValue - kPanInputDeadZone ) *
                kPanInputRangeScale +
            minSpeed;
-}
-
-static float ReadScrollAction( DeviceAction *pAction ) {
-    if ( pAction == nullptr || pAction->NumAddedChannels == 0 ) {
-        return 0.0f;
-    }
-    return pAction->FUN_00434bc0( 0.0f, 1.0f );
 }
 
 static void ClampToBounds( Eigen::Vector4f &position,
@@ -341,10 +327,10 @@ void MapView::computeEdgeScroll( float &outX,
     float down = 0.0f;
     PlayerConfiguration *pPlayerConfig = gpConfig->pPlayerConfig;
     if ( pPlayerConfig != nullptr ) {
-        left = ReadScrollAction( pPlayerConfig->pMapLeft );
-        right = ReadScrollAction( pPlayerConfig->pMapRight );
-        up = ReadScrollAction( pPlayerConfig->pMapUp );
-        down = ReadScrollAction( pPlayerConfig->pMapDown );
+        left = ReadActionCursor( pPlayerConfig->pMapLeft );
+        right = ReadActionCursor( pPlayerConfig->pMapRight );
+        up = ReadActionCursor( pPlayerConfig->pMapUp );
+        down = ReadActionCursor( pPlayerConfig->pMapDown );
     }
 
     outX = ScaleScrollInput( right, minSpeed, maxSpeed ) -

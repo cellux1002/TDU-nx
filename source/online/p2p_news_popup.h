@@ -26,6 +26,7 @@ public:
                const char *pMessage,
                ... );
     void tick();
+    void backdateMailCheck( const uint32_t backdateMs );
 
 private:
     struct Entry {

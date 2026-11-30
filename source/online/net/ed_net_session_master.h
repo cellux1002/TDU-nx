@@ -50,6 +50,20 @@ struct edNetSessionMasterBlackList {
     bool parse( edStore &in );
 };
 
+// Client-side game IDs to avoid
+class edNetSessionBlackListTable {
+public:
+    void clear();
+    bool add( const uint32_t gameID, const float durationSeconds );
+    void refresh( const float nowSeconds );
+    void build( edNetSessionMasterBlackList &out,
+                const float nowSeconds ) const;
+
+private:
+    uint32_t gameIDs[edNetSessionMasterBlackList::kMaxEntries] = {};
+    float expirySeconds[edNetSessionMasterBlackList::kMaxEntries] = {};
+};
+
 struct edNetSessionFreeRide {
     static constexpr uint32_t kStringLength = 0x20;
     static constexpr uint32_t kKeysSize = 0x80;

@@ -74,6 +74,11 @@ public:
     // OTDU_ADDITION: receives the night time shader parameters.
     inline bool isNightScene() const { return bNightScene; }
     inline void setNightScene( const bool bNight ) { bNightScene = bNight; }
+    // OTDU_ADDITION: see LODCrossfade (render_buckets.h)
+    inline bool isLODCrossfadeScene() const { return bLODCrossfadeScene; }
+    inline void setLODCrossfadeScene( const bool bEnabled ) {
+        bLODCrossfadeScene = bEnabled;
+    }
 
     inline uint32_t getActiveVSIndex() const { return activeVertexShaderIndex; }
     inline uint32_t getActivePSIndex() const { return activePixelShaderIndex; }
@@ -132,6 +137,7 @@ public:
 
 private:
     bool bNightScene = false; // OTDU_ADDITION
+    bool bLODCrossfadeScene = false; // OTDU_ADDITION
     Frustum frustum;
     FogDesc fogDesc;
     Camera *pActiveCamera;

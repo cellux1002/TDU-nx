@@ -36,6 +36,7 @@
 #include "geometry_buffer.h"
 #include "heightmap_renderer.h"
 #include "instance.h"
+#include "render/render_device.h"
 #include "render_buckets.h"
 #include "render_context.h"
 #include "scene_renderer.h"
@@ -48,6 +49,10 @@
 #include "world/mng_ocean.h"
 
 #include "tdu_instance.h"
+
+#ifdef OTDU_USE_IMGUI
+#include "imgui.h"
+#endif
 
 GSRender gRender = {};
 GSRender *gpRender = nullptr;
@@ -808,6 +813,10 @@ void GSRender::drawDebug( float deltaTime ) {
         OpenTDUSettings::Save();
     }
     if ( ImGui::Checkbox( "Soft highlights (SDR)", &gbSoftHighlights ) ) {
+        OpenTDUSettings::Save();
+    }
+    if ( ImGui::Checkbox( "Smooth LOD (dithered cross-fade)",
+                          &gbLODCrossfade ) ) {
         OpenTDUSettings::Save();
     }
     ImGui::Checkbox( "HDR output test pattern",
@@ -1915,6 +1924,7 @@ void GSRender::setupRenderPasses() {
             pass.pCamera == &cameraMain || pass.pCamera == &cameraReflection ||
             pass.pCamera == &cameraEnvMap || pass.pCamera == &cameraEnvMapBack;
         pass.pScene->setNightScene( bWorldCamera );
+        pass.pScene->setLODCrossfadeScene( pass.pCamera == &cameraMain );
     }
 }
 

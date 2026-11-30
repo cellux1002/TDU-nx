@@ -1,7 +1,5 @@
 #pragma once
 
-#include "shared.h"
-
 #include "game/gs_base.h"
 #include "game/scenaric/scenaric_bank.h"
 #include "render/gs_render_helper.h"

@@ -2,6 +2,7 @@
 #include "saved_car_reserve.h"
 
 #include "core/ed_store.h"
+#include "core/random/bcpl.h"
 #include "core/time.h"
 #include "database/gs_database.h"
 #include "flash/mng_flash_localize.h"
@@ -13,13 +14,8 @@
 
 static constexpr uint32_t kRestockInterval = 1800000u; // 30 mins
 static constexpr float kRestockSeedScale = 100.0f;     // DAT_00f41708
-static constexpr float kRandomToUnit = 2.3283064e-10f; // DAT_00f418e4
 static constexpr uint64_t kReservedCarInStockHashcode = 0x53b424ull;
 static constexpr uint32_t kReservedCarPopupDurationMs = 10000u;
-
-static uint32_t GetTickCountMs() {
-    return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
-}
 
 SavedCarReserve::SavedCarReserve()
     : Reservations{},

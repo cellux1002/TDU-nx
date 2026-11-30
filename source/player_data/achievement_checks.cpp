@@ -2,6 +2,7 @@
 #include "achievement_checks.h"
 
 #include "core/binary_helpers.h"
+#include "core/units.h"
 
 #include "achievements_data.h"
 #include "database/gs_database.h"
@@ -19,7 +20,6 @@
 #include "saved_ranking.h"
 #include "saved_road_discovery.h"
 
-static constexpr float kKilometresToMiles = 0.6215040683746338f; // DAT_00f418c0
 static constexpr float kAllRoadsExploredRatio = 0.99f;           // DAT_00f41a44
 static constexpr double kAllRoadsExploredPercentScale =
     1.0101009607315063; // DAT_00f41f18
@@ -605,8 +605,7 @@ public:
             return 0;
         }
 
-        return int32_t( pSave->getDriver()->getOdometerKms() *
-                        kKilometresToMiles );
+        return int32_t( pSave->getDriver()->getOdometerKms() * kKmToMiles );
     }
 };
 

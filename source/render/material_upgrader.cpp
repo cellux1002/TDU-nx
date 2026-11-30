@@ -36,10 +36,6 @@ namespace {
     // an entry (0x18), so that count stays exact.
     constexpr uint32_t kSectionAlign = 16;
 
-    inline uint32_t AlignUp( uint32_t v, uint32_t a ) {
-        return ( v + ( a - 1 ) ) & ~( a - 1 );
-    }
-
     // One deferred intra-file pointer: write the resolved address of the
     // section at `TargetDiskOffset` into the native field at
     // `FieldNativeOffset`.
@@ -67,7 +63,7 @@ namespace {
         // Reserve `size` bytes (16-aligned start unless `align` overrides) and
         // return the native offset of the reservation.
         uint32_t reserve( uint32_t size, uint32_t align = 1 ) {
-            uint32_t off = AlignUp( (uint32_t)Blob.size(), align );
+            uint32_t off = Align( (uint32_t)Blob.size(), align );
             Blob.resize( off + size, 0 );
             return off;
         }
@@ -298,7 +294,7 @@ namespace {
             SectionMap[diskOff] = nativeOff;
 
             uint32_t ownPayload =
-                AlignUp( payloadNativeSize( ds ), kSectionAlign );
+                Align( payloadNativeSize( ds ), kSectionAlign );
             uint32_t payloadOff = reserve( ownPayload );
             emitPayload( ds, payloadOff );
             uint32_t dataSize = kSectionHeaderSize + ownPayload;
@@ -437,15 +433,14 @@ void *UpgradeMaterialBlob( const void *pDiskBlob, size_t *pOutSize ) {
         }
         s += sec->Size;
     }
-    uint32_t sectionTreeSize =
-        AlignUp( (uint32_t)up.Blob.size(), kSectionAlign );
+    uint32_t sectionTreeSize = Align( (uint32_t)up.Blob.size(), kSectionAlign );
     up.Blob.resize( sectionTreeSize, 0 );
 
     for ( uint32_t diskAttrListOff : up.PendingAttrLists ) {
         up.emitAttributeList( diskAttrListOff );
     }
 
-    uint32_t totalSize = AlignUp( (uint32_t)up.Blob.size(), kSectionAlign );
+    uint32_t totalSize = Align( (uint32_t)up.Blob.size(), kSectionAlign );
     up.Blob.resize( totalSize, 0 );
 
     void *pNative = std::malloc( totalSize );

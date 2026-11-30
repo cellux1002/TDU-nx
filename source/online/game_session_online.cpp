@@ -10,8 +10,8 @@
 
 static constexpr int32_t kRaceMessageVote = 1;
 static constexpr int32_t kRaceMessageSplit = 2;
+static constexpr int32_t kRaceMessageMatrix = 7;
 static constexpr int32_t kRaceMessageFinishedNoReason = 9;
-static constexpr int32_t kRaceMessageBackToLobby = 10;
 static constexpr int32_t kRaceMessageFinished = 11;
 static constexpr int32_t kMaxNetworkedRaceMessage = 11;
 static constexpr uint32_t kGameMessageBufferSize = 0x80;
@@ -47,6 +47,38 @@ static bool WriteRaceMessage( edStore &store, const AiRaceMessage &message ) {
     case kRaceMessageBackToLobby:
         store.writeInteger( message.ID );
         return true;
+    case 3:
+    case 4:
+    case 6: {
+        const RaceSessionMessage &values =
+            static_cast<const RaceSessionMessage &>( message );
+        store.writeInteger( values.ID );
+        store.writeInteger( values.Step );
+        store.writeFloat( values.Time );
+        return true;
+    }
+    case 5: {
+        const RaceSessionMessage &values =
+            static_cast<const RaceSessionMessage &>( message );
+        store.writeInteger( values.ID );
+        store.writeInteger( values.Step );
+        return true;
+    }
+    case 8: {
+        // Retail keeps the float in the second slot; the port uses Time
+        const RaceSessionMessage &values =
+            static_cast<const RaceSessionMessage &>( message );
+        store.writeInteger( values.ID );
+        store.writeFloat( values.Time );
+        return true;
+    }
+    case kRaceMessageMatrix: {
+        const RaceMatrixMessage &values =
+            static_cast<const RaceMatrixMessage &>( message );
+        store.writeInteger( values.Value );
+        WriteMatrix( store, values.Matrix );
+        return true;
+    }
     case kRaceMessageFinishedNoReason:
     case kRaceMessageFinished:
         WriteFinishedMessage(
@@ -54,8 +86,6 @@ static bool WriteRaceMessage( edStore &store, const AiRaceMessage &message ) {
             message.Type == kRaceMessageFinished );
         return true;
     default:
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (race message types 0, 3-8
-                            // need their port structs first)
         return false;
     }
 }
@@ -337,6 +367,41 @@ bool GameSessionOnline::onGameModeAction( const int32_t senderIndex,
         pMech->onRaceMessage( senderIndex, idMessage );
         return true;
     }
+    case 3:
+    case 4:
+    case 6: {
+        RaceSessionMessage values;
+        values.Type = type;
+        values.ID = message.readInteger();
+        values.Step = message.readInteger();
+        values.Time = message.readFloat();
+        pMech->onRaceMessage( senderIndex, values );
+        return true;
+    }
+    case 5: {
+        RaceSessionMessage values;
+        values.Type = type;
+        values.ID = int32_t( message.readUInteger() );
+        values.Step = int32_t( message.readUInteger() );
+        pMech->onRaceMessage( senderIndex, values );
+        return true;
+    }
+    case 8: {
+        RaceSessionMessage values;
+        values.Type = type;
+        values.ID = message.readInteger();
+        values.Time = message.readFloat();
+        pMech->onRaceMessage( senderIndex, values );
+        return true;
+    }
+    case kRaceMessageMatrix: {
+        RaceMatrixMessage values;
+        values.Type = type;
+        values.Value = message.readInteger();
+        ReadMatrix( message, values.Matrix );
+        pMech->onRaceMessage( senderIndex, values );
+        return true;
+    }
     case kRaceMessageFinishedNoReason:
     case kRaceMessageFinished: {
         RacePlayerFinishedMessage finished;
@@ -346,8 +411,6 @@ bool GameSessionOnline::onGameModeAction( const int32_t senderIndex,
         return true;
     }
     default:
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (race message types 0, 3-8
-                            // need their port structs first)
         return true;
     }
 }

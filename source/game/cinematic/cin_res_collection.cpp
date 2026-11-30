@@ -3,6 +3,7 @@
 
 #include "ai/ai_pool.h"
 #include "ai/gs_ai.h"
+#include "render/camera/camera_mode.h"
 #include "tdu_instance.h"
 
 #include "game/cinematic/cinematic_music_emitter.h"
@@ -69,8 +70,6 @@
 
 // TDU_PNJ row index in the game database
 static constexpr int32_t kPNJDatabaseIndex = 0x10;
-
-static constexpr int32_t kCinematicCameraMode = 0xa; // DAT_00f143b4
 
 static constexpr float kCinematicReferenceAspectRatio = 1.7777778f;
 static constexpr float kSkinnedPropCullRadius = 100.0f; // DAT_00f41708
@@ -435,6 +434,7 @@ void CinResCollection::reset() {
     // FUN_007e23c0
     numAvatars = 0;
     numHostesses = 0;
+    numNetworkAvatarActors = 0;
 
     for ( int32_t i = 0; i < numActors; i++ ) {
         if ( actors[i].Kind == CinematicActor::CAK_PlayerCar ) {
@@ -444,6 +444,19 @@ void CinResCollection::reset() {
     releasePlayerCarActors();
     releaseTrafficCarActors();
     releaseCinematicCamera();
+
+    CarState *pLocalCar = ( gpScenaric != nullptr )
+                              ? gpScenaric->getLocalPlayer().getCarState()
+                              : nullptr;
+    if ( bCreated && pOwner != nullptr && pOwner->hasFocus() &&
+         pLocalCar != nullptr ) {
+        if ( pSavedLocalDriver != nullptr ) {
+            pSavedLocalDriver->placeInLocalPlayerCar();
+        } else {
+            pLocalCar->unloadDriver();
+        }
+    }
+
     pCinematicData = nullptr;
     pRefData = nullptr;
     pBuffer = nullptr;
@@ -946,10 +959,18 @@ void CinResCollection::dispatchActor( CinematicActor *pActor,
         return;
     }
 
-    if ( pActor->Kind == CinematicActor::CAK_Entity ) {
-        Entity *pEntity = static_cast<Entity *>( pActor->pEntity );
+    if ( pActor->Kind == CinematicActor::CAK_Entity ||
+         pActor->Kind == CinematicActor::CAK_NetworkAvatar ) {
+        const bool bNetworkAvatar =
+            pActor->Kind == CinematicActor::CAK_NetworkAvatar;
+        Entity *pEntity = bNetworkAvatar
+                              ? *static_cast<EntityAvatar **>( pActor->pEntity )
+                              : static_cast<Entity *>( pActor->pEntity );
+        if ( pEntity == nullptr ) {
+            return;
+        }
 
-        if ( bFirstShotPending ) {
+        if ( bFirstShotPending && !bNetworkAvatar ) {
             pEntity->initializeForCinematic( &state, this );
         }
 
@@ -2211,6 +2232,7 @@ void *CinResCollection::loadSourceByName( const char *pName,
     // FUN_007e1c70
     pPlayerCarActor = nullptr;
     bPlayerCarSpawned = false;
+    pSavedLocalDriver = nullptr;
 
     *pOutSize = 0;
     if ( pBank == nullptr || pName == nullptr ) {
@@ -2236,8 +2258,13 @@ void *CinResCollection::loadSourceByName( const char *pName,
     if ( gpPhysicsFX != nullptr ) {
         gpPhysicsFX->stopAllEffects();
     }
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: +0x1d70 = local player driver (when the
-                             // cinematic +0xa4 bit 4 is clear)
+    if ( pOwner != nullptr && pOwner->hasFocus() ) {
+        pSavedLocalDriver = nullptr;
+        CarState *pLocalCar = gpScenaric->getLocalPlayer().getCarState();
+        if ( pLocalCar != nullptr ) {
+            pSavedLocalDriver = pLocalCar->getDriver();
+        }
+    }
 
     ParsedBankEntry entry;
     pBank->getEntry( const_cast<char *>( pName ), entry );
@@ -2649,8 +2676,8 @@ void *CinResCollection::spawnActorEntity( const char *pName,
             return spawnAvatar( eEntityType::ET_AVPL, ~0ull, pName );
         }
         if ( std::strstr( pName, "Avatar_" ) != nullptr ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_007e3d60)
-            return nullptr;
+            outKind = CinematicActor::CAK_NetworkAvatar;
+            return spawnNetworkAvatarActor();
         }
         if ( std::strncmp( pName, "Hostess", 7 ) == 0 ||
              std::strstr( pName, "PoliceWoman" ) != nullptr ) {
@@ -3450,6 +3477,27 @@ void *CinResCollection::spawnAvatar( eEntityType type,
                              bIsPoliceWoman ? "cop_man" : "shop_lamborghini" );
 
     return avatarManager.createAvatar( &config, 0, false, hashcode, false, 0 );
+}
+
+void *CinResCollection::spawnNetworkAvatarActor() {
+    // FUN_007e3d60
+    static constexpr int32_t kMaxNetworkAvatarActors = 8;
+    static constexpr int32_t kMaxCinematicAvatars = 7;
+
+    if ( numHostesses >= kMaxCinematicAvatars ) {
+        return nullptr;
+    }
+
+    const int32_t avatarIndex = numAvatars;
+    numAvatars++;
+    numHostesses++;
+    if ( numNetworkAvatarActors >= kMaxNetworkAvatarActors ||
+         avatarIndex >= kNumNetworkAvatars ) {
+        return nullptr;
+    }
+
+    numNetworkAvatarActors++;
+    return &networkAvatars[avatarIndex];
 }
 
 void CinResCollection::seatNetworkAvatar( const int32_t index,

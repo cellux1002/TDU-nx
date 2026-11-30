@@ -6,6 +6,8 @@
 #include "gs_vehicle_sound_model.h"
 #include "vst_physics_wrapper.h"
 
+#include <unordered_map>
+
 class CarState;
 class edAudioReverb;
 

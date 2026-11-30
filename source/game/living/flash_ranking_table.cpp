@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "flash_ranking_table.h"
 
+#include "core/units.h"
 #include <algorithm>
 
 #include "core/time.h"
@@ -28,9 +29,6 @@
 #include "game/club/mng_club.h"
 #include "mng_rankings.h"
 
-static constexpr float kMetersPerSecondToMph = 2.2374146f;   // DAT_00f419f4
-static constexpr float kMetersPerSecondToKmh = 3.6f;         // DAT_00f41768
-static constexpr float kSecondsToCentiseconds = 100.0f;      // DAT_00f41708
 static constexpr float kSpeedScoreToMetersPerSecond = 0.01f; // DAT_00f416d4
 static constexpr int32_t kSoloChallengeGameModeID = 0xc0c0;
 static constexpr uint32_t kSoloFriendsRowsPerPage = 3u;
@@ -66,11 +64,11 @@ static void FormatSpeed( const float metersPerSecond,
     const CommonDB &commonDB = gpDatabase->getCommonDB();
     if ( gpPlayerData->isUsingImperialUnits() ) {
         snprintf( pOutBuffer, bufferSize, "%.2f %s",
-                  double( metersPerSecond * kMetersPerSecondToMph ),
+                  double( metersPerSecond * kMsToMph ),
                   commonDB.CommonStrings[0] );
     } else {
         snprintf( pOutBuffer, bufferSize, "%.2f %s",
-                  double( metersPerSecond * kMetersPerSecondToKmh ),
+                  double( metersPerSecond * kMsToKmh ),
                   commonDB.CommonStrings[1] );
     }
 }
@@ -119,10 +117,6 @@ static eEntityType GetMissionEntityType( const uint32_t tableID ) {
     default:
         return eEntityType::ET_None;
     }
-}
-
-static Driver *GetLocalDriver() {
-    return gpPlayerData->getLoadedSave()->getDriver();
 }
 
 static Material *GetCountryFlagUVs(
@@ -783,7 +777,7 @@ void FlashRankingTable::requestAroundPlayer() {
     buildFilters();
     pagination.selectPage( 1u );
 
-    const uint32_t userID = GetLocalDriver()->ID;
+    const uint32_t userID = GetLoadedDriver()->ID;
     const uint32_t pageSlot = pagination.pageBeingRead;
     bool bSent = false;
     if ( pagination.bSolo ) {
@@ -834,7 +828,7 @@ void FlashRankingTable::onPageRead() {
         int32_t playerLine = 0;
         int32_t selectedLine = 0;
         const edNetRanking::Row *pRow =
-            pagination.findRowByUserID( GetLocalDriver()->ID );
+            pagination.findRowByUserID( GetLoadedDriver()->ID );
         if ( pRow != nullptr ) {
             playerLine = pRow->Rank - 1;
             selectedLine = pRow->Rank - int32_t( aroundRank );
@@ -914,7 +908,7 @@ void FlashRankingTable::refetchFiltered( const bool bFriends ) {
         if ( pPage != nullptr ) {
             edNetRanking::GlobalUsersRequest request;
             request.Type = pagination.type;
-            request.UserIDs.push_back( GetLocalDriver()->ID );
+            request.UserIDs.push_back( GetLoadedDriver()->ID );
             const FriendIDsStatus &friends =
                 gpOnline->getServices().getFriendIDs();
             const uint32_t numIDs = std::min<uint32_t>(
@@ -977,7 +971,7 @@ void FlashRankingTable::setupFlagWidget( const bool bFilterFlag ) {
     widget.setupLines( pFilterPlayer, path, this );
     if ( bFilterFlag ) {
         snprintf( path, sizeof( path ), "%s/filters/flag", label );
-        widget.setupFilterFlag( path, GetLocalDriver()->getLocale() );
+        widget.setupFilterFlag( path, GetLoadedDriver()->getLocale() );
     }
     widget.registerCallbacks();
 }
@@ -1124,7 +1118,7 @@ void FlashRankingTableLocal::update( int32_t absoluteIndex,
         FormatSpeed( bestScore, scoreString, sizeof( scoreString ) );
     } else {
         const uint32_t centiseconds = uint32_t(
-            int64_t( double( bestScore ) * double( kSecondsToCentiseconds ) ) );
+            int64_t( double( bestScore ) * double( kCentisecondsPerSecond ) ) );
         FormatChallengeTime( centiseconds, scoreString, sizeof( scoreString ) );
     }
 
@@ -1499,7 +1493,7 @@ void FlashRankingTableElo::open() {
     widget.setupLines( pFilterPlayer, "/ss_menu/table/tables/m_elo/line",
                        this );
     widget.setupFilterFlag( "/ss_menu/table/tables/m_elo/filters/flag",
-                            GetLocalDriver()->getLocale() );
+                            GetLoadedDriver()->getLocale() );
     widget.registerCallbacks();
 }
 
@@ -1553,7 +1547,7 @@ void FlashRankingTableElo::update( const int32_t absoluteIndex,
     if ( leaderboard == GSOnline::CL_Speed ) {
         FormatSpeed(
             float( uint32_t( pRow->Score ) ) /
-                ( float( numChallengesDone ) * kSecondsToCentiseconds ),
+                ( float( numChallengesDone ) * kCentisecondsPerSecond ),
             text, sizeof( text ) );
     } else {
         FormatChallengeTime( uint32_t( pRow->Score ), text, sizeof( text ) );
@@ -1821,7 +1815,7 @@ void FlashRankingTableOnline::open() {
     statsFilter.LevelMax = 5u;
     if ( isClubMembersTable() ) {
         gpOnline->getServices().sendStatsMemberList(
-            gpOnline->getClubMemberListResult(), GetLocalDriver()->TeamID );
+            gpOnline->getClubMemberListResult(), GetLoadedDriver()->TeamID );
     } else {
         pages.reset();
         pages.requestRank( 1u, statsFilter );
@@ -1986,7 +1980,7 @@ void FlashRankingTableOnline::requestAroundPlayer() {
     aroundRank = 0u;
     bResultsDisplayed = false;
     pages.reset();
-    pages.requestAroundTeam( GetLocalDriver()->TeamID, statsFilter );
+    pages.requestAroundTeam( GetLoadedDriver()->TeamID, statsFilter );
     reset();
 }
 
@@ -2007,7 +2001,7 @@ void FlashRankingTableOnline::onPageRead() {
     }
     bAroundPending = false;
 
-    const int32_t rank = pages.findTeamRank( GetLocalDriver()->TeamID );
+    const int32_t rank = pages.findTeamRank( GetLoadedDriver()->TeamID );
     if ( rank < 0 ) {
         jumpToLine( 0, 0 );
         return;

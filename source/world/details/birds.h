@@ -1,7 +1,5 @@
 #pragma once
 
-#include "shared.h"
-
 #include "tdu_detail.h"
 
 #include "core/maths_helper.h"

@@ -25,10 +25,8 @@ static constexpr float kAnimDuration = 2.0f; // DAT_00f416b0
 static constexpr float kWindowHoldThreshold = 0.2f; // DAT_00f41730
                                                     //
 // Hashcodes used to classify the car body / windows from the DB.
-static constexpr uint64_t kBikeCategoryHashcode = 0x35da5b5;
 static constexpr uint64_t kConvertibleBodyHashcodeA = 0x56760d;
 static constexpr uint64_t kConvertibleBodyHashcodeB = 0x57fcad;
-static constexpr uint64_t kNoWindowsTypeHashcode = 0x4a1475b;
 
 static constexpr float kCloseShowcaseDuration = 2.0f; // DAT_00f416b0
 

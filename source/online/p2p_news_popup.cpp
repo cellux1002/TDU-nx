@@ -11,6 +11,7 @@
 #include "game/scenaric/gs_scenaric.h"
 #include "online/gs_online.h"
 #include "online/net/ed_net_config.h"
+#include "online/net/ed_net_dbgcom.h"
 #include "tdu_instance.h"
 
 static constexpr uint32_t kDefaultOpenDurationMs = 3000u;
@@ -23,11 +24,6 @@ static constexpr size_t kMaxVariableNameLength = 0x20;
 static const char *const kNewsClip = "pop_news";
 static const char *const kNewsTextVar = "/:NewsTxt";
 
-static uint32_t GetTickMs() {
-    // FUN_00606ed0
-    return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
-}
-
 P2PNewsPopup::P2PNewsPopup()
     : entries{},
       readIndex( 0 ),
@@ -37,7 +33,7 @@ P2PNewsPopup::P2PNewsPopup()
       mutex(),
       openTimeMs( 0u ),
       openDurationMs( kDefaultOpenDurationMs ),
-      lastMailCheckTimeMs( GetTickMs() ),
+      lastMailCheckTimeMs( GetTickCountMs() ),
       openKind( PK_Normal ) {
     // FUN_00865aa0
 }
@@ -108,21 +104,31 @@ bool P2PNewsPopup::HandleCommand( const char *pText ) {
     }
 
     if ( StringCmpI( pText, "dbgcom" ) == 0 ) {
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (DbgCom socket)
+        TestDrive::SetDbgComCallback( nullptr );
+        // FUN_00624a50
+        const uint32_t ip = gpOnline->getServices().Core.IP;
+        char address[16];
+        snprintf( address, sizeof( address ), "%u.%u.%u.%u", ip >> 24,
+                  ( ip >> 16 ) & 0xff, ( ip >> 8 ) & 0xff, ip & 0xff );
+        TestDrive::DebugOpenDbgComSocket( address );
         return false;
     }
 
     if ( StringCmpI( pText, "chkmail" ) == 0 ) {
-        gpOnline->setNewsPollDeadline( GetTickMs() + kChkMailDelayMs );
+        gpOnline->setNewsPollDeadline( GetTickCountMs() + kChkMailDelayMs );
         return false;
     }
 
     return true;
 }
 
+void P2PNewsPopup::backdateMailCheck( const uint32_t backdateMs ) {
+    lastMailCheckTimeMs = GetTickCountMs() - backdateMs;
+}
+
 void P2PNewsPopup::tick() {
     // FUN_00865e30
-    if ( bOpen && openTimeMs + openDurationMs < GetTickMs() ) {
+    if ( bOpen && openTimeMs + openDurationMs < GetTickCountMs() ) {
         FlashPlayer *pPlayer = gpFlash->getFlashPlayer( "GENERAL" );
         if ( pPlayer != nullptr ) {
             if ( openKind == PK_Normal ) {
@@ -144,7 +150,7 @@ void P2PNewsPopup::tick() {
         ScopedMutexLock lock( &mutex );
         if ( numPending > 0 ) {
             const Entry &entry = entries[readIndex];
-            openTimeMs = GetTickMs();
+            openTimeMs = GetTickCountMs();
             openDurationMs = entry.DurationMs;
             openKind = entry.Kind;
             if ( HandleCommand( entry.Text ) ) {
@@ -172,11 +178,11 @@ void P2PNewsPopup::tick() {
         }
     }
 
-    if ( lastMailCheckTimeMs + kMailCheckPeriodMs < GetTickMs() ) {
+    if ( lastMailCheckTimeMs + kMailCheckPeriodMs < GetTickCountMs() ) {
         if ( gpScenaric->isMailboxUpdated() ) {
             push( PK_Little, kMailPopupDurationMs, "" );
             gpScenaric->setMailboxUpdated( false );
         }
-        lastMailCheckTimeMs = GetTickMs();
+        lastMailCheckTimeMs = GetTickCountMs();
     }
 }

@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "gm_intro.h"
 
+#include "core/units.h"
 #include "tdu_instance.h"
 #include "config/gs_config.h"
 #include "core/arg_parser.h"
@@ -18,6 +19,7 @@
 #include "game/scenaric/avatar_manager.h"
 #include "game/scenaric/bank_scene_arrays.h"
 #include "game/scenaric/entity/entity_avatar.h"
+#include "game/scenaric/entity/entity_avatar_passenger.h"
 #include "game/scenaric/entity/entity_camera.h"
 #include "game/scenaric/entity/entity_cinematic.h"
 #include "game/scenaric/entity/entity_driver.h"
@@ -91,12 +93,6 @@ static constexpr float kMaxBlurSpeed = 200.0f;         // FLOAT_00f4170c
 static constexpr float kBlurSpeedScale = 0.005f;       // DAT_00f41bb0
 static constexpr float kConstantBlurIntensity = 20.0f; // DAT_00f03ee0
 static constexpr float kInstantBlurRate = 1000.0f;     // DAT_00f41718
-static constexpr float kCentisecondsToSeconds = 0.01f; // DAT_00f416d4
-
-static inline Eigen::Vector4f GetStreamOrigin() {
-    return gpWorldStreaming->isEnabled() ? gpWorldStreaming->getPosition()
-                                         : Eigen::Vector4f::Zero();
-}
 
 static inline void SetLogoFade( const bool bRenderLogo ) {
     if ( gpMngFade != nullptr ) {
@@ -222,6 +218,25 @@ static Eigen::Vector4f LerpClamped( const Eigen::Vector4f &from,
                                 std::max( from[i], to[i] ) );
     }
     return result;
+}
+
+static inline CarState *
+GetIntroCarSlotActorCar( const GMIntro::IntroCarSlot &slot ) {
+    return ( slot.pActor != nullptr ) ? slot.pActor->pCarState : nullptr;
+}
+
+static EntityAvatar *FindCinematicAvatar( EntityCinematic *pCinematic,
+                                          const char *pActorName ) {
+    if ( pCinematic == nullptr ) {
+        return nullptr;
+    }
+
+    Entity *pEntity = static_cast<Entity *>(
+        pCinematic->getCinResCollection().findActorEntity( pActorName ) );
+    if ( pEntity == nullptr || !Entity::IsAvatarEntityType( pEntity ) ) {
+        return nullptr;
+    }
+    return static_cast<EntityAvatar *>( pEntity );
 }
 
 GMIntro::GMIntro()
@@ -559,8 +574,75 @@ bool GMIntro::executeAction( int32_t param_2, void *param_3, void *pData ) {
             return false;
         }
 
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: Ford/Moto/SG drivers setup for the cut
-                                 // intro cutscene.
+        EntityAvatar *pPlayerAvatar =
+            gpScenaric->getAvatarManager().getDriverAvatar();
+        EntityDriver *pPlayerDriver =
+            ( pPlayerAvatar != nullptr ) ? pPlayerAvatar->getDriver() : nullptr;
+        IntroCarSlot &playerSlot = introCarSlots[0];
+        gpScenaric->placeDriver( GetIntroCarSlotActorCar( playerSlot ),
+                                 pPlayerDriver );
+        if ( pPlayerDriver != nullptr ) {
+            pPlayerDriver->setAccelerationAnimPlayed( false );
+        }
+
+        MngShowCaseCarControl &showcaseControl = getShowcaseCarControl();
+        playerSlot.pShowcaseControl = &showcaseControl;
+        showcaseControl.setVehicle(
+            ( playerSlot.pCarState != nullptr )
+                ? playerSlot.pCarState->getVehicleInstance()
+                : nullptr );
+
+        const bool bMotoChoice =
+            choiceCinematicIndex == kNumChoiceCinematics - 1;
+        if ( bMotoChoice ) {
+            EntityAvatar *pAvatar = FindCinematicAvatar(
+                pChoiceCinematics[kNumChoiceCinematics - 1],
+                "AvatarM_IntroSG" );
+            EntityAvatarPassenger *pPassenger =
+                ( pAvatar != nullptr ) ? pAvatar->getPassenger() : nullptr;
+            if ( pPassenger != nullptr ) {
+                gpScenaric->placePassenger(
+                    GetIntroCarSlotActorCar( playerSlot ), pPassenger );
+                pPassenger->seatInCarNoAnims();
+            }
+        }
+
+        IntroCarSlot &choiceSlot = introCarSlots[bMotoChoice ? 2 : 1];
+        EntityAvatar *pChoiceAvatar = nullptr;
+        Entity *pHelmet = nullptr;
+        if ( choiceCinematicIndex == 1 || choiceCinematicIndex == 2 ) {
+            pChoiceAvatar = FindCinematicAvatar(
+                pChoiceCinematics[choiceCinematicIndex], "AvatarM_IntroFord" );
+        } else if ( bMotoChoice ) {
+            EntityCinematic *pMotoCinematic =
+                pChoiceCinematics[kNumChoiceCinematics - 1];
+            pChoiceAvatar =
+                FindCinematicAvatar( pMotoCinematic, "AvatarM_IntroMoto" );
+            pHelmet = static_cast<Entity *>(
+                pMotoCinematic->getCinResCollection().findActorEntity(
+                    "Casque" ) );
+        }
+
+        EntityDriver *pChoiceDriver =
+            ( pChoiceAvatar != nullptr ) ? pChoiceAvatar->getDriver() : nullptr;
+        if ( pChoiceDriver != nullptr ) {
+            gpScenaric->placeDriver( GetIntroCarSlotActorCar( choiceSlot ),
+                                     pChoiceDriver );
+            pChoiceDriver->setAccelerationAnimPlayed( false );
+            if ( pHelmet != nullptr ) {
+                pChoiceDriver->setLinkedExternalHelmet( pHelmet );
+            }
+        }
+
+        VehicleBase *pChoiceVehicle =
+            ( choiceSlot.pCarState != nullptr )
+                ? choiceSlot.pCarState->getVehicleInstance()
+                : nullptr;
+        if ( pChoiceVehicle != nullptr &&
+             pChoiceVehicle->getType() == VehicleBase::eType::VBT_Car ) {
+            choiceSlot.pShowcaseControl = &introShowcaseCarControl;
+            introShowcaseCarControl.setVehicle( pChoiceVehicle );
+        }
         return false;
     }
 
@@ -587,7 +669,7 @@ bool GMIntro::executeAction( int32_t param_2, void *param_3, void *pData ) {
             int32_t centiseconds = 0;
             sscanf( pMessage + 5, "%f:%d", &target, &centiseconds );
             const float duration =
-                static_cast<float>( centiseconds ) * kCentisecondsToSeconds;
+                static_cast<float>( centiseconds ) * kSecondsPerCentisecond;
             if ( 0.0f <= target && target <= 1.0f && 0.0f <= duration ) {
                 startSaturationFade( target, duration );
             }
@@ -819,7 +901,7 @@ CarState *GMIntro::installIntroCar( const int32_t carID, IntroCarSlot &slot ) {
     }
 
     VehicleSpawnParams params;
-    params.Transform.row( 3 ) = GetStreamOrigin();
+    params.Transform.row( 3 ) = GetWorldStreamingShift();
     params.Transform( 3, 3 ) = 1.0f;
     params.bSetPosition = true;
     params.bAddPhysicsPaused = true;
@@ -1305,14 +1387,14 @@ void GMIntro::launchCinematic( const Matrix4x4f_t *pFrame,
     ScenaricBank *pBank = pCinematic->getBank();
     if ( gpActiveGM != nullptr && pBank != nullptr &&
          pBank->getActiveScenery() != nullptr ) {
-        pBank->getActiveScenery()->shiftObjects( GetStreamOrigin() );
+        pBank->getActiveScenery()->shiftObjects( GetWorldStreamingShift() );
     }
 
     Eigen::Vector4f streamingPosition = frame.row( 3 ).transpose();
     gpWorld->setStreamingPosition( &streamingPosition );
 
     Matrix4x4f_t offset = frame;
-    offset.row( 3 ) -= GetStreamOrigin().transpose();
+    offset.row( 3 ) -= GetWorldStreamingShift().transpose();
     pCinematic->setTransformOffset( offset );
 
     if ( bDeferred ) {
@@ -1553,7 +1635,7 @@ void GMIntro::DisableFakeDOF() {
 void GMIntro::computeAvatarCameraOffsets() {
     // FUN_0076c130
     Matrix4x4f_t reference = pIntroSc01->getModelMatrix();
-    reference.row( 3 ) -= GetStreamOrigin().transpose();
+    reference.row( 3 ) -= GetWorldStreamingShift().transpose();
 
     const Matrix4x4f_t farView = pCamSelectionFar->getModelMatrix() * reference;
     const Matrix4x4f_t closeView =
@@ -1594,7 +1676,7 @@ void GMIntro::startCameraTransition( const Eigen::Vector4f &endPosition,
     camTransitionDuration = duration;
 
     CameraGame *pCamera = gpCamera->getActiveCamera();
-    const Eigen::Vector4f origin = GetStreamOrigin();
+    const Eigen::Vector4f origin = GetWorldStreamingShift();
     camTransitionStartPosition = *pCamera->getWorldPositionRW() - origin;
     const Eigen::Vector3f target = pCamera->getTarget();
     camTransitionStartTarget =

@@ -1,5 +1,9 @@
 #include "shared.h"
 #include "gs_scenaric.h"
+#include "core/units.h"
+#include "game/drive_in/drive_in_challenge_list.h"
+
+#include "core/hash/crc32.h"
 #include "ige_file.h"
 #include "mng_actor.h"
 
@@ -9,6 +13,7 @@
 #include "audio/implementation/ed_audio_sample.h"
 #include "config/gs_config.h"
 #include "filesystem/gs_file.h"
+#include "physics/vehicle/physics_vehicle.h"
 #include "render/camera/gs_camera.h"
 #include "filesystem/gs_boot_datas.h"
 #include "game/scenaric/scenaric_bank.h"
@@ -58,11 +63,7 @@ std::vector<uint64_t> gRemovedSpots; // DAT_010dfe08 / DAT_010e7d24
 bool gbWooshEnabled = false;         // DAT_010e7c30
 bool gbDisplayWooshDebug = true;     // gDisplayWooshDebug
 
-static bool BOOL_010e7c40 = false;  // DAT_010e7c40
-static int32_t DAT_010e7c3c = 0;    // DAT_010e7c3c
 static int32_t gDemoVideoIndex = 0; // DAT_010e7c34
-
-static constexpr float kWooshSpeedToKmh = 3.6f; // DAT_00f41768
 
 bool IsWooshImpostor( uint64_t instanceHashcode, int32_t gridIndex ) {
     // FUN_00803340
@@ -126,8 +127,8 @@ GSScenaric::GSScenaric()
       bDelockChallengesRoad( true ),
       bInstantChallengeEnabled( false ) {
     // FUN_00804720
-    BOOL_010e7c40 = false;
-    DAT_010e7c3c = 0;
+    gbIGESortInverted = false;
+    gIGESortMode = 0;
 
     for ( ObjectiveMarker &objective : objectives ) {
         objective.Type = "";
@@ -202,7 +203,16 @@ bool GSScenaric::initialize( TestDriveGameInstance *pInstance ) {
 
     avatarManager.initialize();
 
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (bookmark refresh throttle)
+    if ( worldScenaricBank.isLoaded() ) {
+        worldScenaricBank.activate( nullptr );
+    }
+    for ( ScenaricBank *pBank : registeredBanks ) {
+        if ( pBank != nullptr && pBank->isLoaded() ) {
+            pBank->activate( nullptr );
+        }
+    }
+
+    ResetDriveInListRefreshTime();
 
     return true;
 }
@@ -246,6 +256,9 @@ static int32_t gIKEditPassengerPointIndex = 0;  // DAT_010e7f0c
 static int32_t gIKEditAxis = 0;                 // DAT_010e7f10
 static float gIKEditIncreaseRepeatTimer = 0.0f; // DAT_016a6a68
 static float gIKEditDecreaseRepeatTimer = 0.0f; // DAT_016a6a64
+static int32_t gIKEditBikeSettingIndex = 0;     // DAT_010e7f30
+static bool gbIKOffsetsModified = false;        // DAT_010e7f20
+static constexpr float kIKEditorStep = 0.01f;   // DAT_00f99884
 
 static void
 BuildPassengerIKPoints( SCIKPoint ( &points )[kNumPassengerIKOffsets],
@@ -323,14 +336,203 @@ BuildPassengerIKPoints( SCIKPoint ( &points )[kNumPassengerIKOffsets],
     }
 }
 
+static CarState *FindIKEditorCarState() {
+    // FUN_007114b0
+    CarState *pCarStates = gpCarState->getCarStates();
+    for ( int32_t i = 0; i < static_cast<int32_t>( kMaxNumVehicles ); i++ ) {
+        CarState *pCarState = &pCarStates[i];
+        if ( gpCarState->isCarStateUsed( i ) &&
+             pCarState->getSimulationType() ==
+                 CarState::eSimulationType::CSST_Local &&
+             pCarState->getOwner() == CarState::eOwner::CSO_LocalPlayer ) {
+            return pCarState;
+        }
+    }
+    return nullptr;
+}
+
+static constexpr int32_t kNumBikeIKSettings = 4;
+static float SCIKBikeOffsets::*const kBikeIKSettings[kNumBikeIKSettings] = {
+    &SCIKBikeOffsets::HandSize, &SCIKBikeOffsets::BikerAngle,
+    &SCIKBikeOffsets::FrontLimit, &SCIKBikeOffsets::BackLimit };
+
+static inline void StepIKOffsetAxis( SCIKOffset &offset, const float step ) {
+    switch ( gIKEditAxis ) {
+    case 0:
+    case 1:
+    case 2:
+        offset.Offset[gIKEditAxis] += step;
+        break;
+    case 3:
+        offset.RotationX += step;
+        break;
+    case 4:
+        offset.RotationY += step;
+        break;
+    case 5:
+        offset.RotationZ += step;
+        break;
+    default:
+        break;
+    }
+}
+
+static inline void RefreshIKDriver( CarState *pCarState ) {
+    if ( pCarState->getDriver() != nullptr ) {
+        pCarState->getDriver()->updateSeatTransform();
+    }
+}
+
+static inline void RefreshIKPassenger( CarState *pCarState ) {
+    if ( pCarState->getPassenger() != nullptr ) {
+        pCarState->getPassenger()->updateSeatTransform();
+    }
+}
+
+static void StepIKOffset( const float step, const bool bRefreshCargo ) {
+    SCIKOffsetDB &ikOffsetDB = gpScenaric->getIKOffsetDB();
+    switch ( gIKEditMode ) {
+    case IEM_CarIK: {
+        if ( gIKEditCarPointIndex < 0 ||
+             kNumCarIKOffsets <= gIKEditCarPointIndex ) {
+            return;
+        }
+        CarState *pCarState = FindIKEditorCarState();
+        if ( pCarState == nullptr ) {
+            return;
+        }
+        SCIKCarOffsets *pOffsets =
+            ikOffsetDB.findCarOffsets( pCarState->getCarID(), true );
+        if ( pOffsets == nullptr ) {
+            return;
+        }
+        StepIKOffsetAxis( pOffsets->Offsets[gIKEditCarPointIndex], step );
+        gbIKOffsetsModified = true;
+        if ( gIKEditCarPointIndex == 0 ) {
+            RefreshIKDriver( pCarState );
+        } else if ( gIKEditCarPointIndex == 10 ) {
+            RefreshIKPassenger( pCarState );
+        } else if ( bRefreshCargo && gIKEditCarPointIndex == 14 &&
+                    pCarState->getCargo() != nullptr ) {
+            pCarState->getCargo()->updateTranslation();
+        }
+        break;
+    }
+    case IEM_BikeIK: {
+        if ( gIKEditBikePointIndex < 0 ||
+             kNumBikeIKOffsets <= gIKEditBikePointIndex ) {
+            return;
+        }
+        CarState *pCarState = FindIKEditorCarState();
+        if ( pCarState == nullptr ) {
+            return;
+        }
+        SCIKBikeOffsets *pOffsets =
+            ikOffsetDB.findBikeOffsets( pCarState->getCarID(), true );
+        if ( pOffsets == nullptr ) {
+            return;
+        }
+        StepIKOffsetAxis( pOffsets->Offsets[gIKEditBikePointIndex], step );
+        gbIKOffsetsModified = true;
+        if ( gIKEditBikePointIndex == 0 ) {
+            RefreshIKDriver( pCarState );
+        }
+        break;
+    }
+    case IEM_BikeSettings: {
+        CarState *pCarState = FindIKEditorCarState();
+        if ( pCarState == nullptr ) {
+            return;
+        }
+        SCIKBikeOffsets *pOffsets =
+            ikOffsetDB.findBikeOffsets( pCarState->getCarID(), true );
+        if ( pOffsets == nullptr ) {
+            return;
+        }
+        gbIKOffsetsModified = true;
+        if ( gIKEditBikeSettingIndex >= 0 &&
+             gIKEditBikeSettingIndex < kNumBikeIKSettings ) {
+            pOffsets->*kBikeIKSettings[gIKEditBikeSettingIndex] += step;
+        }
+        break;
+    }
+    case IEM_HandSize:
+    case IEM_SeatFrontBack:
+    case IEM_SeatHeight:
+    case IEM_PassengerSeatFrontBack:
+    case IEM_PassengerSeatHeight: {
+        CarState *pCarState = FindIKEditorCarState();
+        if ( pCarState == nullptr ) {
+            return;
+        }
+        SCIKCarOffsets *pOffsets =
+            ikOffsetDB.findCarOffsets( pCarState->getCarID(), true );
+        if ( pOffsets == nullptr ) {
+            return;
+        }
+        switch ( gIKEditMode ) {
+        case IEM_HandSize:
+            pOffsets->HandSize += step;
+            break;
+        case IEM_SeatFrontBack:
+            pOffsets->SeatFrontBack += step;
+            break;
+        case IEM_SeatHeight:
+            pOffsets->SeatHeight += step;
+            break;
+        case IEM_PassengerSeatFrontBack:
+            pOffsets->PassengerSeatFrontBack += step;
+            break;
+        case IEM_PassengerSeatHeight:
+            pOffsets->PassengerSeatHeight += step;
+            break;
+        default:
+            break;
+        }
+        RefreshIKDriver( pCarState );
+        RefreshIKPassenger( pCarState );
+        gbIKOffsetsModified = true;
+        break;
+    }
+    case IEM_PassengerIK: {
+        CarState *pCarState = FindIKEditorCarState();
+        if ( pCarState == nullptr ) {
+            return;
+        }
+        // FUN_00800480
+        SCIKOffset *pPassengerOffsets = nullptr;
+        SCIKBikeOffsets *pBikeOffsets =
+            ikOffsetDB.findBikeOffsets( pCarState->getCarID(), true );
+        if ( pBikeOffsets != nullptr ) {
+            pPassengerOffsets = pBikeOffsets->PassengerOffsets;
+        } else {
+            SCIKCarOffsets *pCarOffsets =
+                ikOffsetDB.findCarOffsets( pCarState->getCarID(), true );
+            if ( pCarOffsets != nullptr ) {
+                pPassengerOffsets = pCarOffsets->PassengerOffsets;
+            }
+        }
+        if ( pPassengerOffsets == nullptr || 2 < gIKEditAxis ) {
+            return;
+        }
+        gbIKOffsetsModified = true;
+        pPassengerOffsets[gIKEditPassengerPointIndex].Offset[gIKEditAxis] +=
+            step;
+        break;
+    }
+    default:
+        break;
+    }
+}
+
 static void IncreaseIKOffset() {
     // FUN_00711be0
-    OTDU_UNIMPLEMENTED;
+    StepIKOffset( kIKEditorStep, false );
 }
 
 static void DecreaseIKOffset() {
     // FUN_00711fd0
-    OTDU_UNIMPLEMENTED;
+    StepIKOffset( -kIKEditorStep, true );
 }
 
 static inline bool IsIKEditorChannelHeld( const InputChannel *pChannel ) {
@@ -472,7 +674,8 @@ static void TickIKOffsetEditor( const int32_t padIndex,
         Matrix4x4f_t matrix = point.pNode->TransformMatrix;
         if ( pPlayerCarState != nullptr &&
              pPlayerCarState->getPhysicsVehicle() != nullptr ) {
-            OTDU_UNIMPLEMENTED; // TODO FUN_00404660
+            matrix = matrix *
+                     pPlayerCarState->getPhysicsVehicle()->getDisplayMatrix();
         }
         DrawIKPointAxis( matrix, point.pOffset );
         break;
@@ -714,7 +917,7 @@ void GSScenaric::updateWooshVoices( float listenerSpeed ) {
         return;
     }
 
-    const float speedKmh = listenerSpeed * kWooshSpeedToKmh;
+    const float speedKmh = listenerSpeed * kMsToKmh;
     const float volume = Saturate( ( speedKmh - wooshMinSpeed ) /
                                    ( wooshMaxSpeed - wooshMinSpeed ) );
 
@@ -748,6 +951,7 @@ void GSScenaric::terminate() {
     // FUN_00805c80
     unloadBank( &avatarManager.getBank() );
     releaseIGEBuffer();
+    releaseCustomChallengeIGEBuffer(); // OTDU_ADDITION
     terminateWoosh();
     unloadBank( &cinematicPackBank );
     unloadBank( &worldScenaricBank );
@@ -882,6 +1086,27 @@ bool GSScenaric::placeDriver( CarState *pCarState, EntityDriver *pDriver ) {
     }
 
     return true;
+}
+
+void GSScenaric::replaceAvatarDrivers() {
+    // FUN_008059f0
+    for ( int32_t i = 0; i < avatarManager.getNumAvatarSlots(); i++ ) {
+        EntityAvatar *pAvatar = avatarManager.getSlotAvatar( i );
+        if ( pAvatar == nullptr ) {
+            continue;
+        }
+
+        EntityDriver *pDriver = pAvatar->getDriver();
+        if ( pDriver == nullptr ) {
+            continue;
+        }
+
+        CarState *pCarState = pDriver->getCarState();
+        if ( pCarState != nullptr ) {
+            pCarState->unloadDriver();
+            placeDriver( pCarState, pDriver );
+        }
+    }
 }
 
 bool GSScenaric::placePassenger( CarState *pCarState,
@@ -1116,6 +1341,33 @@ void GSScenaric::releaseICIGEBuffer() {
     }
 }
 
+bool GSScenaric::setCustomChallengeIGE( const uint8_t *pData,
+                                        const uint32_t size ) {
+    // FUN_008030b0
+    customChallengeIGESize = size;
+    releaseCustomChallengeIGEBuffer();
+    pCustomChallengeIGEBuffer =
+        static_cast<uint8_t *>( TestDrive::AllocAligned( size, 16 ) );
+    memcpy( pCustomChallengeIGEBuffer, pData, size );
+    return true;
+}
+
+uint32_t GSScenaric::getCustomChallengeIGECRC() const {
+    // FUN_00803120
+    if ( pCustomChallengeIGEBuffer == nullptr ) {
+        return 0xffffffffu;
+    }
+    return TestDriveCRC32Unfolded( pCustomChallengeIGEBuffer,
+                                   customChallengeIGESize );
+}
+
+void GSScenaric::releaseCustomChallengeIGEBuffer() {
+    if ( pCustomChallengeIGEBuffer != nullptr ) {
+        TestDrive::FreeAligned( pCustomChallengeIGEBuffer );
+        pCustomChallengeIGEBuffer = nullptr;
+    }
+}
+
 void GSScenaric::requestTestIGE( MngActor *pMngActor ) {
     // FUN_00804080
     releaseIGEBuffer();
@@ -1210,47 +1462,6 @@ void GSScenaric::installLevelWorldSpots() {
     spotList.installWorldSpots( pSpotResource );
 }
 
-void GSScenaric::prepareWorldEntityTemplates() {
-    if ( worldScenaricBank.isLoaded() ) {
-        worldScenaricBank.activate( nullptr );
-    }
-    for ( ScenaricBank *pBank : registeredBanks ) {
-        if ( pBank == nullptr || !pBank->isLoaded() ) {
-            continue;
-        }
-        pBank->activate( nullptr );
-    }
-    if ( gpWorld != nullptr && gpWorld->getStreamingManager() != nullptr ) {
-        installLevelWorldSpots();
-        introTutorial.resolveSpots( spotList );
-
-        // The initial sectors streamed in before gpScenaric existed, so they
-        // never installed their per-sector spot lists; do it now.
-        gpWorld->getStreamingManager()->refreshSectorSpots();
-        gpWorld->getStreamingManager()->refreshSectorProps();
-    }
-
-    OTDU_UNIMPLEMENTED;
-}
-
-// TEMPORARY - Make sure world bank lookup always resolve to a valid entity.
-// Can be removed once we confirm this is NOP/never hits
-template <typename LookupFn>
-static auto FindInUnregisteredWorldBank( ScenaricBank *pWorldBank,
-                                         const char *pWhat,
-                                         uint64_t hashcode,
-                                         LookupFn lookup )
-    -> decltype( lookup( pWorldBank ) ) {
-    auto pResult = lookup( pWorldBank );
-    if ( pResult != nullptr ) {
-        OTDU_TRIGGER_BREAKPOINT;
-        OTDU_LOG_WARN( "%s %016llx resolved from the world scenaric bank, "
-                       "which retail leaves unregistered\n",
-                       pWhat, (unsigned long long)hashcode );
-    }
-    return pResult;
-}
-
 Entity *GSScenaric::findEntityByHashcode( uint64_t hashcode ) const {
     // FUN_00425b90
     for ( ScenaricBank *pBank : registeredBanks ) {
@@ -1262,11 +1473,7 @@ Entity *GSScenaric::findEntityByHashcode( uint64_t hashcode ) const {
             return pEntity;
         }
     }
-    return FindInUnregisteredWorldBank(
-        getWorldScenaricBank(), "entity", hashcode,
-        [hashcode]( ScenaricBank *pBank ) {
-            return pBank->getEntityByHashcode( hashcode );
-        } );
+    return nullptr;
 }
 
 SoundBinary *GSScenaric::getSCTDSound( uint64_t hashcode ) const {
@@ -1284,11 +1491,7 @@ SoundBinary *GSScenaric::getSCTDSound( uint64_t hashcode ) const {
             return pSound;
         }
     }
-    return FindInUnregisteredWorldBank(
-        getWorldScenaricBank(), "SCTDSound", hashcode,
-        [hashcode]( ScenaricBank *pBank ) {
-            return pBank->getSoundByHashcode( hashcode );
-        } );
+    return nullptr;
 }
 
 void *GSScenaric::findWavData( uint64_t hashcode, int32_t *pOutSize ) const {
@@ -1304,11 +1507,7 @@ void *GSScenaric::findWavData( uint64_t hashcode, int32_t *pOutSize ) const {
             return pData;
         }
     }
-    return FindInUnregisteredWorldBank(
-        getWorldScenaricBank(), "wav", hashcode,
-        [hashcode, pOutSize]( ScenaricBank *pBank ) {
-            return pBank->getWavData( hashcode, pOutSize );
-        } );
+    return nullptr;
 }
 
 Entity *GSScenaric::getSCVolume( uint64_t hashcode ) const {
@@ -1325,11 +1524,7 @@ Entity *GSScenaric::getSCVolume( uint64_t hashcode ) const {
             return pVolume;
         }
     }
-    return FindInUnregisteredWorldBank(
-        getWorldScenaricBank(), "SCVolume", hashcode,
-        [hashcode]( ScenaricBank *pBank ) {
-            return pBank->getVolumeByHashcode( hashcode );
-        } );
+    return nullptr;
 }
 
 Path *GSScenaric::getSCPath( uint64_t hashcode ) const {
@@ -1346,11 +1541,7 @@ Path *GSScenaric::getSCPath( uint64_t hashcode ) const {
             return pPath;
         }
     }
-    return FindInUnregisteredWorldBank(
-        getWorldScenaricBank(), "SCPath", hashcode,
-        [hashcode]( ScenaricBank *pBank ) {
-            return pBank->getPathByHashcode( hashcode );
-        } );
+    return nullptr;
 }
 
 void GSScenaric::registerBank( ScenaricBank *pBank ) {
@@ -1383,11 +1574,7 @@ Render3DD *GSScenaric::findRender3DD( uint64_t hashcode ) {
             return pResult;
         }
     }
-    return FindInUnregisteredWorldBank( getWorldScenaricBank(), "3DD", hashcode,
-                                        [hashcode]( ScenaricBank *pBank ) {
-                                            return pBank->getRender3DD(
-                                                hashcode );
-                                        } );
+    return nullptr;
 }
 
 Render3DG *GSScenaric::findRender3DG( uint64_t hashcode ) {
@@ -1403,11 +1590,7 @@ Render3DG *GSScenaric::findRender3DG( uint64_t hashcode ) {
             return pResult;
         }
     }
-    return FindInUnregisteredWorldBank( getWorldScenaricBank(), "3DG", hashcode,
-                                        [hashcode]( ScenaricBank *pBank ) {
-                                            return pBank->getRender3DG(
-                                                hashcode );
-                                        } );
+    return nullptr;
 }
 
 Render2DM *GSScenaric::findRender2DM( uint64_t hashcode ) {
@@ -1423,11 +1606,7 @@ Render2DM *GSScenaric::findRender2DM( uint64_t hashcode ) {
             return pResult;
         }
     }
-    return FindInUnregisteredWorldBank( getWorldScenaricBank(), "2DM", hashcode,
-                                        [hashcode]( ScenaricBank *pBank ) {
-                                            return pBank->getRender2DM(
-                                                hashcode );
-                                        } );
+    return nullptr;
 }
 
 Render2DB *GSScenaric::findRender2DB( uint64_t hashcode ) {
@@ -1443,11 +1622,7 @@ Render2DB *GSScenaric::findRender2DB( uint64_t hashcode ) {
             return pResult;
         }
     }
-    return FindInUnregisteredWorldBank( getWorldScenaricBank(), "2DB", hashcode,
-                                        [hashcode]( ScenaricBank *pBank ) {
-                                            return pBank->getRender2DB(
-                                                hashcode );
-                                        } );
+    return nullptr;
 }
 
 SkeletonInstance *GSScenaric::findSkeleton( uint64_t hashcode ) {
@@ -1463,11 +1638,7 @@ SkeletonInstance *GSScenaric::findSkeleton( uint64_t hashcode ) {
             return pResult;
         }
     }
-    return FindInUnregisteredWorldBank(
-        getWorldScenaricBank(), "skeleton", hashcode,
-        [hashcode]( ScenaricBank *pBank ) {
-            return pBank->getSkeleton( hashcode );
-        } );
+    return nullptr;
 }
 
 SkeletonInstance *GSScenaric::resolveSkeleton( ScenaricBank *pBank,
@@ -1504,11 +1675,7 @@ ClipInstance *GSScenaric::findClip( uint64_t hashcode ) {
             return pResult;
         }
     }
-    return FindInUnregisteredWorldBank( getWorldScenaricBank(), "clip",
-                                        hashcode,
-                                        [hashcode]( ScenaricBank *pBank ) {
-                                            return pBank->getClip( hashcode );
-                                        } );
+    return nullptr;
 }
 
 AnimStateInstance *GSScenaric::findAnimState( uint64_t hashcode ) {
@@ -1523,11 +1690,7 @@ AnimStateInstance *GSScenaric::findAnimState( uint64_t hashcode ) {
             return pResult;
         }
     }
-    return FindInUnregisteredWorldBank(
-        getWorldScenaricBank(), "animState", hashcode,
-        [hashcode]( ScenaricBank *pBank ) {
-            return pBank->getAnimState( hashcode );
-        } );
+    return nullptr;
 }
 
 AnimStateInstance *GSScenaric::resolveAnimState( ScenaricBank *pBank,
@@ -1633,4 +1796,33 @@ void GSScenaric::sendToICEChallengers( const uint16_t crc,
             sendToICEChallenger( int32_t( challenger.ID ), crc, stake );
         }
     }
+}
+
+PhysicsVehicle *GetLocalPlayerPhysicsVehicle() {
+    CarState *pCarState = ( gpScenaric != nullptr )
+                              ? gpScenaric->getLocalPlayer().getCarState()
+                              : nullptr;
+    return ( pCarState != nullptr ) ? pCarState->getPhysicsVehicle() : nullptr;
+}
+
+void ReleaseLocalPlayerCar() {
+    LocalPlayer &localPlayer = gpScenaric->getLocalPlayer();
+    CarState *pLocalCar = localPlayer.getCarState();
+    if ( pLocalCar == nullptr ) {
+        return;
+    }
+
+    EntityDriver *pDriver = pLocalCar->getDriver();
+    if ( pDriver != nullptr ) {
+        pLocalCar->unloadDriver();
+        gpScenaric->getAvatarManager().releaseAvatar( pDriver );
+    }
+
+    if ( pLocalCar->getPhysicsVehicle() != nullptr ) {
+        pLocalCar->getPhysicsVehicle()->setSecondaryDrivingControl( nullptr );
+    }
+
+    gpCarState->unloadVehicle( pLocalCar, false, false );
+    localPlayer.setCarState( nullptr );
+    gpCamera->setBoundCarState( nullptr );
 }

@@ -297,3 +297,11 @@ bool ComputeWidthRatioAt( const AiRoadIt &it,
                           const Eigen::Vector4f &position,
                           float &outRatio );
 bool IsBeforeInWay( AiRoadIt a, AiRoadIt b, const bool bWay );
+
+inline float GetEffectiveWidthRatio( const OptPathElem &elem ) {
+    return ( elem.OptWidthRatio != OptPath::kUnsetWidthRatio )
+               ? elem.OptWidthRatio
+               : elem.WidthRatio;
+}
+
+float ComputeWidthRatioXZ( const AiRoadIt &it, const float x, const float z );

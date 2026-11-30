@@ -1,3 +1,5 @@
+#include "shared.h"
+
 #include "core/arg_parser.h"
 #include "core/assert.h"
 #include "core/logger.h"

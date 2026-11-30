@@ -88,10 +88,6 @@ static constexpr FlashMessage kIgnoredMessages[] = {
     FlashMessage( "noch" ), FlashMessage( "inou" ), FlashMessage( "info" ),
     FlashMessage( "inic" ) };
 
-static uint32_t GetTickCountMs() {
-    return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
-}
-
 LobbyListPlayer::LobbyListPlayer() {
     clear();
     for ( int32_t i = 0; i < kMaxPlayers; i++ ) {

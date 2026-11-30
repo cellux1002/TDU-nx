@@ -60,7 +60,7 @@ static constexpr ColorRGBA gColorBlue( 0x00, 0xff, 0x00 );
 static constexpr ColorRGBA gColorGreen( 0x00, 0x00, 0xff );
 static constexpr ColorRGBA gColorWhite( 0xff, 0xff, 0xff );
 
-static ColorRGBA PackFloatColor( const Eigen::Vector4f &color ) {
+inline ColorRGBA PackFloatColor( const Eigen::Vector4f &color ) {
     // FUN_004300f0
     auto toByte = []( float channel ) -> uint8_t {
         float scaled = channel * 255.0f + 0.5f;
@@ -81,13 +81,13 @@ static ColorRGBA PackFloatColor( const Eigen::Vector4f &color ) {
     return packedColor;
 }
 
-static Eigen::Vector4f UnpackColorBytes( const ColorRGBA &color ) {
+inline Eigen::Vector4f UnpackColorBytes( const ColorRGBA &color ) {
     static constexpr float kByteToFloat = 0.003921569f; // DAT_00f41680
     return Eigen::Vector4f( color.R * kByteToFloat, color.G * kByteToFloat,
                             color.B * kByteToFloat, color.A * kByteToFloat );
 }
 
-static ColorRGBA TruncateColorToBytes( const float *pColor ) {
+inline ColorRGBA TruncateColorToBytes( const float *pColor ) {
     static constexpr float kFloatToByte = 255.0f; // DAT_00f41688
     ColorRGBA packedColor;
     packedColor.R = (uint8_t)FloatToInt( pColor[0] * kFloatToByte );
@@ -97,8 +97,10 @@ static ColorRGBA TruncateColorToBytes( const float *pColor ) {
     return packedColor;
 }
 
-static ColorRGBA TruncateColorToBytesOpaque( const Eigen::Vector4f &color ) {
+inline ColorRGBA TruncateColorToBytesOpaque( const Eigen::Vector4f &color ) {
     ColorRGBA packedColor = TruncateColorToBytes( color.data() );
     packedColor.A = 0xff;
     return packedColor;
 }
+
+static constexpr float kAlphaToByte = 2.55f; // DAT_00f41ecc

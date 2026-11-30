@@ -46,14 +46,30 @@ PlayerSave::PlayerSave()
       achievements(),
       extraChallenges(),
       extraChallengesNotifier( &extraChallenges ),
+      unknownInt57a20( 0 ),
       numPendingOperations( 0 ),
       bInitialized( false ),
       bProfilePromptPending( false ),
       serverTime( 0u ),
-      saveIndex( -1 ) {
+      saveIndex( -1 ),
+      unknownInt66be8( 0 ),
+      bUnknownBool66bec( false ),
+      bUnknownBool66bed( false ),
+      ebayCar(),
+      ebayQueryCount( -1 ),
+      radioResources(),
+      advertisingResources(),
+      unknownInt676e8( -1 ) {
     // FUN_0089ac90
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: EBAY (eBay car) / ONLINE (radio and
-                             // advertising resource tables)
+    for ( int32_t i = 0; i < kNumNetResources; i++ ) {
+        radioResources[i].IDNum = uint16_t( i );
+        radioResources[i].pURL[0] = '\0';
+    }
+
+    for ( int32_t i = 0; i < kNumNetResources; i++ ) {
+        advertisingResources[i].IDNum = uint16_t( i );
+        advertisingResources[i].pURL[0] = '\0';
+    }
 }
 
 PlayerSave::~PlayerSave() {}
@@ -511,8 +527,7 @@ void PlayerSave::unStart() {
     newsList.clear();
     nextCarUniqueID = 1u;
     itemTable.clear();
-    // Retail also zeroes a 48 bytes block at +0x4da58; its only reader is
-    // vtable slot 42 (FUN_00415cf0), which nothing calls.
+    driverInfos = edNetCustomChallenge::DriverInfos();
     avatar.clear();
     roadDiscovery.clear();
     stringTable.clear();

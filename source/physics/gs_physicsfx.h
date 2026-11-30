@@ -4,6 +4,8 @@
 #include "filesystem/bank.h"
 #include "core/mutex.h"
 
+#include <unordered_map>
+
 class AudioClient;
 class AudioDispatcherPlaybackSoundInstance;
 class edAudioSample;

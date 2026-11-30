@@ -42,17 +42,6 @@ static constexpr uint32_t kRoadColors[3][2][3] = {
     {{ 0x00, 0xc8, 0xff }, { 0x50, 0x50, 0x50 }},
 };
 
-static Matrix4x4f_t ComputeWorldShiftMatrix() {
-    Matrix4x4f_t matrix = Matrix4x4f_t::Identity();
-    if ( gpWorldStreaming != nullptr && gpWorldStreaming->isEnabled() ) {
-        const Eigen::Vector4f &shift = gpWorldStreaming->getPosition();
-        matrix.row( 3 ) =
-            Eigen::Vector4f( -shift.x(), -shift.y(), -shift.z(), 1.0f )
-                .transpose();
-    }
-    return matrix;
-}
-
 static Eigen::Vector4f ComputeSide( const Eigen::Vector4f &direction ) {
     // direction x up, normalized on 4 components
     Eigen::Vector4f side( -direction.z(), 0.0f, direction.x(), direction.w() );
@@ -239,7 +228,7 @@ MngRoadNetwork::computeNumSamples( const AiRoadMap::Road *pRoad,
 
 void MngRoadNetwork::drawDebugBounds() {
     // FUN_006bda20
-    Matrix4x4f_t shiftMatrix = ComputeWorldShiftMatrix();
+    Matrix4x4f_t shiftMatrix = GetWorldStreamingShiftMatrix();
     roadList.setActiveTransformMatrix( shiftMatrix );
     roadList.setActiveMaterial( pRoadMaterial );
     if ( !roadList.beginPrimitive( PT_TriangleStrip, 4 ) ) {
@@ -415,7 +404,7 @@ void MngRoadNetwork::tick( float, float ) {
         pLast = heads[layer].pLast;
     }
 
-    Matrix4x4f_t shiftMatrix = ComputeWorldShiftMatrix();
+    Matrix4x4f_t shiftMatrix = GetWorldStreamingShiftMatrix();
     roadList.setActiveMaterial( pRoadMaterial );
     roadList.setActiveTransformMatrix( shiftMatrix );
     if ( static_cast<int32_t>( numLineVertex ) > 0 ) {

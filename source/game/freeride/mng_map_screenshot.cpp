@@ -335,8 +335,10 @@ bool MngMapScreenshot::isReadyForScreenshot() const {
         return false;
     }
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: RENDER (pending resource list at
-                             // 0x100af5c)
+    if ( gpFile->isAsyncDeviceBusy() ) {
+        return false;
+    }
+
     gpFile->flushPendingAsync();
     return true;
 }

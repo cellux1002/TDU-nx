@@ -12,11 +12,6 @@
 float gCameraEaseInExponent = 4.0f;  // DAT_00fab2b4
 float gCameraEaseOutExponent = 4.0f; // DAT_00fab2b0
 
-static inline Eigen::Vector4f GetStreamOrigin() {
-    return gpWorldStreaming->isEnabled() ? gpWorldStreaming->getPosition()
-                                         : Eigen::Vector4f::Zero();
-}
-
 static inline Eigen::Vector4f ToKeyPosition( const TCBKeyFrame &key,
                                              const bool bSwapYZ ) {
     return bSwapYZ ? Eigen::Vector4f( key.Position[0], key.Position[2],
@@ -290,7 +285,7 @@ void CameraTransition::applyInterpolation( float rawT ) {
         aspectRatio = t * pDest->aspectRatio + s * pSource->aspectRatio;
         invAspectRatio = kOne / aspectRatio;
 
-        const Eigen::Vector4f origin = GetStreamOrigin();
+        const Eigen::Vector4f origin = GetWorldStreamingShift();
         Eigen::Vector4f target = ( pDest->worldTarget - origin ) * t +
                                  ( pSource->worldTarget - origin ) * s;
         target.w() = kOne;

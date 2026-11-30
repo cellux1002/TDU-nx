@@ -6,14 +6,6 @@
 
 static constexpr float kMinSteer = 0.02f; // DAT_00f417f0
 
-static float ParseAttribFloat( const CMarkup &xml,
-                               const char *pName,
-                               const float fallback ) {
-    const std::string value = xml.getAttrib( pName );
-    return value.empty() ? fallback
-                         : static_cast<float>( atof( value.c_str() ) );
-}
-
 static int32_t ParseAttribInt( const CMarkup &xml,
                                const char *pName,
                                const int32_t fallback ) {

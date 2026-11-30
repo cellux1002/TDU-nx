@@ -35,6 +35,10 @@
 #include "render/camera/camera_first_person.h"
 #include "render/camera/gs_camera.h"
 
+#ifdef OTDU_USE_IMGUI
+#include "imgui.h"
+#endif
+
 bool gbEnteringLivingHub = false;                       // BOOL_00f94778
 static constexpr float kArrestedTimeReset = -144000.0f; // DAT_00f41a00
 
@@ -73,7 +77,8 @@ GMLiving::GMLiving()
       bClubTeamDetailsPending( false ),
       pClubNewsPost( std::make_shared<NewsPostStatus>() ),
       clubMailIndex( -1 ),
-      bClubPromptPending( false ) {
+      bClubPromptPending( false ),
+      mngNetResource() {
     // FUN_0076a6f0
     registerManager( &mngReflection );
     registerManager( &tradingMenu.getScene().getShowcaseControl() );
@@ -106,7 +111,7 @@ GMLiving::GMLiving()
 
     resolveHouseSpot();
 
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE
+    gpCP2PGameService->getNewsPopup().backdateMailCheck( 40000u );
 }
 
 GMLiving::~GMLiving() {
@@ -444,7 +449,7 @@ void GMLiving::tick( float deltaTime, float totalTime ) {
         }
     }
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (MngNetResource tick)
+    mngNetResource.tick( deltaTime, totalTime );
 
     GameModeScene::tick( deltaTime, totalTime );
 
@@ -467,7 +472,23 @@ void GMLiving::tick( float deltaTime, float totalTime ) {
     firstPerson.dispatchTriggeredMessage( mngFlash, pFlashPlayer );
 
     tickClubReplies();
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+}
+
+bool GMLiving::uploadPhoto( const char *pTitle,
+                            const char *pResourceName,
+                            const char *pFileName,
+                            uint8_t *pBuffer,
+                            const uint32_t size,
+                            const bool bOwnsBuffer ) {
+    // FUN_00769710
+    if ( mngNetResource.isPopupOpen() ) {
+        return false;
+    }
+    mngNetResource.setDownloadTitle( pTitle );
+    mngNetResource.setResourceName( pResourceName );
+    mngNetResource.setOwnsBuffer( bOwnsBuffer );
+    mngNetResource.setPopupMinDuration( 3000u );
+    return mngNetResource.startUpload( pFileName, pBuffer, size, false );
 }
 
 static constexpr uint64_t kClubServerUnavailableHashcode = 0x5d5114ull;
@@ -829,7 +850,7 @@ void GMLiving::destroy() {
     // FUN_00769bd0
     firstPerson.leave();
 
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (MngNetResource terminate)
+    mngNetResource.terminate();
 
     gpPlayerData->getLoadedSave()->getMailbox()->detachPictures();
 

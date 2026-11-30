@@ -164,3 +164,11 @@ ParseInt( CMarkup &xml, const char *pName, int32_t &outValue ) {
         outValue = ReadInt( xml );
     }
 }
+
+inline float ParseAttribFloat( const CMarkup &xml,
+                               const char *pName,
+                               const float fallback ) {
+    const std::string value = xml.getAttrib( pName );
+    return value.empty() ? fallback
+                         : static_cast<float>( atof( value.c_str() ) );
+}

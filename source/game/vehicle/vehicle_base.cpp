@@ -32,6 +32,8 @@
 #include "world/gs_mng_resources.h"
 #include "world/otdu_lights.h"
 
+#include <unordered_map>
+
 static constexpr uint64_t kHashcodeGPSScreenShader = 0x7dad16b47eb57b95ull;
 static constexpr float kGPSScreenParamZ = 3.0f; // DAT_00f416b4
 

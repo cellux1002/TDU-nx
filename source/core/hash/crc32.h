@@ -1,8 +1,8 @@
 #pragma once
 
-static uint32_t gCRC32LUT[256] = { 0u };
+inline uint32_t gCRC32LUT[256] = { 0u };
 
-static void TestDriveCRC32InitLUT() {
+inline void TestDriveCRC32InitLUT() {
     // FUN_00622f50
     uint32_t uVar1 = 0;
     uint32_t uVar2 = 0;
@@ -52,7 +52,7 @@ static void TestDriveCRC32InitLUT() {
     } while ( uVar2 < 256 );
 }
 
-static uint32_t TestDriveCRC32( const uint8_t *pContent,
+inline uint32_t TestDriveCRC32( const uint8_t *pContent,
                                 size_t contentLength ) {
     // FUN_006243f0
     static bool bLUTInitialized = false;
@@ -72,7 +72,7 @@ static uint32_t TestDriveCRC32( const uint8_t *pContent,
     return ~uVar1 >> 0x10 ^ ~uVar1;
 }
 
-static uint32_t TestDriveCRC32Unfolded( const uint8_t *pContent,
+inline uint32_t TestDriveCRC32Unfolded( const uint8_t *pContent,
                                         size_t contentLength ) {
     // FUN_00624440
     static bool bLUTInitialized = false;
@@ -92,16 +92,16 @@ static uint32_t TestDriveCRC32Unfolded( const uint8_t *pContent,
     return ~uVar1;
 }
 
-static uint32_t TestDriveCRC32Unfolded( const char *pString ) {
+inline uint32_t TestDriveCRC32Unfolded( const char *pString ) {
     // FUN_00624880
     return TestDriveCRC32Unfolded( (const uint8_t *)pString,
                                    strlen( pString ) );
 }
 
-static uint32_t TestDriveCRC32( const char *pString ) {
+inline uint32_t TestDriveCRC32( const char *pString ) {
     return TestDriveCRC32( (const uint8_t *)pString, strlen( pString ) );
 }
 
-static uint32_t TestDriveCRC32( const std::string &string ) {
+inline uint32_t TestDriveCRC32( const std::string &string ) {
     return TestDriveCRC32( (const uint8_t *)string.c_str(), string.length() );
 }

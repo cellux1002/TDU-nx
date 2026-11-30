@@ -68,3 +68,15 @@ private:
 
     void packAndWriteToBuffer( int32_t in, int32_t *pOut );
 };
+
+inline std::string ReadStoreString( edStore &in, const uint32_t maxLength ) {
+    std::vector<char> buffer( maxLength + 1u, '\0' );
+    in.readStringNoAlloc( buffer.data(), maxLength );
+    return std::string( buffer.data() );
+}
+
+inline void WriteStoreString( edStore &out,
+                              const std::string &value,
+                              const uint32_t maxLength ) {
+    out.writeString( value.substr( 0, maxLength ).c_str() );
+}

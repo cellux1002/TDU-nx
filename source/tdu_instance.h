@@ -167,6 +167,7 @@ private:
 
     template <typename TGS> bool registerService( TGS *pSystem = nullptr );
     void reorderService( GameSystem *pService, GameSystem *pTickBefore );
+    void moveServiceToTickBack( GameSystem *pService );
 };
 
 extern TestDriveGameInstance *gpTestDriveInstance;

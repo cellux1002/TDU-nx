@@ -150,6 +150,3 @@ struct StaticRender2DM {
 extern StaticRender2DM DAT_00fe6d50;
 extern StaticRender2DM DAT_00fe67f0;
 extern StaticRender2DM DAT_00fe6aa0;
-
-static Material *DAT_00f4751c = DAT_00fe6d50.pMaterial; // DAT_00f4751c
-static Material *DAT_00f47514 = DAT_00fe67f0.pMaterial; // DAT_00f47514

@@ -16,24 +16,18 @@ namespace edNetNews {
         return std::string( buffer.data() );
     }
 
-    static void WriteString( edStore &out,
-                             const std::string &value,
-                             const uint32_t maxLength ) {
-        out.writeString( value.substr( 0, maxLength ).c_str() );
-    }
-
     void LocalizedText::write( edStore &out, const uint32_t maxLength ) const {
         out.writeULongLong( Hashcode );
         if ( Hashcode == 0ull ) {
-            WriteString( out, Text, maxLength );
+            WriteStoreString( out, Text, maxLength );
             return;
         }
 
         edStore params;
         params.updateCRC( edNetRPC::MessageID( kParamListSignature ) );
         for ( const auto &param : Params ) {
-            WriteString( params, param.first, kMaxParamLength );
-            WriteString( params, param.second, kMaxParamLength );
+            WriteStoreString( params, param.first, kMaxParamLength );
+            WriteStoreString( params, param.second, kMaxParamLength );
         }
         out.writeObject( params );
     }
@@ -75,11 +69,11 @@ namespace edNetNews {
         out.writeInteger( int32_t( SenderID ) );
         out.writeByte( Kind );
         out.writeByte( SubKind );
-        WriteString( out, Line0, kMaxLineLength );
-        WriteString( out, Line1, kMaxLineLength );
+        WriteStoreString( out, Line0, kMaxLineLength );
+        WriteStoreString( out, Line1, kMaxLineLength );
         out.writeULongLong( SpotHashcode );
-        WriteString( out, ClubName, kMaxClubNameLength );
-        WriteString( out, SenderName, kMaxSenderNameLength );
+        WriteStoreString( out, ClubName, kMaxClubNameLength );
+        WriteStoreString( out, SenderName, kMaxSenderNameLength );
         out.writeInteger( int32_t( TeamID ) );
         out.writeInteger( int32_t( TargetID ) );
         out.writeInteger( int32_t( NewsID ) );
@@ -107,7 +101,7 @@ namespace edNetNews {
     void WriteNotifyText( edStore &out, const std::string &text ) {
         out.updateCRC( edNetRPC::ENotifyNews() );
         out.writeByte( NT_Text );
-        WriteString( out, text, kMaxNotifyTextLength );
+        WriteStoreString( out, text, kMaxNotifyTextLength );
     }
 
     void WriteNotifyLocalized(
@@ -120,8 +114,8 @@ namespace edNetNews {
         const size_t numSysVars = std::min<size_t>( sysVars.size(), 0xffu );
         out.writeByte( uint8_t( numSysVars ) );
         for ( size_t i = 0; i < numSysVars; i++ ) {
-            WriteString( out, sysVars[i].first, kMaxNotifyNameLength );
-            WriteString( out, sysVars[i].second, kMaxNotifyTextLength );
+            WriteStoreString( out, sysVars[i].first, kMaxNotifyNameLength );
+            WriteStoreString( out, sysVars[i].second, kMaxNotifyTextLength );
         }
     }
 

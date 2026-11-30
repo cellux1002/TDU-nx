@@ -2,6 +2,7 @@
 #include "mng_hud.h"
 
 #include "config/gs_config.h"
+#include "core/units.h"
 #include "database/gs_database.h"
 #include "filesystem/gs_file.h"
 #include "flash/flash_callbacks_register.h"
@@ -42,6 +43,8 @@
 #include "system/system_shared.h"
 #include "tdu_instance.h"
 #include "gs_timer.h"
+#include "online/gs_online.h"
+#include "online/p2p_game_service.h"
 #include "core/maths_helper.h"
 #include "physics/gs_physics.h"
 #include "physics/vehicle/physics_vehicle.h"
@@ -52,8 +55,6 @@
 
 MngHud *gpMngHud = nullptr; // DAT_010e7fbc
 
-static constexpr float kMeterSecToKmh = 3.6f;    // DAT_00f41768
-static constexpr float kKmToMiles = 0.621504f;   // DAT_00f418c0
 static constexpr float kRadSecToRpm = 9.549296f; // DAT_00f41698 (60 / 2pi)
 static constexpr float kCarNameDuration = 2.0f;  // DAT_00f416b0
 
@@ -1396,7 +1397,8 @@ void HudMinimap::drawVehicleMarkers() {
             }
             int32_t colorIndex = slot % kNumNetPlayerMarkerColors;
             if ( carState.getP2POwner() != nullptr ) {
-                OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+                colorIndex = carState.getP2POwner()->getSlotIndex() %
+                             kNumNetPlayerMarkerColors;
             }
             color = kNetPlayerMarkerColors[colorIndex];
         } else if ( owner == CarState::eOwner::CSO_NetPlayer ) {
@@ -2160,7 +2162,7 @@ void MngHud::tick( float deltaTime, float totalTime ) {
         }
     }
 
-    float speed = pBody->SpeedInKmh * kMeterSecToKmh;
+    float speed = pBody->SpeedInKmh * kMsToKmh;
     const float rpm = pBody->Omega * kRadSecToRpm;
 
     const char *pGearName;
@@ -2539,7 +2541,7 @@ void MngHud::FUN_006e6a00( CarState *param_2 ) {
     pTruncatedName[0x20] = '\0';
     setCarName( pTruncatedName );
 
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (FUN_008726c0 "CARSELECT" r_logstat)
+    gpOnline->getServices().sendLogStat( "CARSELECT", pFullName, 200, 1 );
 }
 
 void MngHud::initializeFlash() {

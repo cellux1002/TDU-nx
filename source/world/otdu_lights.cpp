@@ -21,6 +21,7 @@
 #include "render/ed_render.h"
 #include "render/gs_render.h"
 #include "render/material.h"
+#include "render/render_device.h"
 #include "render/scene_renderer.h"
 #include "render/render_buckets.h"
 #include "render/render_scene.h"
@@ -363,11 +364,6 @@ static void ForEachLoadedOTDULight( const Eigen::Vector4f &streamOrigin,
     }
 }
 
-static Eigen::Vector4f GetStreamOrigin() {
-    return gpWorldStreaming->isEnabled() ? gpWorldStreaming->getPosition()
-                                         : Eigen::Vector4f::Zero();
-}
-
 static Eigen::Vector3f GetNearCameraPosition() {
     return gpRender->getRenderPass<eRenderPass::RP_Near>()
         .pCamera->getCamToWorld()
@@ -396,7 +392,7 @@ void UpdateOTDULights() {
     uint32_t numNearest = 0;
 
     ForEachLoadedOTDULight(
-        GetStreamOrigin(),
+        GetWorldStreamingShift(),
         [&]( const Eigen::Vector3f &position, int32_t model ) {
             const float distanceSquared = ( position - camera ).squaredNorm();
             if ( distanceSquared > kMaxLightDistance * kMaxLightDistance ) {
@@ -695,7 +691,7 @@ void DrawOTDULightGlows() {
         }
         return true;
     };
-    const Eigen::Vector4f streamOrigin = GetStreamOrigin();
+    const Eigen::Vector4f streamOrigin = GetWorldStreamingShift();
     // Packed level data (file maps) is not scanned: no lights, keep the loaded
     // sectors'.
     if ( gpWorldLights != nullptr && gpWorldLights->bReady &&
@@ -904,7 +900,7 @@ void UpdateOTDUHeadlights() {
     const float cosOuter = std::cos( gHeadlightConfig.OuterAngle * kDegToRad );
     const float cosInner = std::cos( gHeadlightConfig.InnerAngle * kDegToRad );
     const float pitch = gHeadlightConfig.Pitch * kDegToRad;
-    const Eigen::Vector4f streamOrigin = GetStreamOrigin();
+    const Eigen::Vector4f streamOrigin = GetWorldStreamingShift();
 
     uint32_t numHeadlights = 0;
     for ( uint32_t c = 0; c < numCars; c++ ) {
@@ -1144,7 +1140,7 @@ void BindOTDUWindowConstants( const Instance *pInstance ) {
     Eigen::Vector4f position = Eigen::Vector4f::Zero();
     if ( profileIndex >= 0 ) {
         position = pInstance->getModelMatrix().row( 3 ).transpose() +
-                   GetStreamOrigin();
+                   GetWorldStreamingShift();
         if ( IsNearBuildingSpot( position.x(), position.z() ) ) {
             profileIndex = -1;
         }

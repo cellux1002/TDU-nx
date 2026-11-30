@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "flash_list_ebay.h"
 
+#include "core/units.h"
 #include "online/gs_online.h"
 #include "online/net/ed_net_config.h"
 
@@ -19,7 +20,6 @@
 
 static constexpr int32_t kOfferPageSize = 0x20;
 static constexpr int32_t kOfferWindowHalfSize = 11;
-static constexpr float kMillisecondsToSeconds = 0.001f; // FLOAT_00f4167c
 static constexpr float kUpgradeLevelToPercent = 5.0f;   // DAT_00f41750
 
 // Line state strings (database 0).
@@ -29,14 +29,6 @@ static constexpr uint64_t kOfferForSaleHashcode = 0x381ea72;
 
 static inline EbayList *GetEbayList() {
     return gpPlayerData->getLoadedSave()->getEbayList();
-}
-
-static inline Garage *GetGarage() {
-    return gpPlayerData->getLoadedSave()->getGarage();
-}
-
-static inline Driver *GetDriver() {
-    return gpPlayerData->getLoadedSave()->getDriver();
 }
 
 static inline const char *GetCarGroupName( DBEntryCarPhysicsData *pEntry ) {
@@ -344,7 +336,7 @@ void FlashListEBayOffers::update( const int32_t listIndex,
         return;
     }
 
-    if ( offer.OwnerID == GetDriver()->ID ) {
+    if ( offer.OwnerID == GetLoadedDriver()->ID ) {
         setLineState( eLineState::FLLS_Red, lineIndex );
     } else {
         showLineValidity( lineIndex, "normal", true );
@@ -481,7 +473,8 @@ void FlashListEBayHistory::requestData( const bool bForce, const bool bClear ) {
     lastRequestedLine = selectedLine;
     if ( pQuery != nullptr ) {
         pQuery->bWantBikes = bBikes;
-        gpOnline->sendEbayHistoryCount( !bPurchases, GetDriver()->ID, *pQuery );
+        gpOnline->sendEbayHistoryCount( !bPurchases, GetLoadedDriver()->ID,
+                                        *pQuery );
         refreshTimer = GetQueryRefreshDelay();
     }
 }
@@ -514,8 +507,8 @@ void FlashListEBayHistory::tick( float deltaTime, float totalTime ) {
 
                 if ( pQuery != nullptr ) {
                     pQuery->bWantBikes = bBikes;
-                    gpOnline->sendEbayHistoryCount( !bPurchases,
-                                                    GetDriver()->ID, *pQuery );
+                    gpOnline->sendEbayHistoryCount(
+                        !bPurchases, GetLoadedDriver()->ID, *pQuery );
                     refreshTimer = GetQueryRefreshDelay();
                 }
             }
@@ -696,7 +689,7 @@ void FlashListEBayHistory::onCountReceived() {
     const int32_t windowEnd =
         std::min( numOffers, selectedLine + kOfferWindowHalfSize );
     pQuery->bWantBikes = bBikes;
-    gpOnline->sendEbayHistory( !bPurchases, GetDriver()->ID, *pQuery,
+    gpOnline->sendEbayHistory( !bPurchases, GetLoadedDriver()->ID, *pQuery,
                                windowStart, windowEnd );
 }
 
@@ -742,7 +735,7 @@ int32_t FlashListEBayGarage::collectCars() {
         return 0;
     }
 
-    Garage *pGarage = GetGarage();
+    Garage *pGarage = GetLoadedGarage();
     const int32_t numGarageCars = pGarage->getNumCars();
 
     int32_t numCollected = 0;
@@ -808,7 +801,7 @@ int32_t FlashListEBayGarage::collectCars() {
 bool FlashListEBayGarage::compareCars( const int32_t carA,
                                        const int32_t carB ) const {
     // FUN_0077f490
-    Garage *pGarage = GetGarage();
+    Garage *pGarage = GetLoadedGarage();
 
     CarDesc garageCarA;
     garageCarA = pGarage->pCars[garageSlots[carA]];
@@ -864,7 +857,7 @@ void FlashListEBayGarage::showSelectedCar() {
     // FUN_00780b70
     const int32_t entry = order[selectedLineIndex + firstLine];
 
-    Garage *pGarage = GetGarage();
+    Garage *pGarage = GetLoadedGarage();
     if ( pGarage->getNumCarsOfKind( 0ull, bBikes ) <= entry ) {
         return;
     }
@@ -911,7 +904,7 @@ void FlashListEBayGarage::tick( float deltaTime, float totalTime ) {
 
     refreshTimer -= deltaTime;
     if ( refreshTimer < 0.0f ) {
-        gpOnline->sendDriverData( GetDriver()->ID );
+        gpOnline->sendDriverData( GetLoadedDriver()->ID );
         refreshTimer = GetQueryRefreshDelay();
     }
 }
@@ -935,8 +928,8 @@ void FlashListEBayGarage::open() {
     rebuild();
     FlashList::open();
 
-    GetDriver()->subscribe( &observer );
-    GetGarage()->subscribe( &observer );
+    GetLoadedDriver()->subscribe( &observer );
+    GetLoadedGarage()->subscribe( &observer );
 
     if ( pOwner != nullptr ) {
         showSelectedCar();
@@ -949,8 +942,8 @@ void FlashListEBayGarage::close() {
         pOwner->setActiveList( nullptr );
     }
 
-    GetDriver()->unsubscribe( &observer );
-    GetGarage()->unsubscribe( &observer );
+    GetLoadedDriver()->unsubscribe( &observer );
+    GetLoadedGarage()->unsubscribe( &observer );
     bOpened = false;
 }
 
@@ -973,8 +966,8 @@ void FlashListEBayGarage::update( const int32_t listIndex,
         return;
     }
 
-    Garage *pGarage = GetGarage();
-    Driver *pDriver = GetDriver();
+    Garage *pGarage = GetLoadedGarage();
+    Driver *pDriver = GetLoadedDriver();
 
     int32_t numSellableCars = 0;
     if ( pGarage->pCars[Garage::kNumSavedCarSlots].state ==

@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "gm_avatar_showcase.h"
 
+#include "render/camera/camera_mode.h"
 #include "tdu_instance.h"
 
 #include "flash/gs_flash.h"
@@ -19,8 +20,6 @@
 #include "world/gs_world.h"
 #include "world/gs_world_streaming.h"
 #include "world/streaming_manager.h"
-
-static constexpr int32_t kCameraModeShowcase = 6;
 
 MngFlashAvatarShowcase::MngFlashAvatarShowcase( GMAvatarShowcase *pOwner )
     : MngFlash(), pGameModeInstance( pOwner ) {}
@@ -87,10 +86,10 @@ void GMAvatarShowcase::reset() {
     RenderPass &nearPass = gpRender->getRenderPass<RP_Near>();
     clearColor = nearPass.pViewport->ClearColor;
 
-    gpCamera->setCameraMode( kCameraModeShowcase, 0, 1.0f );
+    gpCamera->setCameraMode( kShowcaseCameraMode, 0, 1.0f );
     CameraShowcase *pCamera =
         static_cast<CameraShowcase *>( gpCamera->findCameraWithMode(
-            kCameraModeShowcase, gpCamera->getBoundCarState() ) );
+            kShowcaseCameraMode, gpCamera->getBoundCarState() ) );
     pCamera->setDistanceRange( 1.0f, 10.0f );
     pCamera->setOffset( Eigen::Vector4f( 0.0f, 0.75f, 0.0f, 0.0f ) );
     pCamera->setTarget( Eigen::Vector4f::Zero() );

@@ -5,6 +5,7 @@
 #include "ai/ai_road_shape.h"
 #include "ai/ai_vehicle.h"
 #include "ai/gs_ai.h"
+#include "core/units.h"
 
 #include "gs_car_display.h"
 #include "bank_vehicle.h"
@@ -112,7 +113,6 @@ void GSCarState::terminate() {
 
 namespace {
     constexpr float kOmegaToRPM = 9.5493f;      // DAT_00f41698, 60/2pi
-    constexpr float kMetersToKmh = 3.6f;        // DAT_00f41768
     constexpr float kWattsToPS = 1.0f / 735.5f; // DAT_00f41694, metric hp
     constexpr float kSlipGateSpeed = 1.0f;      // FLOAT_00f4165c
     constexpr float kSmoothEngine =
@@ -131,7 +131,7 @@ namespace {
 
         const float rpm = omega * kOmegaToRPM;
         const float powerPS = torque * omega * kWattsToPS;
-        const float speedKmh = body.SpeedInKmh * kMetersToKmh;
+        const float speedKmh = body.SpeedInKmh * kMsToKmh;
 
         if ( gCarStateSmoothTelemetry ) {
             approach( body.EngineRPM, rpm, kSmoothEngine );
@@ -203,9 +203,8 @@ namespace {
         // FUN_0083bbd0
         const float rollSpeed = std::fabs( wheel.Omega * wheel.WheelRadius );
         const float longSpeed = std::fabs( wheel.LongitudinalSpeed );
-        const float groundSpeedKmh = Max( rollSpeed, longSpeed ) * kMetersToKmh;
-        const float latSpeedKmh =
-            std::fabs( wheel.LateralSpeed ) * kMetersToKmh;
+        const float groundSpeedKmh = Max( rollSpeed, longSpeed ) * kMsToKmh;
+        const float latSpeedKmh = std::fabs( wheel.LateralSpeed ) * kMsToKmh;
 
         const bool bMoving = longSpeed >= kSlipGateSpeed ||
                              std::fabs( wheel.Omega ) >= kSlipGateSpeed;
@@ -387,6 +386,8 @@ void GSCarState::tick( float totalTime, float deltaTime ) {
         const float interpolationAlpha =
             gpPhysics->getRenderInterpolationAlpha(); // OTDU_ADDITION
 
+        gpPhysics->forwardDrivingControls( deltaTime, 1 );
+
         for ( uint32_t i = 0; i < kMaxNumVehicles; i++ ) {
             CarState &carState = carStates[i];
             const EntityDriver *pDriver = carState.getDriver();
@@ -439,6 +440,11 @@ void GSCarState::tick( float totalTime, float deltaTime ) {
                 0.0f );
 
             // FUN_0083bbd0 (inlined)
+            if ( pPhysicsVehicle->applyPendingDebugHideDisplayChange() &&
+                 carState.getVehicleInstance() != nullptr ) {
+                carState.getVehicleInstance()->setShouldDraw(
+                    !pPhysicsVehicle->isDebugDisplayHidden() );
+            }
             pPhysicsVehicle->updateFlashingLightsRequest();
             const AiVehicle *pAIController =
                 static_cast<const AiVehicle *>( carState.getAIController() );

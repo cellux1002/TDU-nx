@@ -46,6 +46,19 @@ static constexpr const char *kDeviceIniFilename =
 static constexpr const char *kOpenTDUDeviceIniFilename =
     "opentdu_data/DevicesPC_OpenTDU.ini";
 
+static constexpr const char *kGamePCIniSections[] = {
+    "Video", "System",         "3D",      "Movie",   "DList", "Flash",
+    "AI",    "CarStateConfig", "Online",  "Weather", "Woosh", "PostFX",
+    "Grass", "Physics",        "Devices", "Ocean" };
+
+static void ResetDeviceAction( DeviceAction &action ) {
+    for ( int32_t i = 0; i < action.NumChannels; i++ ) {
+        action.pChannel[i] = InputChanneMapping();
+    }
+    action.NumAddedChannels = 0;
+    strncpy( action.pName, "Unamed", sizeof( action.pName ) );
+}
+
 static bool gForceWindowed = true; // DAT_0143f5ac
 static CmdLineArg CmdLineArgWindowed( "w", []( const char *pArg ) {
     gForceWindowed = true;
@@ -124,6 +137,10 @@ GSConfig::GSConfig()
 
     systemPCIniPath.resize( OTDU_MAX_PATH );
     radioIniPath.resize( OTDU_MAX_PATH );
+    gamePCIniPath.resize( OTDU_MAX_PATH );
+    audioIniPath.resize( OTDU_MAX_PATH );
+    physicsIniPath.resize( OTDU_MAX_PATH );
+    replayIniPath.resize( OTDU_MAX_PATH );
     deviceIniPath.resize( OTDU_MAX_PATH );
 }
 
@@ -185,7 +202,24 @@ void GSConfig::tick( float totalTime, float deltaTime ) {
 
 void GSConfig::terminate() {
     // FUN_00988120
-    OTDU_UNIMPLEMENTED;
+    gpRender->unregisterConfigListener( this );
+
+    if ( pPlayerConfig == nullptr ) {
+        return;
+    }
+
+    for ( int32_t i = 0; i < NbMaxPlayers; i++ ) {
+        PlayerConfiguration &playerConfig = pPlayerConfig[i];
+        if ( playerConfig.pActions != nullptr ) {
+            TestDrive::Free( playerConfig.pActions );
+            playerConfig.pActions = nullptr;
+            playerConfig.NumActions = 0;
+        }
+    }
+
+    TestDrive::Free( pPlayerConfig );
+    pPlayerConfig = nullptr;
+    NbMaxPlayers = 0;
 }
 
 void GSConfig::setScreenRatio( const bool bIsUsing169Ratio ) {
@@ -198,20 +232,32 @@ void GSConfig::parseIniFiles() {
     parseAudioIni();
 
     ParseArgValueFromCmdLine( "game", gamePCIniPath.data(), OTDU_MAX_PATH );
-    parseIniFile( gamePCIniPath.c_str() );
+    parseIniFile( gamePCIniPath.c_str(), "Router" );
 
     gpFile->initCarPacks( false );
 
-    ParseArgValueFromCmdLine( "physics", physicsIniPath.data(), OTDU_MAX_PATH );
-    parseIniFile( physicsIniPath.c_str() );
+    for ( const char *pSection : kGamePCIniSections ) {
+        parseIniFile( gamePCIniPath.c_str(), pSection );
+    }
 
-    parseDeviceIni();
+    ParseArgValueFromCmdLine( "physics", physicsIniPath.data(), OTDU_MAX_PATH );
+    if ( parseIniFile( physicsIniPath.c_str(), "Car" ) ) {
+        BeginBikePhysicsConfig();
+        parseIniFile( physicsIniPath.c_str(), "Bike" );
+    }
+
+    parseDeviceIni( 1 );
     EndBikePhysicsConfig();
 
-    ParseArgValueFromCmdLine( "replay", replayIniPath.data(), OTDU_MAX_PATH );
-    parseIniFile( replayIniPath.c_str() );
+    std::string addDeviceIniPath( OTDU_MAX_PATH, '\0' );
+    ParseArgValueFromCmdLine( "adddevice", addDeviceIniPath.data(),
+                              OTDU_MAX_PATH );
+    if ( addDeviceIniPath[0] != '\0' ) {
+        parseIniFile( addDeviceIniPath.c_str(), "Devices" );
+    }
 
-    OTDU_UNIMPLEMENTED;
+    ParseArgValueFromCmdLine( "replay", replayIniPath.data(), OTDU_MAX_PATH );
+    parseIniFile( replayIniPath.c_str(), "Replay" );
 }
 
 void GSConfig::registerCommands() {
@@ -303,7 +349,7 @@ void GSConfig::parseSyncToVBL( const char *pArg ) {
     }
 }
 
-bool GSConfig::parseIniFile( const char *pPath ) {
+bool GSConfig::parseIniFile( const char *pPath, const char *pSection ) {
     char *pIniContent = nullptr;
     uint32_t iniLength = 0;
 
@@ -381,9 +427,6 @@ bool GSConfig::parseIniFile( const char *pPath ) {
             }
             OTDU_LOG_DEBUG( "Found Section '%s'\n", sectionName.c_str() );
             currentSection = sectionName;
-            if ( sectionName == "Bike" ) {
-                BeginBikePhysicsConfig();
-            }
 
             // EOF marker can be a section (e.g. Weather.ini)
             if ( sectionName == "END" ) {
@@ -435,6 +478,14 @@ bool GSConfig::parseIniFile( const char *pPath ) {
             if ( variableName == "END" || lineIt > inputLine.length() ) {
                 OTDU_LOG_DEBUG( "Reached EOF\n" );
                 lineIt = inputLine.length();
+                break;
+            }
+
+            if ( pSection != nullptr && currentSection != pSection ) {
+                while ( lineIt < inputLine.length() &&
+                        inputLine[lineIt] != '\n' ) {
+                    lineIt++;
+                }
                 break;
             }
 
@@ -494,11 +545,31 @@ void GSConfig::parseAudioIni() {
     parseIniFile( audioIniPath.c_str() );
 }
 
-void GSConfig::parseDeviceIni() {
+void GSConfig::parseDeviceIni( const int32_t padConfig ) {
     // FUN_0098de80
+    if ( GetNumPCOptionMapping() > 0 ) {
+        return;
+    }
+
     ParseArgValueFromCmdLine( "device", deviceIniPath.data(), OTDU_MAX_PATH );
+    EndBikePhysicsConfig();
     InitializeDeviceMapping();
-    parseIniFile( deviceIniPath.c_str() );
+
+    for ( int32_t i = 0; i < NbMaxPlayers; i++ ) {
+        PlayerConfiguration &playerConfig = pPlayerConfig[i];
+        for ( uint32_t j = 0; j < playerConfig.NumActions; j++ ) {
+            ResetDeviceAction( playerConfig.pActions[j] );
+        }
+    }
+
+    char pDrivingSection[32];
+    snprintf( pDrivingSection, sizeof( pDrivingSection ), "Driving%d",
+              padConfig );
+
+    parseIniFile( deviceIniPath.c_str(), "Settings" );
+    parseIniFile( deviceIniPath.c_str(), "Menu" );
+    parseIniFile( deviceIniPath.c_str(), "DrivingStatic" );
+    parseIniFile( deviceIniPath.c_str(), pDrivingSection );
     parseIniFile( kOpenTDUDeviceIniFilename ); // OTDU_ADDITION
 
     for ( int32_t iVar13 = 0; iVar13 < NbMaxPlayers; iVar13++ ) {
@@ -518,8 +589,6 @@ void GSConfig::parseDeviceIni() {
             }
         }
     }
-
-    OTDU_UNIMPLEMENTED;
 }
 
 bool GSConfig::loadIniFromBootData( const char *pIniPath,

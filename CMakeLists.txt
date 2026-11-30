@@ -95,7 +95,20 @@ if ( ${OTDU_USE_SDL} )
 
     if ( NOT OTDU_SERVER_ONLY )
         add_subdirectory( "${OTDU_THIRDPARTY_FOLDER}/SDL" EXCLUDE_FROM_ALL )
+        if ( MSVC )
+            target_compile_options( SDL3-static PRIVATE /MP )
+        endif()
     endif()
+endif()
+
+# Opus (player voice chat)
+if ( NOT OTDU_SERVER_ONLY )
+    set( OPUS_BUILD_SHARED_LIBRARY OFF CACHE BOOL "" FORCE )
+    set( OPUS_BUILD_TESTING OFF CACHE BOOL "" FORCE )
+    set( OPUS_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE )
+    set( OPUS_INSTALL_PKG_CONFIG_MODULE OFF CACHE BOOL "" FORCE )
+    set( OPUS_INSTALL_CMAKE_CONFIG_MODULE OFF CACHE BOOL "" FORCE )
+    add_subdirectory( "${OTDU_THIRDPARTY_FOLDER}/opus" EXCLUDE_FROM_ALL )
 endif()
 
 if ( ${OTDU_USE_IMGUI} )
@@ -112,8 +125,13 @@ if ( ${OTDU_USE_JOLT} )
     set(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF)
     set(FLOATING_POINT_EXCEPTIONS_ENABLED OFF)
 
+    # Enable Jolt debug renderer in debug builds only.
+    set(DEBUG_RENDERER_IN_DEBUG_AND_RELEASE OFF)
+    set(DEBUG_RENDERER_IN_DISTRIBUTION OFF)
+
     if ( NOT OTDU_SERVER_ONLY )
         add_subdirectory( "${OTDU_THIRDPARTY_FOLDER}/JoltPhysics/Build" EXCLUDE_FROM_ALL )
+        target_compile_definitions( Jolt PUBLIC "$<$<CONFIG:Debug>:JPH_DEBUG_RENDERER>" )
     endif()
 endif()
 
@@ -309,6 +327,9 @@ file( GLOB OTDU_SRC "${OTDU_SRC_FOLDER}/tdu_instance.cpp"
                     "${OTDU_SRC_FOLDER}/game/club/mng_club.cpp"
                     "${OTDU_SRC_FOLDER}/game/club/scene_club.cpp"
                     "${OTDU_SRC_FOLDER}/game/estates/gm_estates.cpp"
+                    "${OTDU_SRC_FOLDER}/game/drive_in/drive_in_challenge_list.cpp"
+                    "${OTDU_SRC_FOLDER}/game/drive_in/gm_drive_in.cpp"
+                    "${OTDU_SRC_FOLDER}/game/drive_in/scene_drive_in.cpp"
                     "${OTDU_SRC_FOLDER}/game/goodies/gm_goodies.cpp"
                     "${OTDU_SRC_FOLDER}/game/estates/scene_estates.cpp"
                     "${OTDU_SRC_FOLDER}/game/cinviewer/gm_cin_viewer.cpp"
@@ -341,6 +362,7 @@ file( GLOB OTDU_SRC "${OTDU_SRC_FOLDER}/tdu_instance.cpp"
                     "${OTDU_SRC_FOLDER}/game/mng_ingame_menu.cpp"
                     "${OTDU_SRC_FOLDER}/game/mng_pedestrians.cpp"
                     "${OTDU_SRC_FOLDER}/game/mng_logo_display.cpp"
+                    "${OTDU_SRC_FOLDER}/game/mng_net_resource.cpp"
                     "${OTDU_SRC_FOLDER}/game/car_showcase/flash_list_car_showcase.cpp"
                     "${OTDU_SRC_FOLDER}/game/car_showcase/mng_flash_car_showcase.cpp"
                     "${OTDU_SRC_FOLDER}/game/car_showcase/mng_showcase_car_control.cpp"
@@ -361,6 +383,7 @@ file( GLOB OTDU_SRC "${OTDU_SRC_FOLDER}/tdu_instance.cpp"
                     "${OTDU_SRC_FOLDER}/game/mission/game_mech_instant_challenge.cpp"
                     "${OTDU_SRC_FOLDER}/game/mission/game_mech_eliminator.cpp"
                     "${OTDU_SRC_FOLDER}/game/mission/game_mech_penalty.cpp"
+                    "${OTDU_SRC_FOLDER}/game/mission/game_mech_out_of_zone.cpp"
                     "${OTDU_SRC_FOLDER}/game/mission/game_mech_speed_gauge.cpp"
                     "${OTDU_SRC_FOLDER}/game/mission/game_mech_speed_radar.cpp"
                     "${OTDU_SRC_FOLDER}/game/mission/game_mech_race_hud.cpp"
@@ -372,6 +395,7 @@ file( GLOB OTDU_SRC "${OTDU_SRC_FOLDER}/tdu_instance.cpp"
                     "${OTDU_SRC_FOLDER}/game/mission/mng_blck_rds.cpp"
                     "${OTDU_SRC_FOLDER}/game/mission/mng_nav_path_display.cpp"
                     "${OTDU_SRC_FOLDER}/game/lobby/gm_lobby.cpp"
+                    "${OTDU_SRC_FOLDER}/game/lobby/gm_lobby_base.cpp"
                     "${OTDU_SRC_FOLDER}/game/lobby/lobby_cameras.cpp"
                     "${OTDU_SRC_FOLDER}/game/lobby/lobby_list_games.cpp"
                     "${OTDU_SRC_FOLDER}/game/lobby/lobby_list_parameters.cpp"
@@ -527,6 +551,7 @@ file( GLOB OTDU_SRC "${OTDU_SRC_FOLDER}/tdu_instance.cpp"
                     "${OTDU_SRC_FOLDER}/online/spectator_controller.cpp"
                     "${OTDU_SRC_FOLDER}/online/ranking_request.cpp"
                     "${OTDU_SRC_FOLDER}/online/net/ed_net_socket.cpp"
+                    "${OTDU_SRC_FOLDER}/online/net/ed_net_dbgcom.cpp"
                     "${OTDU_SRC_FOLDER}/online/net/ed_net_proxy_protocol.cpp"
                     "${OTDU_SRC_FOLDER}/online/net/ed_net_proxy.cpp"
                     "${OTDU_SRC_FOLDER}/online/net/ed_net_rpc.cpp"
@@ -541,10 +566,12 @@ file( GLOB OTDU_SRC "${OTDU_SRC_FOLDER}/tdu_instance.cpp"
                     "${OTDU_SRC_FOLDER}/online/net/ed_net_ebay.cpp"
                     "${OTDU_SRC_FOLDER}/online/net/ed_net_news.cpp"
                     "${OTDU_SRC_FOLDER}/online/net/ed_net_team.cpp"
+                    "${OTDU_SRC_FOLDER}/online/net/ed_net_custom_challenge.cpp"
                     "${OTDU_SRC_FOLDER}/online/net/ed_net_replay_stream.cpp"
                     "${OTDU_SRC_FOLDER}/online/net/ed_net_gps_tracker.cpp"
                     "${OTDU_SRC_FOLDER}/core/crypto/blowfish.cpp"
                     "${OTDU_SRC_FOLDER}/physics/gs_physics.cpp"
+                    "${OTDU_SRC_FOLDER}/physics/jolt_debug_renderer.cpp"
                     "${OTDU_SRC_FOLDER}/physics/gs_physicsfx.cpp"
                     "${OTDU_SRC_FOLDER}/physics/physics_config.cpp"
                     "${OTDU_SRC_FOLDER}/physics/physics_dynamic_controller.cpp"
@@ -781,6 +808,7 @@ file( GLOB OTDU_SRC "${OTDU_SRC_FOLDER}/tdu_instance.cpp"
                     "${OTDU_SRC_FOLDER}/flash/implementation/flash_action.cpp"
                     "${OTDU_SRC_FOLDER}/flash/flash_global_materials.cpp"
                     "${OTDU_SRC_FOLDER}/online/ed_net_gamespy_manager.cpp"
+                    "${OTDU_SRC_FOLDER}/online/ed_net_voice.cpp"
                     "${OTDU_SRC_FOLDER}/input/input_device.cpp"
                     "${OTDU_SRC_FOLDER}/input/input_templates.cpp"
                     "${OTDU_SRC_FOLDER}/input/head_tracking.cpp"
@@ -813,6 +841,7 @@ file( GLOB OTDU_SRC "${OTDU_SRC_FOLDER}/tdu_instance.cpp"
                     "${OTDU_SRC_FOLDER}/debug/mng_debug_hud.cpp"
                     "${OTDU_SRC_FOLDER}/physics/road_phantom_manager.cpp"
                     "${OTDU_SRC_FOLDER}/physics/vehicle/physics_vehicle.cpp"
+                    "${OTDU_SRC_FOLDER}/physics/vehicle/physics_vehicle_debug_draw.cpp"
                     "${OTDU_SRC_FOLDER}/physics/vehicle/physics_vehicle_replay.cpp"
                     "${OTDU_SRC_FOLDER}/physics/vehicle/vehicle_simulation.cpp"
                     "${OTDU_SRC_FOLDER}/physics/vehicle/bike_roll_limit_constraint.cpp")
@@ -889,6 +918,7 @@ file( GLOB OTDU_INC "${OTDU_SRC_FOLDER}/tdu_instance.h"
                     "${OTDU_SRC_FOLDER}/core/random/bcpl.h"
                     "${OTDU_SRC_FOLDER}/core/response_curve.h"
                     "${OTDU_SRC_FOLDER}/core/time.h"
+                    "${OTDU_SRC_FOLDER}/core/units.h"
                     "${OTDU_SRC_FOLDER}/core/color.h"
                     "${OTDU_SRC_FOLDER}/core/popup_callback.h"
                     "${OTDU_SRC_FOLDER}/player_data/gs_playerdata.h"
@@ -952,6 +982,9 @@ file( GLOB OTDU_INC "${OTDU_SRC_FOLDER}/tdu_instance.h"
                     "${OTDU_SRC_FOLDER}/game/club/mng_club.h"
                     "${OTDU_SRC_FOLDER}/game/club/scene_club.h"
                     "${OTDU_SRC_FOLDER}/game/estates/gm_estates.h"
+                    "${OTDU_SRC_FOLDER}/game/drive_in/drive_in_challenge_list.h"
+                    "${OTDU_SRC_FOLDER}/game/drive_in/gm_drive_in.h"
+                    "${OTDU_SRC_FOLDER}/game/drive_in/scene_drive_in.h"
                     "${OTDU_SRC_FOLDER}/game/goodies/gm_goodies.h"
                     "${OTDU_SRC_FOLDER}/game/estates/scene_estates.h"
                     "${OTDU_SRC_FOLDER}/game/cinviewer/gm_cin_viewer.h"
@@ -994,6 +1027,7 @@ file( GLOB OTDU_INC "${OTDU_SRC_FOLDER}/tdu_instance.h"
                     "${OTDU_SRC_FOLDER}/game/mng_ingame_menu.h"
                     "${OTDU_SRC_FOLDER}/game/mng_pedestrians.h"
                     "${OTDU_SRC_FOLDER}/game/mng_logo_display.h"
+                    "${OTDU_SRC_FOLDER}/game/mng_net_resource.h"
                     "${OTDU_SRC_FOLDER}/game/car_showcase/flash_list_car_showcase.h"
                     "${OTDU_SRC_FOLDER}/game/car_showcase/gm_car_showcase.h"
                     "${OTDU_SRC_FOLDER}/game/avatar_showcase/gm_avatar_showcase.h"
@@ -1008,6 +1042,7 @@ file( GLOB OTDU_INC "${OTDU_SRC_FOLDER}/tdu_instance.h"
                     "${OTDU_SRC_FOLDER}/game/mission/game_mech_time.h"
                     "${OTDU_SRC_FOLDER}/game/mission/game_mech_instant_challenge.h"
                     "${OTDU_SRC_FOLDER}/game/mission/game_mech_penalty.h"
+                    "${OTDU_SRC_FOLDER}/game/mission/game_mech_out_of_zone.h"
                     "${OTDU_SRC_FOLDER}/game/mission/game_mech_speed_gauge.h"
                     "${OTDU_SRC_FOLDER}/game/mission/game_mech_speed_radar.h"
                     "${OTDU_SRC_FOLDER}/game/mission/game_mech_race_hud.h"
@@ -1015,6 +1050,7 @@ file( GLOB OTDU_INC "${OTDU_SRC_FOLDER}/tdu_instance.h"
                     "${OTDU_SRC_FOLDER}/game/mission/custom_race.h"
                     "${OTDU_SRC_FOLDER}/game/mission/mission_extra_challenge.h"
                     "${OTDU_SRC_FOLDER}/game/lobby/gm_lobby.h"
+                    "${OTDU_SRC_FOLDER}/game/lobby/gm_lobby_base.h"
                     "${OTDU_SRC_FOLDER}/game/lobby/lobby_cameras.h"
                     "${OTDU_SRC_FOLDER}/game/lobby/lobby_list_games.h"
                     "${OTDU_SRC_FOLDER}/game/lobby/lobby_list_parameters.h"
@@ -1182,6 +1218,7 @@ file( GLOB OTDU_INC "${OTDU_SRC_FOLDER}/tdu_instance.h"
                     "${OTDU_SRC_FOLDER}/online/spectator_controller.h"
                     "${OTDU_SRC_FOLDER}/online/ranking_request.h"
                     "${OTDU_SRC_FOLDER}/online/net/ed_net_socket.h"
+                    "${OTDU_SRC_FOLDER}/online/net/ed_net_dbgcom.h"
                     "${OTDU_SRC_FOLDER}/online/net/ed_net_proxy_protocol.h"
                     "${OTDU_SRC_FOLDER}/online/net/ed_net_proxy.h"
                     "${OTDU_SRC_FOLDER}/online/net/ed_net_rpc.h"
@@ -1196,6 +1233,7 @@ file( GLOB OTDU_INC "${OTDU_SRC_FOLDER}/tdu_instance.h"
                     "${OTDU_SRC_FOLDER}/online/net/ed_net_ebay.h"
                     "${OTDU_SRC_FOLDER}/online/net/ed_net_news.h"
                     "${OTDU_SRC_FOLDER}/online/net/ed_net_team.h"
+                    "${OTDU_SRC_FOLDER}/online/net/ed_net_custom_challenge.h"
                     "${OTDU_SRC_FOLDER}/online/net/ed_net_replay_stream.h"
                     "${OTDU_SRC_FOLDER}/online/net/ed_net_gps_tracker.h"
                     "${OTDU_SRC_FOLDER}/online/net/opentdu_rpc.h"
@@ -1203,6 +1241,8 @@ file( GLOB OTDU_INC "${OTDU_SRC_FOLDER}/tdu_instance.h"
                     "${OTDU_SRC_FOLDER}/physics/physics_dynamic_controller.h"
                     "${OTDU_SRC_FOLDER}/physics/physics_factory.h"
                     "${OTDU_SRC_FOLDER}/physics/gs_physics.h"
+                    "${OTDU_SRC_FOLDER}/physics/physics_types.h"
+                    "${OTDU_SRC_FOLDER}/physics/jolt_debug_renderer.h"
                     "${OTDU_SRC_FOLDER}/physics/replay.h"
                     "${OTDU_SRC_FOLDER}/physics/gs_physicsfx.h"
                     "${OTDU_SRC_FOLDER}/physics/physics_config.h"
@@ -1305,6 +1345,7 @@ file( GLOB OTDU_INC "${OTDU_SRC_FOLDER}/tdu_instance.h"
                     "${OTDU_SRC_FOLDER}/world/streaming_manager.h"
                     "${OTDU_SRC_FOLDER}/world/spot_stream.h"
                     "${OTDU_SRC_FOLDER}/world/sector_manager.h"
+                    "${OTDU_SRC_FOLDER}/world/pmi_format.h"
                     "${OTDU_SRC_FOLDER}/world/sector_geometry.h"
                     "${OTDU_SRC_FOLDER}/world/area_geometry.h"
                     "${OTDU_SRC_FOLDER}/world/world_level.h"
@@ -1367,6 +1408,7 @@ file( GLOB OTDU_INC "${OTDU_SRC_FOLDER}/tdu_instance.h"
                     "${OTDU_SRC_FOLDER}/core/ed_base.h"
                     "${OTDU_SRC_FOLDER}/render/ed_render.h"
                     "${OTDU_SRC_FOLDER}/render/render_context.h"
+                    "${OTDU_SRC_FOLDER}/render/render_device.h"
                     "${OTDU_SRC_FOLDER}/render/state_cache.h"
                     "${OTDU_SRC_FOLDER}/render/shaders/shader_types.h"
                     "${OTDU_SRC_FOLDER}/render/shaders/shader_table_entry.h"
@@ -1419,6 +1461,7 @@ file( GLOB OTDU_INC "${OTDU_SRC_FOLDER}/tdu_instance.h"
                     "${OTDU_SRC_FOLDER}/flash/implementation/flash_action.h"
                     "${OTDU_SRC_FOLDER}/flash/flash_global_materials.h"
                     "${OTDU_SRC_FOLDER}/online/ed_net_gamespy_manager.h"
+                    "${OTDU_SRC_FOLDER}/online/ed_net_voice.h"
                     "${OTDU_SRC_FOLDER}/input/input_device.h"
                     "${OTDU_SRC_FOLDER}/input/input_templates.h"
                     "${OTDU_SRC_FOLDER}/input/head_tracking.h"
@@ -1439,13 +1482,16 @@ file( GLOB OTDU_INC "${OTDU_SRC_FOLDER}/tdu_instance.h"
                     "${OTDU_SRC_FOLDER}/render/camera/camera_steady_cam.h"
                     "${OTDU_SRC_FOLDER}/online/mng_chat.h"
                     "${OTDU_SRC_FOLDER}/debug/gs_imgui.h"
+                    "${OTDU_SRC_FOLDER}/render/camera/camera_mode.h"
                     "${OTDU_SRC_FOLDER}/render/camera/camera_vehicle.h"
                     "${OTDU_SRC_FOLDER}/game/vehicle/vehicle_traffic.h"
                     "${OTDU_SRC_FOLDER}/game/vehicle/vehicle_controller.h"
                     "${OTDU_SRC_FOLDER}/game/vehicle/vehicle_car.h"
                     "${OTDU_SRC_FOLDER}/game/vehicle/vehicle_bike.h"
                     "${OTDU_SRC_FOLDER}/debug/mng_debug_hud.h"
+                    "${OTDU_SRC_FOLDER}/physics/road_phantom_callback.h"
                     "${OTDU_SRC_FOLDER}/physics/road_phantom_manager.h"
+                    "${OTDU_SRC_FOLDER}/physics/vehicle/physics_driving_control.h"
                     "${OTDU_SRC_FOLDER}/physics/vehicle/physics_vehicle.h"
                     "${OTDU_SRC_FOLDER}/physics/vehicle/bike_roll_limit_constraint.h"
                     "${OTDU_SRC_FOLDER}/physics/vehicle/vehicle_simulation.h"
@@ -1483,16 +1529,6 @@ set_property(TARGET opentdu PROPERTY FOLDER "Projects")
 
 target_precompile_headers( opentdu PRIVATE "${OTDU_SRC_FOLDER}/pch.h" )
 
-foreach(sourcefile ${OTDU_SRC})
-    file(RELATIVE_PATH basename "${OTDU_SRC_FOLDER}" "${sourcefile}")
-    set_property( SOURCE "${sourcefile}" APPEND PROPERTY COMPILE_DEFINITIONS "OTDU_FILENAME=\"${basename}\"")
-endforeach()
-
-foreach(sourcefile ${OTDU_INC})
-    file(RELATIVE_PATH basename "${OTDU_SRC_FOLDER}" "${sourcefile}")
-    set_property( SOURCE "${sourcefile}" APPEND PROPERTY COMPILE_DEFINITIONS "OTDU_FILENAME=\"${basename}\"")
-endforeach()
-
 # Post-build commands
 set( OTDU_DATA_FOLDER "${OTDU_BIN_FOLDER}/opentdu_data" )
 add_custom_command(
@@ -1527,6 +1563,7 @@ endif()
 # zlib
 include_directories( "${OTDU_THIRDPARTY_FOLDER}/zlib/" )
 include_directories( "${OTDU_THIRDPARTY_FOLDER}/minimp3/" )
+target_link_libraries( opentdu opus )
 if ( WIN32 )
     target_link_libraries(opentdu debug "${OTDU_THIRDPARTY_FOLDER}/zlib/lib/Debug/zsd.lib"
                                   optimized "${OTDU_THIRDPARTY_FOLDER}/zlib/lib/Release/zs.lib" )
@@ -1790,6 +1827,7 @@ if( MSVC )
     endif()
 elseif( ${CMAKE_CXX_COMPILER_ID} STREQUAL "Clang" OR ${CMAKE_CXX_COMPILER_ID} STREQUAL "AppleClang" )
     target_compile_options( opentdu PRIVATE -Wall -Wextra -Werror )
+    target_compile_options( opentdu PRIVATE "-fmacro-prefix-map=${OTDU_SRC_FOLDER}/=" )
     target_compile_options( opentdu PUBLIC -Wno-unused-but-set-variable -Wno-unused-variable -Wno-unused-private-field -Wno-unused-function -Wno-unused-parameter -Wno-deprecated-declarations )
 endif()
 
@@ -1799,7 +1837,7 @@ if ( ${OTDU_CRASH_REPORTER} )
 
     if ( MSVC )
         target_link_libraries( opentdu dbghelp )
-        target_compile_options( opentdu PRIVATE /Zi )
+        target_compile_options( opentdu PRIVATE /Z7 )
         target_link_options( opentdu PRIVATE /DEBUG:FULL /INCREMENTAL:NO /OPT:REF /OPT:ICF )
         set_target_properties( opentdu PROPERTIES
                                PDB_OUTPUT_DIRECTORY "${OTDU_SYMBOLS_FOLDER}"

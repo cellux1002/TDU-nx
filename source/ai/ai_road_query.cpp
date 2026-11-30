@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "ai_road_query.h"
 
+#include "ai/ai_road_map.h"
 #include "ai/ai_road_shape.h"
 #include "ai/gs_ai.h"
 #include "core/maths_helper.h"
@@ -14,7 +15,7 @@ static constexpr float kShoulderWidthRatio = 0.9f;      // DAT_00f416a0
 static constexpr float kShoulderInnerMargin = 2.1f;     // DAT_00f42108
 static constexpr float kSnapSearchRadius = 2000.0f;     // DAT_00fab954
 static constexpr float kEntityStartHeight = 0.2f;       // DAT_00f41730
-static constexpr float kFarDistanceSq = 10000000000.0f; // DAT_00f41b80
+static constexpr float kZoneBoundsInit = 100000.0f;     // FLOAT_00f418e0
 static constexpr int32_t kFirstLane = 0;
 static constexpr int32_t kRoadCenterLane = -1;
 
@@ -208,6 +209,97 @@ bool FindNearestDiscoveredRoadEntity( const SavedRoadDiscovery *pDiscovery,
         }
     }
     return nearestDistanceSq < kFarDistanceSq;
+}
+
+void ExpandRoadEntityBounds( const AiRoadMap::Entity &entity,
+                             Eigen::Vector3f &boundsMin,
+                             Eigen::Vector3f &boundsMax ) {
+    // FUN_00930840
+    for ( int32_t i = 0; i < entity.NumVertex; i++ ) {
+        const AiRoadMap::Vertex *pVertex = &entity.FirstCV1;
+        if ( i > 0 ) {
+            const AiRoadMap::Curve &curve = entity.Curves[( i - 1 ) / 3];
+            switch ( ( i - 1 ) % 3 ) {
+            case 0:
+                pVertex = &curve.CV2;
+                break;
+            case 1:
+                pVertex = &curve.CV3;
+                break;
+            default:
+                pVertex = &curve.CV4;
+                break;
+            }
+        }
+        const Eigen::Vector3f point( pVertex->X, pVertex->Y, pVertex->Z );
+        boundsMin = boundsMin.cwiseMin( point );
+        boundsMax = boundsMax.cwiseMax( point );
+    }
+}
+
+static inline bool
+IsInsideZoneXZ( const RoadZoneRect &zone, const float x, const float z ) {
+    return zone.X <= x && x <= zone.X + zone.Width && zone.Z <= z &&
+           z <= zone.Z + zone.Depth;
+}
+
+void FindNearestRoadEntityInZones( const Matrix4x4f_t &frame,
+                                   AiRoadIt &outIt,
+                                   const RoadZoneRect *pZones,
+                                   const int32_t numZones,
+                                   const bool bInsideZones ) {
+    // FUN_0088d8e0
+    if ( !IsRoadMapAvailable() ) {
+        return;
+    }
+
+    const Eigen::Vector4f position = frame.row( 3 ).transpose();
+    const AiRoadMap &roadMap = gpAI->getRoadMap();
+    float nearestDistanceSq = kFarDistanceSq;
+    for ( int32_t i = 0; i < roadMap.getNumRoads(); i++ ) {
+        AiRoadMap::Road &road = roadMap.getRoads()[i];
+        const AiRoadMap::RoadDetail *pDetail = road.pDetail;
+        if ( pDetail == nullptr ) {
+            continue;
+        }
+
+        for ( int32_t j = 0; j < pDetail->NumEntities; j++ ) {
+            const AiRoadMap::Entity *pEntity = pDetail->pEntities[j];
+            Eigen::Vector3f boundsMin =
+                Eigen::Vector3f::Constant( kZoneBoundsInit );
+            Eigen::Vector3f boundsMax =
+                Eigen::Vector3f::Constant( -kZoneBoundsInit );
+            ExpandRoadEntityBounds( *pEntity, boundsMin, boundsMax );
+
+            bool bAccepted = true;
+            for ( int32_t k = 0; k < numZones; k++ ) {
+                const RoadZoneRect &zone = pZones[k];
+                const bool bMinInside =
+                    IsInsideZoneXZ( zone, boundsMin.x(), boundsMin.z() );
+                const bool bMaxInside =
+                    IsInsideZoneXZ( zone, boundsMax.x(), boundsMax.z() );
+                const bool bZoneAccepted = bInsideZones
+                                               ? ( bMinInside && bMaxInside )
+                                               : !( bMinInside || bMaxInside );
+                bAccepted = bAccepted && bZoneAccepted;
+            }
+            if ( !bAccepted ) {
+                continue;
+            }
+
+            const Eigen::Vector4f entityStart = pEntity->computeOffsetPosition(
+                0, 0.0f, 0.0f, kEntityStartHeight );
+            const float distanceSq = ( entityStart - position ).squaredNorm();
+            if ( distanceSq < nearestDistanceSq ) {
+                nearestDistanceSq = distanceSq;
+                outIt.pRoad = &road;
+                outIt.IndEntity = j;
+                outIt.IndWay = 0;
+                outIt.bWay = true;
+                outIt.T = 0.0f;
+            }
+        }
+    }
 }
 
 eRoadSnapResult SnapToRoadFrame( const Eigen::Vector4f &position,

@@ -8,6 +8,9 @@
 #include "render/instance.h"
 #include "render/material.h"
 #include "render/render_buckets.h"
+#include "render/render_context.h"
+#include "render/render_device.h"
+#include "render/ed_render.h"
 #include "render/render_scene.h"
 
 #include "render/camera/camera_base.h"
@@ -26,7 +29,7 @@ static constexpr float kSpriteAtlasFrameWidth = 0.0625f; // DAT_00f41acc (1/16)
 
 // Resolves the render object (bounding sphere) bound to the instance's first
 // LOD; the original dereferences the chain unguarded.
-static const RenderObject *GetImpostorRenderObject( Instance *pInstance ) {
+const RenderObject *GetImpostorRenderObject( Instance *pInstance ) {
     Render3DDHashEntry *pHashEntry = pInstance->getLOD( 0 ).pHashcode;
     if ( pHashEntry == nullptr ) {
         return nullptr;
@@ -189,6 +192,16 @@ bool MngImpostor::beginSpriteBatch( int32_t numSprites ) {
     return true;
 }
 
+static_assert( MngImpostor::kNumCrossfadeLevels == kLODCrossfadeLevels,
+               "MngImpostor cross-fade batches must match the mesh levels" );
+
+void MngImpostor::CrossfadeDraw::draw( Primitive *pPrimitive ) {
+    // OTDU_ADDITION
+    gEdRender.pRenderDevice->setLODDither( Threshold, kLODDitherIncoming );
+    gpRenderContext->drawIndexedPrimitive( pPrimitive );
+    gEdRender.pRenderDevice->setLODDither( 0.0f, 0u );
+}
+
 void MngImpostor::emitVertex( const Eigen::Vector3f &position,
                               float u,
                               float v,
@@ -197,6 +210,29 @@ void MngImpostor::emitVertex( const Eigen::Vector3f &position,
     *pTexCoords++ = Eigen::Vector2f( u, v );
     *pPosition++ = position;
     *pIndices++ = currentVertexIdx++;
+}
+
+struct SpriteParams {
+    float Angle;
+    float SizeDelta;
+    float StretchRatio;
+    float Scale;
+    float Alpha;
+};
+
+static bool IsCrossfadeSprite( const Instance *pInstance ) {
+    return pInstance->getBillboardCrossfade() > 0.0f;
+}
+
+static SpriteParams GetSpriteParams( const Instance *pInstance ) {
+    const float crossfade = pInstance->getBillboardCrossfade();
+    if ( crossfade > 0.0f ) {
+        const Eigen::Vector4f &params = pInstance->getCrossfadeSpriteParams();
+        return { params.x(), params.y(), params.z(), params.w(), crossfade };
+    }
+    const Matrix4x4f_t &instMatrix = pInstance->getModelMatrix();
+    return { instMatrix( 0, 0 ), instMatrix( 0, 1 ), instMatrix( 0, 2 ),
+             instMatrix( 0, 3 ), instMatrix( 1, 1 ) };
 }
 
 void MngImpostor::tick( float, float ) {
@@ -236,12 +272,26 @@ void MngImpostor::tick( float, float ) {
                     for ( int32_t i = 0; i < totalUsed; i++ ) {
                         Instance *pInstance = entry.pInstances[i];
                         if ( numRemaining > 0 &&
-                             pInstance->getModelMatrix()( 1, 1 ) >= 1.0f ) {
+                             !IsCrossfadeSprite( pInstance ) &&
+                             GetSpriteParams( pInstance ).Alpha >= 1.0f ) {
                             pushSprite( pInstance, billboardMatrix, 1.0f );
                             numRemaining--;
                         }
                     }
                 }
+            }
+        }
+
+        // OTDU_ADDITION
+        int32_t numCrossfade[kNumCrossfadeLevels] = {};
+        int32_t numCrossfadeTotal = 0;
+        for ( int32_t i = 0; i < totalUsed; i++ ) {
+            const Instance *pInstance = entry.pInstances[i];
+            if ( IsCrossfadeSprite( pInstance ) ) {
+                numCrossfade[GetLODCrossfadeLevel(
+                                 pInstance->getBillboardCrossfade() ) -
+                             1]++;
+                numCrossfadeTotal++;
             }
         }
 
@@ -253,18 +303,45 @@ void MngImpostor::tick( float, float ) {
                 spriteBudget = 0;
                 bBudgetExhausted = true;
             }
-            if ( entry.UsedAlpha > 0 ) {
+            const int32_t numFade = entry.UsedAlpha - numCrossfadeTotal;
+            if ( numFade > 0 ) {
                 drawList.setActiveMaterial( entry.pMaterialFar );
-                if ( beginSpriteBatch( entry.UsedAlpha ) ) {
-                    int32_t numRemaining = entry.UsedAlpha;
+                if ( beginSpriteBatch( numFade ) ) {
+                    int32_t numRemaining = numFade;
                     for ( int32_t i = 0; i < totalUsed; i++ ) {
                         Instance *pInstance = entry.pInstances[i];
-                        const float alpha = pInstance->getModelMatrix()( 1, 1 );
-                        if ( numRemaining > 0 && alpha < 1.0f ) {
+                        const float alpha = GetSpriteParams( pInstance ).Alpha;
+                        if ( numRemaining > 0 &&
+                             !IsCrossfadeSprite( pInstance ) && alpha < 1.0f ) {
                             pushSprite( pInstance, billboardMatrix, alpha );
                             numRemaining--;
                         }
                     }
+                }
+            }
+        }
+
+        if ( bBudgetExhausted || numCrossfadeTotal == 0 ) {
+            continue;
+        }
+        for ( int32_t level = 1; level <= kNumCrossfadeLevels; level++ ) {
+            const int32_t numSprites = numCrossfade[level - 1];
+            if ( numSprites == 0 ) {
+                continue;
+            }
+            drawList.setActiveMaterial( entry.pMaterial );
+            if ( !beginSpriteBatch( numSprites ) ) {
+                continue;
+            }
+            CrossfadeDraw &crossfadeDraw = crossfadeDraws[level - 1];
+            crossfadeDraw.Threshold = GetLODCrossfadeLevelThreshold( level );
+            drawList.setLastPrimitiveCustomDraw( &crossfadeDraw );
+            for ( int32_t i = 0; i < totalUsed; i++ ) {
+                Instance *pInstance = entry.pInstances[i];
+                if ( IsCrossfadeSprite( pInstance ) &&
+                     GetLODCrossfadeLevel(
+                         pInstance->getBillboardCrossfade() ) == level ) {
+                    pushSprite( pInstance, billboardMatrix, 1.0f );
                 }
             }
         }
@@ -319,12 +396,12 @@ void MngImpostor::pushSprite( Instance *pInstance,
 
     const int32_t alphaByte = (int32_t)( alpha * 255.0f ); // DAT_00f41688
 
-    // Impostor instances reuse the model matrix as parameter storage.
     const Matrix4x4f_t &instMatrix = pInstance->getModelMatrix();
-    const float spriteAngle = instMatrix( 0, 0 );
-    const float sizeDelta = instMatrix( 0, 1 );
-    const float stretchRatio = instMatrix( 0, 2 );
-    const float scale = instMatrix( 0, 3 );
+    const SpriteParams params = GetSpriteParams( pInstance );
+    const float spriteAngle = params.Angle;
+    const float sizeDelta = params.SizeDelta;
+    const float stretchRatio = params.StretchRatio;
+    const float scale = params.Scale;
 
     int32_t spriteIndex = kTopSpriteIndex;
     if ( !bForceTopIndex ) {

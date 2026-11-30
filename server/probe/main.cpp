@@ -24,12 +24,14 @@
 #include "online/net/ed_net_news.h"
 #include "online/net/ed_net_replay_stream.h"
 #include "online/net/ed_net_team.h"
+#include "online/net/ed_net_custom_challenge.h"
 #include "rpc/replay_stream_requests.h"
 #include "rpc/news_requests.h"
 #include "online/net/ed_net_friends.h"
 
 #include <algorithm>
 #include <chrono>
+#include <thread>
 #include <cmath>
 #include <memory>
 
@@ -57,6 +59,7 @@ static bool gbFriends = false;
 static bool gbEbay = false;
 static bool gbNews = false;
 static bool gbClubs = false;
+static bool gbDriveIn = false;
 static bool gbReplayStream = false;
 static std::string gReplayStreamHost;
 static int64_t gNewsClubTarget = -1;
@@ -233,6 +236,17 @@ static CmdLineArg CmdLineArgClubSearch( "club_search", []( const char *pArg ) {
 static CmdLineArg CmdLineArgChallenge( "challenge", []( const char *pArg ) {
     gbChallenge = true;
 } );
+// -logstat: sends coreresquests::r_logstat (unreliable, no answer: check the
+// server log) and checks Stats::r_getservertime
+static bool gbLogStat = false;
+static CmdLineArg CmdLineArgLogStat( "logstat",
+                                     []( const char * ) { gbLogStat = true; } );
+// -user_stats: sends Stats::e_user_statistics_update_v2 for the probe account
+// and for another user id (refused); check the server user_statistics table
+static bool gbUserStats = false;
+static CmdLineArg CmdLineArgUserStats( "user_stats", []( const char * ) {
+    gbUserStats = true;
+} );
 // -news: News::r_getlastnewsbuffer (the server needs -debug_rpcs)
 static CmdLineArg CmdLineArgNews( "news",
                                   []( const char * ) { gbNews = true; } );
@@ -261,6 +275,10 @@ static CmdLineArg CmdLineArgBotsReplayStream( "bots_replay_stream",
 // -clubs: coreresquests::team_* / club_* + News::r_createnews
 static CmdLineArg CmdLineArgClubs( "clubs",
                                    []( const char * ) { gbClubs = true; } );
+
+// -drivein: Database::*custom_challenge* + ednetresourceorb uploads
+static CmdLineArg CmdLineArgDriveIn( "drivein",
+                                     []( const char * ) { gbDriveIn = true; } );
 
 // -replay_stream_host <name>: creates that stream and keeps it open for
 // -bots_duration seconds (TDU TV viewer tests)
@@ -1590,6 +1608,13 @@ namespace GPSTrackerProbe {
         }
         bSuccess &= FreeRidePair::Check( inA.DensityMap.NumPlayers == 2u,
                                          "density map counts 2 players" );
+        uint32_t numDensityCells = 0u;
+        for ( const uint8_t value : inA.DensityMap.Map ) {
+            numDensityCells += ( value != 0u ) ? 1u : 0u;
+        }
+        bSuccess &= FreeRidePair::Check(
+            inA.DensityMap.Map[0] == 255u && numDensityCells == 1u,
+            "density map: A in cell 0 at 255, B (z < 0) off the grid" );
 
         if ( !Run(
                  "A r_sessiondensity", a, inA, b,
@@ -3858,6 +3883,131 @@ namespace EbayProbe {
     }
 } // namespace EbayProbe
 
+namespace LogStatProbe {
+    static bool Run( const edNetAddress &serverAddress ) {
+        Probe probe;
+        probe.Nick = "LogStat" + std::to_string( time( nullptr ) % 100000u );
+        if ( !FreeRidePair::Login( probe, serverAddress ) ) {
+            return false;
+        }
+
+        edStore message;
+        message.updateCRC( edNetRPC::RLogStat() );
+        message.writeString( probe.Nick.c_str() );
+        message.writeString( "TDU" );
+        message.writeString( "CARSELECT" );
+        message.writeString( "Probe Car" );
+        message.writeUShort( 200 );
+        message.writeInteger( 1 );
+        probe.Actions.callActionUnreliable( probe.Proxy.getCoreAddress(),
+                                            message );
+
+        const auto deadline =
+            std::chrono::steady_clock::now() + std::chrono::milliseconds( 500 );
+        while ( std::chrono::steady_clock::now() < deadline ) {
+            probe.pumpOnce();
+            std::this_thread::sleep_for( std::chrono::milliseconds( 1 ) );
+        }
+        OTDU_LOG_ALWAYS( "r_logstat sent (check the server log)\n" );
+
+        edStore timeRequest;
+        timeRequest.updateCRC( edNetRPC::RGetServerTime() );
+        bool bReplied = false;
+        bool bValid = false;
+        probe.Actions.callAction(
+            probe.Proxy.getCoreAddress(), timeRequest,
+            [&]( const edNetActionClient::Reply &reply ) {
+                bReplied = true;
+                edStore *pReply = reply.pReply;
+                if ( reply.Result != edNetActionClient::CR_Success ||
+                     pReply == nullptr ||
+                     pReply->getStreamCRC() != edNetRPC::AGetServerTime() ) {
+                    return;
+                }
+                const uint32_t timeSec = pReply->readUInteger();
+                for ( int32_t i = 0; i < 4; i++ ) {
+                    pReply->readByte();
+                }
+                pReply->readUInteger();
+                for ( int32_t i = 0; i < 4; i++ ) {
+                    pReply->readByte();
+                }
+                const uint32_t timeSecGMT = pReply->readUInteger();
+                const uint32_t now = uint32_t( time( nullptr ) );
+                bValid = pReply->getStatus() == 0 && timeSecGMT + 5u >= now &&
+                         timeSecGMT <= now + 5u;
+                OTDU_LOG_ALWAYS( "a_getservertime: timesec %u timesecgmt %u "
+                                 "(now %u)\n",
+                                 timeSec, timeSecGMT, now );
+            },
+            GetTimeMs(), 1500, 3 );
+        if ( !probe.pumpUntil( "r_getservertime",
+                               [&]() { return bReplied; } ) ) {
+            return false;
+        }
+        return bValid;
+    }
+} // namespace LogStatProbe
+
+namespace UserStatsProbe {
+    static void Send( Probe &probe,
+                      const uint32_t userID,
+                      const uint32_t level,
+                      const uint32_t carID,
+                      bool &bOutReplied ) {
+        uint8_t extraBuffer[0x40];
+        edStore extraDatas;
+        extraDatas.bindExternalBuffer( extraBuffer, sizeof( extraBuffer ) );
+        extraDatas.updateCRC( edNetRPC::UserStatisticsExtraDatasV1() );
+        extraDatas.writeInteger( 0x1234 );
+
+        uint8_t statisticsBuffer[0x100];
+        edStore statistics;
+        statistics.bindExternalBuffer( statisticsBuffer,
+                                       sizeof( statisticsBuffer ) );
+        statistics.updateCRC( edNetRPC::UserStatisticsV1() );
+        statistics.writeInteger( int32_t( userID ) );
+        statistics.writeInteger( int32_t( level ) );
+        statistics.writeInteger( int32_t( carID ) );
+        statistics.writeObject( extraDatas );
+
+        uint8_t requestBuffer[0x200];
+        edStore request;
+        request.bindExternalBuffer( requestBuffer, sizeof( requestBuffer ) );
+        request.updateCRC( edNetRPC::EUserStatisticsUpdateV2() );
+        request.writeObject( statistics );
+        probe.Actions.callAction(
+            probe.Proxy.getCoreAddress(), request,
+            [&bOutReplied]( const edNetActionClient::Reply & ) {
+                bOutReplied = true;
+            },
+            GetTimeMs(), 1500, 3 );
+    }
+
+    static bool Run( const edNetAddress &serverAddress ) {
+        Probe probe;
+        probe.Nick = "UserStats" + std::to_string( time( nullptr ) % 100000u );
+        if ( !FreeRidePair::Login( probe, serverAddress ) ) {
+            return false;
+        }
+        const uint32_t userID = uint32_t( probe.ProfileID );
+        bool bOwnReplied = false;
+        bool bOtherReplied = false;
+        Send( probe, userID, 7u, 1234u, bOwnReplied );
+        Send( probe, userID + 1000u, 9u, 4321u, bOtherReplied );
+        if ( !probe.pumpUntil( "e_user_statistics_update_v2", [&]() {
+                 return bOwnReplied && bOtherReplied;
+             } ) ) {
+            return false;
+        }
+        OTDU_LOG_ALWAYS( "user_statistics sent for user %u (level 7, car "
+                         "1234) and user %u (must be refused): check the "
+                         "server user_statistics table\n",
+                         userID, userID + 1000u );
+        return true;
+    }
+} // namespace UserStatsProbe
+
 namespace NewsProbe {
     using FreeRidePair::Check;
 
@@ -4536,6 +4686,530 @@ namespace ClubsProbe {
         return bSuccess;
     }
 } // namespace ClubsProbe
+
+namespace DriveInProbe {
+    using namespace edNetCustomChallenge;
+    using FreeRidePair::Check;
+
+    static constexpr uint8_t kFacility = 1u;
+    static constexpr uint32_t kPutChunkSize = 1000u;
+
+    struct Result {
+        bool bReplied = false;
+        std::vector<uint8_t> Storage;
+        edStore Reply;
+    };
+
+    // replyID 0: an event (empty answer)
+    static bool Call( Probe &probe,
+                      edStore &request,
+                      const uint16_t replyID,
+                      Result &outResult ) {
+        bool bDone = false;
+        bool bSuccess = false;
+        probe.Actions.callAction(
+            probe.Proxy.getCoreAddress(), request,
+            [&]( const edNetActionClient::Reply &reply ) {
+                bDone = true;
+                bSuccess = reply.Result == edNetActionClient::CR_Success;
+                if ( bSuccess && reply.pReply != nullptr ) {
+                    const uint8_t *pData = reply.pReply->getBuffer();
+                    outResult.Storage.assign(
+                        pData, pData + reply.pReply->getWrittenSize() );
+                }
+            },
+            GetTimeMs(), 1500, 7 );
+        if ( !probe.pumpUntil( "drive-in call", [&]() { return bDone; } ) ||
+             !bSuccess ) {
+            return false;
+        }
+        outResult.bReplied = true;
+        if ( replyID == 0u ) {
+            return true;
+        }
+        if ( outResult.Storage.empty() ) {
+            return false;
+        }
+        outResult.Reply.bindExternalBuffer(
+            outResult.Storage.data(), uint32_t( outResult.Storage.size() ) );
+        return outResult.Reply.getStreamCRC() == replyID;
+    }
+
+    static bool IsValid( Probe &probe, ValidReply &outReply ) {
+        edStore request;
+        request.updateCRC( edNetRPC::RCustomChallengeIsValid() );
+        request.writeInteger( int32_t( probe.ProfileID ) );
+        Result result;
+        return Call( probe, request, edNetRPC::ACustomChallengeIsValid(),
+                     result ) &&
+               outReply.parse( result.Reply );
+    }
+
+    static bool Set( Probe &probe, SetRequest set ) {
+        set.UserID = probe.ProfileID;
+        edStore request;
+        request.updateCRC( edNetRPC::ECustomChallengeSet() );
+        set.write( request );
+        Result result;
+        return Call( probe, request, 0u, result );
+    }
+
+    static bool SendUserEvent( Probe &probe,
+                               const uint16_t id,
+                               const uint32_t value,
+                               const bool bWithValue ) {
+        edStore request;
+        request.updateCRC( id );
+        request.writeInteger( int32_t( probe.ProfileID ) );
+        if ( bWithValue ) {
+            request.writeInteger( int32_t( value ) );
+        }
+        Result result;
+        return Call( probe, request, 0u, result );
+    }
+
+    static int32_t Count( Probe &probe ) {
+        edStore request;
+        request.updateCRC( edNetRPC::RCustomChallengeCount() );
+        request.writeInteger( int32_t( probe.ProfileID ) );
+        Result result;
+        if ( !Call( probe, request, edNetRPC::ACustomChallengeCount(),
+                    result ) ) {
+            return -1;
+        }
+        return result.Reply.readInteger();
+    }
+
+    static bool GetDriverInfos( Probe &probe,
+                                const uint32_t driverID,
+                                DriverInfosReply &outReply ) {
+        edStore request;
+        request.updateCRC( edNetRPC::RGetDriverInfos() );
+        request.writeInteger( int32_t( driverID ) );
+        Result result;
+        return Call( probe, request, edNetRPC::AGetDriverInfos(), result ) &&
+               outReply.parse( result.Reply );
+    }
+
+    // Walks every page like GMDriveIn (start, 10)
+    static bool FindListed( Probe &probe,
+                            const uint32_t creatorID,
+                            ListRecord &outRecord,
+                            uint32_t &outTotal ) {
+        bool bFound = false;
+        for ( uint32_t startAt = 0u;; startAt += kListPageSize ) {
+            edStore request;
+            request.updateCRC( edNetRPC::RCustomChallengeList() );
+            request.writeInteger( int32_t( probe.ProfileID ) );
+            request.writeInteger( int32_t( startAt ) );
+            request.writeInteger( int32_t( kListPageSize ) );
+            Result result;
+            ListReply reply;
+            if ( !Call( probe, request, edNetRPC::ACustomChallengeList(),
+                        result ) ||
+                 !reply.parse( result.Reply ) ) {
+                return false;
+            }
+            outTotal = reply.Total;
+            for ( const ListRecord &record : reply.Records ) {
+                if ( record.CreatorID == creatorID ) {
+                    outRecord = record;
+                    bFound = true;
+                }
+            }
+            if ( reply.Records.size() < kListPageSize ||
+                 startAt + kListPageSize >= reply.Total ) {
+                break;
+            }
+        }
+        return bFound;
+    }
+
+    static bool SetTime( Probe &probe,
+                         const uint32_t challengeID,
+                         const uint32_t score,
+                         TimeReply &outReply ) {
+        TimeRequest time;
+        time.UserID = probe.ProfileID;
+        time.ChallengeID = challengeID;
+        time.Score = score;
+        time.CarID = 102u;
+        edStore request;
+        request.updateCRC( edNetRPC::RCustomChallengeSetTime() );
+        time.write( request );
+        Result result;
+        return Call( probe, request, edNetRPC::ACustomChallengeSetTime(),
+                     result ) &&
+               outReply.parse( result.Reply );
+    }
+
+    static bool RequestCheckpoints( Probe &probe,
+                                    const uint32_t challengeID,
+                                    std::vector<uint32_t> &outTimes ) {
+        edStore request;
+        request.updateCRC( edNetRPC::RCustomChallengeRequestCP() );
+        request.writeInteger( int32_t( probe.ProfileID ) );
+        request.writeInteger( int32_t( challengeID ) );
+        Result result;
+        if ( !Call( probe, request, edNetRPC::ACustomChallengeRequestCP(),
+                    result ) ) {
+            return false;
+        }
+        outTimes.clear();
+        while ( result.Reply.isWithinBounds() ) {
+            outTimes.push_back( result.Reply.readUInteger() );
+        }
+        return true;
+    }
+
+    // r_open_file (upload) + r_putfile chunks; true once the last chunk is
+    // acknowledged
+    static bool Upload( Probe &probe,
+                        const char *pFileName,
+                        const std::vector<uint8_t> &data ) {
+        edStore open;
+        open.updateCRC( edNetRPC::ROpenFile() );
+        open.writeByte( kFacility );
+        open.writeInteger( int32_t( probe.ProfileID ) );
+        open.writeString( pFileName );
+        open.writeByte( 1u );
+        open.writeInteger( int32_t( data.size() ) );
+        Result opened;
+        if ( !Call( probe, open, edNetRPC::AOpenFile(), opened ) ||
+             opened.Reply.readByte() != 0u ) {
+            return false;
+        }
+        const uint32_t fileID = opened.Reply.readUInteger();
+        for ( uint32_t offset = 0u; offset < data.size();
+              offset += kPutChunkSize ) {
+            const uint32_t size =
+                Min( kPutChunkSize, uint32_t( data.size() ) - offset );
+            edStore put;
+            put.updateCRC( edNetRPC::RPutFile() );
+            put.writeInteger( int32_t( fileID ) );
+            put.writeInteger( int32_t( offset ) );
+            put.writeBuffer( data.data() + offset, size );
+            Result answer;
+            if ( !Call( probe, put, edNetRPC::APutFile(), answer ) ||
+                 answer.Reply.readByte() != 0u ||
+                 answer.Reply.readUInteger() != fileID ||
+                 answer.Reply.readUInteger() != offset ) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static bool
+    FileExists( Probe &probe, const uint32_t userID, const char *pFileName ) {
+        edStore request;
+        request.updateCRC( edNetRPC::RFileExists() );
+        request.writeByte( kFacility );
+        request.writeInteger( int32_t( userID ) );
+        request.writeString( pFileName );
+        Result result;
+        return Call( probe, request, edNetRPC::AFileExists(), result ) &&
+               result.Reply.readByte() == 0u;
+    }
+
+    static bool Download( Probe &probe,
+                          const uint32_t ownerID,
+                          std::vector<uint8_t> &outData ) {
+        outData.assign( kMaxFileSize, 0u );
+        bool bDone = false;
+        bool bOk = false;
+        probe.ResourceORB.setFacility( kFacility );
+        probe.ResourceORB.setUserID( ownerID );
+        probe.ResourceORB.setFileName( kFileName );
+        probe.ResourceORB.setPeer( probe.Proxy.getCoreAddress() );
+        probe.ResourceORB.setDestination( outData.data(),
+                                          uint32_t( outData.size() ) );
+        probe.ResourceORB.startDownload(
+            [&]( const bool bSuccess ) {
+                bOk = bSuccess;
+                bDone = true;
+            },
+            GetTimeMs() );
+        if ( !probe.pumpUntil( "CUSTCHA download", [&]() { return bDone; } ) ||
+             !bOk ) {
+            return false;
+        }
+        outData.resize( probe.ResourceORB.getReceivedSize() );
+        return true;
+    }
+
+    // The client edNetResourceORB upload (MngNetResource path)
+    static bool ClientUpload( Probe &probe, const std::vector<uint8_t> &data ) {
+        bool bDone = false;
+        bool bOk = false;
+        probe.ResourceORB.setFacility( kFacility );
+        probe.ResourceORB.setUserID( probe.ProfileID );
+        probe.ResourceORB.setFileName( kFileName );
+        probe.ResourceORB.setPeer( probe.Proxy.getCoreAddress() );
+        probe.ResourceORB.setSource( data.data(), uint32_t( data.size() ) );
+        probe.ResourceORB.startUpload(
+            [&]( const bool bSuccess ) {
+                bOk = bSuccess;
+                bDone = true;
+            },
+            GetTimeMs() );
+        return probe.pumpUntil( "CUSTCHA client upload", [&]() {
+            return bDone;
+        } ) && bOk;
+    }
+
+    static std::vector<uint8_t> MakeIGE( const uint32_t size ) {
+        std::vector<uint8_t> data( size );
+        for ( uint32_t i = 0; i < size; i++ ) {
+            data[i] = uint8_t( i * 7u + 3u );
+        }
+        static constexpr uint8_t kHeader[] = { 'M', 'D', 'W', 'V' };
+        memcpy( data.data(), kHeader, sizeof( kHeader ) );
+        return data;
+    }
+
+    static bool Run( const edNetAddress &serverAddress ) {
+        Probe creator;
+        Probe racer;
+        const uint32_t suffix = uint32_t( time( nullptr ) ) % 100000u;
+        creator.Nick = "DriveC" + std::to_string( suffix );
+        racer.Nick = "DriveR" + std::to_string( suffix );
+        if ( !FreeRidePair::Login( creator, serverAddress ) ||
+             !FreeRidePair::Login( racer, serverAddress ) ) {
+            return false;
+        }
+
+        bool bSuccess = true;
+        ValidReply valid;
+        bSuccess &= Check( IsValid( creator, valid ) && !valid.bValid,
+                           "new user: no own challenge" );
+        const int32_t baseCount = Count( racer );
+        bSuccess &= Check( baseCount >= 0, "count answers" );
+
+        SetRequest set;
+        set.Duration = kSecondsPerDay;
+        set.Fee = 500u;
+        set.Reward = 10000u;
+        set.Name = "PROBE CC " + std::to_string( suffix );
+        set.GameType = GT_TimeAttack;
+        bSuccess &= Check( Set( creator, set ), "e_custom_challenge_set" );
+        const std::vector<uint8_t> ige = MakeIGE( 2500u );
+        bSuccess &= Check( Upload( creator, kFileName, ige ),
+                           "CUSTCHA upload (r_open_file + 3 r_putfile)" );
+        bSuccess &= Check( FileExists( racer, creator.ProfileID, kFileName ),
+                           "r_fileexists sees the upload" );
+
+        bSuccess &= Check( IsValid( creator, valid ) && valid.bValid &&
+                               valid.Name == set.Name && valid.Fee == 500u &&
+                               valid.Reward == 10000u &&
+                               valid.GameType == GT_TimeAttack &&
+                               valid.TimeLeft > kSecondsPerDay - 60u &&
+                               valid.TimeLeft <= kSecondsPerDay,
+                           "is_valid returns the own challenge" );
+
+        SetRequest tooExpensive = set;
+        tooExpensive.Fee = 5000u;
+        tooExpensive.Name = "TOO EXPENSIVE";
+        Set( creator, tooExpensive );
+        SetRequest tooLong = set;
+        tooLong.Duration = 10u * kSecondsPerDay;
+        tooLong.Name = "TOO LONG";
+        Set( creator, tooLong );
+        bSuccess &= Check( IsValid( creator, valid ) && valid.Name == set.Name,
+                           "fee / duration over DRIVEIN_MAX_* refused" );
+
+        std::vector<uint8_t> badIGE = ige;
+        badIGE[0] = 'X';
+        bSuccess &= Check( !Upload( creator, kFileName, badIGE ),
+                           "CUSTCHA without an IGE header refused" );
+        bSuccess &=
+            Check( !Upload( creator, kFileName, MakeIGE( kMaxFileSize + 1u ) ),
+                   "CUSTCHA over 0x1fa0 bytes refused" );
+        std::vector<uint8_t> downloaded;
+        bSuccess &= Check( Download( racer, creator.ProfileID, downloaded ) &&
+                               downloaded == ige,
+                           "racer downloads the creator's CUSTCHA" );
+
+        const std::vector<uint8_t> clientIGE = MakeIGE( 4000u );
+        bSuccess &=
+            Check( ClientUpload( creator, clientIGE ) &&
+                       Download( racer, creator.ProfileID, downloaded ) &&
+                       downloaded == clientIGE,
+                   "client edNetResourceORB upload (4 x 1200 B "
+                   "chunks) round trip" );
+        std::vector<uint8_t> badClientIGE = clientIGE;
+        badClientIGE[1] = 'X';
+        bSuccess &= Check( !ClientUpload( creator, badClientIGE ),
+                           "client upload of a bad IGE fails" );
+
+        bSuccess &= Check( Count( racer ) == baseCount + 1, "count + 1" );
+        ListRecord record;
+        uint32_t total = 0u;
+        bSuccess &= Check(
+            FindListed( racer, creator.ProfileID, record, total ) &&
+                total == uint32_t( baseCount + 1 ) && record.Name == set.Name &&
+                record.Fee == 500u && record.Reward == 10000u &&
+                record.ChallengeID != 0u && record.Popularity == 0u &&
+                record.CreatorXUID == creator.ProfileID &&
+                record.BestScore == 0u,
+            "list (paged) shows the challenge" );
+        const uint32_t challengeID = record.ChallengeID;
+
+        DriverInfosReply infos;
+        bSuccess &= Check( GetDriverInfos( racer, record.CreatorID, infos ) &&
+                               infos.Status == 1u &&
+                               infos.Infos.DriverID == creator.ProfileID &&
+                               creator.Nick == infos.Infos.pName,
+                           "r_getdriverinfos names the creator" );
+
+        bSuccess &= Check(
+            SendUserEvent( racer, edNetRPC::ECustomChallengeParticipate(),
+                           challengeID, true ) &&
+                FindListed( racer, creator.ProfileID, record, total ) &&
+                record.Popularity == 1u,
+            "participate -> popularity 1" );
+
+        TimeReply time;
+        bSuccess &= Check( SetTime( racer, challengeID, 60000u, time ) &&
+                               time.Status == 1u && time.BestScore == 60000u &&
+                               time.BestDriverID == racer.ProfileID,
+                           "settime 60.000 s -> best" );
+        bSuccess &= Check( SetTime( creator, challengeID, 70000u, time ) &&
+                               time.Status == 0u && time.BestScore == 60000u &&
+                               time.BestDriverID == racer.ProfileID,
+                           "slower time keeps the best" );
+        bSuccess &= Check( SetTime( creator, challengeID, 55000u, time ) &&
+                               time.Status == 1u && time.BestScore == 55000u &&
+                               time.BestDriverID == creator.ProfileID,
+                           "faster time takes the best" );
+
+        auto sendCheckpoints = [&]( const uint32_t score,
+                                    TimeReply &outReply ) {
+            CheckpointsRequest checkpoints;
+            checkpoints.UserID = creator.ProfileID;
+            checkpoints.ChallengeID = challengeID;
+            checkpoints.Score = score;
+            checkpoints.CarID = 102u;
+            for ( uint32_t i = 0; i < kMaxCheckpoints; i++ ) {
+                checkpoints.Checkpoints[i] =
+                    ( i < 5u ) ? ( i + 1u ) * ( score / 5u ) : 0u;
+            }
+            edStore setcp;
+            setcp.updateCRC( edNetRPC::RCustomChallengeSetCP() );
+            checkpoints.write( setcp );
+            Result setcpResult;
+            return Call( creator, setcp, edNetRPC::ACustomChallengeSetCP(),
+                         setcpResult ) &&
+                   outReply.parse( setcpResult.Reply );
+        };
+        TimeReply setcpReply;
+        std::vector<uint32_t> times;
+        bSuccess &= Check(
+            sendCheckpoints( 50000u, setcpReply ) && setcpReply.Status == 1u &&
+                setcpReply.BestScore == 50000u &&
+                setcpReply.BestDriverID == creator.ProfileID &&
+                RequestCheckpoints( racer, challengeID, times ) &&
+                times.size() == kMaxCheckpoints && times[0] == 10000u &&
+                times[4] == 50000u && times[5] == 0u,
+            "setcp scores the run, requestcp returns the best driver's "
+            "splits" );
+        bSuccess &= Check(
+            sendCheckpoints( 52000u, setcpReply ) && setcpReply.Status == 0u &&
+                setcpReply.BestScore == 50000u &&
+                RequestCheckpoints( racer, challengeID, times ) &&
+                times.size() == kMaxCheckpoints && times[4] == 50000u,
+            "slower setcp keeps the best splits" );
+
+        edStore check;
+        check.updateCRC( edNetRPC::RCustomChallengeCheck() );
+        check.writeInteger( int32_t( creator.ProfileID ) );
+        Result checkResult;
+        bSuccess &=
+            Check( Call( creator, check, edNetRPC::ACustomChallengeCheck(),
+                         checkResult ) &&
+                       !checkResult.Reply.isWithinBounds(),
+                   "check answers (no creator results yet)" );
+
+        bSuccess &=
+            Check( SendUserEvent( racer, edNetRPC::ECustomChallengeClear(), 0u,
+                                  false ) &&
+                       IsValid( creator, valid ) && valid.bValid,
+                   "clear from another user leaves it alone" );
+        bSuccess &=
+            Check( SendUserEvent( creator, edNetRPC::ECustomChallengeClear(),
+                                  0u, false ) &&
+                       IsValid( creator, valid ) && !valid.bValid &&
+                       !FileExists( racer, creator.ProfileID, kFileName ) &&
+                       Count( racer ) == baseCount,
+                   "creator clears: challenge + CUSTCHA gone" );
+
+        auto takeChecks = [&]( Probe &probe,
+                               std::vector<CheckRecord> &outRecords ) {
+            outRecords.clear();
+            edStore request;
+            request.updateCRC( edNetRPC::RCustomChallengeCheck() );
+            request.writeInteger( int32_t( probe.ProfileID ) );
+            Result result;
+            if ( !Call( probe, request, edNetRPC::ACustomChallengeCheck(),
+                        result ) ) {
+                return false;
+            }
+            while ( result.Reply.isWithinBounds() ) {
+                CheckRecord record;
+                if ( !record.parse( result.Reply ) ) {
+                    return false;
+                }
+                outRecords.push_back( record );
+            }
+            return true;
+        };
+        edStore checkString;
+        checkString.updateCRC( edNetRPC::CheckRCheckString() );
+        checkString.writeInteger( int32_t( creator.ProfileID ) );
+        checkString.writeString( "PROBE CC.briefing" );
+        Result checkStringResult;
+        bSuccess &=
+            Check( Call( creator, checkString, edNetRPC::CheckACheckString(),
+                         checkStringResult ) &&
+                       checkStringResult.Reply.readByte() == 0u,
+                   "r_check_string accepts the upload text" );
+
+        SetRequest shortSet = set;
+        shortSet.Duration = 1u;
+        shortSet.Name = "PROBE CC SHORT " + std::to_string( suffix );
+        ListRecord shortRecord;
+        bSuccess &= Check(
+            Set( creator, shortSet ) &&
+                FindListed( racer, creator.ProfileID, shortRecord, total ),
+            "1 s challenge posted" );
+        const uint32_t shortID = shortRecord.ChallengeID;
+        bSuccess &= Check(
+            SendUserEvent( racer, edNetRPC::ECustomChallengeParticipate(),
+                           shortID, true ) &&
+                SetTime( racer, shortID, 40000u, time ) &&
+                time.BestDriverID == racer.ProfileID,
+            "racer plays the 1 s challenge" );
+        std::this_thread::sleep_for( std::chrono::milliseconds( 2100 ) );
+
+        std::vector<CheckRecord> records;
+        bSuccess &= Check(
+            takeChecks( creator, records ) && records.size() == 1u &&
+                records[0].Kind == 1u && records[0].Field1 == shortID &&
+                records[0].Field2 == 40000u &&
+                records[0].Field4 == shortSet.Fee && records[0].Field5 == 2u &&
+                records[0].Text == shortSet.Name,
+            "expired: creator record = fees x plays" );
+        bSuccess &= Check( takeChecks( racer, records ) &&
+                               records.size() == 1u && records[0].Kind == 2u &&
+                               records[0].Field4 == shortSet.Reward,
+                           "expired: winner record = reward" );
+        bSuccess &= Check( takeChecks( creator, records ) && records.empty() &&
+                               takeChecks( racer, records ) && records.empty(),
+                           "payout records are delivered once" );
+        SendUserEvent( creator, edNetRPC::ECustomChallengeClear(), 0u, false );
+        return bSuccess;
+    }
+} // namespace DriveInProbe
 
 namespace ClubGameProbe {
     // P2PPlayer::F_Lobby / F_Master (p2p_game_service.h)
@@ -5574,6 +6248,11 @@ int main( int argc, char *argv[] ) {
         OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
         return bSuccess ? 0 : 1;
     }
+    if ( gbDriveIn ) {
+        const bool bSuccess = DriveInProbe::Run( serverAddress );
+        OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
+        return bSuccess ? 0 : 1;
+    }
     if ( gbClubs ) {
         const bool bSuccess = ClubsProbe::Run( serverAddress );
         OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
@@ -5593,6 +6272,16 @@ int main( int argc, char *argv[] ) {
     if ( gNewsClubTarget >= 0 ) {
         const bool bSuccess =
             NewsProbe::RunClub( serverAddress, uint32_t( gNewsClubTarget ) );
+        OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
+        return bSuccess ? 0 : 1;
+    }
+    if ( gbUserStats ) {
+        const bool bSuccess = UserStatsProbe::Run( serverAddress );
+        OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
+        return bSuccess ? 0 : 1;
+    }
+    if ( gbLogStat ) {
+        const bool bSuccess = LogStatProbe::Run( serverAddress );
         OTDU_LOG_ALWAYS( "%s\n", bSuccess ? "PASS" : "FAIL" );
         return bSuccess ? 0 : 1;
     }

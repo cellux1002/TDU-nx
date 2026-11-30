@@ -1,7 +1,5 @@
 #pragma once
 
-#include "shared.h"
-
 class FlashPlayer;
 class PhysicsVehicle;
 struct FlashMessage;

@@ -45,10 +45,6 @@ static constexpr float kFlybyEndHeight = 3.5f;          // DAT_00f41b4c
 static constexpr float kOneThird = 0.33333334f;         // DAT_00f41764
 static constexpr float kTwoThirds = 0.6666667f;         // DAT_00f41ad8
 
-static uint32_t GetTickCountMs() {
-    return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
-}
-
 static void ApplyLobbyCamera( CameraGame *pCamera,
                               const Eigen::Vector4f &position,
                               const Eigen::Vector4f &target ) {

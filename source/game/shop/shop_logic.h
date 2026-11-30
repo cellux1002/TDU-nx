@@ -14,6 +14,14 @@ struct FlashRECT;
 class EntityCinematic;
 struct FlashMessage;
 struct DBEntryCarPack;
+struct DBEntryCarShop;
+struct SpotMap;
+
+void SetCurrentOptionPrice( FlashPlayer *pFlashPlayer,
+                            const char *pOptionPriceVar,
+                            const int32_t price );
+SpotMap *GetCurrentSpot();
+DBEntryCarShop *GetCurrentCarShop();
 
 // Per-shop behaviour of GMShop. The instance is picked from the current spot
 // type when the game mode initializes (see GMShop::createShopLogic).

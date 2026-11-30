@@ -40,10 +40,6 @@ static CmdLineArg CmdLineArgP2PICRematch( "p2p_ic_rematch",
 
 static constexpr float kRankingCountDelay = 0.5f; // FLOAT_00f41674
 
-static FlashPlayer *GetHudPlayer() {
-    return ( gpMngHud != nullptr ) ? gpMngHud->getHudPlayer() : nullptr;
-}
-
 GameMechInstantChallenge::GameMechInstantChallenge( GameMechanism *pOwnerMech )
     : GameMechComponent( pOwnerMech ),
       localPlayer(),
@@ -163,7 +159,7 @@ void GameMechInstantChallenge::rankPlayers() {
         numPlayers++;
     }
 
-    FlashPlayer *pPlayer = GetHudPlayer();
+    FlashPlayer *pPlayer = GetHudFlashPlayer();
     if ( pPlayer != nullptr ) {
         pPlayer->setVariableValue( "/:nb_players", numPlayers );
     }
@@ -171,7 +167,7 @@ void GameMechInstantChallenge::rankPlayers() {
 
 void GameMechInstantChallenge::showResults() {
     // FUN_00729200
-    FlashPlayer *pPlayer = GetHudPlayer();
+    FlashPlayer *pPlayer = GetHudFlashPlayer();
     for ( const ICEChallenger *&pSlot : pRanked ) {
         pSlot = nullptr;
     }
@@ -261,7 +257,7 @@ void GameMechInstantChallenge::getPlayerStats( const bool bRemote,
 
 void GameMechInstantChallenge::fillPlayerRows() {
     // FUN_00729880
-    FlashPlayer *pPlayer = GetHudPlayer();
+    FlashPlayer *pPlayer = GetHudFlashPlayer();
     requestPlayerStats();
     if ( pPlayer == nullptr ) {
         return;
@@ -532,12 +528,12 @@ void GameMechInstantChallenge::tickDebugRematch( const float deltaTime ) {
     MngFlashGM &mngFlash = pMech->getOwner()->getFlashManager();
     if ( gDebugICRematch != 0 ) {
         FlashMessage vote( "revg" );
-        mngFlash.onMessage( &vote, GetHudPlayer() );
+        mngFlash.onMessage( &vote, GetHudFlashPlayer() );
     } else {
         FlashMessage refuse( "caic" );
-        mngFlash.onMessage( &refuse, GetHudPlayer() );
+        mngFlash.onMessage( &refuse, GetHudFlashPlayer() );
         FlashMessage leave( "gofr" );
-        mngFlash.onMessage( &leave, GetHudPlayer() );
+        mngFlash.onMessage( &leave, GetHudFlashPlayer() );
     }
     gDebugICRematch = -1;
 }

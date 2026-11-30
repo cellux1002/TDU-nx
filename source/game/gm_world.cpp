@@ -66,6 +66,7 @@
 #include "game/scenaric/gs_scenaric.h"
 #include "game/scenaric/local_player.h"
 #include "game/mng_ingame_menu.h"
+#include "online/gs_online.h"
 #include "online/p2p_game_service.h"
 #include "audio/gs_audio.h"
 #include "core/time.h"
@@ -1104,16 +1105,29 @@ void GameModeWorld::pause() {
 
 void GameModeWorld::destroy() {
     // FUN_007be670
-    if ( gpActiveGM != nullptr &&
-         gpActiveGM->getMissionDescription() != nullptr ) {
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (FUN_008726c0 "TIME" r_logstat)
+    if ( gpActiveGM != nullptr ) {
+        EventParameters *pMission = gpActiveGM->getMissionDescription();
+        if ( pMission != nullptr ) {
+            const uint32_t elapsedTime =
+                uint32_t( gpTimer->SystemTotalTime - initializeTime );
+            const char *pMissionName =
+                pMission->getDatabaseName().getValue() < 0
+                    ? pMission->getNameBuffer()
+                    : pMission->getDatabaseName().getDisplayText();
+            if ( pMissionName != nullptr ) {
+                gpOnline->getServices().sendLogStat( pMissionName, "TIME", 200,
+                                                     elapsedTime );
+            }
+        }
     }
 
     GameModeWorldBase::destroy();
 
     destroyGameMech();
 
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE
+    if ( gpCP2PGameService != nullptr ) {
+        gpCP2PGameService->setSessionListener( nullptr );
+    }
 }
 
 void GameModeWorld::onResourceStreamed() {

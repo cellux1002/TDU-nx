@@ -41,9 +41,31 @@ bool ComputeRoadFrameFromIt( AiRoadIt &it,
                              Matrix4x4f_t &outFrame,
                              const eRoadSnapMode mode,
                              const bool bShoulder );
+// Axis aligned XZ rectangle (x, z, width, depth)
+struct RoadZoneRect {
+    float X;
+    float Z;
+    float Width;
+    float Depth;
+};
+
+// DAT_00fa9be8 (Ford Island, Oahu Raceway)
+inline constexpr RoadZoneRect kLockedRoadZones[2] = {
+    {32350.0f, 39800.0f, 1650.0f, 1700.0f},
+    {34800.0f, 45300.0f, 1200.0f, 225.0f },
+};
+
+void ExpandRoadEntityBounds( const AiRoadMap::Entity &entity,
+                             Eigen::Vector3f &boundsMin,
+                             Eigen::Vector3f &boundsMax );
 bool FindNearestDiscoveredRoadEntity( const SavedRoadDiscovery *pDiscovery,
                                       const Eigen::Vector4f &position,
                                       AiRoadIt &outIt );
+void FindNearestRoadEntityInZones( const Matrix4x4f_t &frame,
+                                   AiRoadIt &outIt,
+                                   const RoadZoneRect *pZones,
+                                   const int32_t numZones,
+                                   const bool bInsideZones );
 eRoadSnapResult SnapToRoadFrame( const Eigen::Vector4f &position,
                                  Matrix4x4f_t &outFrame,
                                  const eRoadSnapMode mode,

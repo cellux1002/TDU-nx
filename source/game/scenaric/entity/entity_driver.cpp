@@ -29,8 +29,6 @@
 #include "render/camera/camera_game.h"
 #include "render/camera/gs_camera.h"
 
-static constexpr uint64_t kBikeCategoryHashcode = 0x35da5b5;
-
 static constexpr uint64_t kGearboxAutoHashcode = 0x84b2b;
 static constexpr uint64_t kGearboxSemiAutoHashcode = 0x8723b;
 static constexpr uint64_t kGearboxSequentialHashcode = 0x8994b;

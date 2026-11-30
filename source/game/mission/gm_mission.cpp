@@ -14,7 +14,10 @@
 #include "ai/ai_road_map.h"
 #include "ai/ai_road_shape.h"
 #include "core/maths_helper.h"
+#include "database/gs_database.h"
+#include "game/drive_in/drive_in_challenge_list.h"
 #include "game/game_mechanism.h"
+#include "game/leaderboards_manager.h"
 #include "game/mission/custom_race.h"
 #include "game/mission/game_mech_race_hud.h"
 #include "game/mission/game_mech_speed_gauge.h"
@@ -30,6 +33,7 @@
 #include "game/scenaric/ige_file.h"
 #include "render/camera/gs_camera.h"
 #include "game/scenaric/scenaric_bank.h"
+#include "game/scenaric/spots.h"
 #include "game/vehicle/car_state.h"
 #include "game/vehicle/mng_car_tire_skid.h"
 #include "filesystem/gs_file.h"
@@ -39,6 +43,8 @@
 #include "flash/modal_message_box.h"
 #include "game/scenaric/local_player.h"
 #include "online/game_session_online.h"
+#include "online/gs_online.h"
+#include "online/net/ed_net_rpc.h"
 #include "online/ed_net_gamespy_manager.h"
 #include "online/p2p_game_service.h"
 #include "physics/gs_physics.h"
@@ -48,6 +54,7 @@
 #include "player_data/gs_playerdata.h"
 #include "player_data/player_data_interface.h"
 #include "player_data/saved_extra_challenges.h"
+#include "player_data/saved_road_discovery.h"
 #include "render/particles/gs_particles.h"
 #include "tdu_instance.h"
 #include "world/mng_panel.h"
@@ -60,7 +67,6 @@
 
 MissionInfo *gpMissionInfo = nullptr; // DAT_013d1a68
 
-static constexpr uint32_t kSoloSpotType = 0xc0c0;
 static constexpr uint32_t kMultiSpotType = 0xc0c1;
 static constexpr uint32_t kClubSpotType = 0xc0c2;
 static constexpr int32_t kMissionSpawnMode = 1;
@@ -75,7 +81,6 @@ static constexpr FlashMessage kMsgRestart = FlashMessage( "rest" );
 static constexpr FlashMessage kMsgGoChallenge = FlashMessage( "goch" );
 static constexpr FlashMessage kMsgCountdown = FlashMessage( "321g" );
 static constexpr FlashMessage kMsgContinue = FlashMessage( "cont" );
-static constexpr int32_t kRaceMessageBackToLobby = 10;
 static constexpr int32_t kBackToLobbyDelayMs = 10000;
 static constexpr FlashMessage kMsgRequestRestart = FlashMessage( "rqre" );
 static constexpr FlashMessage kMsgResults = FlashMessage( "resu" );
@@ -89,6 +94,11 @@ static constexpr FlashMessage kMsgUnknownVgcd = FlashMessage( "vgcd" );
 static constexpr FlashMessage kMsgUnknownPlgc = FlashMessage( "plgc" );
 static constexpr FlashMessage kMsgUnknownPlre = FlashMessage( "plre" );
 static constexpr FlashMessage kMsgFriendRequest = FlashMessage( "frre" );
+static constexpr FlashMessage kMsgSpectatePrevious = FlashMessage( "sppr" );
+static constexpr FlashMessage kMsgSpectateNext = FlashMessage( "spne" );
+static constexpr FlashMessage kMsgLeaderboardsRefresh = FlashMessage( "lead" );
+static constexpr FlashMessage kMsgLeaderboardsAroundPlayer =
+    FlashMessage( "your" );
 
 static void SetConfigPCChallengeState( const int32_t state ) {
     uint32_t levelIndex = 0;
@@ -206,12 +216,20 @@ bool GMMission::isExtraChallengeSucceeded() const {
     return extraChallenge.isSucceeded();
 }
 
+static PhysicsVehicle *GetLocalSimulatedVehicle() {
+    CarState *pLocalCar = gpScenaric->getLocalPlayer().getCarState();
+    PhysicsVehicle *pVehicle =
+        ( pLocalCar != nullptr ) ? pLocalCar->getPhysicsVehicle() : nullptr;
+    return ( pVehicle != nullptr && pVehicle->isSimulated() ) ? pVehicle
+                                                              : nullptr;
+}
+
 void GMMission::initialize() {
     // FUN_00741060
     if ( gpMngOcean != nullptr ) {
         gbOceanEnabled = true;
     }
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (lobby network service listener)
+    gLobbyNetworkService.setDatabaseListener( this );
     gpCP2PGameService->setSpectatedPlayerIndex( -1 );
     if ( gpMngFontPlayers != nullptr ) {
         gpCP2PGameService->clearTrackUsers();
@@ -262,8 +280,22 @@ void GMMission::initialize() {
         }
         if ( !gpScenaric->isInstantChallenge() &&
              ( gameMechID == kMultiSpotType || gameMechID == kClubSpotType ) ) {
-            OTDU_UNIMPLEMENTED; // TODO: ONLINE (GameSpy session parameters,
-                                // phantom mode, FUN_0088e2c0 road discovery)
+            const edNetSessionTDU &session =
+                gpEdNetGamespyManager->getSessionDesc();
+            eventParameters.getCollisions().setValue( session.bSetting0x2c5,
+                                                      false );
+            eventParameters.getOffRoad().setValue( session.bOffroad, false );
+            PhysicsVehicle *pVehicle = GetLocalSimulatedVehicle();
+            if ( pVehicle != nullptr ) {
+                pVehicle->setDrivingHelpLevel( session.DrivingAids );
+            }
+            const SpotMap *pSpot =
+                gpScenaric->getSpotList().getWorldSpotChecked(
+                    gpScenaric->getCurrentSpotIndex() );
+            if ( pSpot != nullptr && IsSpotRoadUnreachable( pSpot ) ) {
+                gpScenaric->delockChallengeRoads( false );
+                bRelockChallengeRoads = true;
+            }
         }
         break;
     case EventParameters::ES_Online:
@@ -275,8 +307,15 @@ void GMMission::initialize() {
         gameMechID = gpScenaric->getICEChallengers()[0].bBot ? 0xc0c0 : 0xc0c1;
         break;
     case EventParameters::ES_CustomChallenge:
-        OTDU_UNIMPLEMENTED; // TODO: SCENARIC (drive-in custom challenge IGE
-                            // buffer)
+        bFromLobby = false;
+        ParseIGEFile( nullptr, gpScenaric->getCustomChallengeIGEBuffer(),
+                      &gIGEFileRequest, &mngActor,
+                      gpScenaric->getCustomChallengeIGESize(), false );
+        eventParameters.setSource( EventParameters::ES_CustomChallenge );
+        gameMechType = getMissionDescription()->getGameType();
+        gameMechID = uint32_t( getMissionDescription()->getSpotType() );
+        gpCP2PGameService->changeSessionMode(
+            CP2PGameService::SM_ClearSession );
         break;
     default:
         break;
@@ -309,8 +348,10 @@ void GMMission::initialize() {
         missionInfo.selectOpponents( &pDescription->getOpponentVehicleType(),
                                      &pDescription->getOpponentRestriction() );
     }
-    if ( gpScenaric->isFromDriveIn() ) {
-        OTDU_UNIMPLEMENTED; // TODO: SCENARIC (drive-in stats FUN_00883860)
+    if ( gpScenaric->isFromDriveIn() && pGameMech != nullptr &&
+         pGameMech->hasRaceHUD() ) {
+        gpOnline->sendCustomChallengeRequestCheckpoints(
+            uint32_t( gpScenaric->getDriveInData().ID ) );
     }
 
     gpAI->setTrafficCategories( false, 1 );
@@ -394,7 +435,8 @@ void GMMission::reset() {
         pCounters->addCounter( CounterIndex( 0xf0d8 ), fee );
         Driver *pDriver = gpPlayerData->getLoadedSave()->getDriver();
         pDriver->setMoney( pDriver->getMoney() - fee );
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (FUN_00883b50 drive-in stats)
+        gpOnline->sendCustomChallengeParticipate(
+            uint32_t( gpScenaric->getDriveInData().ID ) );
     }
 
     if ( gpMngSectorName != nullptr ) {
@@ -518,7 +560,7 @@ void GMMission::pause() {
     }
 
     gReplay.resetSession();
-    OTDU_UNIMPLEMENTED; // TODO: REPLAY (GSAI +0x2a98d = 0)
+    gpAI->setLocationsFromCarState( false );
     AiPool *pAIPool = gpAI->getAIPool();
     pAIPool->setTrafficPaused( false ); // +0xc
     pAIPool->setField0x7C( true );
@@ -543,8 +585,7 @@ void GMMission::pause() {
 void GMMission::destroy() {
     // FUN_007402f0
     gpCamera->setViewChangeAllowed( true );
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (lobby network service listener =
-                        // null)
+    gLobbyNetworkService.setDatabaseListener( nullptr );
     if ( pGameSession != nullptr ) {
         pGameSession->onEvent( GameSession::E_Release );
     }
@@ -828,8 +869,31 @@ bool GMMission::onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
         return true;
     }
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE ("sppr", "spne") and race data
-                             // ("lead", "your")
+    if ( *pMessage == kMsgSpectatePrevious || *pMessage == kMsgSpectateNext ) {
+        SpectatorController &spectator = gOnline.getSpectatorController();
+        if ( spectator.isActive() ) {
+            spectator.requestSwitch( *pMessage == kMsgSpectatePrevious );
+        }
+        return false;
+    }
+
+    if ( *pMessage == kMsgLeaderboardsRefresh ||
+         *pMessage == kMsgLeaderboardsAroundPlayer ) {
+        LeaderboardsManager *pLeaderboards =
+            ( pGameMech != nullptr ) ? pGameMech->getLeaderboards() : nullptr;
+        FlashRankingTable *pTable = ( pLeaderboards != nullptr )
+                                        ? pLeaderboards->getActiveTable()
+                                        : nullptr;
+        if ( pTable != nullptr ) {
+            if ( *pMessage == kMsgLeaderboardsRefresh ) {
+                pTable->refresh();
+            } else {
+                pTable->requestAroundPlayer();
+            }
+        }
+        return false;
+    }
+
     return GameModeWorld::onMessage( pMessage, pPlayer );
 }
 
@@ -892,14 +956,17 @@ bool GMMission::restart() {
         if ( pDriver->getMoney() < uint32_t( fee ) ) {
             return false;
         }
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (FUN_00883860 drive-in stats when
-                            // the game mech +0x72c is set)
+        if ( pGameMech != nullptr && pGameMech->hasRaceHUD() ) {
+            gpOnline->sendCustomChallengeRequestCheckpoints(
+                uint32_t( gpScenaric->getDriveInData().ID ) );
+        }
         SavedExtraChallenges *pCounters =
             gpPlayerData->getLoadedSave()->getExtraChallenges();
         pCounters->addCounter( CounterIndex( 0xf1dc ), 1 );
         pCounters->addCounter( CounterIndex( 0xf0d8 ), fee );
         pDriver->setMoney( pDriver->getMoney() - fee );
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (FUN_00883b50 drive-in stats)
+        gpOnline->sendCustomChallengeParticipate(
+            uint32_t( gpScenaric->getDriveInData().ID ) );
     }
     gpAI->getCopManager().stopVoices();
     return true;
@@ -925,15 +992,8 @@ void GMMission::onClose( ePopupAnswer /*answer*/,
         return;
     }
     gpCP2PGameService->changeSessionMode( CP2PGameService::SM_None );
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (P3-M5: LNS +0x81a8 session id = 0)
-}
-
-static PhysicsVehicle *GetLocalSimulatedVehicle() {
-    CarState *pLocalCar = gpScenaric->getLocalPlayer().getCarState();
-    PhysicsVehicle *pVehicle =
-        ( pLocalCar != nullptr ) ? pLocalCar->getPhysicsVehicle() : nullptr;
-    return ( pVehicle != nullptr && pVehicle->isSimulated() ) ? pVehicle
-                                                              : nullptr;
+    // NOTE: Retail also clears LNS +0x81a8 (joined session ID), a field
+    // nothing reads.
 }
 
 void GMMission::pauseOnlineRace() {
@@ -1314,4 +1374,111 @@ Matrix4x4f_t GMMission::computeGridMatrix( const int32_t slotIndex,
     Matrix4x4f_t gridMatrix = spawnFrame;
     gridMatrix.row( 3 ) = ( side * sideOffset + position ).transpose();
     return gridMatrix;
+}
+
+void GMMission::onActionComplete( const uint16_t replyID,
+                                  const uint8_t status,
+                                  const int32_t /*requestID*/ ) {
+    // FUN_0073d690
+    static constexpr uint64_t kNewBestHashcode = 0x5bca74ull;
+    static constexpr uint64_t kNoRetryHashcode = 0x5f50ccull;
+    static constexpr uint64_t kNotBestHashcode = 0x5d2a04ull;
+    static constexpr int32_t kMaxRecordTimes =
+        int32_t( DriveInData::kMaxCheckpoints ) - 1;
+
+    if ( bExitRequested ) {
+        return;
+    }
+    DriveInData &data = gpScenaric->getDriveInData();
+    const uint32_t localDriverID =
+        gpPlayerData->getLoadedSave()->getDriver()->ID;
+    FlashPlayer *pHud =
+        ( gpMngHud != nullptr ) ? gpMngHud->getHudPlayer() : nullptr;
+
+    if ( replyID == edNetRPC::ACustomChallengeRequestCP() ) {
+        GameMechRaceHUD *pRaceHUD =
+            ( pGameMech != nullptr )
+                ? static_cast<GameMechRaceHUD *>(
+                      pGameMech->getComponent( GameMechanism::CS_RaceHUD ) )
+                : nullptr;
+        uint32_t *pRecordTimes =
+            ( pRaceHUD != nullptr ) ? pRaceHUD->getRecordTimes() : nullptr;
+        if ( pRecordTimes == nullptr ) {
+            return;
+        }
+        const int32_t numSteps = pRaceHUD->getNumSteps();
+        const int32_t numCopied = Min( numSteps, kMaxRecordTimes );
+        for ( int32_t i = 0; i < numCopied; i++ ) {
+            pRecordTimes[i] = data.pCheckpoints[i];
+        }
+        if ( numSteps > 0 ) {
+            pRecordTimes[numSteps - 1] = data.pCheckpoints[kMaxRecordTimes];
+        }
+        return;
+    }
+
+    if ( replyID == edNetRPC::AGetDriverInfos() ) {
+        if ( pHud != nullptr ) {
+            pHud->setVariableValueNonLinked(
+                "/:best_driver",
+                gpPlayerData->getLoadedSave()->getDriverInfos()->pName );
+        }
+        return;
+    }
+
+    if ( replyID == edNetRPC::ACustomChallengeSetCP() ||
+         replyID == edNetRPC::ACustomChallengeSetTime() ) {
+        if ( pHud == nullptr ) {
+            return;
+        }
+        uint64_t messageHashcode = kNotBestHashcode;
+        if ( status == 1u ) {
+            pHud->setVariableValue( "/:IsRetry", 1 );
+            data.BestScore = data.CurrentScore;
+            data.BestDriverID = localDriverID;
+            const CarDesc *pCurrentCar = gpPlayerData->getCurrentCar();
+            data.BestCarID =
+                ( pCurrentCar != nullptr ) ? pCurrentCar->getCarConfigID() : 0u;
+            DriveInChallengeList::InvalidateCache();
+            messageHashcode = kNewBestHashcode;
+        } else if ( status == 2u ) {
+            pHud->setVariableValue( "/:IsRetry", 0 );
+            messageHashcode = kNoRetryHashcode;
+        } else {
+            pHud->setVariableValue( "/:IsRetry", 1 );
+        }
+        pHud->setVariableValue(
+            "/:msg_drive_in",
+            gpDatabase->getStringByHashcode( 11, messageHashcode ) );
+
+        if ( data.BestDriverID != 0u ) {
+            gpOnline->sendGetDriverInfos( data.BestDriverID );
+        } else {
+            pHud->setVariableValueNonLinked( "/:best_driver", "--" );
+        }
+
+        char scoreText[32];
+        FormatDriveInScore( scoreText, sizeof( scoreText ), data.GameType,
+                            data.BestScore );
+        pHud->setVariableValueNonLinked( "/:best_score", scoreText );
+
+        const CarConfig *pBestCar =
+            gpDatabase->getCarConfig( int32_t( data.BestCarID ) );
+        if ( pBestCar != nullptr ) {
+            pHud->setVariableValue( "/:best_car", pBestCar->FullName.c_str() );
+        } else {
+            pHud->setVariableValueNonLinked( "/:best_car", "" );
+        }
+        return;
+    }
+
+    if ( replyID == edNetRPC::ALoginChanged() && gpScenaric->isFromDriveIn() &&
+         data.BestDriverID == localDriverID ) {
+        gpOnline->sendGetDriverInfos( data.BestDriverID );
+    }
+}
+
+void GMMission::onRequestFailed( const int32_t /*requestID*/ ) {
+    // FUN_0073d600: retail compares the failed request's CRC with answer CRCs,
+    // which never match, so a failed request is ignored.
 }

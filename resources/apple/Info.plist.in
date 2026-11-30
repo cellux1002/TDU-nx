@@ -20,6 +20,8 @@
     <string>@OTDU_BUNDLE_VERSION@</string>
     <key>CFBundleVersion</key>
     <string>@OTDU_BUNDLE_VERSION@</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Allow microphone usage for online voice chat.</string>
     <key>GCSupportsControllerUserInteraction</key>
     <true/>
 @OTDU_BUNDLE_PLATFORM_KEYS@

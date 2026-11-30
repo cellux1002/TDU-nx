@@ -93,6 +93,7 @@
 #include "game/aftermarket/gm_aftermarket.h"
 #include "game/club/gm_club.h"
 #include "game/estates/gm_estates.h"
+#include "game/drive_in/gm_drive_in.h"
 #include "game/goodies/gm_goodies.h"
 #include "game/living/gm_living.h"
 #include "game/intro/gm_intro.h"
@@ -108,6 +109,10 @@
 #include "asset_extractor/asset_extractor.h"
 
 #include <filesystem>
+
+#ifdef OTDU_USE_IMGUI
+#include "imgui.h"
+#endif
 
 static constexpr const char *kDefaultORBAddress = "159.173.143.178";
 
@@ -433,6 +438,7 @@ int32_t TestDrive::InitAndRun( const char **pCmdLineArgs,
         if ( bCheckSuccessful ) {
             gameInstance.mainLoop();
             gameInstance.terminate();
+            gSavegameManager.destroy();
             if ( gbRestartRequested ) {
                 TestDrive::ReleaseRunLock();
                 if ( !TestDrive::RelaunchProcess( gpCmdLineArgs,
@@ -591,6 +597,11 @@ void TestDriveGameInstance::mainLoop() {
             pGameModeAlloc = TestDrive::AllocAligned( sizeof( GMEstates ),
                                                       alignof( GMEstates ) );
             pGVar6 = new ( pGameModeAlloc ) GMEstates();
+            break;
+        case GM_DriveIn:
+            pGameModeAlloc = TestDrive::AllocAligned( sizeof( GMDriveIn ),
+                                                      alignof( GMDriveIn ) );
+            pGVar6 = new ( pGameModeAlloc ) GMDriveIn();
             break;
         case GM_Club:
             pGameModeAlloc =
@@ -958,6 +969,7 @@ bool TestDriveGameInstance::initializeGameServices() {
     OTDU_INIT_SERVICE( registerService<GSDetails>() );
     OTDU_INIT_SERVICE( registerService<GSPhysicsFX>() );
     OTDU_INIT_SERVICE( registerService<GSParticles>() );
+    moveServiceToTickBack( gpWorld );
     OTDU_INIT_SERVICE( registerService<GSClothSystem>() );
     OTDU_INIT_SERVICE( registerService<GSAvatar>() );
     OTDU_INIT_SERVICE( registerService<GSPedestrians>() );
@@ -1105,6 +1117,17 @@ void TestDriveGameInstance::reorderService( GameSystem *pService,
     target = std::find( registeredServices.begin(), registeredServices.end(),
                         pTickBefore );
     registeredServices.insert( target, pService );
+}
+
+void TestDriveGameInstance::moveServiceToTickBack( GameSystem *pService ) {
+    auto it = std::find( registeredServices.begin(), registeredServices.end(),
+                         pService );
+    if ( it == registeredServices.end() ) {
+        return;
+    }
+
+    registeredServices.erase( it );
+    registeredServices.push_back( pService );
 }
 
 void TestDriveGameInstance::setNextGameMode( eGameMode nextGameMode ) {

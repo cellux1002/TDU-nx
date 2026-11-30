@@ -32,17 +32,13 @@ static constexpr SpotListCategory kSpotListCategories[] = {
     {"carPaint",   ST_Unknown8,    1 },
 };
 
-static Garage *GetPlayerGarage() {
-    return gpPlayerData->getLoadedSave()->getGarage();
-}
-
 static void BuildHouseGarageList( char *pOutList,
                                   const size_t outSize,
                                   const uint64_t houseHashcode ) {
     // FUN_008932f0
     pOutList[0] = '\0';
 
-    Garage *pGarage = GetPlayerGarage();
+    Garage *pGarage = GetLoadedGarage();
     const int32_t numCars = pGarage->getNumCarsInHouse( houseHashcode );
     for ( int32_t i = 0; i < numCars; i++ ) {
         const GarageSlot *pCar =
@@ -100,7 +96,7 @@ FlashListSpots::~FlashListSpots() {}
 int32_t FlashListSpots::getListLength() const {
     // FUN_006e6760
     if ( spotType == ST_House ) {
-        return GetPlayerGarage()->getNumOwnedHouses();
+        return GetLoadedGarage()->getNumOwnedHouses();
     }
     return gpScenaric->getSpotList().countWorldSpots( spotType, spotSubType );
 }
@@ -142,7 +138,7 @@ void FlashListSpots::update( const int32_t param_2, const int32_t param_3 ) {
     // FUN_006e7f80
     if ( spotType == ST_House ) {
         const DBEntryHouse *pHouse =
-            GetPlayerGarage()->getOwnedHouse( param_2 );
+            GetLoadedGarage()->getOwnedHouse( param_2 );
         if ( pHouse != nullptr ) {
             setLineField( param_3, "name", pHouse->HouseName.pAsString );
         }
@@ -165,7 +161,7 @@ void FlashListSpots::selectedLineChanged() {
 
     uint64_t spotHashcode = 0ull;
     if ( spotType == ST_House ) {
-        const DBEntryHouse *pHouse = GetPlayerGarage()->getOwnedHouse( index );
+        const DBEntryHouse *pHouse = GetLoadedGarage()->getOwnedHouse( index );
         spotHashcode = GetIdentifier64bit( pHouse->SpotName.pAsString );
         BuildHouseGarageList( garageList, sizeof( garageList ), spotHashcode );
         if ( pPlayer != nullptr ) {

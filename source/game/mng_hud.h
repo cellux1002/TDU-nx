@@ -1,7 +1,5 @@
 #pragma once
 
-#include "shared.h"
-
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -480,6 +478,6 @@ extern bool gEnableMinimapDensity;
 extern bool gEnableMinimapAI;
 extern bool gEnableMinimapNetPlayers;
 
-static FlashPlayer *GetHudFlashPlayer() {
+inline FlashPlayer *GetHudFlashPlayer() {
     return ( gpMngHud != nullptr ) ? gpMngHud->getHudPlayer() : nullptr;
 }

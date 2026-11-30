@@ -1,7 +1,5 @@
 #pragma once
 
-#include "shared.h"
-
 #include "filesystem/bank.h"
 #include "filesystem/streamed_resource.h"
 #include "gs_world_streaming.h"

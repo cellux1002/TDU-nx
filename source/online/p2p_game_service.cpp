@@ -1,9 +1,11 @@
 #include "shared.h"
 #include "p2p_game_service.h"
 
+#include "core/units.h"
 #include "online/lobby_network_service.h"
 #include "game/mission/gm_mission.h"
 #include "game/lobby/gm_lobby.h"
+#include "game/lobby/mng_lobby.h"
 
 #include "core/ed_store.h"
 
@@ -15,6 +17,7 @@
 #include "ed_net_gamespy_manager.h"
 #include "game/vehicle/car_state.h"
 #include "online/net/ed_net_config.h"
+#include "online/net/ed_net_dbgcom.h"
 #include "online/net/ed_net_news.h"
 #include "flash/mng_flash_localize.h"
 #include "physics/vehicle/physics_vehicle.h"
@@ -59,6 +62,9 @@
 #include "flash/modal_message_box.h"
 #include "game/login/gm_login.h"
 #include "system/gs_pc_options.h"
+#include "game/cinematic/gs_cinematics.h"
+#include "physics/replay.h"
+#include "world/streaming_manager.h"
 
 NetworkTimings gNetworkTimings[kNumNetworkTimings] = {
     {"LAN",    0.0f,  0.01f, 0, 0.0f,  false, 1, 30.0f},
@@ -69,7 +75,7 @@ int32_t gActiveNetworkTimings = 1;
 static CP2PGameService gP2PGameService;
 CP2PGameService *gpCP2PGameService = &gP2PGameService; // DAT_010e75f8
 
-static uint64_t GetTickCountMs() {
+static uint64_t GetTickCountMs64() {
     return uint64_t( MonotonicToMs( GetTimeMonotonic() ) );
 }
 
@@ -240,6 +246,7 @@ P2PPlayer::P2PPlayer()
       nextStrengthTick( 0u ),
       bPausedGhost( false ),
       lastKnownPosition( 0.0f, 0.0f, 0.0f, 1.0f ),
+      viewpointSendTick( 0u ),
       country( 0 ),
       slotIndex( -1 ),
       remoteSlotIndex( -1 ),
@@ -621,7 +628,7 @@ void P2PPlayer::setupForP2PLogin( const edNetSessionClientDesc &session ) {
     }
     groupIndex = -1;
     electConfirmTick = 0u;
-    nextStrengthTick = uint32_t( GetTickCountMs() );
+    nextStrengthTick = uint32_t( GetTickCountMs64() );
 
     const CarConfig *pConfig = FindCarConfig( car.dbCarID );
     car.setCarName( ( pConfig != nullptr ) ? pConfig->FullName.c_str() : "" );
@@ -755,16 +762,16 @@ void P2PPlayer::activate( const edNetAddress &peerAddress,
         gpCP2PGameService->getReplicationMutex() );
     bActive = true;
     bReachable = false;
-    lastCheckTick = uint32_t( GetTickCountMs() );
+    lastCheckTick = uint32_t( GetTickCountMs64() );
     relayFallbackTick =
-        uint32_t( GetTickCountMs() ) +
+        uint32_t( GetTickCountMs64() ) +
         uint32_t( gNetConfig.getInt( "P2P_RELAY_FALLBACK_DT" ) );
     setMaster( bMaster );
     setState( S_Joining );
     bLocal = false;
     car.setPhysicsEnabled( true );
     address = peerAddress;
-    lastReceiveTick = uint32_t( GetTickCountMs() ) + 3000u;
+    lastReceiveTick = uint32_t( GetTickCountMs64() ) + 3000u;
     bIgnored = false;
     probeAnswerCount = 0u;
     lastProbeTick = 0u;
@@ -775,7 +782,7 @@ void P2PPlayer::activate( const edNetAddress &peerAddress,
     }
     groupIndex = -1;
     electConfirmTick = 0u;
-    nextStrengthTick = uint32_t( GetTickCountMs() );
+    nextStrengthTick = uint32_t( GetTickCountMs64() );
     lastKnownPosition = Eigen::Vector4f::Zero();
     bPausedGhost = false;
     car.setTimeline( CP2PGameService::GetTimeMs() );
@@ -817,7 +824,7 @@ bool CP2PGameService::onIncomingAction( edNetActionClient::Request &request ) {
     if ( senderIndex != -1 ) {
         P2PPlayer *pSender = getPlayer( senderIndex );
         pSender->getNetStats().onIncomingMessage( message.getWrittenSize() );
-        pSender->setLastReceiveTick( uint32_t( GetTickCountMs() ) );
+        pSender->setLastReceiveTick( uint32_t( GetTickCountMs64() ) );
         if ( !pSender->isReachable() ) {
             OTDU_LOG_DEBUG( "-OK I Can Peer2Peer with player (%d=%s)\n",
                             senderIndex, pSender->getName() );
@@ -825,12 +832,10 @@ bool CP2PGameService::onIncomingAction( edNetActionClient::Request &request ) {
         }
     }
 
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (e_request_nat consumer FUN_00867520,
-                        // GameSpy Peer punch)
     if ( FreeRideMgr.onIncomingAction( request.Sender, message ) ) {
         return true;
     }
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (online services consumer FUN_00884e50)
+
     if ( FreeRideMgr.onSessionMasterAction( request.Sender, message ) ) {
         return true;
     }
@@ -841,6 +846,10 @@ bool CP2PGameService::onIncomingAction( edNetActionClient::Request &request ) {
     }
 
     const uint16_t messageID = message.getStreamCRC();
+    if ( messageID == edNetRPC::EVoicePacket() ) {
+        return gpEdNetGamespyManager == nullptr ||
+               gpEdNetGamespyManager->onVoicePacket( message );
+    }
     if ( messageID == edNetRPC::ATrackUsers() ) {
         return onTrackUsers( message );
     }
@@ -868,6 +877,9 @@ bool CP2PGameService::onIncomingAction( edNetActionClient::Request &request ) {
     if ( messageID == edNetRPC::EP2PPlayerState() ) {
         return onPlayerState( message, senderIndex );
     }
+    if ( messageID == edNetRPC::EWeatherSync() ) {
+        return onWeatherSync( message );
+    }
     if ( messageID == edNetRPC::ENewConfig() ) {
         return onNewConfig( message, senderIndex );
     }
@@ -886,6 +898,9 @@ bool CP2PGameService::onIncomingAction( edNetActionClient::Request &request ) {
     }
     if ( messageID == edNetRPC::EPlayerHonking() ) {
         return onPlayerHonking( message );
+    }
+    if ( messageID == edNetRPC::EViewpointUpdate() ) {
+        return onViewpointUpdate( message, senderIndex );
     }
     if ( messageID == edNetRPC::EPlayerWindows() ) {
         return onPlayerWindows( message );
@@ -945,7 +960,6 @@ bool CP2PGameService::onIncomingAction( edNetActionClient::Request &request ) {
         return true;
     }
 
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (remaining handlers of FUN_00859d30)
     if ( pSessionListener != nullptr && senderIndex != -1 &&
          pSessionListener->onGameModeAction( senderIndex, message,
                                              request.Reply ) ) {
@@ -1133,7 +1147,7 @@ bool CP2PGameService::onCheckMessage( edStore &message,
         if ( gpPlayerData->isOnline() ) {
             message.readInteger();
             const int32_t delay = rand() % 2000;
-            checkKickTick = uint32_t( GetTickCountMs() ) + 1000u + delay;
+            checkKickTick = uint32_t( GetTickCountMs64() ) + 1000u + delay;
             if ( bInvalidPack ) {
                 bCheckInvalidPack = true;
             }
@@ -1146,11 +1160,151 @@ bool CP2PGameService::onCheckMessage( edStore &message,
 
 void CP2PGameService::resetSpeedSamples() {
     // FUN_00853340
+    speedSamplePrevPosition = Eigen::Vector4f( 0.0f, 0.0f, 0.0f, 1.0f );
+    speedSamplePosition = Eigen::Vector4f( 0.0f, 0.0f, 0.0f, 1.0f );
     speedSampleCarID = 0;
+    speedSampleLastTick = 0u;
+    speedSampleStartTick = 0u;
+    for ( uint32_t i = 0; i < kNumSpeedSamples; i++ ) {
+        speedSampleSpeeds[i] = 0.0f;
+        speedSampleHeights[i] = 0.0f;
+        speedSampleTicks[i] = 0u;
+    }
     for ( float &peak : speedSamplePeaks ) {
         peak = 0.0f;
     }
     bSpeedSamplesReady = false;
+    speedSampleIndex = 0u;
+}
+
+static float GetAverageWheelGroundGap( const PhysicsVehicle &vehicle ) {
+    const int32_t numWheels = int32_t( vehicle.getNumWheels() );
+    float gap = 0.0f;
+    for ( int32_t i = 0; i < numWheels; i++ ) {
+        gap += vehicle.getWheelGroundGap( i );
+    }
+    return gap / float( numWheels );
+}
+
+void CP2PGameService::refreshSpeedSamples() {
+    // FUN_008550a0
+    static constexpr uint32_t kStartDelayMs = 3000u;     // 0xbb8
+    static constexpr uint32_t kSampleIntervalMs = 500u;  // 0x1f4
+    static constexpr float kMaxWheelGroundGap = 5.0f;    // DAT_00f41750
+    static constexpr float kMinAirborneHeight = 3.0f;    // DAT_00f416b4
+    static constexpr float kInvNumSamples = 1.0f / 6.0f; // DAT_00f418c4
+
+    if ( gpOnline->getSpectatorController().isActive() ||
+         gpActiveGameMode == nullptr ||
+         ( gpActiveGameMode->getCurrentGameMode() != GM_FreeRide &&
+           gpActiveGameMode->getCurrentGameMode() != GM_Mission ) ||
+         gpCinematics->isCinematicPlaying( CT_All, false, false ) ||
+         gReplay.isPlayingBack() ) {
+        resetSpeedSamples();
+        return;
+    }
+
+    const uint32_t now = uint32_t( GetTickCountMs64() );
+    if ( speedSampleStartTick == 0u ) {
+        speedSampleStartTick = now;
+        return;
+    }
+
+    CarState *pLocalCar = gpScenaric->getLocalPlayer().getCarState();
+    if ( now < speedSampleStartTick + kStartDelayMs || pLocalCar == nullptr ) {
+        return;
+    }
+
+    const int32_t carID = pLocalCar->getCarID();
+    PhysicsVehicle *pVehicle = pLocalCar->getPhysicsVehicle();
+    if ( speedSampleCarID != carID || pVehicle == nullptr ||
+         !pVehicle->isActive() || pVehicle->isPaused() ||
+         ( gpActiveGM != nullptr && gpActiveGM->isPauseMenuActive() ) ||
+         gpTimer->GameSpeed == 0.0f ) {
+        resetSpeedSamples();
+        speedSampleCarID = carID;
+        return;
+    }
+
+    const Matrix4x4f_t chassis = pVehicle->getChassisWorldMatrix();
+    if ( speedSampleIndex == 0u ) {
+        speedSampleLastTick = now;
+        speedSamplePrevPosition = chassis.row( 3 ).transpose();
+        speedSampleIndex = 1u;
+        return;
+    }
+    if ( now <= speedSampleLastTick + kSampleIntervalMs ) {
+        return;
+    }
+
+    speedSamplePosition = chassis.row( 3 ).transpose();
+    Eigen::Vector4f moved = speedSamplePosition - speedSamplePrevPosition;
+    moved.y() = 0.0f;
+    const uint32_t sample = speedSampleIndex - 1u;
+    speedSampleSpeeds[sample] =
+        moved.norm() /
+        ( float( now - speedSampleLastTick ) * kMillisecondsToSeconds );
+
+    const float wheelGap = GetAverageWheelGroundGap( *pVehicle );
+    if ( wheelGap <= kMaxWheelGroundGap ) {
+        speedSampleHeights[sample] = wheelGap;
+    } else {
+        speedSampleHeights[sample] =
+            speedSamplePosition.y() -
+            SampleHeightmapSurface( speedSamplePosition, nullptr );
+    }
+    speedSampleTicks[sample] = now;
+    speedSampleLastTick = now;
+    speedSamplePrevPosition = speedSamplePosition;
+    speedSampleIndex++;
+    if ( speedSampleIndex <= kNumSpeedSamples ) {
+        return;
+    }
+
+    float speedSum = 0.0f;
+    float airborneHeightSum = 0.0f;
+    int32_t numAirborne = 0;
+    bool bClimbing = false;
+    for ( uint32_t i = 0; i < kNumSpeedSamples; i++ ) {
+        speedSum += speedSampleSpeeds[i];
+        if ( i == 0u ) {
+            continue;
+        }
+
+        const float acceleration =
+            ( speedSampleSpeeds[i] - speedSampleSpeeds[i - 1] ) /
+            ( float( speedSampleTicks[i] - speedSampleTicks[i - 1] ) *
+              kMillisecondsToSeconds );
+        speedSamplePeaks[1] = std::max( speedSamplePeaks[1], acceleration );
+
+        const float height = speedSampleHeights[i];
+        const float prevHeight = speedSampleHeights[i - 1];
+        if ( bClimbing ) {
+            if ( kMinAirborneHeight < height ) {
+                if ( height < prevHeight ) {
+                    continue;
+                }
+                airborneHeightSum += height;
+                numAirborne++;
+            }
+            bClimbing = false;
+        } else if ( kMinAirborneHeight < height && height <= prevHeight ) {
+            bClimbing = true;
+        }
+    }
+
+    const float averageSpeed = speedSum * kInvNumSamples;
+    const float averageAirborneHeight =
+        ( numAirborne == 0 ) ? 0.0f : airborneHeightSum / float( numAirborne );
+    speedSamplePeaks[0] = std::max( speedSamplePeaks[0], averageSpeed );
+    speedSamplePeaks[2] =
+        std::max( speedSamplePeaks[2], averageAirborneHeight );
+    for ( int32_t i = 0; i < 3; i++ ) {
+        speedSampleSessionPeaks[i] =
+            std::max( speedSampleSessionPeaks[i], speedSamplePeaks[i] );
+    }
+    bSpeedSamplesReady = true;
+    speedSampleIndex = 0u;
 }
 
 void CP2PGameService::onCheckPhysAndPack( const int32_t userID,
@@ -1208,7 +1362,7 @@ void CP2PGameService::onCheckPhysAndPack( const int32_t userID,
     }
 
     if ( !actionClient.callAction( gpOnline->getServices().Check, message, {},
-                                   GetTickCountMs() ) ) {
+                                   GetTickCountMs64() ) ) {
         OTDU_LOG_DEBUG( "CP2PGameService::OnCheckPhysAndPack =>FAILED no "
                         "more Action Available\n" );
         return;
@@ -1258,7 +1412,8 @@ void CP2PGameService::dropOffline() {
 
 void CP2PGameService::refreshCheckKick() {
     // FUN_0085cb70 (anti-cheat kick)
-    if ( checkKickTick != 0u && uint32_t( GetTickCountMs() ) > checkKickTick ) {
+    if ( checkKickTick != 0u &&
+         uint32_t( GetTickCountMs64() ) > checkKickTick ) {
         checkKickTick = 1u;
         dropOffline();
     }
@@ -1284,7 +1439,8 @@ bool CP2PGameService::callGameMaster( const edStore &message,
                                       const uint32_t intervalMs,
                                       const uint32_t retries ) {
     return actionClient.callAction( gpOnline->getServices().GameMaster, message,
-                                    {}, GetTickCountMs(), intervalMs, retries );
+                                    {}, GetTickCountMs64(), intervalMs,
+                                    retries );
 }
 
 bool CP2PGameService::hasGameMaster() {
@@ -1707,7 +1863,7 @@ bool CP2PGameService::onP2PLogin( edNetActionClient::Request &request,
         buildSessionInfos( index, sessionInfos, netTime );
     request.BufferID =
         netBufferBank.addBuffer( sessionInfos, sessionInfosSize,
-                                 kSessionInfosLifetimeMs, GetTickCountMs() );
+                                 kSessionInfosLifetimeMs, GetTickCountMs64() );
     request.BufferSize = sessionInfosSize;
 
     sendIncomingPlayer( index );
@@ -1808,7 +1964,7 @@ bool CP2PGameService::onIncomingPlayer( edNetActionClient::Request &request ) {
     }
 
     incomingPlayerCount++;
-    pPlayer->setLastReceiveTick( uint32_t( GetTickCountMs() ) );
+    pPlayer->setLastReceiveTick( uint32_t( GetTickCountMs64() ) );
     if ( pSessionListener != nullptr ) {
         pSessionListener->onPlayerJoined( index );
     }
@@ -1833,7 +1989,7 @@ bool CP2PGameService::onKeepAlive( edStore &message,
 
     P2PPlayer *pPlayer = getPlayer( index );
     if ( pPlayer != nullptr && pPlayer->isActive() ) {
-        pPlayer->setLastReceiveTick( uint32_t( GetTickCountMs() ) );
+        pPlayer->setLastReceiveTick( uint32_t( GetTickCountMs64() ) );
     }
     return true;
 }
@@ -1921,7 +2077,7 @@ bool CP2PGameService::queryP2PLogin( const edNetAddress &host,
     login.writeObject( loginPlayer.getDesc() );
     login.writeByte( gpScenaric->isP2PLoginFromInvite() ? 1 : 0 );
 
-    loginStartTick = uint32_t( GetTickCountMs() );
+    loginStartTick = uint32_t( GetTickCountMs64() );
     const edNetAddress loginHost = host;
     if ( !sendToPeer(
              host, login, true, kLoginIntervalMs, kLoginRetries,
@@ -1959,7 +2115,7 @@ void CP2PGameService::onP2PLoginAnswer( const edNetActionClient::Reply &reply,
     }
 
     OTDU_LOG_DEBUG( "[P2PSession] P2PLogin to host took %u ms\n",
-                    uint32_t( GetTickCountMs() ) - loginStartTick );
+                    uint32_t( GetTickCountMs64() ) - loginStartTick );
     const int32_t index = reply.pReply->readInteger();
     if ( reply.BufferID == 0u || index == -1 ) {
         OTDU_LOG_DEBUG( "_cb_queryp2plogin CRC_A_P2PLOGIN => P2PLogin Failed "
@@ -2000,7 +2156,7 @@ void CP2PGameService::onP2PLoginAnswer( const edNetActionClient::Reply &reply,
             }
             onSessionInfos( host, infos );
         },
-        GetTickCountMs() );
+        GetTickCountMs64() );
 }
 
 void CP2PGameService::onSessionInfos( const edNetAddress &host,
@@ -2016,11 +2172,11 @@ void CP2PGameService::onSessionInfos( const edNetAddress &host,
     }
 
     bIsLobbying = ( infos.readByte() == 1 );
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (FUN_00628830 game-master client tables)
-    netClockLocalMs = uint32_t( GetTickCountMs() );
+    sessionBlackList.clear();
+    netClockLocalMs = uint32_t( GetTickCountMs64() );
     netClockServerMs = infos.readUInteger();
     gameState = GS_Ready;
-    sessionUpdateTick = uint32_t( GetTickCountMs() );
+    sessionUpdateTick = uint32_t( GetTickCountMs64() );
 
     while ( infos.isWithinBounds() ) {
         const uint32_t index = infos.readByte();
@@ -2088,7 +2244,7 @@ void CP2PGameService::onSessionInfos( const edNetAddress &host,
                             pPlayer->getAddress().toString().c_str() );
         }
         pPlayer->setLastReceiveTick(
-            uint32_t( GetTickCountMs() ) +
+            uint32_t( GetTickCountMs64() ) +
             uint32_t( gNetConfig.getInt( "P2P_TIMEOUT" ) ) );
         if ( pSessionListener != nullptr ) {
             pSessionListener->onPlayerJoined( descIndex );
@@ -2109,7 +2265,7 @@ void CP2PGameService::onSessionInfos( const edNetAddress &host,
         pSessionListener->onPlayerJoined( yourIndex );
     }
     if ( !FreeRideMgr.isActive() ) {
-        probeStartTick = uint32_t( GetTickCountMs() );
+        probeStartTick = uint32_t( GetTickCountMs64() );
         bProbeInProgress = true;
     }
     OTDU_LOG_INFO( "Joined P2P session %u as player %d (%d players)\n", gameID,
@@ -2121,14 +2277,12 @@ void CP2PGameService::onSessionInfos( const edNetAddress &host,
         if ( lobbyClient.pLobby != nullptr ) {
             lobbyClient.pLobby->onJoinSessionResult( true, true );
         }
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (P3-M5: games list join
-                                 // result FUN_00757fc0)
-    } else {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (LNS OnJoinSessionResult(1)
-                                 // FUN_00880240, JoinState machine)
+        if ( lobbyClient.pList != nullptr ) {
+            lobbyClient.pList->getGamesList().onQuickMatchJoinResult( true );
+        }
     }
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_00853a90 e_request_nat)
-    if ( FreeRideMgr.isActive() ) {
+
+    if ( !bIsLobbying && FreeRideMgr.isActive() ) {
         FreeRideMgr.onJoinedSession();
     }
 }
@@ -2136,8 +2290,32 @@ void CP2PGameService::onSessionInfos( const edNetAddress &host,
 void CP2PGameService::onJoinSessionFailed( const int32_t code ) {
     // FUN_0085dc20
     OTDU_LOG_WARN( "P2P join failed (code %d)\n", code );
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (CLobbyNetworkService join
-                             // failure path)
+    bP2PLoginInProgress = false;
+
+    LobbySessionClient &lobbyClient = gOnline.getLobbySessionClient();
+    if ( lobbyClient.bJoined ) {
+        lobbyClient.bJoined = false;
+        if ( lobbyClient.pLobby != nullptr ) {
+            lobbyClient.pLobby->onJoinSessionResult( false, true );
+        }
+        if ( lobbyClient.pList != nullptr ) {
+            lobbyClient.pList->getGamesList().onQuickMatchJoinResult( false );
+        }
+    }
+
+    OTDU_LOG_DEBUG(
+        "CRC_A_P2PLOGIN => P2PLogin Failed not accepted(netBufferID "
+        "transfer FAILED)\n" );
+    sessionBlackList.add( gameID, 300.0f );
+    if ( FreeRideMgr.isActive() &&
+         FreeRideMgr.getFreeRideState() == CP2PFreeRideMgr::FRS_InitialQuery ) {
+        FreeRideMgr.reset();
+        FreeRideMgr.setFreeRideState( CP2PFreeRideMgr::FRS_Scanning );
+    }
+    gameState = GS_JoinFailed;
+    if ( pSessionListener != nullptr ) {
+        pSessionListener->onSessionLost( gameID, code );
+    }
 }
 
 void CP2PGameService::makeLocalSessionDesc( edNetSessionClientDesc &outDesc ) {
@@ -2252,9 +2430,17 @@ void CP2PGameService::activatePlayer( const int32_t index,
         sessionPlayerCount++;
     }
     pPlayer->activate( peerAddress, bMaster );
+    if ( index != localPlayerIndex ) {
+        resetCorrection( index );
+    }
     splitQoSBandwidth();
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (FUN_00854720 per-slot objects reset,
-                        // GameSpy Peer)
+
+    if ( index == localPlayerIndex && gpEdNetGamespyManager != nullptr ) {
+        edNetVoice &voice = gpEdNetGamespyManager->getVoice();
+        voice.setLocalSource( index );
+        voice.start();
+        gpEdNetGamespyManager->applyVoiceSettings();
+    }
 }
 
 bool CP2PGameService::uninstallPlayer( const int32_t index ) {
@@ -2325,7 +2511,7 @@ void CP2PGameService::newGameMasterRequired() {
         if ( localPlayerIndex == gameMasterIndex ) {
             bGameMasterConfirmed = false;
             sessionUpdateTick =
-                uint32_t( GetTickCountMs() ) + kSessionUpdateIntervalMs;
+                uint32_t( GetTickCountMs64() ) + kSessionUpdateIntervalMs;
             if ( pSessionListener != nullptr ) {
                 pSessionListener->onBecameGameMaster();
             }
@@ -2398,7 +2584,7 @@ bool CP2PGameService::isLocalGameMaster() {
 
 uint32_t CP2PGameService::getNetTimeMs() const {
     // FUN_00417080
-    return netClockServerMs - netClockLocalMs + uint32_t( GetTickCountMs() );
+    return netClockServerMs - netClockLocalMs + uint32_t( GetTickCountMs64() );
 }
 
 bool CP2PGameService::sendToPeer( const edNetAddress &destination,
@@ -2416,7 +2602,7 @@ bool CP2PGameService::sendToPeer( const edNetAddress &destination,
     }
     const uint16_t requestCRC = message.getStreamCRC();
     return pTransport->sendReliable(
-        destination, message, GetTickCountMs(), intervalMs, retries,
+        destination, message, GetTickCountMs64(), intervalMs, retries,
         [this, destination, requestCRC, callback = std::move( callback )](
             const edNetActionClient::Reply &reply ) {
             if ( callback ) {
@@ -2444,11 +2630,20 @@ void CP2PGameService::onActionComplete(
                                           reply.pReply );
     }
 
-    OTDU_LOG_DEBUG( "CActionListP2PGame::OnActionComplete()=>[0x%04X] "
-                    "Answer=>[0x%04X]\n",
-                    requestCRC,
-                    reply.pReply != nullptr ? reply.pReply->getStreamCRC()
-                                            : 0u );
+    const uint16_t answerCRC =
+        reply.pReply != nullptr ? reply.pReply->getStreamCRC() : 0u;
+    OTDU_LOG_DEBUG(
+        "CActionListP2PGame::OnActionComplete()=>[0x%04X,%s] "
+        "Answer=>[0x%04X,%s]\n",
+        requestCRC, gEdStoreBank.getWellknownCRCName( requestCRC, "???" ),
+        answerCRC, gEdStoreBank.getWellknownCRCName( answerCRC, "???" ) );
+}
+
+void CP2PGameService::setPlayersPhotoMode( const bool bPhotoMode ) {
+    // FUN_00853320
+    for ( P2PPlayer &player : players ) {
+        player.getCar().getGhost().bPhotoMode = bPhotoMode;
+    }
 }
 
 bool CP2PGameService::sendToGameMaster( const edStore &message ) {
@@ -2550,7 +2745,7 @@ void CP2PGameService::refreshSpotDensity() {
          FreeRideMgr.isActive() || sessionSpotHashcode == 0ull ) {
         return;
     }
-    const uint32_t now = uint32_t( GetTickCountMs() );
+    const uint32_t now = uint32_t( GetTickCountMs64() );
     if ( now <= densityUpdateTick +
                     uint32_t( gNetConfig.getInt( "DENSITY_SPOTS_DT" ) ) ) {
         return;
@@ -2680,7 +2875,7 @@ bool CP2PGameService::sendGetSessionInfos( const uint32_t sessionGameID ) {
     edStore message;
     request.write( message );
     actionClient.callAction( gpOnline->getServices().GameMaster, message, {},
-                             GetTickCountMs(), kGetSessionInfosIntervalMs,
+                             GetTickCountMs64(), kGetSessionInfosIntervalMs,
                              kGetSessionInfosRetries );
     return true;
 }
@@ -2941,8 +3136,6 @@ bool CP2PGameService::sendIncomingPlayer( const int32_t index ) {
     if ( pPlayer == nullptr ) {
         return false;
     }
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (CP2PCar: desc position from the
-                        // joiner's physics vehicle)
     pPlayer->serialize();
 
     uint8_t buffer[edNetSocket::kMaxDatagramSize];
@@ -3033,7 +3226,7 @@ bool CP2PGameService::hasRemoteCarBudget() {
 }
 
 void CP2PGameService::refreshRemoteCarBudget() {
-    const uint32_t now = uint32_t( GetTickCountMs() );
+    const uint32_t now = uint32_t( GetTickCountMs64() );
     if ( now < nextRemoteCarBudgetTick ) {
         return;
     }
@@ -3144,7 +3337,7 @@ void CP2PGameService::sendNewConfig() {
 void CP2PGameService::tickDebugSession() {
 #ifdef OTDU_DEVBUILD
     if ( gDebugP2PLeaveAfterMs != 0u && sessionPlayerCount > 1 ) {
-        const uint64_t now = GetTickCountMs();
+        const uint64_t now = GetTickCountMs64();
         if ( gDebugP2PLeaveDeadlineMs == 0ull ) {
             gDebugP2PLeaveDeadlineMs = now + gDebugP2PLeaveAfterMs;
         } else if ( now >= gDebugP2PLeaveDeadlineMs ) {
@@ -3181,7 +3374,7 @@ void CP2PGameService::tickDebugSession() {
     if ( gDebugP2PRaceName[0] != '\0' && sessionPlayerCount > 1 &&
          gpActiveGM != nullptr && gpTestDriveInstance != nullptr &&
          gpTestDriveInstance->getActiveGameMode() == GM_FreeRide ) {
-        const uint64_t now = GetTickCountMs();
+        const uint64_t now = GetTickCountMs64();
         if ( gDebugP2PRaceDeadlineMs == 0ull ) {
             gDebugP2PRaceDeadlineMs = now + gDebugP2PRaceAfterMs;
         } else if ( now >= gDebugP2PRaceDeadlineMs &&
@@ -3211,7 +3404,7 @@ void CP2PGameService::tickDebugSession() {
     if ( gDebugP2PMapAfterMs != 0u && sessionPlayerCount > 1 &&
          gpActiveGM != nullptr && gpTestDriveInstance != nullptr &&
          gpTestDriveInstance->getActiveGameMode() == GM_FreeRide ) {
-        const uint64_t now = GetTickCountMs();
+        const uint64_t now = GetTickCountMs64();
         if ( gDebugP2PMapDeadlineMs == 0ull ) {
             gDebugP2PMapDeadlineMs = now + gDebugP2PMapAfterMs;
         } else if ( now >= gDebugP2PMapDeadlineMs ) {
@@ -3224,7 +3417,7 @@ void CP2PGameService::tickDebugSession() {
     }
 
     if ( gDebugP2PFriendAfterMs != 0u && sessionPlayerCount > 1 ) {
-        const uint64_t now = GetTickCountMs();
+        const uint64_t now = GetTickCountMs64();
         if ( gDebugP2PFriendDeadlineMs == 0ull ) {
             gDebugP2PFriendDeadlineMs = now + gDebugP2PFriendAfterMs;
         } else if ( now >= gDebugP2PFriendDeadlineMs ) {
@@ -3250,7 +3443,7 @@ void CP2PGameService::tickDebugSession() {
          gpPlayerData->getLoadedSave() != nullptr &&
          gpScenaric->getLocalPlayer().getCarState() != nullptr &&
          !gpActiveGameMode->isMessageBoxVisible() ) {
-        const uint64_t now = GetTickCountMs();
+        const uint64_t now = GetTickCountMs64();
         if ( gDebugLobbySpotDeadlineMs == 0ull ) {
             gDebugLobbySpotDeadlineMs = now + 5000ull;
         } else if ( now >= gDebugLobbySpotDeadlineMs ) {
@@ -3401,8 +3594,17 @@ CP2PGameService::CP2PGameService()
       installStartTick( 0u ),
       bCheckInvalidPack( false ),
       checkKickTick( 0u ),
+      speedSamplePrevPosition( 0.0f, 0.0f, 0.0f, 1.0f ),
+      speedSamplePosition( 0.0f, 0.0f, 0.0f, 1.0f ),
       speedSampleCarID( 0 ),
+      speedSampleLastTick( 0u ),
+      speedSampleStartTick( 0u ),
+      speedSampleSpeeds{},
+      speedSampleHeights{},
+      speedSampleTicks{},
       speedSamplePeaks{},
+      speedSampleSessionPeaks{},
+      speedSampleIndex( 0u ),
       bSpeedSamplesReady( false ),
       bTrackUsersDirty( false ),
       lastTrackUsersSeconds( 0.0 ),
@@ -3448,6 +3650,7 @@ bool CP2PGameService::init() {
     keepAliveTolerance = gNetConfig.getInt( "P2P_TIMEOUT" );
     gameState = GS_Ready;
     maxPlayers = kDefaultMaxPlayers;
+    sessionBlackList.clear();
     return true;
 }
 
@@ -3487,7 +3690,7 @@ void CP2PGameService::getSessionTimeOfDay( TimeOfDay &outTime ) const {
 
 void CP2PGameService::startProxy( const edNetAddress &orbAddress ) {
     // FUN_0062cfc0
-    proxy.start( socket, orbAddress, pProxyHostInterface, GetTickCountMs() );
+    proxy.start( socket, orbAddress, pProxyHostInterface, GetTickCountMs64() );
 }
 
 void CP2PGameService::stopProxy() {
@@ -3569,15 +3772,14 @@ void CP2PGameService::refresh() {
         return;
     }
 
-    OTDU_UNIMPLEMENTED; //  TODO: ONLINE (HUD flag timer)
     replayServer.refresh();
     tickDebugReplayStream();
     refreshTrackerPolls();
     refreshCheckKick();
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (speed sampler FUN_008550a0)
+    refreshSpeedSamples();
     pollSocket();
 
-    const uint64_t now = GetTickCountMs();
+    const uint64_t now = GetTickCountMs64();
     proxy.tick( now );
     actionClient.tick( now );
     netBufferClient.tick( now );
@@ -3706,13 +3908,27 @@ void CP2PGameService::refresh() {
         return;
     }
 
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE
+    sessionBlackList.refresh( ::GetTimeSeconds() );
 
     if ( lastQoSUpdateMs + kQoSUpdateIntervalMs < GetTimeMs() ) {
         splitQoSBandwidth();
     }
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (#12 of FUN_0085cb70: master count
-                        // check)
+    int32_t numMasters = 0;
+    for ( int32_t i = 0; i < kMaxPlayers; i++ ) {
+        if ( players[i].isActive() && players[i].isMaster() ) {
+            numMasters++;
+        }
+    }
+    if ( numMasters > 1 ) {
+        for ( int32_t i = 0; i < kMaxPlayers; i++ ) {
+            if ( players[i].isActive() && players[i].isMaster() ) {
+                OTDU_LOG_DEBUG(
+                    "in CP2PGameService::Refresh %d is gamemaster\n", i );
+            }
+        }
+        OTDU_LOG_DEBUG( "in CP2PGameService::Refresh nb gamemaster %d\n",
+                        numMasters );
+    }
 
     P2PPlayer *pLocal = getLocalPlayer();
     CarState *pLocalCar =
@@ -3723,9 +3939,9 @@ void CP2PGameService::refresh() {
     }
 
     refreshSpotDensity();
-    if ( gameID != 0u && uint32_t( GetTickCountMs() ) >
+    if ( gameID != 0u && uint32_t( GetTickCountMs64() ) >
                              sessionUpdateTick + kSessionUpdateIntervalMs ) {
-        sessionUpdateTick = uint32_t( GetTickCountMs() );
+        sessionUpdateTick = uint32_t( GetTickCountMs64() );
         if ( pLocal != nullptr && pLocal->isMaster() &&
              gameState == GS_Ready ) {
             if ( FreeRideMgr.isActive() ) {
@@ -3766,7 +3982,7 @@ void CP2PGameService::refresh() {
             if ( !pPlayer->isActive() || pPlayer->isLocal() ) {
                 continue;
             }
-            if ( uint32_t( GetTickCountMs() ) >
+            if ( uint32_t( GetTickCountMs64() ) >
                  pPlayer->getLastReceiveTick() +
                      uint32_t( keepAliveTolerance ) ) {
                 OTDU_LOG_INFO( "P2P player %d (%s / %s) timed out\n", i,
@@ -3782,7 +3998,7 @@ void CP2PGameService::refresh() {
             }
             if ( proxy.getRelayMode() == edNetProxy::RM_Fallback &&
                  !pPlayer->isReachable() &&
-                 uint32_t( GetTickCountMs() ) >
+                 uint32_t( GetTickCountMs64() ) >
                      pPlayer->getRelayFallbackTick() &&
                  !proxy.isRouted( pPlayer->getAddress() ) ) {
                 OTDU_LOG_INFO( "P2P player %d (%s / %s) unreachable, relaying "
@@ -3792,16 +4008,16 @@ void CP2PGameService::refresh() {
                 proxy.registerRoute( pPlayer->getAddress() );
             }
             if ( FreeRideMgr.isActive() && !pPlayer->isReachable() &&
-                 uint32_t( GetTickCountMs() ) >
+                 uint32_t( GetTickCountMs64() ) >
                      pPlayer->getLastCheckTick() +
                          uint32_t( gNetConfig.getInt(
                              "P2P_CHECK_THIS_PLAYER_DT" ) ) ) {
-                pPlayer->setLastCheckTick( uint32_t( GetTickCountMs() ) );
+                pPlayer->setLastCheckTick( uint32_t( GetTickCountMs64() ) );
                 sendCheckThisPlayer( i );
             }
         }
     }
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (#19 viewpoint)
+    refreshViewpoint();
     if ( bProbeInProgress ) {
         tickProbe();
     }
@@ -3838,8 +4054,9 @@ bool CP2PGameService::changeSessionMode( const int32_t mode ) {
         if ( gpEdNetGamespyManager != nullptr ) {
             gpEdNetGamespyManager->deleteSessionMultiChallenge();
         }
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_006358e0 voice stop, no
-                                 // voice chat yet)
+        if ( gpEdNetGamespyManager != nullptr ) {
+            gpEdNetGamespyManager->getVoice().stop();
+        }
         bRefreshEnabled = false;
         return true;
     case SM_ClearSession:
@@ -3864,7 +4081,7 @@ bool CP2PGameService::changeSessionMode( const int32_t mode ) {
         installPlayer( 0, localDesc, true );
         bGameMasterConfirmed = true;
         bRefreshEnabled = true;
-        densityUpdateTick = uint32_t( GetTickCountMs() ) +
+        densityUpdateTick = uint32_t( GetTickCountMs64() ) +
                             uint32_t( gNetConfig.getInt( "DENSITY_SPOTS_DT" ) );
 
         P2PPlayer *pLocal = getLocalPlayer();
@@ -3894,7 +4111,7 @@ bool CP2PGameService::changeSessionMode( const int32_t mode ) {
             return false;
         }
 
-        densityUpdateTick = uint32_t( GetTickCountMs() ) +
+        densityUpdateTick = uint32_t( GetTickCountMs64() ) +
                             uint32_t( gNetConfig.getInt( "DENSITY_SPOTS_DT" ) );
         const edNetAddress host = hostAddress;
         clearCurrentSession();
@@ -3907,8 +4124,6 @@ bool CP2PGameService::changeSessionMode( const int32_t mode ) {
         loginPlayer.setReady( false );
         queryP2PLogin( host, localDesc, sessionGameID, loginPlayer );
         setKeepAliveTolerance( gNetConfig.getInt( "P2P_INITIALTIMEOUT" ) );
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (FUN_00868740 GameSpy extended
-                            // infos)
         return true;
     }
     case SM_GameMasterQuery:
@@ -3947,7 +4162,7 @@ bool CP2PGameService::changeSessionMode( const int32_t mode ) {
             if ( !pPlayer->isActive() ) {
                 continue;
             }
-            pPlayer->setLastReceiveTick( uint32_t( GetTickCountMs() ) +
+            pPlayer->setLastReceiveTick( uint32_t( GetTickCountMs64() ) +
                                          kSessionModeKeepAliveGraceMs );
             if ( i != localPlayerIndex &&
                  mode != SM_FromCurrentListKeepCarstate ) {
@@ -4103,7 +4318,7 @@ void CP2PGameService::desactivateIsolatedPlayers( const bool bKeepCarState ) {
         }
         if ( pPlayer->getState() == P2PPlayer::S_KeptBySplit ) {
             pPlayer->setState( P2PPlayer::S_InGame );
-            pPlayer->setLastReceiveTick( uint32_t( GetTickCountMs() ) +
+            pPlayer->setLastReceiveTick( uint32_t( GetTickCountMs64() ) +
                                          kSessionModeKeepAliveGraceMs );
             if ( i != localPlayerIndex && !bKeepCarState ) {
                 uninstallRemoteCar( i );
@@ -4154,13 +4369,13 @@ bool CP2PGameService::uninstallRemoteCar( const int32_t index ) {
 
 uint32_t CP2PGameService::GetTimeMs() {
     // FUN_00852aa0 (P2PGetTime * 1000)
-    return uint32_t( GetTickCountMs() );
+    return uint32_t( GetTickCountMs64() );
 }
 
 double CP2PGameService::GetTimeSeconds() {
     // FUN_00852aa0
-    static const uint64_t kOriginMs = GetTickCountMs();
-    return double( GetTickCountMs() - kOriginMs ) * 0.001;
+    static const uint64_t kOriginMs = GetTickCountMs64();
+    return double( GetTickCountMs64() - kOriginMs ) * 0.001;
 }
 
 float CP2PGameService::getPeerRoundTripSeconds( const int32_t index ) const {
@@ -4183,6 +4398,17 @@ float CP2PGameService::getPeerRoundTripDeviation( const int32_t index ) const {
         .getNetStats()
         .getPeerClock( index )
         .RoundTripDeviation;
+}
+
+float CP2PGameService::getPeerRoundTripMean( const int32_t index ) const {
+    if ( localPlayerIndex < 0 || localPlayerIndex >= kMaxPlayers || index < 0 ||
+         index >= kMaxPlayers ) {
+        return 0.0f;
+    }
+    return players[localPlayerIndex]
+        .getNetStats()
+        .getPeerClock( index )
+        .RoundTripMean;
 }
 
 void CP2PGameService::splitQoSBandwidth() {
@@ -4349,7 +4575,7 @@ int32_t CP2PGameService::countProbedPlayers() {
 void CP2PGameService::tickProbe() {
     // FUN_00853c70
     static constexpr uint32_t kProbeIntervalMs = 500u;
-    const uint32_t now = uint32_t( GetTickCountMs() );
+    const uint32_t now = uint32_t( GetTickCountMs64() );
     if ( now >= probeStartTick +
                     uint32_t( gNetConfig.getInt( "P2P_PROBETIMEOUT" ) ) ) {
         bProbeInProgress = false;
@@ -4426,24 +4652,6 @@ void CP2PGameService::resetCorrection( const int32_t index ) {
     }
 }
 
-static inline void ReadMatrix( edStore &store, Matrix4x4f_t &matrix ) {
-    // FUN_00418ec0
-    for ( int32_t row = 0; row < 4; row++ ) {
-        for ( int32_t column = 0; column < 4; column++ ) {
-            matrix( row, column ) = store.readFloat();
-        }
-    }
-}
-
-static inline void WriteMatrix( edStore &store, const Matrix4x4f_t &matrix ) {
-    // FUN_00418f60
-    for ( int32_t row = 0; row < 4; row++ ) {
-        for ( int32_t column = 0; column < 4; column++ ) {
-            store.writeFloat( matrix( row, column ) );
-        }
-    }
-}
-
 void CP2PGameService::sendCheckThisPlayer( const int32_t index ) {
     // FUN_00853dd0
     if ( getLocalPlayer() == nullptr ) {
@@ -4505,7 +4713,7 @@ bool CP2PGameService::onCheckThisPlayerRequest( edStore &message,
     answer.writeInteger( int32_t( gameID ) );
     answer.writeByte( uint8_t( checkIndex ) );
     answer.writeInteger( int32_t( pChecked->getUserID() ) );
-    answer.writeInteger( int32_t( uint32_t( GetTickCountMs() ) -
+    answer.writeInteger( int32_t( uint32_t( GetTickCountMs64() ) -
                                   pChecked->getLastReceiveTick() ) );
     WriteMatrix( answer, transform );
     sendUnreliableToPlayer( senderIndex, answer );
@@ -4537,7 +4745,7 @@ void CP2PGameService::snapUnreachablePlayer( const int32_t index,
          !pPlayer->isActive() || pPlayer->isReachable() ) {
         return;
     }
-    const uint32_t now = uint32_t( GetTickCountMs() );
+    const uint32_t now = uint32_t( GetTickCountMs64() );
     if ( now <=
          pPlayer->getLastReceiveTick() +
              uint32_t( gNetConfig.getInt( "P2P_CHECK_THIS_PLAYER_DT" ) ) ) {
@@ -4735,6 +4943,94 @@ bool CP2PGameService::onPlayerWindows( edStore &message ) {
             ( direction == 0xff ) ? int8_t( -1 ) : int8_t( direction ) );
     }
     return true;
+}
+
+bool CP2PGameService::onWeatherSync( edStore &message ) {
+    // FUN_00859d30 (e_weather_sync)
+    const float time = message.readFloat();
+    const float speedCoef = message.readFloat();
+
+    TimeOfDay tod;
+    TimeOfDay::ToStdUnit( time, tod );
+    if ( gpWeather == nullptr ||
+         gpWeather->getCurrentWeatherDesc() == nullptr ) {
+        OTDU_LOG_WARN( "e_weather_sync: cannot get WeatherDesc\n" );
+        return true;
+    }
+
+    OTDU_LOG_DEBUG( "e_weather_sync: weather hour is %dh%dmn%ds\n",
+                    int32_t( tod.Hours ), int32_t( tod.Minutes ),
+                    int32_t( tod.Seconds ) );
+    gpWeather->setTimeScale( speedCoef );
+    gpWeather->setTime( true, &tod );
+    return true;
+}
+
+bool CP2PGameService::onViewpointUpdate( edStore &message,
+                                         const int32_t senderIndex ) {
+    // FUN_00859d30 (e_viewpoint_update)
+    if ( senderIndex == -1 ) {
+        return true;
+    }
+    const int32_t index = message.readByte();
+    if ( index != senderIndex ) {
+        OTDU_LOG_DEBUG( "e_viewpoint_update: index %d from client %d\n", index,
+                        senderIndex );
+        return true;
+    }
+    // FUN_00854b30
+    P2PPlayer *pPlayer = getPlayer( index );
+    if ( pPlayer != nullptr ) {
+        Eigen::Vector4f position = Eigen::Vector4f::Zero();
+        position.x() = message.readFloat();
+        position.y() = message.readFloat();
+        position.z() = message.readFloat();
+        pPlayer->setLastKnownPosition( position );
+    }
+    return true;
+}
+
+void CP2PGameService::sendViewpointUpdate( P2PPlayer &local ) {
+    // FUN_00854650
+    local.setViewpointSendTick( uint32_t( GetTickCountMs64() ) );
+    const Eigen::Vector4f &position = local.getLastKnownPosition();
+    edStore message;
+    message.updateCRC( edNetRPC::EViewpointUpdate() );
+    message.writeByte( uint8_t( localPlayerIndex ) );
+    message.writeFloat( position.x() );
+    message.writeFloat( position.y() );
+    message.writeFloat( position.z() );
+    sendUnreliableToOthers( message );
+}
+
+void CP2PGameService::refreshViewpoint() {
+    // FUN_00854fc0
+    P2PPlayer *pLocal = getLocalPlayer();
+    if ( pLocal == nullptr || spectatedPlayerIndex == -1 ) {
+        return;
+    }
+    P2PPlayer *pSpectated = getPlayer( spectatedPlayerIndex );
+    if ( pSpectated == nullptr ) {
+        spectatedPlayerIndex = -1;
+        return;
+    }
+    CarState *pCar = pSpectated->getCarState();
+    if ( pCar == nullptr ) {
+        return;
+    }
+    PhysicsVehicle *pVehicle = pCar->getPhysicsVehicle();
+    if ( pVehicle != nullptr && pVehicle->isSimulated() ) {
+        Matrix4x4f_t pose;
+        {
+            PhysicsLock lock;
+            pose = pVehicle->getChassisWorldMatrix();
+        }
+        pLocal->setLastKnownPosition( pose.row( 3 ).transpose() );
+    }
+    if ( pLocal->getViewpointSendTick() + 300u <
+         uint32_t( GetTickCountMs64() ) ) {
+        sendViewpointUpdate( *pLocal );
+    }
 }
 
 bool CP2PGameService::onPlayerLights( edStore &message ) {

@@ -13,14 +13,6 @@
 #include "game/scenaric/scenaric_bank.h"
 #include "game/vehicle/car_state.h"
 
-static AiRoadMap::Entity *GetFirstEntity( const AiRoadMap::Road *pRoad ) {
-    return pRoad->pDetail->pEntities[0];
-}
-
-static AiRoadMap::Entity *GetLastEntity( const AiRoadMap::Road *pRoad ) {
-    return pRoad->pDetail->pEntities[pRoad->pDetail->NumEntities - 1];
-}
-
 static bool IsSameRoadPosition( const AiRoadIt &it,
                                 const AiRoadIt &other,
                                 const float tolerance ) {

@@ -89,6 +89,10 @@ public:
         }
     }
 
+    inline bool isReplayLoading() const { return bReplayLoading; }
+    inline bool isReplaySaving() const { return bReplaySaving; }
+    inline float *getReplayGameDeltaTime() { return &replayGameDeltaTime; }
+
 public:
     GSDevice();
     ~GSDevice();
@@ -115,6 +119,7 @@ private:
     uint32_t replaySize;
     bool bReplayLoading;
     bool bReplaySaving;
+    float replayGameDeltaTime; // +0x44
     MouseState mouseState;
     float headTrackingYaw;
     float headTrackingPitch;

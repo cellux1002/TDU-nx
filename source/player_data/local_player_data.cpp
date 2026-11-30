@@ -1,11 +1,12 @@
 #include "shared.h"
 #include "local_player_data.h"
+#include "online/net/ed_net_config.h"
 
 #include "config/gs_config.h"
 #include "core/ed_store.h"
 #include "render/gs_render.h"
 #include "render/ed_render.h"
-#include "render/vulkan/render_device.h"
+#include "render/render_device.h"
 #include "system/ed_sys.h"
 
 void LocalPlayerData::clear() {
@@ -45,7 +46,7 @@ void LocalPlayerData::clear() {
 
     InputBindings.resetToDefaults();
 
-    bOnlineOps[0] = true; // TODO: ONLINE (gLobbyNetworkService._56248_4_ == 0)
+    bOnlineOps[0] = gNetConfig.getInt( "P2PFR_FORCE_DEFAULT_OFF" ) == 0;
     bOnlineOps[1] = true;
     bOnlineOps[2] = false;
     bOnlineOps[3] = true;

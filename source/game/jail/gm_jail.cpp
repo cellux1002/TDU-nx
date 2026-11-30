@@ -21,11 +21,6 @@ static constexpr float kJailCinematicYaw = 1.2235f;      // DAT_3f9c9ba6
 static constexpr float kJailFadeInDuration = 1.0f;       // FLOAT_00f4165c
 static constexpr float kSecondsToMinutes = 1.0f / 60.0f; // FLOAT_00f41998
 
-static inline Eigen::Vector4f GetStreamOrigin() {
-    return gpWorldStreaming->isEnabled() ? gpWorldStreaming->getPosition()
-                                         : Eigen::Vector4f::Zero();
-}
-
 GMJail::GMJail()
     : GameModeWorldBase(),
       jailBank(),
@@ -75,7 +70,7 @@ void GMJail::reset() {
 
         Matrix4x4f_t cinematicOffset = MakeRotationMatY( kJailCinematicYaw );
         cinematicOffset.row( 3 ) =
-            ( streamingPosition - GetStreamOrigin() ).transpose();
+            ( streamingPosition - GetWorldStreamingShift() ).transpose();
         pJailCinematic->setTransformOffset( cinematicOffset );
 
         pJailCinematic->setGameModeInterface( this );

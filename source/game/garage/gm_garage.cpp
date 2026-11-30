@@ -51,14 +51,6 @@ static constexpr int32_t kSpecsFirstPersonInactive = -2;
 // Extra margin to prevent vehicles from being culled in first person mode.
 static constexpr float kFirstPersonStreamMargin = 1.5f;
 
-static inline Garage *GetGarage() {
-    return gpPlayerData->getLoadedSave()->getGarage();
-}
-
-static inline Driver *GetDriver() {
-    return gpPlayerData->getLoadedSave()->getDriver();
-}
-
 GMGarageNotifier::GMGarageNotifier( GMGarage *pOwner )
     : Notifier(), pGMGarage( pOwner ) {}
 
@@ -210,7 +202,7 @@ void GMGarage::reset() {
     firstPersonInnerViewCar = -1;
     selectCar( 0 );
 
-    Garage *pGarage = GetGarage();
+    Garage *pGarage = GetLoadedGarage();
 
     char value[32];
     snprintf( value, sizeof( value ), "%d", pGarage->getNumHouseCars() );
@@ -231,7 +223,8 @@ void GMGarage::reset() {
     watchCar(
         pGarage->getSlotIndex( pGarage->getHouseCarAtIndex( selectedCar ) ) );
 
-    const GarageSlot &currentCar = pGarage->pCars[GetDriver()->CurrentCar];
+    const GarageSlot &currentCar =
+        pGarage->pCars[GetLoadedDriver()->CurrentCar];
     pFlashPlayer->setVariableValue( "/:player_car",
                                     currentCar.getConfig()->FullName.c_str() );
     pFlashPlayer->setVariableValue( "/:player_cur_upgrade",
@@ -420,7 +413,7 @@ bool GMGarage::openCarList() {
 }
 
 void GMGarage::selectFirstPersonCar( const int32_t carIndex ) {
-    GarageSlot *pCar = GetGarage()->getHouseCarAtIndex( carIndex );
+    GarageSlot *pCar = GetLoadedGarage()->getHouseCarAtIndex( carIndex );
     if ( pCar == nullptr ) {
         return;
     }
@@ -529,7 +522,7 @@ void GMGarage::destroy() {
 
     pStreaming->setActiveRenderLayers( 1 );
 
-    Garage *pGarage = GetGarage();
+    Garage *pGarage = GetLoadedGarage();
     pGarage->unsubscribe( &carList.getNotifier() );
     pGarage->unsubscribe( &garageNotifier );
     carSpecs.detach();
@@ -541,14 +534,14 @@ void GMGarage::destroy() {
 
 void GMGarage::watchCar( const int32_t slot ) {
     // FUN_007902f0
-    Garage *pGarage = GetGarage();
+    Garage *pGarage = GetLoadedGarage();
 
     if ( slot != -1 ) {
         carSpecs.watch( &pGarage->pCars[slot] );
         return;
     }
 
-    Driver *pDriver = GetDriver();
+    Driver *pDriver = GetLoadedDriver();
     if ( !pDriver->isValid() ) {
         return;
     }
@@ -558,7 +551,7 @@ void GMGarage::watchCar( const int32_t slot ) {
 
 void GMGarage::selectCar( const int32_t carIndex ) {
     // FUN_00790530
-    Garage *pGarage = GetGarage();
+    Garage *pGarage = GetLoadedGarage();
     selectedSlot =
         pGarage->getSlotIndex( pGarage->getHouseCarAtIndex( carIndex ) );
 
@@ -622,7 +615,7 @@ bool GMGarage::leave( const eExitAction action ) {
     exitAction = action;
     sceneGarage.getCarPark().releaseCar( selectedCar );
 
-    Garage *pGarage = GetGarage();
+    Garage *pGarage = GetLoadedGarage();
     GarageSlot &car = pGarage->pCars[selectedSlot];
 
     const GarageSlot &rentalSlot = pGarage->pCars[Garage::kNumSavedCarSlots];
@@ -642,9 +635,9 @@ bool GMGarage::leave( const eExitAction action ) {
 
     uint64_t currentCarHouse = 0ull;
     const int32_t currentCarIndex = pGarage->getCarHouseIndex(
-        &pGarage->pCars[GetDriver()->CurrentCar], currentCarHouse );
+        &pGarage->pCars[GetLoadedDriver()->CurrentCar], currentCarHouse );
 
-    if ( currentCarHouse == GetDriver()->getCurrentHouse() ) {
+    if ( currentCarHouse == GetLoadedDriver()->getCurrentHouse() ) {
         gpPlayerData->selectCurrentCar( &car );
         exit();
         return true;
@@ -672,7 +665,7 @@ void GMGarage::swapCars() {
 
     exitAction = EA_Cancel;
 
-    Garage *pGarage = GetGarage();
+    Garage *pGarage = GetLoadedGarage();
     GarageSlot *pSourceCar = &pGarage->pCars[sortSourceSlot];
     GarageSlot *pTargetCar = &pGarage->pCars[targetSlot];
     uint64_t sourceHouse = 0ull;
@@ -685,10 +678,10 @@ void GMGarage::swapCars() {
 
     int32_t sourceIndex = -1;
     int32_t targetIndex = -1;
-    if ( sourceHouse == GetDriver()->getCurrentHouse() ) {
+    if ( sourceHouse == GetLoadedDriver()->getCurrentHouse() ) {
         sourceIndex = pGarage->getHouseCarIndex( pSourceCar );
     }
-    if ( targetHouse == GetDriver()->getCurrentHouse() ) {
+    if ( targetHouse == GetLoadedDriver()->getCurrentHouse() ) {
         targetIndex = pGarage->getHouseCarIndex( pTargetCar );
     }
 
@@ -699,14 +692,14 @@ void GMGarage::swapCars() {
     watchCar( carList.getSelectedSlot() );
 
     SceneCarPark &carPark = sceneGarage.getCarPark();
-    if ( sourceHouse == GetDriver()->getCurrentHouse() ) {
+    if ( sourceHouse == GetLoadedDriver()->getCurrentHouse() ) {
         carPark.replaceCar( pSourceCar, sourceIndex );
     }
-    if ( targetHouse == GetDriver()->getCurrentHouse() ) {
+    if ( targetHouse == GetLoadedDriver()->getCurrentHouse() ) {
         carPark.replaceCar( pTargetCar, targetIndex );
     }
 
-    const int32_t currentCar = GetDriver()->CurrentCar;
+    const int32_t currentCar = GetLoadedDriver()->CurrentCar;
     if ( currentCar == sortSourceSlot ) {
         carPark.replaceCar( pSourceCar, 0 );
     } else if ( currentCar == carList.getSelectedSlot() ) {
@@ -719,7 +712,7 @@ void GMGarage::swapCars() {
 
 bool GMGarage::onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
     // FUN_00790e10
-    Garage *pGarage = GetGarage();
+    Garage *pGarage = GetLoadedGarage();
     SceneCarPark &carPark = sceneGarage.getCarPark();
 
     switch ( *pMessage ) {
@@ -746,7 +739,7 @@ bool GMGarage::onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
             const uint64_t houseHashcode =
                 pGarage->pCars[slot].getHouseHashcode();
 
-            Driver *pDriver = GetDriver();
+            Driver *pDriver = GetLoadedDriver();
             pDriver->CurrentCar = uint16_t( slot );
             pDriver->notify( 0u );
             pDriver->selectCurrentHouse( houseHashcode );

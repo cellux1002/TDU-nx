@@ -16,10 +16,6 @@
 static constexpr uint64_t kColumnLabel1Hashcode = 0x36d02e2;
 static constexpr uint64_t kColumnLabel2Hashcode = 0x3611c02;
 
-static inline Garage *GetGarage() {
-    return gpPlayerData->getLoadedSave()->getGarage();
-}
-
 FlashListTradeIn::FlashListTradeIn()
     : FlashList(),
       slots{},
@@ -39,7 +35,7 @@ FlashListTradeIn::FlashListTradeIn()
 
 void FlashListTradeIn::cacheGarageCars() {
     // FUN_00721700
-    Garage *pGarage = GetGarage();
+    Garage *pGarage = GetLoadedGarage();
 
     for ( int32_t i = 0; i < kNumSlots; i++ ) {
         prices[i] = 0.0f;
@@ -65,7 +61,7 @@ void FlashListTradeIn::refreshSlots() {
     // FUN_007214c0
     std::fill( std::begin( slots ), std::end( slots ), -1 );
 
-    Garage *pGarage = GetGarage();
+    Garage *pGarage = GetLoadedGarage();
     int32_t numSlots = 0;
     for ( int32_t i = 0; i < kNumSlots; i++ ) {
         GarageSlot &car = pGarage->pCars[i];
@@ -107,7 +103,7 @@ void FlashListTradeIn::rebuild() {
 
 int32_t FlashListTradeIn::getListLength() const {
     // FUN_00721f70
-    return GetGarage()->getNumSellableCars( 0ull );
+    return GetLoadedGarage()->getNumSellableCars( 0ull );
 }
 
 void FlashListTradeIn::open() {
@@ -179,7 +175,7 @@ void FlashListTradeIn::update( const int32_t param_2, const int32_t param_3 ) {
     pMovie->showFrame( "normal", variable, false );
 
     const int32_t slot = slots[param_2];
-    GarageSlot &car = GetGarage()->pCars[slot];
+    GarageSlot &car = GetLoadedGarage()->pCars[slot];
     if ( car.getConfig() != nullptr ) {
         snprintf( variable, sizeof( variable ), "%s/line%d:%s",
                   movieName.c_str(), lineNumber, "name" );

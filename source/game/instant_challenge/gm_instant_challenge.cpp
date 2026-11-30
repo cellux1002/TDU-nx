@@ -1,5 +1,7 @@
 #include "shared.h"
 #include "gm_instant_challenge.h"
+#include "render/camera/camera_mode.h"
+#include "core/units.h"
 #include "online/net/ed_net_rpc.h"
 #include "online/net/ed_net_config.h"
 #include "online/ed_net_gamespy_manager.h"
@@ -60,9 +62,7 @@ static constexpr uint64_t kSavingPopupHashcode = 0x37ba8e2;
 static constexpr uint64_t kWrongVehiclePromptHashcode = 0x3c3ae62;
 static constexpr float kCursorCenter = 0.5f;            // FLOAT_00f41674
 static constexpr float kTestScoreToSpeedScale = 0.001f; // DAT_00f4167c
-static constexpr float kMetersPerSecondToKmh = 3.6f;    // DAT_00f41768
 static constexpr float kSpeedParameterScale = 100.0f;   // DAT_00f41708
-static constexpr int32_t kGPSCameraMode = 3;
 static constexpr int32_t kMaxNumCheckpoints = 48;
 static constexpr int32_t kMaxNumSpeedCheckpoints = 8;
 static constexpr int32_t kCheckpointStart = 1;
@@ -194,10 +194,6 @@ static bool IsCheckpoint( const Entity *pEntity ) {
     return pEntity != nullptr && pEntity->getType() == eEntityType::ET_CHPT;
 }
 
-static FlashPlayer *GetHudPlayer() {
-    return ( gpMngHud != nullptr ) ? gpMngHud->getHudPlayer() : nullptr;
-}
-
 // Flash movie coordinates to relative screen coordinates.
 static void FlashRectToViewport( FlashPlayer *pPlayer,
                                  float &x,
@@ -256,11 +252,6 @@ static float ReadMapPanAction( DeviceAction *pAction ) {
         return 0.0f;
     }
     return pAction->FUN_00434bc0( kMapPanDeadZone, 1.0f );
-}
-
-static PhysicsVehicle *GetLocalPlayerPhysicsVehicle() {
-    CarState *pCarState = gpScenaric->getLocalPlayer().getCarState();
-    return ( pCarState != nullptr ) ? pCarState->getPhysicsVehicle() : nullptr;
 }
 
 GMInstantChallenge::GMInstantChallenge()
@@ -598,7 +589,7 @@ void GMInstantChallenge::drawDebug( float /*deltaTime*/ ) {
         if ( bShowPreview ) {
             // The movie writes the thumbnail rect (GMEDITOR DoAction #43)
             // but never sends `mapb` again afterwards, so apply it here.
-            FlashPlayer *pHudPlayer = GetHudPlayer();
+            FlashPlayer *pHudPlayer = GetHudFlashPlayer();
             if ( pHudPlayer != nullptr ) {
                 float x = 0.0f;
                 float y = 0.0f;
@@ -729,7 +720,7 @@ static int32_t gGMETestStep = 0;          // DAT_010e7cdc
 void GMInstantChallenge::onResourceStreamed() {
     // FUN_0078def0
     GameModeWorld::onResourceStreamed();
-    pEditorPlayer = GetHudPlayer();
+    pEditorPlayer = GetHudFlashPlayer();
     pGPSCamera->updateFlashZoom( pEditorPlayer );
     mngBookmark.setFlashPlayer( pEditorPlayer );
     setupEditorFlash();
@@ -798,7 +789,7 @@ void GMInstantChallenge::setupEditorFlash() {
 
 bool GMInstantChallenge::restart() {
     // FUN_0078c1b0
-    FlashPlayer *pHudPlayer = GetHudPlayer();
+    FlashPlayer *pHudPlayer = GetHudFlashPlayer();
     if ( pHudPlayer != nullptr ) {
         pHudPlayer->goToFrameAndPlay( 0, "/", false );
     }
@@ -2421,7 +2412,7 @@ void GMInstantChallenge::onFrameRoute() {
 
 void GMInstantChallenge::onCursorZoneLayout() {
     // FUN_0078c2f0
-    FlashPlayer *pHudPlayer = GetHudPlayer();
+    FlashPlayer *pHudPlayer = GetHudFlashPlayer();
     float x = 0.0f;
     float y = 0.0f;
     float width = 0.0f;
@@ -2443,7 +2434,7 @@ void GMInstantChallenge::onCursorZoneLayout() {
 
 void GMInstantChallenge::onMapLayout() {
     // FUN_0078c3e0
-    FlashPlayer *pHudPlayer = GetHudPlayer();
+    FlashPlayer *pHudPlayer = GetHudFlashPlayer();
     float x = 0.0f;
     float y = 0.0f;
     float width = 0.0f;
@@ -3268,8 +3259,8 @@ void GMInstantChallenge::restoreTestedChallenge() {
         break;
     case EventParameters::EGT_Speed:
         pDescription->getGoldSpeed().setValue(
-            int32_t( float( testedScore ) * kTestScoreToSpeedScale *
-                     kMetersPerSecondToKmh * kSpeedParameterScale ),
+            int32_t( float( testedScore ) * kTestScoreToSpeedScale * kMsToKmh *
+                     kSpeedParameterScale ),
             true );
         break;
     default:

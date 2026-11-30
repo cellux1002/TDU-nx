@@ -30,6 +30,8 @@ struct CinematicActor {
                               // pCarState / pIntroCarSlot
         CAK_IntroCarPart = 5, // CARn_*_Disc_* / _Fork_*; pEntity is the
                               // GMIntro::IntroCarPart
+        // Avatar_*; pEntity is the networkAvatars slot the actor forwards to
+        CAK_NetworkAvatar = 6,
     };
 
     char Name[32];
@@ -372,6 +374,7 @@ private:
     void *spawnPedestrian( int32_t gender );
     void *spawnAvatar( eEntityType type, uint64_t hashcode, const char *pName );
     void *spawnSeller( uint64_t hashcode );
+    void *spawnNetworkAvatarActor();
     void *spawnExtraChallengeAvatar( const int32_t avatarType,
                                      const bool bEndAvatar );
     void *spawnNamedAvatar( const struct AvatarConfiguration *pConfig,
@@ -433,11 +436,13 @@ private:
     EntityAvatar *pPlayerAvatar = nullptr;
     // GMClub session members (+0x100, read only by FUN_007e0e20)
     std::array<EntityAvatar *, kNumNetworkAvatars> networkAvatars{};
+    int32_t numNetworkAvatarActors = 0;
     bool bActorsDriveStreaming = true;
     bool bAsyncActorLoad = false;
     bool bAvatarShadowTarget = false;
     EntityActor *pPlane = nullptr;
     HiearchyNode *pGhostBikeNode = nullptr;
+    class EntityDriver *pSavedLocalDriver = nullptr;
     std::vector<FiredMessage> firedMessages;
     CinematicVoiceEmitter
         voiceEmitters[CinematicVoiceEmitter::kMaxEmittersPerCinematic];

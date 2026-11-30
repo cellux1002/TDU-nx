@@ -58,6 +58,7 @@ public:
     }
     inline GameParameterChoice &getLevel() { return level; }
     inline GameParameterNumber &getRewardMoney() { return rewardMoney; }
+    inline GameParameterNumber &getFee() { return fee; }
     inline GameParameterLaps &getNumLaps() { return numLaps; }
     inline GameParameterNumber &getLoopCheckpointIndex() {
         return loopCheckpointIndex;

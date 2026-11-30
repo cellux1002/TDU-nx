@@ -421,3 +421,13 @@ template <typename T> inline T *AlignToPointerSlot( T *pData ) {
     return reinterpret_cast<T *>( ( address + alignment - 1 ) &
                                   ~( alignment - 1 ) );
 }
+
+inline AiRoadMap::Entity *GetFirstEntity( const AiRoadMap::Road *pRoad ) {
+    return pRoad->pDetail->pEntities[0];
+}
+
+inline AiRoadMap::Entity *GetLastEntity( const AiRoadMap::Road *pRoad ) {
+    return pRoad->pDetail->pEntities[pRoad->pDetail->NumEntities - 1];
+}
+
+static constexpr float kFarDistanceSq = 10000000000.0f; // DAT_00f41b80

@@ -109,7 +109,6 @@ private:
     int32_t numGroups;                      // +0x2f4
     eFreeRideState freeRideState;           // +0x2f8
     edNetSessionFreeRide currentSession;    // +0x300
-    edNetSessionMasterBlackList blackList;  // +0x1150
     uint32_t currentGameID;                 // +0x1ce8
     edNetCreateOrJoinExtraInfos extraInfos; // +0x1cec
     // Reply callback of the pending r_createorjoin_freeride_ex (client
@@ -144,6 +143,7 @@ private:
                             edStore &message );
     void pushGroupUserID( const uint32_t userID );
     bool onElectConfirmMessage( const int32_t senderIndex, edStore &message );
+    bool onQueryP2P( edStore &message );
     bool onCreateFromThisSessionMessage( const edNetAddress &sender,
                                          const int32_t senderIndex,
                                          edStore &message );

@@ -92,8 +92,15 @@ struct D3D9RenderStateInfo {
 
     uint32_t instancedDrawIndex = kNoInstancedDrawIndex;
 
+    // OTDU_ADDITION: LOD cross-fade
+    float lodDitherThreshold = 0.0f;
+    uint32_t lodDitherFlags = 0u;
+
     static constexpr uint32_t kNoInstancedDrawIndex = 0xffffffffu;
 };
+
+static_assert( sizeof( D3D9RenderStateInfo ) <= 64u,
+               "D3D9RenderStateInfo overlaps the sampler push constants" );
 
 static_assert( sizeof( DrawIndexedIndirectCommand ) ==
                    sizeof( VkDrawIndexedIndirectCommand ),
@@ -432,6 +439,7 @@ public:
     void setFillMode( eFillMode param_1 );
     void setAlphaBlendingEnabled( bool param_1 );
     void setAlphaRef( uint8_t param_1 );
+    void setLODDither( float threshold, uint32_t flags ); // OTDU_ADDITION
     void setAlphaTestEnabled( bool param_1 );
     void setAlphaTestFunc( eComparisonFunction param_1 );
     void setStencilEnabled( bool param_1 );

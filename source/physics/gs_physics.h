@@ -7,6 +7,7 @@
 #include "filesystem/bank.h"
 
 #include "physics_factory.h"
+#include "physics_types.h"
 #include "road_phantom_manager.h"
 
 #include "world/gs_world_streaming.h"
@@ -19,7 +20,6 @@ namespace JPH {
     class PhysicsSystem;
     class TempAllocatorImpl;
     class JobSystemThreadPool;
-    class Body;
     class ContactListener;
 } // namespace JPH
 
@@ -29,6 +29,7 @@ class TDUObjectLayerPairFilter;
 
 class PhysicsVehicle;
 class DrawList;
+class JoltDebugRenderer;
 struct HavokFactoryData;
 
 namespace HavokToJolt {
@@ -38,10 +39,6 @@ struct PhysicsSHK;
 struct PhysicsSHKRoad;
 struct DBEntryCarPhysicsData;
 struct DBEntryAftermarketPack;
-class PhysicsCharacter;
-
-using RigidBody_t = JPH::Body *;
-using CharacterController_t = PhysicsCharacter *;
 
 namespace TDUSurface {
     enum Class : uint32_t {
@@ -223,6 +220,7 @@ public:
     void forwardInput( PhysicsVehicle &vehicle,
                        float deltaTime,
                        int32_t argument ) override;
+    void forwardDrivingControls( float deltaTime, uint8_t phase );
 
     void addSectorCollision( const void *pKey,
                              void *pBlob,
@@ -511,7 +509,8 @@ private:
     uint8_t bHeightfieldInit : 1;
     uint8_t bSectorsInit : 1;
     uint8_t bHavokDebugEnabled : 1;
-    uint8_t bDrawDebugInfos : 1;
+    uint8_t bDrawDebugInfos : 1; // +0x8677 (PHYSICSDEBUGINFO)
+    uint8_t bDrawDebug : 1;
 
     bool bForcePlayerSlowDown = false;  // +0x8674
     bool bForcePlayerParked = false;    // +0x8675
@@ -550,11 +549,13 @@ private:
     PhysFactory *pSceneryFactory = nullptr;
 
     DrawList *pGraphDrawList = nullptr;
+    DrawList *pPhysDebugList = nullptr; // DAT_0168bf70
 
 #if OTDU_DEVBUILD
     DrawList *pCollisionDebugList = nullptr;
     DrawList *pVehicleDebugList = nullptr;
 #endif
+    JoltDebugRenderer *pJoltDebugRenderer = nullptr; // OTDU_ADDITION
 
     std::vector<std::pair<const void *, RigidBody_t>> sceneryInstanceBodies;
     std::vector<std::pair<const void *, RigidBody_t>> staticMeshBodies;
@@ -570,7 +571,10 @@ private:
     void updateReplayVehicleModes();
     void updateForceFeedback( float dt );
     void createGraph();
-    void drawGraph();
+    void drawDebugOverlay();
+    void drawDebugCameraProbe( DrawList &list );
+    void drawDebugBodies( DrawList &list );
+    void drawDebugReplayCurves( DrawList &list );
     void drawCollisionShapes();
     void drawVehicleShapes();
     void updateGMeterToggle();

@@ -3,8 +3,12 @@
 #include "core/color.h"
 #include "render_api.h"
 
-struct GPUTexture;
+class RenderDevice;
 class RenderTarget;
+struct GPUBuffer;
+struct GPUShader;
+struct GPUTexture;
+struct GPUVertexLayout;
 
 struct GPUAdapterDesc {
     std::string AdapterName = "";
@@ -21,12 +25,12 @@ struct FramebufferAttachments {
         nullptr, nullptr, nullptr, nullptr };
 };
 
-static bool IsDepthStencilFormat( eViewFormat format ) {
+inline bool IsDepthStencilFormat( eViewFormat format ) {
     return format == eViewFormat::VF_D16 || format == eViewFormat::VF_D24S8 ||
            format == eViewFormat::VF_D24S8F;
 }
 
-static bool IsBlockCompressedFormat( eViewFormat format ) {
+inline bool IsBlockCompressedFormat( eViewFormat format ) {
     return format == eViewFormat::VF_DXT1 || format == eViewFormat::VF_DXT2 ||
            format == eViewFormat::VF_DXT3 || format == eViewFormat::VF_DXT4 ||
            format == eViewFormat::VF_DXT5 ||
@@ -151,9 +155,3 @@ private:
 // TODO: Not sure who's supposed to own this...
 extern eViewFormat gDepthStencilFormat; // DAT_00fac8e4
 extern GPUTexture *gpMainDepthBuffer;   // DAT_00f47920
-
-#if defined( OTDU_VULKAN )
-#include "vulkan/render_device.h"
-#else
-static_assert( false, "Unimplemented API/missing preprocessor!" );
-#endif

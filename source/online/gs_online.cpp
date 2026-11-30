@@ -15,6 +15,8 @@
 #include "game/gm_base.h"
 #include "game/club/gm_club.h"
 #include "player_data/saved_mailbox.h"
+#include "game/drive_in/drive_in_challenge_list.h"
+#include "core/format.h"
 #include "player_data/saved_ebay_state.h"
 #include "game/living/flash_list_ebay.h"
 #include "player_data/saved_news.h"
@@ -36,6 +38,13 @@
 #include "game/scenaric/local_player.h"
 #include "online/net/ed_net_config.h"
 #include "core/arg_parser.h"
+#include "core/hash/crc32.h"
+
+namespace TestDrive {
+    namespace CRC {
+        uint32_t Protocol = 1;
+    }
+} // namespace TestDrive
 
 GSOnline gOnline = {};
 GSOnline *gpOnline = nullptr;
@@ -285,6 +294,9 @@ GSOnline::GSOnline()
       teamSpotHash( 0ull ),
       serverTime( 0u ),
       identityBuffer(),
+      customChallengeCheckTimeMs( 0u ),
+      customChallengeCount( 0u ),
+      customChallengeList(),
       ebayCheckTimeMs( 0u ),
       ebayCheckCursor( 0u ),
       bORBFromIni( false ),
@@ -294,6 +306,8 @@ GSOnline::GSOnline()
       numChallengeLeaderboards() {
     // FUN_0087c1c0
     gpOnline = this;
+
+    TestDrive::CRC::Protocol = TestDriveCRC32( "Protocol??" );
 }
 
 GSOnline::~GSOnline() {}
@@ -379,8 +393,7 @@ void GSOnline::tick( float totalTime, float deltaTime ) {
     if ( bLoggedIn ) {
         refreshNews();
         tickEbayCheck();
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (custom challenge check
-                                 // FUN_0087be70)
+        tickCustomChallengeCheck();
         refreshUserMap();
     }
 }
@@ -395,10 +408,6 @@ void GSOnline::draw( float ) {
 void GSOnline::reset() {
     // FUN_0087bc70
     gpCP2PGameService->resetTrackerTables();
-}
-
-static uint32_t GetTickCountMs() {
-    return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
 }
 
 void GSOnline::refreshUserMap() {
@@ -953,14 +962,24 @@ void GSOnline::onNewGameComplete( const edNetActionClient::Reply &reply ) {
 
 int32_t GSOnline::callDatabase( const edStore &request,
                                 DatabaseReplyHandler_t &&onReply ) {
+    return callDatabase( request, std::move( onReply ),
+                         edNetActionClient::DefaultIntervalMs,
+                         edNetActionClient::DefaultRetries );
+}
+
+int32_t GSOnline::callDatabase( const edStore &request,
+                                DatabaseReplyHandler_t &&onReply,
+                                const uint32_t intervalMs,
+                                const uint32_t retries,
+                                const bool bEmptyReplyOK ) {
     std::shared_ptr<int32_t> pRequestID = std::make_shared<int32_t>( -1 );
     *pRequestID = int32_t( gpCP2PGameService->getActionClient().callAction(
         services.UserDatabase, request,
-        [pRequestID, onReply = std::move( onReply )](
+        [pRequestID, bEmptyReplyOK, onReply = std::move( onReply )](
             const edNetActionClient::Reply &reply ) {
             // FUN_008854a0
             if ( reply.Result != edNetActionClient::CR_Success ||
-                 reply.pReply == nullptr ) {
+                 ( reply.pReply == nullptr && !bEmptyReplyOK ) ) {
                 IDatabaseListener *pListener =
                     gLobbyNetworkService.getDatabaseListener();
                 if ( pListener != nullptr ) {
@@ -970,7 +989,8 @@ int32_t GSOnline::callDatabase( const edStore &request,
             }
             onReply( reply, *pRequestID );
         },
-        uint64_t( MonotonicToMs( GetTimeMonotonic() ) ) ) );
+        uint64_t( MonotonicToMs( GetTimeMonotonic() ) ), intervalMs,
+        retries ) );
     return *pRequestID;
 }
 
@@ -2061,4 +2081,444 @@ void GSOnline::countClubSidePlayers( int32_t &outHostSide,
             }
         }
     }
+}
+
+static uint32_t GetCustomChallengeUserID() {
+    return gpPlayerData->getLoadedSave()->getDriver()->ID;
+}
+
+int32_t GSOnline::callCustomChallenge( const edStore &request ) {
+    // FUN_00883860..FUN_00883e10
+    static constexpr uint32_t kTimeoutMs = 5000u;
+    return callDatabase(
+        request,
+        [this]( const edNetActionClient::Reply &reply,
+                const int32_t requestID ) {
+            onCustomChallengeReply( reply.pReply, requestID );
+        },
+        kTimeoutMs, 1u, true );
+}
+
+void GSOnline::resetStringCheck() {
+    // FUN_00871aa0
+    stringCheck = StringCheck();
+}
+
+bool GSOnline::sendCheckString( const uint32_t driverID, const char *pText ) {
+    // FUN_00871940 (body relocated to FUN_016ad765)
+    if ( services.Check.IP == 0u ) {
+        OTDU_LOG_WARN( "CSysMessageMgr::CheckStringForProfanity() "
+                       "=>IsCheckServerAvailable = False\n" );
+        stringCheck.bDone = true;
+        stringCheck.bSuccess = false;
+        return false;
+    }
+    edStore request;
+    request.updateCRC( edNetRPC::CheckRCheckString() );
+    request.writeInteger( int32_t( driverID ) );
+    request.writeString( pText );
+    const uint32_t requestID = gpCP2PGameService->getActionClient().callAction(
+        services.Check, request,
+        [this]( const edNetActionClient::Reply &reply ) {
+            // FUN_00871a30
+            const bool bSuccess = reply.Result == edNetActionClient::CR_Success;
+            stringCheck.bAnswered = false;
+            stringCheck.bProfane = false;
+            stringCheck.bDone = true;
+            stringCheck.bSuccess = bSuccess;
+            if ( bSuccess ) {
+                if ( reply.pReply != nullptr &&
+                     reply.pReply->getStreamCRC() ==
+                         edNetRPC::CheckACheckString() ) {
+                    stringCheck.bProfane = reply.pReply->readByte() > 0u;
+                } else {
+                    stringCheck.bSuccess = false;
+                }
+            }
+            stringCheck.bAnswered = true;
+        },
+        uint64_t( MonotonicToMs( GetTimeMonotonic() ) ) );
+    if ( requestID == 0u ) {
+        OTDU_LOG_WARN( "CSysMessageMgr::CheckStringForProfanity() =>FAILED no "
+                       "more Action Available\n" );
+        stringCheck.bDone = true;
+        stringCheck.bSuccess = false;
+        return false;
+    }
+    return true;
+}
+
+int32_t GSOnline::sendGetDriverInfos( const uint32_t driverID ) {
+    // FUN_00884b10
+    static constexpr uint32_t kTimeoutMs = 5000u;
+    if ( driverID == 0xffffffffu ) {
+        return -1;
+    }
+    edStore request;
+    request.updateCRC( edNetRPC::RGetDriverInfos() );
+    request.writeInteger( int32_t( driverID ) );
+    return callDatabase(
+        request,
+        [this]( const edNetActionClient::Reply &reply,
+                const int32_t requestID ) {
+            onGetDriverInfosReply( *reply.pReply, requestID );
+        },
+        kTimeoutMs, 1u );
+}
+
+void GSOnline::onGetDriverInfosReply( edStore &reply,
+                                      const int32_t requestID ) {
+    // FUN_008854a0
+    edNetCustomChallenge::DriverInfosReply answer;
+    answer.parse( reply );
+    if ( answer.Status != 0u ) {
+        *gpPlayerData->getLoadedSave()->getDriverInfos() = answer.Infos;
+    }
+    notifyDatabaseListener( uint16_t( reply.getStreamCRC() ), answer.Status,
+                            requestID );
+}
+
+int32_t GSOnline::sendCustomChallengeIsValid() {
+    // FUN_00883ac0
+    const uint32_t userID = GetCustomChallengeUserID();
+    if ( userID == 0xffffffffu ) {
+        return -1;
+    }
+    edStore request;
+    request.updateCRC( edNetRPC::RCustomChallengeIsValid() );
+    request.writeInteger( int32_t( userID ) );
+    return callCustomChallenge( request );
+}
+
+int32_t GSOnline::sendCustomChallengeSet( const uint32_t duration,
+                                          const uint32_t fee,
+                                          const uint32_t reward,
+                                          const uint32_t field4,
+                                          const char *pName,
+                                          const uint32_t gameType,
+                                          const uint32_t field7 ) {
+    // FUN_00883e10
+    edNetCustomChallenge::SetRequest set;
+    set.UserID = GetCustomChallengeUserID();
+    if ( set.UserID == 0xffffffffu ) {
+        return -1;
+    }
+    set.Duration = duration;
+    set.Fee = fee;
+    set.Reward = reward;
+    set.Field4 = field4;
+    set.Name = pName;
+    set.GameType = gameType;
+    set.Field7 = field7;
+    edStore request;
+    request.updateCRC( edNetRPC::ECustomChallengeSet() );
+    set.write( request );
+    return callCustomChallenge( request );
+}
+
+int32_t GSOnline::sendCustomChallengeClear() {
+    // FUN_00883bf0
+    const uint32_t userID = GetCustomChallengeUserID();
+    if ( userID == 0xffffffffu ) {
+        return -1;
+    }
+    edStore request;
+    request.updateCRC( edNetRPC::ECustomChallengeClear() );
+    request.writeInteger( int32_t( userID ) );
+    return callCustomChallenge( request );
+}
+
+int32_t GSOnline::sendCustomChallengeCount() {
+    // FUN_00883a30
+    const uint32_t userID = GetCustomChallengeUserID();
+    if ( userID == 0xffffffffu ) {
+        return -1;
+    }
+    edStore request;
+    request.updateCRC( edNetRPC::RCustomChallengeCount() );
+    request.writeInteger( int32_t( userID ) );
+    return callDatabase(
+        request,
+        [this]( const edNetActionClient::Reply &reply,
+                const int32_t requestID ) {
+            onCustomChallengeReply( reply.pReply, requestID );
+        },
+        uint32_t( gNetConfig.getFloat( "DRIVEIN_REQUEST_TIMEOUT" ) * 1000.0f ),
+        uint32_t( Max( gNetConfig.getInt( "DRIVEIN_REQUEST_RETRY" ), 1 ) ),
+        true );
+}
+
+int32_t GSOnline::sendCustomChallengeList( const uint32_t startAt,
+                                           const uint32_t pageSize ) {
+    // FUN_00883980
+    const uint32_t userID = GetCustomChallengeUserID();
+    if ( userID == 0xffffffffu ) {
+        return -1;
+    }
+    edStore request;
+    request.updateCRC( edNetRPC::RCustomChallengeList() );
+    request.writeInteger( int32_t( userID ) );
+    request.writeInteger( int32_t( startAt ) );
+    request.writeInteger( int32_t( pageSize ) );
+    return callDatabase(
+        request,
+        [this]( const edNetActionClient::Reply &reply,
+                const int32_t requestID ) {
+            onCustomChallengeReply( reply.pReply, requestID );
+        },
+        uint32_t( gNetConfig.getFloat( "DRIVEIN_REQUEST_TIMEOUT" ) * 1000.0f ),
+        uint32_t( Max( gNetConfig.getInt( "DRIVEIN_REQUEST_RETRY" ), 1 ) ),
+        true );
+}
+
+int32_t GSOnline::sendCustomChallengeParticipate( const uint32_t challengeID ) {
+    // FUN_00883b50
+    const uint32_t userID = GetCustomChallengeUserID();
+    if ( userID == 0xffffffffu ) {
+        return -1;
+    }
+    edStore request;
+    request.updateCRC( edNetRPC::ECustomChallengeParticipate() );
+    request.writeInteger( int32_t( userID ) );
+    request.writeInteger( int32_t( challengeID ) );
+    return callCustomChallenge( request );
+}
+
+int32_t GSOnline::sendCustomChallengeSetTime( const uint32_t challengeID,
+                                              const uint32_t score,
+                                              const uint32_t carID,
+                                              const uint32_t igeCRC ) {
+    // FUN_00883d50
+    edNetCustomChallenge::TimeRequest time;
+    time.UserID = GetCustomChallengeUserID();
+    if ( time.UserID == 0xffffffffu ) {
+        return -1;
+    }
+    time.ChallengeID = challengeID;
+    time.Score = score;
+    time.CarID = carID;
+    time.IGECRC = igeCRC;
+    edStore request;
+    request.updateCRC( edNetRPC::RCustomChallengeSetTime() );
+    time.write( request );
+    return callCustomChallenge( request );
+}
+
+int32_t
+GSOnline::sendCustomChallengeSetCheckpoints( const uint32_t challengeID,
+                                             const uint32_t score,
+                                             const uint32_t carID,
+                                             const uint32_t *pCheckpoints,
+                                             const uint32_t igeCRC ) {
+    // FUN_00883c70
+    edNetCustomChallenge::CheckpointsRequest checkpoints;
+    checkpoints.UserID = GetCustomChallengeUserID();
+    if ( checkpoints.UserID == 0xffffffffu ) {
+        return -1;
+    }
+    checkpoints.ChallengeID = challengeID;
+    checkpoints.Score = score;
+    checkpoints.CarID = carID;
+    memcpy( checkpoints.Checkpoints, pCheckpoints,
+            sizeof( checkpoints.Checkpoints ) );
+    checkpoints.IGECRC = igeCRC;
+    edStore request;
+    request.updateCRC( edNetRPC::RCustomChallengeSetCP() );
+    checkpoints.write( request );
+    return callCustomChallenge( request );
+}
+
+int32_t
+GSOnline::sendCustomChallengeRequestCheckpoints( const uint32_t challengeID ) {
+    // FUN_00883860
+    const uint32_t userID = GetCustomChallengeUserID();
+    if ( userID == 0xffffffffu ) {
+        return -1;
+    }
+    edStore request;
+    request.updateCRC( edNetRPC::RCustomChallengeRequestCP() );
+    request.writeInteger( int32_t( userID ) );
+    request.writeInteger( int32_t( challengeID ) );
+    return callCustomChallenge( request );
+}
+
+int32_t GSOnline::sendCustomChallengeCheck( const uint32_t driverID ) {
+    // FUN_00883900
+    if ( driverID == 0xffffffffu ) {
+        return -1;
+    }
+    edStore request;
+    request.updateCRC( edNetRPC::RCustomChallengeCheck() );
+    request.writeInteger( int32_t( driverID ) );
+    return callCustomChallenge( request );
+}
+
+void GSOnline::tickCustomChallengeCheck() {
+    // FUN_0087be70
+    const uint32_t nowMs = CP2PGameService::GetTimeMs();
+    if ( nowMs <= customChallengeCheckTimeMs ) {
+        return;
+    }
+    customChallengeCheckTimeMs =
+        nowMs + uint32_t( gNetConfig.getInt( "GR_DELAY_CUSTOMCHA" ) );
+    sendCustomChallengeCheck( GetCustomChallengeUserID() );
+}
+
+static void
+PostCustomChallengeResult( const edNetCustomChallenge::CheckRecord &record ) {
+    // FUN_00887240
+    static constexpr double kWinnerShare = 0.9; // DAT_00f417c8
+    static constexpr uint64_t kCreatorTitleHashcode = 0x5b5544ull;
+    static constexpr uint64_t kCreatorBodyHashcode = 0x5cdbe4ull;
+    static constexpr uint64_t kWinnerTitleHashcode = 0x5e6284ull;
+    static constexpr uint64_t kWinnerBodyHashcode = 0x5fe924ull;
+    static constexpr int32_t kMenusDatabase = 0xb;
+
+    const uint8_t kind = record.Kind;
+    const bool bCreator = ( kind == 1u || kind == 3u );
+    const bool bWinner = ( kind == 2u || kind == 4u );
+    if ( !bCreator && !bWinner ) {
+        return;
+    }
+
+    const int32_t winnerShare =
+        int32_t( int64_t( double( record.Field4 ) * kWinnerShare ) );
+    const int32_t amount =
+        bCreator ? int32_t( record.Field4 ) - winnerShare : winnerShare;
+
+    char popularityText[8];
+    snprintf( popularityText, sizeof( popularityText ), "%d",
+              int32_t( record.Field5 ) - 1 );
+    char rewardText[32];
+    FormatMoneyString( rewardText, amount );
+    char scoreText[32];
+    const bool bSpeed = ( kind == 3u || kind == 4u );
+    FormatDriveInScore( scoreText, sizeof( scoreText ),
+                        bSpeed ? edNetCustomChallenge::GT_Speed
+                               : edNetCustomChallenge::GT_TimeAttack,
+                        record.Field2 );
+
+    const time_t nowSeconds = time( nullptr );
+    const struct tm *pNow = localtime( &nowSeconds );
+    const uint16_t date = ( pNow != nullptr )
+                              ? PackSaveDate( uint32_t( pNow->tm_year + 1900 ),
+                                              uint32_t( pNow->tm_mon + 1 ),
+                                              uint32_t( pNow->tm_mday ) )
+                              : 0u;
+
+    char body[0x108] = {};
+    if ( gpMngFlashLocalize != nullptr ) {
+        if ( bCreator ) {
+            gpMngFlashLocalize->setDatabaseContext( kMenusDatabase );
+        }
+        gpMngFlashLocalize->setSysVar( "NAME", record.Text.c_str() );
+        gpMngFlashLocalize->setSysVar( "POPULARITY", popularityText );
+        gpMngFlashLocalize->setSysVar( "BESTTIME", scoreText );
+        gpMngFlashLocalize->setSysVar( "REWARD", rewardText );
+        if ( bCreator ) {
+            gpMngFlashLocalize->makeSentenceFromHashcode(
+                body, sizeof( body ), kCreatorBodyHashcode, 0 );
+        } else {
+            gpMngFlashLocalize->makeSentence(
+                body, sizeof( body ),
+                gpDatabase->getStringByHashcode( kMenusDatabase,
+                                                 kWinnerBodyHashcode ) );
+        }
+        gpMngFlashLocalize->clearAllSysVar();
+        if ( bCreator ) {
+            gpMngFlashLocalize->setDatabaseContext( 0 );
+        }
+    }
+
+    MailMessage message;
+    message.Language = GetMailLanguageCode( gpPlayerData->getLanguage() );
+    message.Kind = 1;
+    message.Category = 1;
+    message.Date = date;
+    const char *pTitle = gpDatabase->getStringByHashcode(
+        kMenusDatabase,
+        bCreator ? kCreatorTitleHashcode : kWinnerTitleHashcode );
+    strncpy( message.Title, ( pTitle != nullptr ) ? pTitle : "",
+             MailMessage::kTitleLength - 1u );
+    strncpy( message.Body, body, MailMessage::kBodyLength - 1u );
+
+    IPlayerData *pSave = gpPlayerData->getLoadedSave();
+    if ( gpPlayerData->getOnlineOp( 8 ) ) {
+        pSave->getMailbox()->post( message );
+    }
+
+    SavedExtraChallenges *pStats = pSave->getExtraChallenges();
+    if ( bWinner ) {
+        pStats->countCustomChallenge( true );
+    }
+    pStats->addCounter( CounterIndex( 0xf094 ), amount );
+    Driver *pDriver = pSave->getDriver();
+    pDriver->setMoneyAndNotify( int32_t( pDriver->getMoney() ) + amount );
+    if ( bWinner ) {
+        if ( record.Field5 > 1u ) {
+            pSave->getAchievements()->countCustomChallengeWon();
+        }
+        pSave->getAchievements()->notify( 7u, false );
+    }
+}
+
+void GSOnline::onCustomChallengeReply( edStore *pReply,
+                                       const int32_t requestID ) {
+    // FUN_008854a0 (custom challenge answers)
+    if ( pReply == nullptr ) {
+        notifyDatabaseListener( 0u, 1u, requestID );
+        return;
+    }
+    edStore &reply = *pReply;
+    DriveInData &data = gpScenaric->getDriveInData();
+    const uint16_t replyID = uint16_t( reply.getStreamCRC() );
+
+    if ( replyID == edNetRPC::ACustomChallengeIsValid() ) {
+        edNetCustomChallenge::ValidReply valid;
+        valid.parse( reply );
+        data.bOwnValid = valid.bValid;
+        data.Popularity = valid.Popularity;
+        strncpy( data.pName, valid.Name.c_str(), sizeof( data.pName ) - 1 );
+        data.pName[sizeof( data.pName ) - 1] = '\0';
+        data.TimeLeft = valid.TimeLeft;
+        data.OwnFee = valid.Fee;
+        data.OwnReward = valid.Reward;
+        data.OwnGameType = valid.GameType;
+        // Retail answers no listener here
+        data.bOwnAnswered = true;
+        return;
+    }
+
+    uint8_t status = 1u;
+    if ( replyID == edNetRPC::ACustomChallengeSetTime() ||
+         replyID == edNetRPC::ACustomChallengeSetCP() ) {
+        edNetCustomChallenge::TimeReply time;
+        time.parse( reply );
+        status = time.Status;
+        if ( time.BestScore != 0u ) {
+            data.BestScore = time.BestScore;
+        }
+        data.BestDriverID = time.BestDriverID;
+    } else if ( replyID == edNetRPC::ACustomChallengeCount() ) {
+        customChallengeCount = reply.readUInteger();
+    } else if ( replyID == edNetRPC::ACustomChallengeList() ) {
+        customChallengeList.parse( reply );
+        status = customChallengeList.Status;
+    } else if ( replyID == edNetRPC::ACustomChallengeCheck() ) {
+        while ( reply.isWithinBounds() ) {
+            edNetCustomChallenge::CheckRecord record;
+            if ( !record.parse( reply ) ) {
+                break;
+            }
+            PostCustomChallengeResult( record );
+        }
+    } else if ( replyID == edNetRPC::ACustomChallengeRequestCP() ) {
+        memset( data.pCheckpoints, 0, sizeof( data.pCheckpoints ) );
+        for ( uint32_t i = 0;
+              i < DriveInData::kMaxCheckpoints && reply.isWithinBounds();
+              i++ ) {
+            data.pCheckpoints[i] = reply.readUInteger();
+        }
+    }
+    notifyDatabaseListener( replyID, status, requestID );
 }

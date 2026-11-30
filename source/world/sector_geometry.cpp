@@ -142,6 +142,9 @@ void SectorGeometry::rebaseImpostors( const Eigen::Vector4f &streamOrigin ) {
                 m( 3, 0 ) = x;
                 m( 3, 2 ) = z;
                 mi.pInstance->setModelMatrix( m );
+                // OTDU_ADDITION
+                mi.pInstance->setBillboardCrossfade( 0.0f,
+                                                     Eigen::Vector4f::Zero() );
             }
             mi.SpherePos.x() = mi.SphereAbsPos.x() - streamOrigin.x();
             mi.SpherePos.y() = mi.SphereAbsPos.y() - streamOrigin.y();

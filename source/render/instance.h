@@ -77,6 +77,20 @@ public:
     inline void setHeightmapDrawDistanceLOD( bool bEnabled ) {
         bHeightmapDrawDistanceLOD = bEnabled;
     }
+    // OTDU_ADDITION: LOD crossfade
+    inline bool isGatheredLOD() const { return bGatheredLOD; }
+    inline void setGatheredLOD() { bGatheredLOD = true; }
+    inline bool isBillboardLastLOD() const { return bBillboardLastLOD; }
+    inline void setBillboardLastLOD() { bBillboardLastLOD = true; }
+    inline float getBillboardCrossfade() const { return billboardCrossfade; }
+    inline const Eigen::Vector4f &getCrossfadeSpriteParams() const {
+        return crossfadeSpriteParams;
+    }
+    inline void setBillboardCrossfade( const float alpha,
+                                       const Eigen::Vector4f &spriteParams ) {
+        billboardCrossfade = alpha;
+        crossfadeSpriteParams = spriteParams;
+    }
 
     inline const uint8_t *getHeightmapWorkGrid() const {
         return pHeightmapWorkGrid;
@@ -138,6 +152,10 @@ private:
     float heightmapLODCoef = 5.0e-5f; // DAT_009f1830, the ctor default
     bool bHeightmapLODCacheDriven = false;
     bool bHeightmapDrawDistanceLOD = false;
+    bool bBillboardLastLOD = false;
+    bool bGatheredLOD = false;
+    float billboardCrossfade = 0.0f;
+    Eigen::Vector4f crossfadeSpriteParams = Eigen::Vector4f::Zero();
     std::array<InstanceLOD, kMaxNumLOD> lods;
     SetupGraph setupGraph;
     InstanceEntry *pInstanceDef;

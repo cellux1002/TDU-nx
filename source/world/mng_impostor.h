@@ -6,6 +6,7 @@
 
 class Instance;
 class RenderScene;
+struct RenderObject;
 struct Material;
 
 // Tree/prop billboard renderer; batches are filled each frame by WorldStreaming
@@ -15,7 +16,10 @@ public:
     static constexpr int32_t kMaxMaterials = 64;
     static constexpr int32_t kMaxInstancesPerMaterial = 512;
     static constexpr int32_t kMaxSpritesPerFrame = 10000;
-    static constexpr int32_t kMaxNumPrimitives = 0x80;
+    // OTDU_ADDITION
+    static constexpr int32_t kNumCrossfadeLevels = 8;
+    static constexpr int32_t kMaxNumPrimitives =
+        0x80 + kMaxMaterials * kNumCrossfadeLevels;
     static constexpr int32_t kMaxNumVertex = 40000;
     static constexpr int32_t kMaxNumIndex = 60000;
 
@@ -76,6 +80,14 @@ public:
     void addInstance( Instance *pInstance, Material *pMaterial, bool bFade );
 
 private:
+    // OTDU_ADDITION: see kNumCrossfadeLevels
+    struct CrossfadeDraw : public DrawListCustomDraw {
+        float Threshold = 0.0f;
+
+        void draw( Primitive *pPrimitive ) override;
+    };
+
+private:
     void allocateDrawList();
     bool beginSpriteBatch( int32_t numSprites );
     void pushSprite( Instance *pInstance,
@@ -88,6 +100,7 @@ private:
 
 private:
     DrawList drawList;
+    CrossfadeDraw crossfadeDraws[kNumCrossfadeLevels]; // OTDU_ADDITION
     Camera billboardCamera;
     Material *pUsedMaterials;
     MaterialBatches MaterialBatches;
@@ -197,3 +210,5 @@ bool ComputeImpostorBillboardVisible( MngImpostor *pMng,
                                       MassInstanceImpostor &inst );
 extern float gHideDistanceForUnitBSphere;
 extern MngImpostorSimple *gpMngImpostorSimple;
+
+const RenderObject *GetImpostorRenderObject( Instance *pInstance );

@@ -9,6 +9,7 @@
 #include "ai/gs_ai.h"
 #include "game/vehicle/car_state.h"
 #include "gs_timer.h"
+#include "core/time.h"
 #include "physics/gs_physics.h"
 #include "physics/vehicle/physics_vehicle.h"
 #include "online/net/ed_net_rpc.h"
@@ -17,6 +18,7 @@
 #include "render/draw_list.h"
 
 GameObjectDico gGameObjectDico; // DAT_01449428
+bool gbPauseOnOverlap = false;  // DAT_010e73aa
 
 static constexpr float kJunctionSearchRadiusSq = 10000.0f;
 static constexpr float kJunctionOutlineDistance = 3.0f;
@@ -355,7 +357,66 @@ GameObjectDico::GameObjectDico()
       numObjects( 0 ),
       netMessageBuffer{},
       netMessage(),
-      netCounters() {}
+      netCounters(),
+      netTest() {}
+
+static constexpr float kNetTestSendPeriod = 1.0f; // FLOAT_00f4165c
+
+void GameObjectDico::resetNetTest( const eNetTestState state ) {
+    // FUN_0096a450
+    netTest.State = state;
+    netTest.BaseClockMs = 0u;
+    netTest.ClockMs = 0u;
+    netTest.StartCounter = GetTimeMonotonic();
+    netTest.LastTime = gpTimer->GameTotalTime;
+    netTest.Counter = 0;
+    netTest.SendPeriod = kNetTestSendPeriod;
+}
+
+void GameObjectDico::onNetTestReceived( edStore &message ) {
+    // FUN_0096a4c0
+    const float time = gpTimer->GameTotalTime;
+    message.readInteger();
+    const uint64_t remoteClockMs = message.readULongLong();
+    const float remoteElapsed = message.readFloat();
+
+    const float elapsed = std::max( time - netTest.LastTime, remoteElapsed );
+    const uint64_t clockMs =
+        remoteClockMs +
+        static_cast<uint64_t>( ( elapsed - remoteElapsed ) * 1000.0f );
+
+    if ( netTest.State != NTS_Receiver ) {
+        resetNetTest( NTS_Receiver );
+    }
+    netTest.StartCounter = GetTimeMonotonic();
+    netTest.BaseClockMs = clockMs;
+    netTest.ClockMs = clockMs;
+    netTest.LastTime = time;
+}
+
+void GameObjectDico::tickNetTest() {
+    // FUN_0096ad10
+    if ( netTest.State == NTS_Stopped ) {
+        return;
+    }
+
+    const float elapsed = gpTimer->GameTotalTime - netTest.LastTime;
+    if ( netTest.State == NTS_Sender && netTest.SendPeriod <= elapsed ) {
+        netTest.LastTime = gpTimer->GameTotalTime;
+        edStore &message = beginNetMessage();
+        message.writeInteger( kGroupActionNetID );
+        message.writeByte( NA_NetTest );
+        message.writeInteger( netTest.Counter );
+        message.writeULongLong( netTest.ClockMs );
+        message.writeFloat( elapsed );
+        sendNetMessage( nullptr );
+        netTest.Counter++;
+    }
+
+    netTest.ClockMs = static_cast<uint64_t>( MonotonicToMs(
+                          GetTimeMonotonic() - netTest.StartCounter ) ) +
+                      netTest.BaseClockMs;
+}
 
 void GameObjectDico::registerObject( GameObject *pObject ) {
     // FUN_0084a5d0 (inlined)
@@ -603,8 +664,7 @@ bool GameObjectDico::onUnreliableAction( edStore &message,
         return true;
     }
     case NA_NetTest:
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (debug net test receive
-                                 // FUN_0096a4c0)
+        onNetTestReceived( message );
         return true;
     default:
         OTDU_LOG_DEBUG(
@@ -653,8 +713,7 @@ void GameObjectDico::updateLocations( const float deltaTime,
         }
         locate( pObject, nullptr, pDebugDrawList );
     }
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (debug net test send
-                             // FUN_0096ad10)
+    tickNetTest();
     removeOverlapping();
 }
 
@@ -668,8 +727,6 @@ static bool IsRemovableOnOverlap( const AiVehicle *pVehicle ) {
 
 void GameObjectDico::removeOverlapping() {
     // FUN_0096c3f0
-    static bool sbPauseOnOverlap = false; // DAT_010e73aa (debug toggle)
-
     for ( GameObject *pObject = pFirstObject; pObject != nullptr;
           pObject = pObject->pNextDico ) {
         Matrix4x4f_t box;
@@ -684,9 +741,12 @@ void GameObjectDico::removeOverlapping() {
             if ( !TestOrientedBoxesOverlap( box, otherBox ) ) {
                 continue;
             }
-            if ( sbPauseOnOverlap ) {
-                OTDU_UNIMPLEMENTED_ONCE; // TODO: debug game speed pause
-                                         // (0x96c4e6)
+            if ( gbPauseOnOverlap ) {
+                if ( gpTimer->PreviousGameSpeed != gpTimer->GameSpeed &&
+                     gpTimer->GameSpeed != 0.0f ) {
+                    gpTimer->PreviousGameSpeed = gpTimer->GameSpeed;
+                }
+                gpTimer->GameSpeed = 0.0f;
                 break;
             }
 

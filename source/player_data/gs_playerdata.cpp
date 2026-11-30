@@ -1,5 +1,6 @@
 #include "shared.h"
 #include "gs_playerdata.h"
+#include "player_data_interface.h"
 
 #include "audio/gs_audio.h"
 #include "audio/radio/gs_radio.h"
@@ -36,10 +37,18 @@
 
 #include "tdu_instance.h"
 
+#ifdef OTDU_USE_IMGUI
+#include "imgui.h"
+#endif
+
 // DAT_010e753c
 float gSeatPosition[2] = { 0.0f, 0.0f };
 
 GSPlayerData *gpPlayerData = nullptr;
+
+Driver *GetLoadedDriver() { return gpPlayerData->getLoadedSave()->getDriver(); }
+
+Garage *GetLoadedGarage() { return gpPlayerData->getLoadedSave()->getGarage(); }
 
 // 'playersave' version
 static constexpr int32_t kExpectedSaveVersion = 2;
@@ -261,7 +270,7 @@ bool GSPlayerData::initialize( TestDriveGameInstance *pGameInstance ) {
     localPlayerData.SeatPositionHeight = gSeatPosition[0];
     localPlayerData.SeatPositionPosition = gSeatPosition[1];
 
-    const bool bHasServerAddress = false; // TODO: ONLINE
+    const bool bHasServerAddress = gpOnline->getServerAddress()[0] != '\0';
     if ( bHasServerAddress != bool( bIsOnline ) ) {
         bIsOnline = bHasServerAddress;
         notify( 0u );

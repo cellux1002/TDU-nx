@@ -89,7 +89,7 @@ static constexpr uint32_t kCRC64LUT[512] = {
     0x20813B00, 0x510DCAE4, 0x20E13840, 0x51FD1FEF, 0x20413D80, 0x50EC60F2,
     0x20213EC0, 0x501CB5F9 };
 
-static uint64_t TestDriveCRC64( const uint8_t *pContent,
+inline uint64_t TestDriveCRC64( const uint8_t *pContent,
                                 size_t contentLength ) {
     // FUN_00504980
     uint32_t iVar4 = 0;
@@ -109,14 +109,14 @@ static uint64_t TestDriveCRC64( const uint8_t *pContent,
     return ( static_cast<uint64_t>( uVar2 ) << 32 ) | uVar3;
 }
 
-static uint64_t TestDriveCRC64( const char *pString ) {
+inline uint64_t TestDriveCRC64( const char *pString ) {
     return TestDriveCRC64( (const uint8_t *)pString, strlen( pString ) );
 }
 
-static uint64_t TestDriveCRC64( const std::string &string ) {
+inline uint64_t TestDriveCRC64( const std::string &string ) {
     return TestDriveCRC64( (const uint8_t *)string.c_str(), string.length() );
 }
 
-static uint64_t TestDriveCRC64( const void *pContent, size_t contentLength ) {
+inline uint64_t TestDriveCRC64( const void *pContent, size_t contentLength ) {
     return TestDriveCRC64( (const uint8_t *)pContent, contentLength );
 }

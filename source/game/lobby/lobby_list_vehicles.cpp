@@ -27,10 +27,6 @@ static constexpr uint64_t kPowerUnitHashcode = 0x58f3d3;
 static constexpr float kRatioBase = 100.0f;     // DAT_00f41708
 static constexpr float kRatioToPercent = 0.01f; // DAT_00f416d4
 
-static inline Garage *GetGarage() {
-    return gpPlayerData->getLoadedSave()->getGarage();
-}
-
 static int32_t ComputePower( const CarDesc &car,
                              const DBEntryCarPhysicsData *pEntry ) {
     const DBEntryAftermarketPack *pPack =
@@ -100,7 +96,7 @@ void LobbyListVehicles::populate() {
     slots[0] = 0;
     numCars = 0;
 
-    Garage *pGarage = GetGarage();
+    Garage *pGarage = GetLoadedGarage();
     for ( int32_t carIndex = 0; carIndex < pGarage->getNumCars(); carIndex++ ) {
         int32_t validIndex =
             ( carIndex < 0 || carIndex > Garage::kNumSavedCarSlots ) ? 0
@@ -150,7 +146,7 @@ void LobbyListVehicles::populate() {
 bool LobbyListVehicles::compareSlots( const int32_t slotA,
                                       const int32_t slotB ) const {
     // FUN_007586e0
-    Garage *pGarage = GetGarage();
+    Garage *pGarage = GetLoadedGarage();
     const CarDesc &carA = pGarage->pCars[slotA];
     const CarDesc &carB = pGarage->pCars[slotB];
 
@@ -230,7 +226,7 @@ void LobbyListVehicles::open() {
 
     carSpecs.pMovie = gpFlash->getFlashPlayer( "CHALLENG" );
     sort( 0 );
-    carSpecs.watch( &GetGarage()->pCars[getSelectedSlot()] );
+    carSpecs.watch( &GetLoadedGarage()->pCars[getSelectedSlot()] );
 
     if ( gpCP2PGameService->getSessionPlayerCount() != 0 ) {
         P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
@@ -241,12 +237,12 @@ void LobbyListVehicles::open() {
                                          params );
     }
 
-    GetGarage()->subscribe( &notifier );
+    GetLoadedGarage()->subscribe( &notifier );
 }
 
 void LobbyListVehicles::close() {
     // FUN_00758680
-    GetGarage()->unsubscribe( &notifier );
+    GetLoadedGarage()->unsubscribe( &notifier );
     carSpecs.detach();
     bOpened = false;
     if ( pOwner != nullptr ) {
@@ -268,7 +264,7 @@ void LobbyListVehicles::update( const int32_t param_2, const int32_t param_3 ) {
         return;
     }
 
-    Garage *pGarage = GetGarage();
+    Garage *pGarage = GetLoadedGarage();
     const CarDesc &car = pGarage->pCars[slots[param_2]];
     if ( car.state == CarDesc::eState::CDS_PutOnEbay ) {
         setLineState( eLineState::FLLS_Red, param_3 );
@@ -312,7 +308,7 @@ void LobbyListVehicles::update( const int32_t param_2, const int32_t param_3 ) {
 
 void LobbyListVehicles::selectedLineChanged() {
     // FUN_00758d20
-    CarDesc *pCar = &GetGarage()->pCars[getSelectedSlot()];
+    CarDesc *pCar = &GetLoadedGarage()->pCars[getSelectedSlot()];
     carSpecs.watch( pCar );
 
     DBEntryCarPhysicsData *pEntry =

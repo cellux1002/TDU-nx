@@ -1,7 +1,5 @@
 #pragma once
 
-#include "shared.h"
-
 #include <vector>
 
 #include "area_geometry.h"

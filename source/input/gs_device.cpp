@@ -153,6 +153,7 @@ GSDevice::GSDevice()
       replaySize( 0 ),
       bReplayLoading( false ),
       bReplaySaving( false ),
+      replayGameDeltaTime( 0.0f ),
       headTrackingYaw( 0.0f ),
       headTrackingPitch( 0.0f ),
       bUseNaturalPointHeadTracking( false ),

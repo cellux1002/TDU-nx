@@ -187,6 +187,9 @@ public:
     inline void requestReplayExit() { bReplayExitPending = true; }
     inline bool getUnknown75C() const { return bUnknown75C; }
     inline EntityCinematic *getCinematic() const { return pCinematic; }
+    inline LeaderboardsManager *getLeaderboards() const {
+        return pLeaderboards;
+    }
     inline GameMechComponent *getComponent( const eComponentSlot slot ) const {
         return pComponents[slot];
     }
@@ -275,6 +278,7 @@ protected:
     void gotoResultsFrame();
     void showExtraChallengeResults();
     void showResults();
+    void sendDriveInResults();
     void recordTestScore( const int32_t score );
     void settleInstantChallengeStake( const int32_t cup );
     void startEndCinematic( const Matrix4x4f_t &pose );
@@ -289,6 +293,7 @@ protected:
     bool processInstallingResources( const eStateProcess process );
     bool processWaitingOnlinePlayers( const eStateProcess process );
     void updateRanking();
+    void drawDebugState();
     bool processLoadingMap( const eStateProcess process );
     bool processWaitingStart( const eStateProcess process );
     bool processRunning( const eStateProcess process );
@@ -349,3 +354,7 @@ void SetClipVisible( FlashPlayer *pPlayer,
 bool ShowHudClip( FlashPlayer *pPlayer, const char *pClipPath );
 
 extern bool gGameMechsDebug; // DAT_010e7f37
+
+static constexpr uint32_t kSoloSpotType = 0xc0c0;
+static constexpr int32_t kRaceMessageBackToLobby = 10;
+static constexpr uint64_t kNetworkPlayerNameHashcode = 0x3383742;

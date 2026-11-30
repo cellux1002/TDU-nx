@@ -104,3 +104,7 @@ private:
     bool isEntityEnd() const;
     bool isEntityStart() const;
 };
+
+inline AiRoadMap::Junction *GetEndJunction( const AiRoadIt &it ) {
+    return it.bWay ? it.pRoad->pJunctionEnd : it.pRoad->pJunctionBegin;
+}

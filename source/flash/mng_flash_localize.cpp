@@ -1,5 +1,6 @@
 #include "shared.h"
 #include "mng_flash_localize.h"
+#include "online/net/ed_net_config.h"
 
 #include "flash/implementation/flash_player.h"
 #include "gs_flash.h"
@@ -322,7 +323,8 @@ void MngFlashLocalize::expandMacroToken( const char *pToken, char *pDest ) {
     }
 
     if ( strncmp( pLocalToken, "REW_MAX", 7 ) == 0 ) {
-        FormatMoneyString( pDest, gLobbyNetworkService.getMaxReward() );
+        FormatMoneyString( pDest,
+                           gNetConfig.getInt( "DRIVEIN_MAX_TOTAL_REWARD" ) );
         return;
     }
 

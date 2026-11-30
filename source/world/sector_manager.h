@@ -152,6 +152,20 @@ public:
     Sector *pOwner = nullptr;
 };
 
+class SectorListener {
+public:
+    virtual ~SectorListener();
+    virtual void onSectorReset() = 0;
+
+    void attachToSector( Sector *pSector );
+    void detachFromSector();
+
+public:
+    Sector *pListenedSector = nullptr;
+    SectorListener *pPrevListener = nullptr;
+    SectorListener *pNextListener = nullptr;
+};
+
 class Sector : public StreamingCallback {
 public:
     Sector();
@@ -182,6 +196,7 @@ public:
     Area *pBoundArea = nullptr;
     bool bAreaBound = false;
     void *pSpotBlob = nullptr;
+    SectorListener *pListenerHead = nullptr; // +0x10e58
 };
 
 class SectorManager {

@@ -3,6 +3,7 @@
 #include "online/net/ed_net_action.h"
 #include "online/net/ed_net_friends.h"
 #include "online/net/ed_net_session_master.h"
+#include "online/ed_net_voice.h"
 
 class P2PPlayer;
 
@@ -106,6 +107,7 @@ public:
     inline const std::vector<edNetFriends::Friend> &getBuddies() const {
         return buddies;
     }
+    inline edNetVoice &getVoice() { return voice; }
 
 public:
     edNetGamespyManager();
@@ -149,6 +151,9 @@ public:
                             const uint32_t gameState );
     bool onSessionMasterAction( edStore &message );
 
+    void applyVoiceSettings();
+    bool onVoicePacket( edStore &message );
+
 private:
     eState state;
     eError lastError;
@@ -184,6 +189,9 @@ private:
     char friendRequestNick[0x80];              // +0xf9c
     char friendRequestText[0x80];              // +0x101c
 
+    edNetVoice voice;           // +0x1bc
+    uint8_t voicePacket[0x400]; // +0x1c0
+
 private:
     bool startConnect();
     void tickSessionHeartbeat();
@@ -194,6 +202,11 @@ private:
     void requestBuddyList();
     void onBuddyRequest( const uint32_t fromProfileID );
     void onFriendsListed();
+
+    static void OnVoiceCaptured( const int32_t sourceIndex,
+                                 const uint8_t *pPacket,
+                                 const int32_t packetSize,
+                                 const uint16_t frameStamp );
 };
 
 extern edNetGamespyManager *gpEdNetGamespyManager;

@@ -1,6 +1,10 @@
 #include "shared.h"
 #include "gm_lobby.h"
 
+#include "core/units.h"
+#include "game/drive_in/drive_in_challenge_list.h"
+#include "game/game_mechanism.h"
+
 #include "gs_timer.h"
 #include "tdu_instance.h"
 #include "ai/ai_pool.h"
@@ -83,15 +87,7 @@ static constexpr float kGridRowSpacing = -3.5f;        // DAT_00f41c6c
 static constexpr float kGridRollingShift = -2.25f;     // DAT_00f41c70
 static constexpr float kMaxTeleportDistance = 8000.0f; // DAT_00f4177c
 
-static uint32_t GetTickCountMs() {
-    return uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
-}
-
 static constexpr uint64_t kClubWaitingHashcode = 0x3b863c2;
-
-static inline Driver *GetDriver() {
-    return gpPlayerData->getLoadedSave()->getDriver();
-}
 
 static void ShowLocalPlayerCar( const bool bShow ) {
     // FUN_0075c8c0
@@ -210,23 +206,6 @@ static void PauseLocalPlayerCarPhysics() {
     }
 }
 
-static bool IsSpotRoadUnreachable( const SpotMap *pSpot ) {
-    // FUN_0088e2c0
-    if ( pSpot == nullptr ) {
-        return false;
-    }
-
-    SavedRoadDiscovery *pRoads =
-        gpPlayerData->getLoadedSave()->getRoadDiscovery();
-    if ( pSpot->Type == 8 && pSpot->SubType > 4 && pSpot->SubType < 9 ) {
-        // NOP: unreachable, no shipped spot uses these subtypes
-        return false;
-    }
-
-    return pRoads->isRoadLocked( pSpot->RoadID, pSpot->RoadSegment ) ||
-           !IsRoadAvailable( pSpot->RoadID );
-}
-
 static Matrix4x4f_t ComputeGridSlotTransform( const Matrix4x4f_t &start,
                                               const int32_t gridSize,
                                               const int32_t slot,
@@ -252,14 +231,12 @@ static Matrix4x4f_t ComputeGridSlotTransform( const Matrix4x4f_t &start,
 }
 
 GMLobby::GMLobby()
-    : GameModeWorldBase(),
+    : GMLobbyBase(),
       PopupCallback(),
       curState( LS_None ),
       prevState( LS_None ),
       nextState( LS_None ),
       stateInitTime( 0.0f ),
-      pSpot( nullptr ),
-      bSpectatorMode( false ),
       pPreviewCamera( nullptr ),
       routePreviewCamera( this ),
       startOrbitCamera( this ),
@@ -364,11 +341,25 @@ void GMLobby::initialize() {
         spotType = eventParameters.getSpotType();
         break;
     case EventParameters::ES_Online:
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (instant challenge IGE buffer)
+        gpScenaric->loadPackBank( "Scenarics/Packs", "pack_cp_virtual",
+                                  pCheckpointBank );
+        ParseIGEFile( nullptr, gpScenaric->getICIGEBuffer(), &gIGEFileRequest,
+                      &mngActor, gpScenaric->getICIGESize(), false );
+        gpScenaric->releaseICIGEBuffer();
+        gpScenaric->setInstantChallenge( true );
+        gameType = 3;
+        spotType = 0xc0c1;
         break;
     case EventParameters::ES_CustomChallenge:
-        OTDU_UNIMPLEMENTED; // TODO: SCENARIC (drive-in custom challenge IGE
-                            // buffer)
+        gpScenaric->loadPackBank( "Scenarics/Packs", "pack_cp_virtual",
+                                  pCheckpointBank );
+        ParseIGEFile( &eventParameters,
+                      gpScenaric->getCustomChallengeIGEBuffer(),
+                      &gIGEFileRequest, &mngActor,
+                      gpScenaric->getCustomChallengeIGESize(), false );
+        eventParameters.setSource( EventParameters::ES_CustomChallenge );
+        gameType = eventParameters.getGameType();
+        spotType = eventParameters.getSpotType();
         break;
     default:
         break;
@@ -392,8 +383,7 @@ void GMLobby::initialize() {
     lurePictureBank.setBuffer(
         TestDrive::AllocAligned( MapScreenshotBank::kBufferSize, 0x10 ) );
 
-    OTDU_UNIMPLEMENTED; // TODO: GSScenaric (FUN_008059f0, re-place the
-                        // SCPlayer drivers)
+    gpScenaric->replaceAvatarDrivers();
 }
 
 void GMLobby::reset() {
@@ -471,7 +461,12 @@ void GMLobby::reset() {
 
     if ( gpScenaric->isFromDriveIn() ) {
         pFlashPlayer->setVariableValueNonLinked( "/:IsDriveInChallenge", "1" );
-        OTDU_UNIMPLEMENTED; // TODO: SCENARIC (DriveInData best score)
+        const DriveInData &data = gpScenaric->getDriveInData();
+        char bestScoreText[0x20];
+        FormatDriveInScore( bestScoreText, sizeof( bestScoreText ),
+                            data.GameType, data.BestScore );
+        pFlashPlayer->setVariableValueNonLinked( "/:best_score",
+                                                 bestScoreText );
     }
 
     loadPlayerCar();
@@ -540,9 +535,36 @@ void GMLobby::reset() {
                     CLobbyNetworkService::JS_JoinPending ||
                 gLobbyNetworkService.getJoinState() ==
                     CLobbyNetworkService::JS_Unknown6 ) {
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (game invite join, 0x762374:
-                            // "lobby_return" frame and JoinState 2 ->
-                            // JoinAsync; needs friends / frre)
+        bQuickmatchJoin = true;
+        stateChange( LS_TrackPreview );
+        ShowLocalPlayerCar( false );
+        gpAI->setTrafficCategories( false, 0u );
+        pFlashPlayer->setVariableValue( "/:InfosLoaded", 1 );
+        pFlashPlayer->setVariableValueNonLinked( "/:WhereFrom", "multi" );
+        pFlashPlayer->setVariableValueNonLinked( "/:AfterConnect",
+                                                 "quickmatch_ok" );
+        pFlashPlayer->setVariableValueNonLinked( "/:WhereDisco", "no_game" );
+        pFlashPlayer->setVariableValueNonLinked( "/:LobbyAvailable", "1" );
+        pFlashPlayer->setVariableValueNonLinked( "/:CreateOK", "1" );
+        pFlashPlayer->setVariableValueNonLinked( "/:ConnectOK", "1" );
+        pFlashPlayer->setVariableValue( "/:IsHostGame", 0 );
+        pFlashPlayer->setVariableValueNonLinked( "/:WhatPlayer", "guest" );
+        pFlashPlayer->setVariableValue(
+            "/:empty_array",
+            gpDatabase->getStringByHashcode( 0, 0x3834a02ull ) );
+        pFlashPlayer->showFrame( "lobby_return", "/", true );
+
+        gLobbyNetworkService.setSessionListener( this );
+        if ( gLobbyNetworkService.getJoinState() ==
+             CLobbyNetworkService::JS_JoinPending ) {
+            gLobbyNetworkService.setJoinState(
+                CLobbyNetworkService::JS_JoinAsync );
+        }
+
+        P2PPlayer *pLocalPlayer = gpCP2PGameService->getLocalPlayer();
+        if ( pLocalPlayer != nullptr ) {
+            pLocalPlayer->setLobbyScore( 0u );
+        }
     } else {
         stateChange( LS_TrackPreview );
         ShowLocalPlayerCar( false );
@@ -784,21 +806,12 @@ void GMLobby::OnTrackPreviewFadeOut( void *pData, void *pSource ) {
         kViewFadeDuration );
 }
 
-void GMLobby::snapStreamingToPlayerSpawn() {
-    // FUN_0075f850
-    const Matrix4x4f_t spawnTransform = mngActor.placePlayerVehicle( 1, false );
-    Eigen::Vector4f spawnPosition = spawnTransform.row( 3 ).transpose();
-    gpScenaric->getLocalPlayer().setLastPosition( spawnPosition );
-    gpWorld->setPreviousTransform( spawnTransform );
-    gpWorld->setStreamingPosition( &spawnPosition );
-}
-
 void GMLobby::quitLobby() {
     // FUN_0075fc20
     gpEdNetGamespyManager->deleteSessionMultiChallenge();
     PauseLocalPlayerCarPhysics();
 
-    const Driver *pDriver = GetDriver();
+    const Driver *pDriver = GetLoadedDriver();
     const uint64_t teamSpotHashcode =
         uint64_t( pDriver->TeamSpotID ) |
         ( uint64_t( pDriver->field4_0x24 ) << 32ull );
@@ -1558,7 +1571,7 @@ void GMLobby::onActionAnswer( const int32_t senderIndex,
     const uint8_t result = pReply->readByte();
     P2PPlayer *pSender = gpCP2PGameService->getPlayer( senderIndex );
     OTDU_LOG_DEBUG( "CLUB : %s RECEIVED ANSWER %s (OK = %d) from %s\n",
-                    GetDriver()->ClubName,
+                    GetLoadedDriver()->ClubName,
                     ( answerCRC == edNetRPC::ACreateInterClub() )
                         ? "CRC_A_CREATE_INTER_CLUB"
                         : "CRC_A_FIND_JOIN_INTER_CLUB",
@@ -1570,7 +1583,6 @@ bool GMLobby::onGameModeAction( const int32_t senderIndex,
                                 edStore &message,
                                 edStore &reply ) {
     // FUN_007606b0
-    static constexpr int32_t kRaceMessageBackToLobby = 10;
 
     const uint16_t crc = message.getStreamCRC();
     if ( crc == edNetRPC::EGMechanics() ) {
@@ -1665,8 +1677,7 @@ void GMLobby::onSessionLost( const uint32_t gameID, const int32_t reason ) {
         }
         if ( gLobbyNetworkService.getJoinState() ==
              CLobbyNetworkService::JS_JoinP2P ) {
-            OTDU_UNIMPLEMENTED; // TODO: ONLINE (ResetCreateJoinRequestState
-                                // FUN_0087fb80; game invite join only)
+            gLobbyNetworkService.resetCreateJoinRequestState();
         }
         if ( gpScenaric->getClubChallengeKind() != 0 ) {
             pFlashPlayer->setVariableValue( "/:msg", pText );
@@ -1978,8 +1989,6 @@ bool GMLobby::updateNbGames() {
 void GMLobby::updateRecordsAndRewards() {
     // FUN_0075e1a0
     static constexpr uint64_t kNoRecordHashcode = 0x3a8ac52;
-    static constexpr float kMetersPerSecondToMph = 2.2374146f;
-    static constexpr float kMetersPerSecondToKmh = 3.6f;
     static constexpr float kSilverRewardRatio = 0.25f;
     static constexpr float kBronzeRewardRatio = 0.1f;
 
@@ -2027,10 +2036,10 @@ void GMLobby::updateRecordsAndRewards() {
             float speed = pRanking->getChallengeBestScore( spotHashcode );
             const char *pUnit = nullptr;
             if ( gpPlayerData->isUsingImperialUnits() ) {
-                speed *= kMetersPerSecondToMph;
+                speed *= kMsToMph;
                 pUnit = commonDatabase.CommonStrings[0];
             } else {
-                speed *= kMetersPerSecondToKmh;
+                speed *= kMsToKmh;
                 pUnit = commonDatabase.CommonStrings[1];
             }
             snprintf( text, sizeof( text ), "%.2f %s", speed, pUnit );

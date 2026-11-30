@@ -3,6 +3,7 @@
 
 #include "render/gs_render.h"
 #include "render/gs_render_helper.h"
+#include "render/render_device.h"
 #include "render/render_scene.h"
 
 #include "render/postfx/postfx_node.h"

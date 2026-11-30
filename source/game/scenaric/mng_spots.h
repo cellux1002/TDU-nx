@@ -340,3 +340,5 @@ extern MngSpots *gpMngSpots;
 
 bool IsMapRecordVisible( const MapSpotRecord *pRecord, bool bMinimap );
 int32_t GetSpotOnlineGameCount( int32_t worldIndex );
+
+static constexpr uint8_t kSpotTypeChallenge = 7;

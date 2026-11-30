@@ -24,6 +24,10 @@
 #include "render/hierarchy_geometry.h"
 #include "physics/gs_physics.h"
 
+#ifdef OTDU_USE_IMGUI
+#include "imgui.h"
+#endif
+
 static constexpr uint16_t kAircraftMapViewOT = 0x26;
 static constexpr uint16_t kAircraftDefaultOT = 0x8;
 static constexpr uint64_t kAircraftMapViewMaterialHashcode = 0x183157b81c6cff57;
@@ -93,13 +97,6 @@ static Eigen::Vector4f GetVolumePosition( const Entity *pVolume ) {
 static float GetAmbianceVolumeFactor() {
     return gpAmbiance != nullptr ? gpAmbiance->getInternalViewVolumeFactor()
                                  : 1.0f;
-}
-
-static Eigen::Vector3f GetWorldShift() {
-    if ( gpWorldStreaming != nullptr && gpWorldStreaming->isEnabled() ) {
-        return gpWorldStreaming->getPosition().head<3>();
-    }
-    return Eigen::Vector3f::Zero();
 }
 
 float AircraftPath::getCurveU( uint32_t index ) const {
@@ -329,7 +326,7 @@ void Aircraft::updateSound( bool bCineShifted ) {
 
     Eigen::Vector3f position = pInstance->getModelMatrix().row( 3 ).head<3>();
     if ( bCineShifted ) {
-        position += GetWorldShift();
+        position += GetWorldStreamingShift().head<3>();
     }
 
     pSoundInstance->setPosition(
@@ -429,7 +426,8 @@ void Aircraft::updateCinematic( AircraftPathFlights &owner,
          pCinematic != nullptr && !pCinematic->isPlaying() &&
          bCineDriven == 0 && bCineWindowLatched == 0 ) {
         Matrix4x4f_t transformOffset = aircraftMatrix;
-        transformOffset.row( 3 ).head<3>() -= GetWorldShift();
+        transformOffset.row( 3 ).head<3>() -=
+            GetWorldStreamingShift().head<3>();
 
         pCinematic->setGameModeInterface( this );
         pCinematic->setPlane( static_cast<EntityActor *>( pInstance ) );
@@ -779,8 +777,7 @@ GSAircraft::GSAircraft()
     : GameSystem(),
       mngActor(),
       pAudioClient( nullptr ),
-      bDrawAircrafts( true ),
-      bAircraftsSpawned( false ) {
+      bDrawAircrafts( true ) {
     // FUN_00903150
     OTDU_ASSERT( gpAircraft == nullptr );
     gpAircraft = this;
@@ -807,6 +804,48 @@ bool GSAircraft::initialize( TestDriveGameInstance *param_2 ) {
 
     mngActor.initialize( param_2 );
     mngActor.reset();
+
+    buildAircraftModelGroups();
+
+    ScenaricBank *pPathBank = gpScenaric->getAircraftsPathsBank();
+    if ( pPathBank == nullptr ) {
+        return true;
+    }
+
+    int32_t numPathEntities = 0;
+    for ( int32_t i = 0; i < pPathBank->getEntityCount(); i++ ) {
+        Entity *pEntity = pPathBank->getEntity( i );
+        if ( pEntity == nullptr ||
+             pEntity->getType() != eEntityType::ET_ACPA ) {
+            continue;
+        }
+        numPathEntities++;
+
+        EntityAircraftPath *pPathEntity =
+            static_cast<EntityAircraftPath *>( pEntity );
+
+        const uint32_t numPoints = pPathEntity->getPathPointCount();
+        if ( originalPaths.size() >= kMaxOriginalPaths || numPoints <= 2 ||
+             numPoints >= EntityAircraftPath::kMaxPathPoints ) {
+            continue;
+        }
+
+        originalPaths.push_back( std::make_unique<AircraftPathFlights>() );
+        originalPaths.back()->initialize( pPathEntity );
+    }
+
+    int32_t numAircrafts = 0;
+    for ( std::unique_ptr<AircraftPathFlights> &pPath : originalPaths ) {
+        pPath->spawnAircrafts( mngActor, pAudioClient );
+        numAircrafts += static_cast<int32_t>( pPath->getNumAircrafts() );
+    }
+
+    OTDU_LOG_DEBUG( "Spawned %d aircraft(s) on %d of %d path(s); aircraft "
+                    "models per group: %d/%d\n",
+                    numAircrafts, static_cast<int32_t>( originalPaths.size() ),
+                    numPathEntities,
+                    static_cast<int32_t>( aircraftModelGroups[0].numModels ),
+                    static_cast<int32_t>( aircraftModelGroups[1].numModels ) );
 
     return true;
 }
@@ -1152,8 +1191,6 @@ void GSAircraft::terminate() {
     for ( AircraftModelGroup &group : aircraftModelGroups ) {
         group.numModels = 0;
     }
-
-    bAircraftsSpawned = false;
 }
 
 uint32_t GSAircraft::getNumAircrafts() const {

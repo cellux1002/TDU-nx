@@ -4,6 +4,8 @@
 
 #include "game/freeride/mng_screenshots.h"
 
+#include <memory>
+
 struct FlashMessage;
 struct FlashRECT;
 class DrawList;
@@ -14,6 +16,7 @@ class MngCollection;
 struct Material;
 class TestDriveGameInstance;
 class SavedExtraChallenges;
+struct ServerTimeStatus;
 
 extern MngCollection *gpMngCollection; // DAT_010e7d10
 
@@ -75,6 +78,7 @@ private:
     void showBigPhoto();
     void hideBigPhoto();
     void deleteSelectedPhoto();
+    bool uploadSelectedPhoto();
     void publishAchievementHeader();
     void publishAchievementDetails();
 
@@ -102,5 +106,6 @@ private:
     int32_t drawSlotCounter = 1;
     int32_t selectorIndex = -1;
     int32_t selectorPhotoIndices[64] = {};
-    bool bUploadPending = false;
+    std::shared_ptr<ServerTimeStatus> pServerTime; // +0x130
+    bool bUploadPending = false;                   // +0x154
 };

@@ -1,7 +1,6 @@
 #pragma once
 
-#include "shared.h"
-
+#include "physics_driving_control.h"
 #include "vehicle_simulation.h"
 
 #include "physics/collision_event.h"
@@ -20,63 +19,10 @@ namespace JPH {
     class BodyInterface;
 } // namespace JPH
 
+class DrawList;
 struct DBEntryCarPhysicsData;
 struct DBEntryAftermarketPack;
 class PhysicsVehicle;
-
-// OTDU_ADDITION: player light controls
-enum class eHeadlightMode : uint8_t {
-    HM_Position = 0, // the headlights stay off at night
-    HM_Low = 1,
-    HM_High = 2,
-    HM_Count
-};
-
-enum eLightSignal : uint8_t {
-    LS_HeadlightModeMask = 0x03, // eHeadlightMode
-    LS_IndicatorLeft = 0x04,
-    LS_IndicatorRight = 0x08,
-    LS_Hazards = 0x10,
-    LS_BlinkMask = LS_IndicatorLeft | LS_IndicatorRight | LS_Hazards,
-};
-
-struct ReplayDriving {
-    uint8_t DrivingMode = 0;
-    float Accelerate = 0.0f;
-    float Brake = 0.0f;
-    float Handbrake = 0.0f;
-    float Steer = 0.0f;
-    float Lean = 0.0f;
-    float Clutch = 0.0f;
-    uint8_t bIgnition = 0;
-    uint8_t bIgnitionOnce = 0;
-    uint8_t bGearUp = 0;
-    uint8_t bGearDown = 0;
-    uint8_t bReset = 0;
-    uint8_t BackOnTrack = 0;
-    uint8_t bFlashLights = 0;
-    uint8_t bFlashLightsOnce = 0;
-    int8_t OpenWindows = 0;
-    uint8_t bBackView = 0;
-    uint8_t bChangeView = 0;
-    uint8_t bHonk = 0;
-    uint8_t GearSelect = 1;
-};
-
-class PhysicsDrivingControl {
-public:
-    virtual ~PhysicsDrivingControl() = default;
-    virtual void forwardInput( PhysicsVehicle &vehicle,
-                               float deltaTime,
-                               int32_t argument ) = 0;
-
-    // 0 = physics step (FUN_0081dfd0), 1 = GSCarState::Tick
-    inline void setPhase( const uint8_t value ) { phase = value; }
-    inline uint8_t getPhase() const { return phase; }
-
-protected:
-    uint8_t phase = 0; // +0x4
-};
 
 class PhysicsVehicle final : public JPH::PhysicsStepListener {
 public:
@@ -390,9 +336,14 @@ public:
     bool isInInstantReplay() const { return bInInstantReplay; }
     void setPostponedPause( uint8_t request ) { postponedPause = request; }
     uint8_t getPostponedPause() const { return postponedPause; }
-    void requestPostponedMatrix( const Matrix4x4f_t &worldTransform ) {
+    void requestPostponedMatrix( const Matrix4x4f_t &worldTransform,
+                                 const bool bCastToGround ) {
+        // FUN_00827e50
         postponedMatrix = worldTransform;
         bPostponedMatrix = true;
+        if ( !bPostponedCastGround ) {
+            bPostponedCastGround = bCastToGround;
+        }
     }
     void requestPostponedVelocity( const Eigen::Vector3f &linearVelocity ) {
         postponedLinearVelocity = linearVelocity;
@@ -404,6 +355,17 @@ public:
         postponedVelocityGear = gear;
         bPostponedVelocity = true;
         bPostponedVelocitySync = true;
+    }
+    void cancelPostponedMatrix() { bPostponedMatrix = false; }
+    void requestPostponedStop() {
+        postponedLinearVelocity = Eigen::Vector3f::Zero();
+        postponedVelocityGear = -1;
+        bPostponedVelocity = true;
+        bPostponedVelocitySync = false;
+    }
+    void clearGroundContactCache() {
+        pGroundContactCollidable = nullptr;
+        pGroundContactShape = nullptr;
     }
     void requestPostponedAngularVelocity( const Eigen::Vector3f &velocity ) {
         postponedAngularVelocity = velocity;
@@ -470,6 +432,22 @@ public:
                                float lengthFactor,
                                float widthFactor,
                                float heightFactor ) const;
+    void drawDebugForces( DrawList &list ) const;
+    void drawDebugWheelCrosses( DrawList &list ) const;
+    void drawDebugCameraDome( DrawList &list ) const;
+    void drawDebugPanel2D( DrawList &list, bool bCompact );
+    void drawDebugSuspension2D( DrawList &list );
+    void setDebugHideDisplay( const bool bHide ) { bDebugHideDisplay = bHide; }
+    bool applyPendingDebugHideDisplayChange() {
+        // FUN_0083bbd0 (inlined)
+        if ( bDebugHideDisplay == bDebugHideDisplayPending ) {
+            return false;
+        }
+        bDebugHideDisplayPending = bDebugHideDisplay;
+        return true;
+    }
+    bool isDebugDisplayHidden() const { return bDebugHideDisplay; }
+    const JPH::Body *getBikeRiderBody() const { return pBikeRiderBody; }
     bool updatePhantomAlpha( float dt, bool bForceOpaque, float &outAlpha );
     void setBackOnTrackPlaced( bool bPlaced ) { bBackOnTrackPlaced = bPlaced; }
     void requestRollLimitRestore() {
@@ -516,6 +494,9 @@ public:
     }
     float getWheelRadius( const int32_t wheel ) const {
         return vehicle.Wheels[wheel].Radius;
+    }
+    float getWheelGroundGap( const int32_t wheel ) const {
+        return landingGap[wheel];
     }
     void setRawThrottle( const float throttle ) { rawInputThrottle = throttle; }
     void setRawBrake( const float brake ) { rawInputBrake = brake; }
@@ -577,7 +558,10 @@ public:
     float getBikeHeadLean() const { return bikeHeadLean; }
     float getBikeLeanSmoothed() const { return bikeLeanSmoothed; }
     void setIgnition( bool bKeyOn, bool bCutEdge );
-    void applyDrivingMode();
+    void applyDrivingMode( float dt );
+    float getAppliedHandbrake() const {
+        return bHoldHandbrake ? 1.0f : inputHandbrake;
+    }
     void declutchForDrivingMode();
     void tick( float deltaTime );
     void setDrivingHelpLevel( int32_t level );
@@ -647,11 +631,14 @@ public:
     void pauseSimulation();
     void resumeSimulation();
     void setChassisPose( const JPH::RMat44 &world, bool bActivate );
-    void setPostponedMatrix( const Matrix4x4f_t &worldTransform );
+    void setPostponedMatrix( const Matrix4x4f_t &worldTransform,
+                             const bool bCastToGround = false );
+    void castCurrentMatrixToGround();
     float computeGroundToOriginOffset() const;
 
     void OnStep( const JPH::PhysicsStepListenerContext &inContext ) override;
     void forwardDrivingInput( const float deltaTime );
+    void forwardDrivingControls( const float deltaTime, const uint8_t phase );
     void updateReplayDriving();
 
     Matrix4x4f_t getChassisWorldMatrix() const;
@@ -762,6 +749,7 @@ public:
     void reportStuckClutch( float dt );
     void updateTyreHeat( float dt );
     float getWheelBurn( int32_t index ) const;
+    void clearTireHeat();
     void applyImpactWheelDamage();
     bool isInWater() const;
     void updatePhantomMode( float dt );
@@ -921,11 +909,15 @@ private:
     Matrix4x4f_t postponedMatrix = Matrix4x4f_t::Identity(); // +0x870
     Eigen::Vector3f postponedLinearVelocity = Eigen::Vector3f::Zero();
     Eigen::Vector3f postponedAngularVelocity = Eigen::Vector3f::Zero();
-    int32_t postponedVelocityGear = 0;      // +0x8d0
-    bool bPostponedMatrix = false;          // +0x8d6
-    bool bPostponedVelocity = false;        // +0x8d7
-    bool bPostponedAngularVelocity = false; // +0x8d8
-    bool bPostponedVelocitySync = false;    // +0x8d9
+    int32_t postponedVelocityGear = 0; // +0x8d0
+    bool bPostponedReset = false;
+    bool bPostponedCastGround = false;
+    bool bPostponedMatrix = false;                  // +0x8d6
+    bool bPostponedVelocity = false;                // +0x8d7
+    bool bPostponedAngularVelocity = false;         // +0x8d8
+    bool bPostponedVelocitySync = false;            // +0x8d9
+    const void *pGroundContactCollidable = nullptr; // +0xbd8
+    const void *pGroundContactShape = nullptr;      // +0xbdc
     bool bDeferredChassisPose = false;
     bool bDeferredChassisPoseActivate = false;
     JPH::RMat44 deferredChassisPose = JPH::RMat44::sIdentity();
@@ -937,6 +929,8 @@ private:
     uint8_t postponedPause = 0;                     // +0x8da: 1 pause, 2 resume
     bool bBikeCrashRecovery = false;                // +0xbf0
     JPH::Body *pBikeRiderBody = nullptr;            // +0x4368
+    bool bDebugHideDisplay = false;                 // +0xd2e
+    bool bDebugHideDisplayPending = false;          // +0xd2f
     JPH::MutableCompoundShape *pChassisCompound = nullptr; // +0x4378
     JPH::Vec3 chassisCompoundCOM = JPH::Vec3::sZero();
     int32_t numBikeCollisionBoxes = 0;
@@ -974,7 +968,9 @@ private:
     float inputBrake;
     float inputSteer;
     float inputHandbrake;
-    float inputLean = 0.0f; // Driving::Lean (+0xe14)
+    bool bHoldHandbrake = false;    // +0x2a4
+    float holdHandbrakeTime = 0.0f; // +0x2a8
+    float inputLean = 0.0f;
     float prevInputLean = 0.0f;
     uint8_t drivingMode;
     PhysicsDrivingControl *pDrivingControl = nullptr;
@@ -1013,6 +1009,7 @@ private:
     bool bPausePhysics;
     bool bVirtual;
     bool bWheelsActive;
+    bool bVirtualVelocityKick = false; // +0xdd5
     float virtualSpeed;
     bool bNetInterpolated = false; // +0xae4
     bool bKeyframed;

@@ -3,12 +3,11 @@
 
 #include "ai/ai_pool.h"
 #include "ai/gs_ai.h"
+#include "core/units.h"
 
 #include "game/scenaric/mng_actor.h"
 #include "game/scenaric/entity/entity_cinematic.h"
 #include "world/gs_world.h"
-#include "world/gs_aircraft.h"
-#include "world/gs_boat.h"
 
 #include "gs_timer.h"
 #include "game/gs_tutorial.h"
@@ -164,7 +163,6 @@ GameModeScene::GameModeScene()
     bVerifyGameFreeze = false;
     bFrontEndMusicLaunched = false;
     bScenarioTutorialMustReactivateFlash = false;
-    bWorldEntitiesInstanciated = false;
     pCinematicIntroE = nullptr;
     pCinematicIntroI = nullptr;
     pCinematicLoop = nullptr;
@@ -282,26 +280,6 @@ void GameModeScene::reset() {
 
 void GameModeScene::tick( float /*deltaTime*/, float /*totalTime*/ ) {
     // FUN_007bd5a0
-
-    // Deferred world-entity template preparation: run each scenaric bank's
-    // per-template loadResources()/Init() exactly once, and only after the
-    // world has streamed in its first sector so the commonworld bitmap bank is
-    // registered and shared entity textures bind. No global instancing happens
-    // — world entities are sourced per-sector (.PMI) and by gameplay spawners.
-    if ( !bWorldEntitiesInstanciated && gpScenaric != nullptr &&
-         gpWorld != nullptr && gpWorld->isWorldLoaded() ) {
-        gpScenaric->prepareWorldEntityTemplates();
-
-        if ( gpBoat != nullptr ) {
-            gpBoat->spawnBoats();
-        }
-
-        if ( gpAircraft != nullptr ) {
-            gpAircraft->spawnAircrafts();
-        }
-
-        bWorldEntitiesInstanciated = true;
-    }
 
     updatePostFX();
 
@@ -561,7 +539,6 @@ namespace {
 } // namespace
 
 static constexpr float kCinematicIntroFadeTime = 500.0f; // DAT_00f417f4
-static constexpr float kMillisecondsToSeconds = 0.001f;  // FLOAT_00f4167c
 static constexpr float kCinematicFadeInDuration = 0.5f;  // FLOAT_00f41674
 
 void GameModeScene::IntroExtToIntroInCallback( void *pData, void *pSource ) {

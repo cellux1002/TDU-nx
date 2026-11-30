@@ -3,6 +3,7 @@
 
 #include "config/gs_config.h"
 #include "core/arg_parser.h"
+#include "core/format.h"
 #include "filesystem/gs_file.h"
 #include "flash/gs_flash.h"
 #include "game/login/cin_builder.h"
@@ -108,13 +109,6 @@ LoginAttractCinematic::LoginAttractCinematic()
       time( 0.0f ) {}
 
 LoginAttractCinematic::~LoginAttractCinematic() { release(); }
-
-static bool HasSuffixI( const std::string &string, const char *pSuffix ) {
-    const size_t suffixLength = strlen( pSuffix );
-    return string.size() >= suffixLength &&
-           StringCmpI( string.c_str() + string.size() - suffixLength,
-                       pSuffix ) == 0;
-}
 
 bool LoginAttractCinematic::load( const char *pBankPath,
                                   const char *pCinematicSuffix ) {

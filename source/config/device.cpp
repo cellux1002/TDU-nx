@@ -2,6 +2,7 @@
 #include "gs_config.h"
 
 #include "core/logger.h"
+#include "core/units.h"
 
 #include "input/ed_dev.h"
 #include "input/gs_device.h"
@@ -9,8 +10,6 @@
 
 #include "player_data/gs_playerdata.h"
 #include "render/camera/gs_camera.h"
-
-static constexpr float kMphToMs = 0.44694445f; // DAT_00f41860
 
 void GSConfig::registerDeviceCommands() {
     registerCommand( "USEAUTOMATIC", [&]( const char *pArg ) {
@@ -52,20 +51,14 @@ void GSConfig::registerDeviceCommands() {
             deviceIndex = std::stoi( deviceIndexName );
         }
 
-        // TODO: Looks like actions mapping can take two extra args? This is
-        // unused on PC so this will remain unimplemented for now
         uint8_t uVar6 = 0x0;
         bool bVar15 = false;
-        //   if (5 < iVar11) {
-        //     pPlayerName = pArgs + 9;
-        //     uVar6 = true;
-        //     if (pArgs[8].Number == 0) {
-        //       uVar6 = false;
-        //     }
-        //   }
-        //   if (6 < iVar11) {
-        //     bVar16 = pPlayerName->Number != 0;
-        //   }
+        if ( HasRemainingArg( argStr, it ) ) {
+            uVar6 = ( ParseInteger( argStr, it ) != 0 ) ? 1 : 0;
+        }
+        if ( HasRemainingArg( argStr, it ) ) {
+            bVar15 = ParseInteger( argStr, it ) != 0;
+        }
 
         if ( playerIndex <= numPlayers ) {
             int32_t local_134 = -1;
@@ -134,7 +127,89 @@ void GSConfig::registerDeviceCommands() {
 
     registerCommand( "ADDACTIONAND", [&]( const char *pArg ) {
         // FUN_009889d0
-        OTDU_UNIMPLEMENTED
+        // AddActionAnd "ACTION" "PLAYER" "DEVICE" "DEVICE_INDEX" "CHANNEL"
+        // [INVERTED] [COMBINATION]
+        std::string argStr( pArg );
+        size_t it = 0;
+
+        std::string actionName = ParseString( argStr, it );
+        std::string playerName = ParseString( argStr, it );
+        std::string deviceName = ParseString( argStr, it );
+        std::string deviceIndexName = ParseString( argStr, it );
+        std::string channelName = ParseString( argStr, it );
+
+        bool bInverted = false;
+        bool bCombination = false;
+        if ( HasRemainingArg( argStr, it ) ) {
+            bInverted = ParseInteger( argStr, it ) != 0;
+        }
+        if ( HasRemainingArg( argStr, it ) ) {
+            bCombination = ParseInteger( argStr, it ) != 0;
+        }
+
+        int32_t playerIndex = 0;
+        int32_t lastPlayerIndex = NbMaxPlayers - 1;
+        if ( playerName != "ALL" ) {
+            playerIndex = atoi( playerName.c_str() );
+            lastPlayerIndex = playerIndex;
+        }
+
+        const bool bAllDevice = ( deviceIndexName == "ALL" );
+        int32_t deviceIndex = bAllDevice ? 0 : atoi( deviceIndexName.c_str() );
+
+        for ( ; playerIndex <= lastPlayerIndex; playerIndex++ ) {
+            if ( bAllDevice ) {
+                deviceIndex = playerIndex;
+            }
+
+            PlayerConfiguration &playerConfig = pPlayerConfig[playerIndex];
+
+            int32_t actionIndex = -1;
+            int32_t freeActionIndex = -1;
+            for ( uint32_t i = 0; i < playerConfig.NumActions; i++ ) {
+                const DeviceAction &action = playerConfig.pActions[i];
+                if ( freeActionIndex == -1 && action.NumAddedChannels == 0 ) {
+                    freeActionIndex = int32_t( i );
+                }
+                if ( actionName == action.pName ) {
+                    actionIndex = int32_t( i );
+                    break;
+                }
+            }
+
+            const int32_t deviceID =
+                gEdDev.getDeviceID( deviceName, deviceIndex );
+            if ( deviceID < 0 ) {
+                continue;
+            }
+            Device *pDevice = gEdDev.ppDevices[deviceID];
+            if ( pDevice == nullptr ) {
+                continue;
+            }
+            const int32_t channelIndex =
+                pDevice->getChannelIndex( channelName );
+            if ( channelIndex < 0 ||
+                 channelIndex >= int32_t( pDevice->getNumChannels() ) ) {
+                continue;
+            }
+
+            if ( actionIndex == -1 ) {
+                actionIndex = freeActionIndex;
+            }
+            if ( actionIndex < 0 ) {
+                continue;
+            }
+
+            DeviceAction &action = playerConfig.pActions[actionIndex];
+            if ( actionName.length() < sizeof( action.pName ) ) {
+                strncpy( action.pName, actionName.c_str(),
+                         sizeof( action.pName ) );
+            }
+            action.addChannel( bInverted, bCombination,
+                               &pDevice->getChannels()[channelIndex] );
+            action.bIndividualAction = 1;
+            action.InputInterpolationMode = 3;
+        }
     } );
 
     registerCommand( "SETINVERTMOUSE", [&]( const char *pArg ) {

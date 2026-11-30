@@ -3,11 +3,12 @@
 
 #include "filesystem/gs_file.h"
 #include "render/bitmap_helpers.h"
+#include "render/camera/camera_mode.h"
 #include "render/camera/camera_showcase.h"
 #include "render/camera/gs_camera.h"
 #include "render/ed_render.h"
 #include "render/material.h"
-#include "render/vulkan/render_device.h"
+#include "render/render_device.h"
 #include "tdu_instance.h"
 
 bool gCubemapShooting = false;        // DAT_010e7254
@@ -20,8 +21,6 @@ static constexpr const char *kCaptureBitmapName = "LOADBUFF";
 
 static constexpr uint32_t kCaptureBitmapFlags = 0x412;
 static constexpr uint64_t kCaptureMaterialHashcode = 0x73078865ca37336dull;
-
-static constexpr int32_t kShowcaseCameraMode = 6;
 
 static constexpr uint32_t kThumbnailWidth = 0x100;
 static constexpr uint32_t kThumbnailHeight = 0x80;

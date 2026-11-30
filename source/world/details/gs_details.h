@@ -40,3 +40,5 @@ extern GSDetails *gpDetails;
 
 static constexpr uint32_t kDetailHashBirds = 0x62697264;  // "bird"
 static constexpr uint32_t kDetailHashPapers = 0x70617072; // "papr"
+
+void SetDetailEnabled( const uint32_t detailHash, const bool bEnabled );

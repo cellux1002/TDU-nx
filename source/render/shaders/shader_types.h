@@ -1,9 +1,13 @@
 #pragma once
 
+#include <tuple>
+
 struct GPUShader;
 struct ShaderConstantsMap;
 struct CachedShader;
 struct ShaderMetadataSPIRVRuntime;
+
+using ShaderBytecode_t = std::tuple<void *, uint64_t>;
 
 class Shader {
 public:

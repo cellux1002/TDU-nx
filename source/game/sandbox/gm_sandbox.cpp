@@ -10,6 +10,10 @@
 #include "render/camera/camera_game.h"
 #include "render/camera/camera_mouse.h"
 
+#ifdef OTDU_USE_IMGUI
+#include "imgui.h"
+#endif
+
 // World position the sandbox overlook is pinned to and the spot it looks at.
 static const Eigen::Vector4f
     kSandboxPositionA( 43300.0f, 6.0f, 47510.0f, 1.0f );

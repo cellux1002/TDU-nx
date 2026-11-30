@@ -2,6 +2,7 @@
 #include "postfx_light_streak.h"
 
 #include "render/postfx/postfx_renderer.h"
+#include "render/render_device.h"
 #include "render/shaders/shader_types.h"
 #include "render/shaders/shader_constant_map.h"
 #include "render/state_cache.h"

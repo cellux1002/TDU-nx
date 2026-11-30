@@ -7,12 +7,14 @@
 #include "ai/ai_path_optimiser.h"
 #include "ai/ai_pedestrians.h"
 #include "ai/ai_pool.h"
+#include "ai/ai_road_query.h"
 #include "ai/ai_road_shape.h"
 #include "ai/ai_sim_bubble.h"
 #include "ai/ai_vehicle.h"
 #include "ai/gs_ai.h"
 #include "core/color.h"
 #include "core/maths_helper.h"
+#include "core/units.h"
 #include "debug/debug_graph.h"
 #include "debug/ed_debug_text.h"
 #include "game/game_object.h"
@@ -803,7 +805,6 @@ static void AppendSpeedLimit( char *pText,
                               const AiRoadMap &roadMap,
                               const AiRoadMap::Entity &entity ) {
     static constexpr float kSpeedLimitScale = 1.0f; // DAT_00faa990
-    static constexpr float kMsToKmh = 3.6f;         // DAT_00f41768
 
     int32_t index = entity.SpeedLimitIndice;
     if ( roadMap.getNumSpeedLimits() <= index ) {
@@ -1283,10 +1284,6 @@ static void DrawAiMemoryPage() {
     AiPool *pPool = gpAI->getAIPool();
 
     gEdDebugText.drawText( "AI memory:" );
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: GSAI memory master (GSAI+0x10e0) size and
-                             // free size, debug allocations (DAT_010e73ec,
-                             // edMemMaster delta in FUN_009732a0); the port
-                             // has no edMemMaster
     gEdDebugText.drawText( "pool max %d", 0 );
     gEdDebugText.drawText( "pool used %d", 0 );
     gEdDebugText.drawText(
@@ -1335,10 +1332,6 @@ static void DrawAiMemoryPage() {
         "%d hits %.2f mean energy %.2f hits/minute", gNumAiHits,
         static_cast<double>( gAiHitEnergy / numHits ),
         static_cast<double>( numHits / gpTimer->GameTotalTime * 60.0f ) );
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: "***RECORDING***" when the GSAI+0x1388
-                             // random generator's trajectory recorder (+0x4,
-                             // FUN_00906310/FUN_00905c30) is recording; the
-                             // port's RandomGen only holds the seed
 }
 
 static void DrawAiOptimPage() {
@@ -2196,32 +2189,6 @@ static void DrawProjectedRoads( AiDebugDraw &debugDraw,
     }
 }
 
-static void ExpandEntityBounds( const AiRoadMap::Entity &entity,
-                                Eigen::Vector3f &boundsMin,
-                                Eigen::Vector3f &boundsMax ) {
-    // FUN_00930840
-    for ( int32_t i = 0; i < entity.NumVertex; i++ ) {
-        const AiRoadMap::Vertex *pVertex = &entity.FirstCV1;
-        if ( i > 0 ) {
-            const AiRoadMap::Curve &curve = entity.Curves[( i - 1 ) / 3];
-            switch ( ( i - 1 ) % 3 ) {
-            case 0:
-                pVertex = &curve.CV2;
-                break;
-            case 1:
-                pVertex = &curve.CV3;
-                break;
-            default:
-                pVertex = &curve.CV4;
-                break;
-            }
-        }
-        const Eigen::Vector3f point( pVertex->X, pVertex->Y, pVertex->Z );
-        boundsMin = boundsMin.cwiseMin( point );
-        boundsMax = boundsMax.cwiseMax( point );
-    }
-}
-
 static void DrawFlatRectangle( const float minX,
                                const float maxX,
                                const float minZ,
@@ -2274,7 +2241,7 @@ static void DrawEntityClusters( AiDebugDraw &debugDraw ) {
                 Eigen::Vector3f::Constant( kBoundsInit );
             Eigen::Vector3f boundsMax =
                 Eigen::Vector3f::Constant( -kBoundsInit );
-            ExpandEntityBounds( *pEntity, boundsMin, boundsMax );
+            ExpandRoadEntityBounds( *pEntity, boundsMin, boundsMax );
 
             DrawFlatRectangle( boundsMin.x(), boundsMax.x(), boundsMin.z(),
                                boundsMax.z(),

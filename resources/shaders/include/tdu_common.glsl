@@ -30,6 +30,11 @@ float tdu_unlit_scale() {
     return max( tdu_night_params.x, tdu_emissive_params.x );
 }
 
+// OTDU_ADDITION
+bool tdu_lod_retail_fade( vec4 lodDist ) {
+    return ( render_state.lod_dither_flags & 1u ) == 0u || lodDist.w != 0.0;
+}
+
 // UV set transform by the first two rows of a 4x4 texture matrix.
 #define TDU_APPLY_UV_MATRIX( uv, M )                                           \
     vec2( d3d9_dot( vec3( uv, 1.0 ), M( 0 ).xyw ),                             \

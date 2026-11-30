@@ -6,6 +6,7 @@ struct GPUSamplerState;
 struct GPUShader;
 struct GeometryBuffer;
 struct GPUTexture;
+struct Texture;
 
 #include "render/gs_render_helper.h"
 

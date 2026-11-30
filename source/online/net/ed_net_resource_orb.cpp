@@ -12,6 +12,10 @@ edNetResourceORB::edNetResourceORB( edNetActionClient &actions )
       peer(),
       pDest( nullptr ),
       destSize( 0u ),
+      pSource( nullptr ),
+      sourceSize( 0u ),
+      bUpload( false ),
+      chunkSize( 0u ),
       state( S_Idle ),
       fileID( 0u ),
       totalSize( 0u ),
@@ -34,9 +38,28 @@ void edNetResourceORB::startDownload( Callback_t newCallback,
     generation++;
     callback = std::move( newCallback );
     lastTickMs = nowMs;
+    bUpload = false;
     fileID = 0u;
     totalSize = 0u;
     received = 0u;
+    sendOpen( nowMs );
+}
+
+void edNetResourceORB::startUpload( Callback_t newCallback,
+                                    const uint64_t nowMs ) {
+    // FUN_0062de70
+    generation++;
+    callback = std::move( newCallback );
+    lastTickMs = nowMs;
+    bUpload = true;
+    fileID = 0u;
+    totalSize = sourceSize;
+    received = 0u;
+    chunkSize = 0u;
+    if ( pSource == nullptr || sourceSize == 0u ) {
+        finish( false );
+        return;
+    }
     sendOpen( nowMs );
 }
 
@@ -47,8 +70,8 @@ void edNetResourceORB::sendOpen( const uint64_t nowMs ) {
     request.writeByte( facility );
     request.writeInteger( int32_t( userID ) );
     request.writeString( fileName );
-    request.writeByte( 0 );    // bupdload_wanted
-    request.writeInteger( 0 ); // uploadtotalsize
+    request.writeByte( bUpload ? 1u : 0u );
+    request.writeInteger( int32_t( bUpload ? sourceSize : 0u ) );
 
     state = S_Opening;
     const uint32_t requestGeneration = generation;
@@ -74,13 +97,19 @@ void edNetResourceORB::onOpenReply( const edNetActionClient::Reply &reply,
     edStore &answer = *reply.pReply;
     const uint8_t error = answer.readByte();
     fileID = answer.readUInteger();
-    totalSize = answer.readUInteger();
+    const uint32_t size = answer.readUInteger();
     chunkRetries = answer.readUInteger();
     chunkIntervalMs = answer.readUInteger();
     if ( error != E_None || answer.getStatus() != 0 ) {
         finish( false );
         return;
     }
+
+    if ( bUpload ) {
+        sendPutFile( nowMs );
+        return;
+    }
+    totalSize = size;
 
     if ( received >= totalSize ) {
         finish( true );
@@ -154,6 +183,55 @@ void edNetResourceORB::onGetFileReply( const edNetActionClient::Reply &reply,
 
     state = S_WaitNextChunk;
     nextRequestMs = nowMs + nextWaitMs;
+}
+
+void edNetResourceORB::sendPutFile( const uint64_t nowMs ) {
+    // FUN_0062dc30
+    chunkSize = Min( totalSize - received, kPutChunkSize );
+    edStore request;
+    request.updateCRC( edNetRPC::RPutFile() );
+    request.writeInteger( int32_t( fileID ) );
+    request.writeInteger( int32_t( received ) );
+    request.writeBuffer( pSource + received, chunkSize );
+
+    state = S_Uploading;
+    const uint32_t requestGeneration = generation;
+    actions.callAction(
+        peer, request,
+        [this, requestGeneration]( const edNetActionClient::Reply &reply ) {
+            if ( requestGeneration == generation ) {
+                onPutFileReply( reply, lastTickMs );
+            }
+        },
+        nowMs, Max( chunkIntervalMs, 100u ), Max( chunkRetries, 1u ) );
+}
+
+void edNetResourceORB::onPutFileReply( const edNetActionClient::Reply &reply,
+                                       const uint64_t nowMs ) {
+    // FUN_0062d8a0 (0x62d8fe)
+    if ( reply.Result != edNetActionClient::CR_Success ||
+         reply.pReply == nullptr ||
+         reply.pReply->getStreamCRC() != edNetRPC::APutFile() ) {
+        finish( false );
+        return;
+    }
+
+    edStore &answer = *reply.pReply;
+    const uint8_t error = answer.readByte();
+    const uint32_t answerFileID = answer.readUInteger();
+    const uint32_t offset = answer.readUInteger();
+    if ( error != E_None || answer.getStatus() != 0 || answerFileID != fileID ||
+         offset != received ) {
+        finish( false );
+        return;
+    }
+
+    received += chunkSize;
+    if ( received >= totalSize ) {
+        finish( true );
+        return;
+    }
+    sendPutFile( nowMs );
 }
 
 void edNetResourceORB::tick( const uint64_t nowMs ) {

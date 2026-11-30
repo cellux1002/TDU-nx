@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "format.h"
 
+#include "database/gs_database.h"
 #include "flash/mng_flash_localize.h"
 #include "player_data/gs_playerdata.h"
 
@@ -71,5 +72,32 @@ char *FormatCentiseconds( char *pOutText, const uint32_t centiseconds ) {
     const uint32_t seconds = ( ( centiseconds - cents ) % 6000 ) / 100;
     const uint32_t minutes = ( centiseconds - seconds * 100 - cents ) / 6000;
     sprintf( pOutText, "%d'%02d\"%02d", minutes, seconds, cents );
+    return pOutText;
+}
+
+char *FormatTimeLeft( char *pOutText, const uint32_t seconds ) {
+    // FUN_00719120
+    static constexpr uint64_t kUnitHashcodes[4] = { 0x5aa183ull, 0x591ae3ull,
+                                                    0x579443ull, 0x38fa9faull };
+    uint32_t value = seconds;
+    uint32_t unit = 0u;
+    if ( value > 90u ) {
+        value /= 60u;
+        unit = 1u;
+        if ( value > 90u ) {
+            value /= 60u;
+            unit = 2u;
+            if ( value > 48u ) {
+                value /= 24u;
+                unit = 3u;
+            }
+        }
+    }
+
+    *pOutText = '\0';
+    if ( gpMngFlashLocalize != nullptr ) {
+        sprintf( pOutText, "%2d %s", value,
+                 gpDatabase->getStringByHashcode( 0, kUnitHashcodes[unit] ) );
+    }
     return pOutText;
 }

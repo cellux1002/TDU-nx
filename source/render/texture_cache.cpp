@@ -1,4 +1,5 @@
 #include "shared.h"
+#include "render/render_device.h"
 #include "texture_cache.h"
 #include "2db.h"
 #include "ed_render.h"

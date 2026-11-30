@@ -1,7 +1,5 @@
 #pragma once
 
-#include "shared.h"
-
 #include "physics/physics_config.h"
 
 struct PhysicsTire {

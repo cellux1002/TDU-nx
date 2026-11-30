@@ -1,7 +1,9 @@
 #include "shared.h"
 #include "gm_shop.h"
 
+#include "game/shop/shop_logic.h"
 #include "online/lobby_network_service.h"
+#include "render/camera/camera_mode.h"
 
 #include "tdu_instance.h"
 
@@ -35,8 +37,6 @@
 #include "world/mng_ocean.h"
 #include "world/weather/gs_weather.h"
 
-static constexpr int32_t kInteriorCameraMode = 7;
-static constexpr int32_t kShowcaseCameraMode = 6;
 static constexpr float kShowcaseCameraNearPlane = 0.18f;  // DAT_00f41ba0
 static constexpr float kShowcaseCameraFarPlane = 5000.0f; // DAT_00f41b54
 static constexpr uint32_t kDefaultRandomSeed = 12345u;
@@ -67,7 +67,6 @@ static constexpr const char *kMenuReturnLabel = "open";
 static constexpr int32_t kSpecsFirstPersonInactive = -2;
 static constexpr uint32_t kMessageDB = 11;
 static constexpr uint64_t kShopMessageHashcode = 0x525494;
-static constexpr int32_t kBDDMenus = 0;
 static constexpr int32_t kBDDAchievement =
     int32_t( AchievementsData::kAchievementDatabaseIndex );
 
@@ -101,18 +100,6 @@ static int32_t GetCarRewardType( const int32_t carID,
     }
 
     return 0;
-}
-
-static inline SpotMap *GetCurrentSpot() {
-    return gpScenaric->getSpotList().getWorldSpotChecked(
-        gpScenaric->getCurrentSpotIndex() );
-}
-
-static inline DBEntryCarShop *GetCurrentCarShop() {
-    SpotMap *pSpot = GetCurrentSpot();
-    return ( pSpot != nullptr )
-               ? gpDatabase->getCarShopBySpotName( pSpot->Hashcode )
-               : nullptr;
 }
 
 static inline bool IsCheatShop() {
@@ -1151,15 +1138,6 @@ static inline int32_t ReadOptionItem( FlashPlayer *pFlashPlayer,
     return ( item > maxItem ) ? maxItem : item;
 }
 
-static inline void SetOptionPrice( FlashPlayer *pFlashPlayer,
-                                   const char *pOptionPriceVar,
-                                   const int32_t price ) {
-    char priceText[32];
-    FormatMoneyString( priceText, price );
-    pFlashPlayer->setVariableValueNonLinked( pOptionPriceVar, priceText );
-    pFlashPlayer->setVariableValueNonLinked( "/:cur_op_price", priceText );
-}
-
 void GMShop::commitRims() {
     // FUN_00725610
     FlashPlayer *pFlashPlayer = gpFlash->getFlashPlayer( "SHOPS" );
@@ -1180,8 +1158,8 @@ void GMShop::commitRims() {
                                         pRim->FriendlyName.pAsString );
         pFlashPlayer->setVariableValue( "/:wheels",
                                         pRim->FriendlyName.pAsString );
-        SetOptionPrice( pFlashPlayer, "/buy/somme/op_price_1/:op_price",
-                        pRim->Price );
+        SetCurrentOptionPrice( pFlashPlayer, "/buy/somme/op_price_1/:op_price",
+                               pRim->Price );
     }
 
     sceneShop.getCarPark().setRim( previousCarIndex, rimID );
@@ -1221,8 +1199,8 @@ void GMShop::commitPaint() {
                                         pColor->ColorName.pAsString );
         pFlashPlayer->setVariableValue( "/:paint",
                                         pColor->ColorName.pAsString );
-        SetOptionPrice( pFlashPlayer, "/buy/somme/op_price_2/:op_price",
-                        pColor->Price );
+        SetCurrentOptionPrice( pFlashPlayer, "/buy/somme/op_price_2/:op_price",
+                               pColor->Price );
     }
 
     if ( entry.PaintIndex != paintIndex ) {
@@ -1265,8 +1243,8 @@ void GMShop::commitInterior() {
         pFlashPlayer->setVariableValueNonLinked( "/:Option_name", " " );
         pFlashPlayer->setVariableValue( "/:material",
                                         pInterior->InteriorName.pAsString );
-        SetOptionPrice( pFlashPlayer, "/buy/somme/op_price_3/:op_price",
-                        pInterior->Price );
+        SetCurrentOptionPrice( pFlashPlayer, "/buy/somme/op_price_3/:op_price",
+                               pInterior->Price );
     }
 
     updatePrices();

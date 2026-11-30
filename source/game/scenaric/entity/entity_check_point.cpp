@@ -17,6 +17,7 @@
 #include "game/entity_mechanism.h"
 #include "render/hiearchy_node.h"
 #include "render/serialized_skinned_model.h"
+#include "online/p2p_game_service.h"
 
 static constexpr float kGateRoadEdgeMargin = 0.6f; // DAT_00f416c8
 static constexpr float kZoneRoadEdgeMargin = 3.0f; // DAT_00f416b4
@@ -27,9 +28,7 @@ static bool IsCarRaceEligible( CarState *pCarState ) {
          CarState::eSimulationType::CSST_ReplicatedFromNetwork ) {
         return true;
     }
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (CarState +0x39d4 == local P2P
-                             // player)
-    return true;
+    return pCarState->getP2POwner() == gpCP2PGameService->getLocalPlayer();
 }
 
 static uint8_t *ReadOptionalWavRef( BinaryReader *pReader ) {

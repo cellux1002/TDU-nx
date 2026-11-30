@@ -34,6 +34,10 @@ static CmdLineArg CmdLineArgDatabase( "db", []( const char *pArg ) {
     gServerConfig.DatabasePath = pArg;
 } );
 
+static CmdLineArg CmdLineArgFileStore( "file_store", []( const char *pArg ) {
+    gServerConfig.FileStorePath = pArg;
+} );
+
 static CmdLineArg CmdLineArgNoAutoRegister( "no_auto_register",
                                             []( const char *pArg ) {
                                                 gServerConfig.bAutoRegister =

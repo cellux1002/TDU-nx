@@ -6,6 +6,7 @@
 #include "ai/ai_veh_nav_trainer.h"
 #include "ai/ai_vehicle.h"
 #include "ai/gs_ai.h"
+#include "core/units.h"
 #include "world/gs_aircraft.h"
 #include "world/gs_boat.h"
 #include "config/gs_config.h"
@@ -52,7 +53,6 @@ static constexpr float kAccelTestMaxAccel = 100.0f;     // DAT_00f41708
 static constexpr float kAccelGraphSampleStep = 0.1f;    // FLOAT_00f41668
 static constexpr float kTurnRadiusMin = 10.0f;          // DAT_00f4166c
 static constexpr float kTurnRadiusMax = 350.0f;         // DAT_00f41968
-static constexpr float kKmhToMs = 1.0f / 3.6f;          // DAT_00f41868
 static constexpr float kBrakeSpeedStepRatio = 0.04f;    // DAT_00f41980
 static constexpr float kDefaultBrakeSpeedStep = 2.5f;   // DAT_00f416c0
 static constexpr int32_t kNumBrakeSpeeds = 25;
@@ -276,8 +276,8 @@ void GMAITrainer::reset() {
 
 void GMAITrainer::tick( float deltaTime, float totalTime ) {
     // FUN_007bace0
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_00879fb0 + remote channel
-                             // tick at DAT_014d08c8)
+    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (dev "KeyMapper" remote pad
+                             // DAT_014d08c8: FUN_00879fb0 + vtbl+8 tick)
     TickAiDebugOverlay( deltaTime, deltaTime );
     process( FE_Update );
     processDebugKeys();

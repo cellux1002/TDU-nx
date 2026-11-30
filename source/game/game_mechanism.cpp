@@ -2,7 +2,9 @@
 #include "game_mechanism.h"
 
 #include "core/hash/tdu_concat.h"
+#include "core/units.h"
 #include "database/gs_database.h"
+#include "game/game_mechanism.h"
 #include "game/gm_world.h"
 #include "game/mng_gps.h"
 #include "game/scenaric/entity/entity_check_point.h"
@@ -61,6 +63,8 @@
 #include "player_data/gs_playerdata.h"
 #include "render/camera/camera_game.h"
 #include "render/camera/gs_camera.h"
+#include "world/mng_world.h"
+#include "online/lobby_network_service.h"
 #include "tdu_instance.h"
 #include "core/format.h"
 #include "core/time.h"
@@ -72,16 +76,13 @@
 #include "world/gs_world.h"
 #include "world/gs_world_streaming.h"
 #include "gs_timer.h"
+#include "render/text_renderer.h"
 
 static constexpr const char *kNoTime = "--'--\"--";        // 0x00f37758
-static constexpr float kCentisecondsPerSecond = 100.0f;    // DAT_00f41708
 static constexpr float kTestScoreScale = 1000.0f;          // DAT_00f41718
 static constexpr float kNoRankingScore = 4294967296.0f;    // FLOAT_00f41670
-static constexpr float kMetersPerSecondToKmh = 3.6f;       // DAT_00f41768
-static constexpr float kMetersPerSecondToMph = 2.2374146f; // DAT_00f419f4
 static constexpr float kSilverRewardRatio = 0.25f;         // DAT_00f416dc
 static constexpr float kBronzeRewardRatio = 0.1f;          // FLOAT_00f41668
-static constexpr float kMillimetersToMeters = 0.001f;      // FLOAT_00f4167c
 static constexpr float kPenaltyTimeScale = 0.1f;           // FLOAT_00f41668
 static constexpr uint32_t kNoRecordHashcode = 0x3a8ac52;
 static constexpr uint32_t kMessageTrainingHashcode = 0x5a34f5;
@@ -492,7 +493,59 @@ void GameMechanism::tick( const float deltaTime ) {
     // FUN_00733020
     stateProcess( curState, deltaTime, SP_Update );
     if ( gGameMechsDebug ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: DEBUG (FUN_00732910 state display)
+        drawDebugState();
+    }
+}
+
+void GameMechanism::drawDebugState() {
+    // FUN_00732910
+    static constexpr const char *kStateNames[14] = {
+        "Waiting_HUD",   "Installing_Resources",
+        "Loading_Map",   "Waiting_Online_Players",
+        "Waiting_Start", "Running",
+        "Ranking",       "Editing_In_GME",
+    };
+    if ( curState >= 0 && curState < 14 ) {
+        const char *pStateName = kStateNames[curState];
+        char buffer[64];
+        snprintf( buffer, sizeof( buffer ), "GameMechState: %s",
+                  ( pStateName != nullptr ) ? pStateName : "(null)" );
+        DrawDebugText( 10, 10, buffer );
+    }
+
+    int32_t posY = 0x28;
+    for ( GameMechComponent *pComponent : pComponents ) {
+        if ( pComponent == nullptr ) {
+            continue;
+        }
+        gEdDebugText.setColor( DDC_Black );
+        gEdDebugText.setPosition( 10, posY );
+        pComponent->printDebug();
+        gEdDebugText.setColor( DDC_White );
+        gEdDebugText.setPosition( 9, posY - 1 );
+        pComponent->printDebug();
+        posY += 0x14;
+    }
+
+    GameMechRaceHUD *pRaceHUD =
+        static_cast<GameMechRaceHUD *>( pComponents[CS_RaceHUD] );
+    if ( pGameSession == nullptr || pRaceHUD == nullptr ) {
+        return;
+    }
+    gEdDebugText.setColor( DDC_Magenta );
+    gEdDebugText.setPosition( 0x226, 0x96 );
+    for ( GameParticipant *pParticipant = pRaceHUD->getRankingHead();
+          pParticipant != nullptr;
+          pParticipant = pParticipant->getSessionParams().pRankNextPlayer ) {
+        if ( !pParticipant->isActive() ) {
+            continue;
+        }
+        const GameParticipant::SessionParams &params =
+            pParticipant->getSessionParams();
+        gEdDebugText.drawText(
+            "Player %02d: %15s checkpoint %02d time:%02d lap:%02d", 1,
+            pParticipant->getName(), params.LastCheckpoint,
+            params.LastCheckpointTime, params.CurrentLap );
     }
 }
 
@@ -660,13 +713,11 @@ void GameMechanism::setGameSession( GameSession *pSession ) {
     }
 }
 
-static constexpr uint32_t kSoloSpotType = 0xc0c0;
 static constexpr uint32_t kClubSpotType = 0xc0c2;
 static constexpr uint32_t kMultiSpotType = 0xc0c1;
 static constexpr uint32_t kBackToLobbyDelayMs = 10000u;
 static constexpr float kStreamFadeDuration = 0.5f; // FLOAT_00f41674
 
-static constexpr int32_t kRaceMessageBackToLobby = 10;
 static constexpr int32_t kEndReasonRaceOver = 2;
 static constexpr float kPenaltyScoreScale = 0.1f; // FLOAT_00f41668
 static constexpr float kFinalScoreScale = 100.0f; // DAT_00f41708
@@ -685,7 +736,6 @@ static constexpr float kICTimeOutDuration = 5.0f;         // DAT_00f41750
 static constexpr float kICCountdownDelay = 3.0f;          // DAT_00f416b4
 static constexpr float kRaceOverDelay = 1.5f;             // DAT_00f416b8
 static constexpr float kFadeDuration = 1.0f;              // FLOAT_00f4165c
-static constexpr float kMillisecondsToSeconds = 0.001f;   // FLOAT_00f4167c
 static constexpr float kPercent = 100.0f;                 // DAT_00f41708
 static constexpr float kSpeedScoreScale = 0.01f;          // DAT_00f416d4
 static constexpr uint32_t kDriveInMessageDelayMs = 1500u; // 0x5dc
@@ -709,13 +759,6 @@ static constexpr uint64_t kTransporterNameHashcode = 0x3a020d2;
 static constexpr uint64_t kExtraChallengeFailedHashcode = 0x38fcd22;
 static constexpr uint64_t kExtraChallengeSucceededHashcode = 0x394d632;
 
-static Eigen::Vector4f GetWorldShift() {
-    if ( gpWorldStreaming != nullptr && gpWorldStreaming->isEnabled() ) {
-        return gpWorldStreaming->getPosition();
-    }
-    return Eigen::Vector4f::Zero();
-}
-
 static bool GetCarStateFlagDD( CarState *pCarState ) {
     return pCarState->getPoliceState().isArrested();
 }
@@ -726,10 +769,6 @@ static void DiscoverLocalCarRoad() {
     if ( gpCarState != nullptr && pLocalCar != nullptr ) {
         DiscoverCarRoad( pLocalCar );
     }
-}
-
-static FlashPlayer *GetHudPlayer() {
-    return ( gpMngHud != nullptr ) ? gpMngHud->getHudPlayer() : nullptr;
 }
 
 static bool SendSessionSettings( const int32_t playerIndex ) {
@@ -811,7 +850,7 @@ void GameMechanism::onRaceMessage( const int32_t senderIndex,
     }
     if ( message.Type == kRaceMessageBackToLobby ) {
         disconnectTick = uint32_t( CP2PGameService::GetTimeMs() );
-        FlashPlayer *pHud = GetHudPlayer();
+        FlashPlayer *pHud = GetHudFlashPlayer();
         if ( pHud != nullptr ) {
             pHud->showFrame( "back_lobby", "waiting_pop", true );
         }
@@ -1047,7 +1086,7 @@ void GameMechanism::placeParticipantsOnGrid( const bool bPausePhysics ) {
         PhysicsVehicle *pVehicle =
             ( pCarState != nullptr ) ? pCarState->getPhysicsVehicle() : nullptr;
         if ( pVehicle != nullptr && pVehicle->isSimulated() ) {
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: PHYSICS (+0xbd8 / +0xbdc = 0)
+            pVehicle->clearGroundContactCache();
             if ( pCarState->getAIController() != nullptr ) {
                 static_cast<AiVehicle *>( pCarState->getAIController() )
                     ->setGroundMatrixFromCenter( gridFrame );
@@ -1057,8 +1096,12 @@ void GameMechanism::placeParticipantsOnGrid( const bool bPausePhysics ) {
                 pVehicle->setPostponedPause( 1 );
             }
 
-            pVehicle->resetToTransform( gridFrame, true );
-            OTDU_UNIMPLEMENTED_ONCE; // TODO: PHYSICS
+            {
+                PhysicsLock lock;
+                pVehicle->resetToTransform( gridFrame, true );
+                pVehicle->cancelPostponedMatrix();
+                pVehicle->requestPostponedStop();
+            }
 
             if ( !bPausePhysics && pVehicle->isPaused() ) {
                 pVehicle->setVirtualFlag( false );
@@ -1125,15 +1168,17 @@ void GameMechanism::startCountdown() {
     if ( mechType == MT_Race ||
          ( mechType == MT_Speed && mechID != kSoloSpotType ) ) {
         countdownFrame = static_cast<GMMission *>( pOwner )->getSpawnFrame();
-        const Eigen::Vector4f shift = GetWorldShift();
+        const Eigen::Vector4f shift = GetWorldStreamingShift();
         if ( !gpScenaric->isInstantChallenge() ) {
             pCinematicName = "C_321GO_MULTI";
             countdownFrame.row( 3 ) -= shift.transpose();
         } else {
             pCinematicName = "C_321GO_ICE";
-            OTDU_UNIMPLEMENTED; // TODO: ONLINE (instant challenge: car local
-                                // gravity vector y)
-            const float height = countdownFrame( 3, 1 );
+            float height = 0.0f;
+            {
+                PhysicsLock lock;
+                height = pVehicle->getDisplayMatrix()( 3, 1 );
+            }
             countdownFrame( 3, 0 ) -= shift.x();
             countdownFrame( 3, 1 ) = height;
             countdownFrame( 3, 2 ) -= shift.z();
@@ -1176,7 +1221,7 @@ void GameMechanism::startCountdown() {
         pCountdownCinematic->start( true );
         return;
     }
-    GetHudPlayer()->showFrame( "go", "/3_2_1_go", true );
+    GetHudFlashPlayer()->showFrame( "go", "/3_2_1_go", true );
 }
 
 void GameMechanism::updateWaitingForPlayersText( const int32_t numFinished ) {
@@ -1261,7 +1306,7 @@ void GameMechanism::sendPlayerFinished() {
 
 void GameMechanism::gotoResultsFrame() {
     // FUN_007348f0
-    FlashPlayer *pHud = GetHudPlayer();
+    FlashPlayer *pHud = GetHudFlashPlayer();
     pHud->setVariableValueNonLinked( "/:IsRankings", "0" );
     pHud->setVariableValue( "/:IsSolo", int32_t( mechID == kSoloSpotType ) );
     const char *pType = ( mechID == kSoloSpotType )   ? "solo"
@@ -1294,7 +1339,7 @@ void GameMechanism::showExtraChallengeResults() {
     static constexpr float kPerfectRatioEpsilon = 1e-4f; // DAT_00f41760
     static constexpr float kPerfectBonusRatio = 0.5f;    // FLOAT_00f41674
 
-    FlashPlayer *pHud = GetHudPlayer();
+    FlashPlayer *pHud = GetHudFlashPlayer();
     const bool bSentToJail = gpAI->getCopManager().isSendingPlayerToJail();
     pHud->setVariableValue( "/:IsRetry", int32_t( !bSentToJail ) );
     pHud->setVariableValue( "/:IsReward", 0 );
@@ -1557,7 +1602,7 @@ int32_t GameMechanism::sortParticipantsByScore( const bool bHighestFirst ) {
 
 bool GameMechanism::showPlayerRecord( const uint64_t hashcode ) {
     // FUN_00732550
-    FlashPlayer *pPlayer = GetHudPlayer();
+    FlashPlayer *pPlayer = GetHudFlashPlayer();
     const SavedRanking *pRanking = gpPlayerData->getLoadedSave()->getRanking();
     const int32_t result = pRanking->getChallengeResult( hashcode );
     if ( result == -1 ) {
@@ -1569,8 +1614,7 @@ bool GameMechanism::showPlayerRecord( const uint64_t hashcode ) {
             char recordText[0x20];
             snprintf(
                 recordText, sizeof( recordText ), "%.2f %s",
-                double( bestSpeed * ( bImperial ? kMetersPerSecondToMph
-                                                : kMetersPerSecondToKmh ) ),
+                double( bestSpeed * ( bImperial ? kMsToMph : kMsToKmh ) ),
                 gpDatabase->getCommonDB().CommonStrings[bImperial ? 0 : 1] );
             pPlayer->setVariableValueNonLinked( "/:Player_record", recordText );
             pPlayer->setVariableValue( "/:MyCup", uint32_t( result ) );
@@ -1653,14 +1697,14 @@ void GameMechanism::settleInstantChallengeStake( const int32_t cup ) {
         gpPlayerData->requestSave( 1 );
     }
 
-    GetHudPlayer()->setVariableValueNonLinked(
+    GetHudFlashPlayer()->setVariableValueNonLinked(
         "/:IsEnoughMoney",
         ( int32_t( pSave->getDriver()->getMoney() ) < stake ) ? "0" : "1" );
 }
 
 void GameMechanism::showResults() {
     // FUN_007349e0
-    FlashPlayer *pPlayer = GetHudPlayer();
+    FlashPlayer *pPlayer = GetHudFlashPlayer();
     EventParameters *pEventParameters = pOwner->getMissionDescription();
     GameMechTime *pTime = getTimeComponent();
     pPlayer->setVariableValue( "/:IsNotRefTime", 0 );
@@ -1768,8 +1812,7 @@ void GameMechanism::showResults() {
             const bool bImperial = gpPlayerData->isUsingImperialUnits();
             char scoreText[0x40];
             snprintf( scoreText, sizeof( scoreText ), "%.2f",
-                      double( score * ( bImperial ? kMetersPerSecondToMph
-                                                  : kMetersPerSecondToKmh ) ) );
+                      double( score * ( bImperial ? kMsToMph : kMsToKmh ) ) );
             pPlayer->setVariableValueNonLinked( "/:FinalScore", scoreText );
         } else if ( mechType == MT_Race ) {
             pPlayer->setVariableValueNonLinked( "/:BaseTime", " " );
@@ -1910,11 +1953,10 @@ void GameMechanism::showResults() {
                  !gpScenaric->isInstantChallenge() && !bUnknown75C &&
                  !gpScenaric->isTrainingLevel() && pLocal != nullptr &&
                  !pLocal->isInLobby() && !bCustomRace ) {
-                OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (DAT_011e28d9 ranked
-                                         // session flag)
                 gpPlayerData->getLoadedSave()
                     ->getExtraChallenges()
-                    ->countChallengeResult( mechID, cup == 1, false );
+                    ->countChallengeResult( mechID, cup == 1,
+                                            gpOnline->isRankedSession() );
             }
         }
         gpPlayerData->getLoadedSave()->getAchievements()->notify(
@@ -1993,12 +2035,12 @@ void GameMechanism::setExtraChallengeName() {
     default:
         break;
     }
-    GetHudPlayer()->setVariableValueNonLinked( "/:cur_gm", pName );
+    GetHudFlashPlayer()->setVariableValueNonLinked( "/:cur_gm", pName );
 }
 
 bool GameMechanism::setupHUD() {
     // FUN_00733300
-    FlashPlayer *pHud = GetHudPlayer();
+    FlashPlayer *pHud = GetHudFlashPlayer();
     if ( pHud == nullptr ) {
         return false;
     }
@@ -2070,8 +2112,19 @@ bool GameMechanism::setupHUD() {
             }
         } else {
             clip.setProperty( eFlashProperty::FP_Visible, true );
-            OTDU_UNIMPLEMENTED; // TODO: SCENARIC (drive-in best score text,
-                                // "%.2f %s" or FUN_009af790)
+            const uint32_t bestScore = gpScenaric->getDriveInData().BestScore;
+            if ( mechType == MT_Speed ) {
+                const bool bImperial = gpPlayerData->isUsingImperialUnits();
+                const float speed = float( bestScore ) * 0.001f *
+                                    ( bImperial ? 2.2374146f : 3.6f );
+                snprintf( referenceText, sizeof( referenceText ), "%.2f %s",
+                          double( speed ),
+                          gpDatabase->getCommonDB()
+                              .CommonStrings[bImperial ? 0 : 1] );
+            } else {
+                FormatCentiseconds( referenceText, bestScore / 10u );
+            }
+            pHud->setVariableValueNonLinked( "/:TimeRef_IG", referenceText );
         }
     }
 
@@ -2298,7 +2351,7 @@ bool GameMechanism::processWaitingHUD( const eStateProcess process ) {
                  !gpScenaric->getICEChallengers()[0].bBot ) {
                 const char *pQuitHost =
                     gpDatabase->getStringByHashcode( 0, 0x364c582 );
-                FlashPlayer *pPlayer = GetHudPlayer();
+                FlashPlayer *pPlayer = GetHudFlashPlayer();
                 if ( pQuitHost != nullptr && pPlayer != nullptr ) {
                     pPlayer->setVariableValue( "/:m_QuitHost?", pQuitHost );
                 }
@@ -2317,7 +2370,7 @@ bool GameMechanism::processInstallingResources( const eStateProcess process ) {
     // FUN_00735e10
     switch ( process ) {
     case SP_Init: {
-        FlashPlayer *pHud = GetHudPlayer();
+        FlashPlayer *pHud = GetHudFlashPlayer();
         pHud->setVariableValue( "/:IsIGReplay", 1 );
         if ( pOwner->getGameMechID() != kSoloSpotType &&
              !gpScenaric->isTrainingLevel() ) {
@@ -2377,7 +2430,7 @@ bool GameMechanism::processWaitingOnlinePlayers( const eStateProcess process ) {
     switch ( process ) {
     case SP_Init: {
         OTDU_LOG_DEBUG( "OnInit(Waiting_Online_Players)\n" );
-        FlashPlayer *pHud = GetHudPlayer();
+        FlashPlayer *pHud = GetHudFlashPlayer();
         const char *pWaitingText =
             gpDatabase->getStringByHashcode( 0, kWaitingOnlinePlayersHashcode );
         if ( pWaitingText != nullptr ) {
@@ -2410,10 +2463,10 @@ bool GameMechanism::processWaitingOnlinePlayers( const eStateProcess process ) {
         return true;
     case SP_Term:
         gpCP2PGameService->resetAllCorrections();
-        GetHudPlayer()->showFrame( "out", "/waiting", true );
+        GetHudFlashPlayer()->showFrame( "out", "/waiting", true );
         pGameSession->onEvent( kSessionEventWaitingOnline );
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (DAT_013a7088 = 1,
-                                 // gpMngWorld +0x21 = 0)
+        gpCamera->setMouseCam( true );
+        gpMngWorld->setDisableStreamingOnCar( false );
         return true;
     default:
         return false;
@@ -2650,6 +2703,96 @@ bool GameMechanism::processRunning( const eStateProcess process ) {
     }
 }
 
+static uint32_t ToDriveInScore( const float value ) {
+    // DAT_00f41718 then FUN_00674eb4
+    return uint32_t( int64_t( value * 1000.0f ) );
+}
+
+void GameMechanism::sendDriveInResults() {
+    // FUN_00732110
+    if ( !gpScenaric->isFromDriveIn() ) {
+        return;
+    }
+    rankingStartTick = uint32_t( MonotonicToMs( GetTimeMonotonic() ) );
+
+    DriveInData &data = gpScenaric->getDriveInData();
+    const uint32_t challengeID = uint32_t( data.ID );
+    const CarDesc *pCurrentCar = gpPlayerData->getCurrentCar();
+    const uint32_t carID =
+        ( pCurrentCar != nullptr ) ? pCurrentCar->getCarConfigID() : 0u;
+    const bool bEnoughMoney =
+        gpPlayerData->getLoadedSave()->getDriver()->getMoney() >
+        uint32_t( data.Fee );
+
+    FlashPlayer *pHud =
+        ( gpMngHud != nullptr ) ? gpMngHud->getHudPlayer() : nullptr;
+    if ( pHud != nullptr ) {
+        pHud->setVariableValueNonLinked( "/:IsDriveInChallenge", "1" );
+        pHud->setVariableValueNonLinked( "/:msg_drive_in", "" );
+        pHud->setVariableValueNonLinked( "/:best_driver", "" );
+        pHud->setVariableValueNonLinked( "/:best_score", "" );
+        pHud->setVariableValueNonLinked( "/:best_car", "" );
+        pHud->setVariableValueNonLinked( "/:IsEnoughMoney",
+                                         bEnoughMoney ? "1" : "0" );
+    }
+
+    switch ( mechType ) {
+    case MT_TimeAttack:
+    case MT_Race: {
+        const GameMechTime *pTime =
+            static_cast<const GameMechTime *>( pComponents[CS_Time] );
+        const float finalTime =
+            ( pTime != nullptr ) ? pTime->getFinalTime() : 0.0f;
+        const uint32_t score =
+            ( finalTime > 0.0f ) ? ToDriveInScore( finalTime ) : 0u;
+        data.CurrentScore = score;
+
+        const GameMechRaceHUD *pRaceHUD =
+            static_cast<const GameMechRaceHUD *>( pComponents[CS_RaceHUD] );
+        if ( pRaceHUD == nullptr ) {
+            gpOnline->sendCustomChallengeSetTime(
+                challengeID, score, carID,
+                gpScenaric->getCustomChallengeIGECRC() );
+            break;
+        }
+
+        uint32_t checkpoints[edNetCustomChallenge::kMaxCheckpoints] = {};
+        const int32_t numCheckpoints =
+            Min( pRaceHUD->getNumSteps(),
+                 int32_t( edNetCustomChallenge::kMaxCheckpoints ) - 1 );
+        for ( int32_t i = 0; i < numCheckpoints; i++ ) {
+            checkpoints[i] = pRaceHUD->getCurrentTimes()[i];
+        }
+        gpOnline->sendCustomChallengeSetCheckpoints(
+            challengeID, score, carID, checkpoints,
+            gpScenaric->getCustomChallengeIGECRC() );
+        break;
+    }
+    case MT_Speed: {
+        float speed = 0.0f;
+        if ( pOwner->getMissionDescription()->getStartChallenge().getValue() !=
+             0 ) {
+            const GameMechSpeedRadar *pRadar =
+                static_cast<const GameMechSpeedRadar *>(
+                    pComponents[CS_SpeedRadar] );
+            speed = ( pRadar != nullptr ) ? pRadar->getFinalScore() : 0.0f;
+        } else {
+            const GameMechSpeedGauge *pGauge =
+                static_cast<const GameMechSpeedGauge *>(
+                    pComponents[CS_SpeedGauge] );
+            speed = ( pGauge != nullptr ) ? pGauge->getTopSpeed() : 0.0f;
+        }
+        const uint32_t score = ( speed > 0.0f ) ? ToDriveInScore( speed ) : 0u;
+        data.CurrentScore = score;
+        gpOnline->sendCustomChallengeSetTime(
+            challengeID, score, carID, gpScenaric->getCustomChallengeIGECRC() );
+        break;
+    }
+    default:
+        break;
+    }
+}
+
 bool GameMechanism::processRanking( const eStateProcess process ) {
     // FUN_00735e10
     switch ( process ) {
@@ -2671,8 +2814,10 @@ bool GameMechanism::processRanking( const eStateProcess process ) {
             P2PPlayer *pLocal = gpCP2PGameService->getLocalPlayer();
             if ( pLocal != nullptr ) {
                 pLocal->setReady( false );
-                OTDU_UNIMPLEMENTED; // TODO: ONLINE (P3 lobby: FUN_0087ff60
-                                    // declare lobby event 1, not ready)
+                CP2PGameService::LobbyEventParams params;
+                params.Values[0] = pLocal->isReady() ? 1u : 0u;
+                gLobbyNetworkService.declareEvent(
+                    CLobbyNetworkService::LE_PlayerIsReady, params );
             }
             if ( gpOnline->isRankedSession() ) {
                 static_cast<GMMission *>( pOwner )->setSessionLossIgnored(
@@ -2681,7 +2826,7 @@ bool GameMechanism::processRanking( const eStateProcess process ) {
             }
         }
         pOwner->setBlockPauseByStart( true );
-        OTDU_UNIMPLEMENTED; // TODO: SCENARIC (FUN_00732110 drive-in results)
+        sendDriveInResults();
         bDriveInMessageShown = false;
         if ( gpScenaric->isTrainingLevel() ) {
             bAutopilotRequested = true;
@@ -2750,7 +2895,7 @@ void GameMechanism::updateRanking() {
     }
     const uint32_t elapsed = CP2PGameService::GetTimeMs() - disconnectTick;
     if ( elapsed <= kBackToLobbyDelayMs ) {
-        FlashPlayer *pHud = GetHudPlayer();
+        FlashPlayer *pHud = GetHudFlashPlayer();
         if ( pHud != nullptr ) {
             pHud->setVariableValue(
                 "/:Countdown",
@@ -2773,7 +2918,7 @@ void GameMechanism::updateRanking() {
     CarState *pLocalCar = gpScenaric->getLocalPlayer().getCarState();
     if ( pLocalCar != nullptr && pGameSession->isOnline() ) {
         ShowLocalPlayerCar( false );
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_0090dd20 local car)
+        SetLocalPlayerAutopilot( false );
         if ( PhysicsVehicle *pVehicle = pLocalCar->getPhysicsVehicle() ) {
             PhysicsLock lock;
             pVehicle->setPostponedPause( 1 );
@@ -2839,7 +2984,7 @@ bool GameMechanism::executeAction( const int32_t action,
             }
         }
     } else if ( action == CE_Started && pSource == pCinematic ) {
-        GetHudPlayer()->setVariableValue( "/:IsCineLoading", 0 );
+        GetHudFlashPlayer()->setVariableValue( "/:IsCineLoading", 0 );
     }
     return true;
 }
@@ -2851,7 +2996,7 @@ void GameMechanism::startEndCinematicAtPlayerCar() {
         return;
     }
     Matrix4x4f_t pose = pLocalCar->getPhysicsVehicle()->computeDisplayMatrix();
-    pose.row( 3 ).head<3>() += GetWorldShift().head<3>().transpose();
+    pose.row( 3 ).head<3>() += GetWorldStreamingShift().head<3>().transpose();
     startEndCinematic( pose );
 }
 
@@ -2866,24 +3011,23 @@ void GameMechanism::startEndCinematic( const Matrix4x4f_t &pose ) {
         PhysicsVehicle *pVehicle = pLocalCar->getPhysicsVehicle();
         if ( pLocalCar->getAIController() == nullptr && pVehicle != nullptr ) {
             PhysicsLock lock;
-            pVehicle->resetToTransform( frame, true );
+            pVehicle->requestPostponedMatrix( frame, true );
         }
     }
 
     const char *pCinematicName = nullptr;
+    ScenaricBank *pCinematicBank = nullptr;
     if ( gpScenaric->isInstantChallenge() ) {
-        OTDU_UNIMPLEMENTED; // TODO: ONLINE (C_WIN_L / C_LOOSE_L from the extra
-                            // challenge cinematic bank)
+        pCinematicName = bRaceWon ? "C_WIN_L" : "C_LOOSE_L";
+        pCinematicBank = &gpScenaric->getExtraChallengesCineBank().getBank();
     } else {
         pCinematicName = bRaceWon ? "C_VICTORY" : "C_DEFEAT";
+        pCinematicBank = &gpScenaric->getCinematicPackBank();
     }
-    pCinematic = ( pCinematicName != nullptr )
-                     ? static_cast<EntityCinematic *>(
-                           gpScenaric->getCinematicPackBank().findEntity(
-                               eEntityType::ET_CINE, pCinematicName ) )
-                     : nullptr;
+    pCinematic = static_cast<EntityCinematic *>(
+        pCinematicBank->findEntity( eEntityType::ET_CINE, pCinematicName ) );
     if ( pCinematic == nullptr ) {
-        GetHudPlayer()->setVariableValue( "/:IsCineLoading", 0 );
+        GetHudFlashPlayer()->setVariableValue( "/:IsCineLoading", 0 );
         return;
     }
 
@@ -2894,7 +3038,7 @@ void GameMechanism::startEndCinematic( const Matrix4x4f_t &pose ) {
             ->getBlockedRoads()
             .setBlockersVisible( false );
     }
-    frame.row( 3 ).head<3>() -= GetWorldShift().head<3>().transpose();
+    frame.row( 3 ).head<3>() -= GetWorldStreamingShift().head<3>().transpose();
     pCinematic->setTransformOffset( frame );  // +0x180, bCineOffset (+0x173)
     pCinematic->setGameModeInterface( this ); // +0x2598 = CGameMech +0x18
     pCinematic->setActorsDriveStreaming( false ); // +0x2338
@@ -2906,7 +3050,7 @@ bool GameMechanism::processExtraChallengeOutro( const eStateProcess process ) {
     switch ( process ) {
     case SP_Init: {
         pOwner->setBlockPauseByStart( true );
-        FlashPlayer *pHud = GetHudPlayer();
+        FlashPlayer *pHud = GetHudFlashPlayer();
         SetClipVisible( pHud, "/HUD/time", false );
         SetClipVisible( pHud, "/HUD/time_cd", false );
         SetClipVisible( pHud, "/HUD/driving", false );
@@ -2934,7 +3078,7 @@ bool GameMechanism::processExtraChallengeSucceeded(
     switch ( process ) {
     case SP_Init: {
         pOwner->setBlockPauseByStart( true );
-        FlashPlayer *pHud = GetHudPlayer();
+        FlashPlayer *pHud = GetHudFlashPlayer();
         SetClipVisible( pHud, "/HUD/time", false );
         SetClipVisible( pHud, "/HUD/time_cd", false );
         SetClipVisible( pHud, "/HUD/driving", false );
@@ -2960,7 +3104,7 @@ bool GameMechanism::processExtraChallengeAborted(
     // FUN_00735e10
     switch ( process ) {
     case SP_Init: {
-        FlashPlayer *pHud = GetHudPlayer();
+        FlashPlayer *pHud = GetHudFlashPlayer();
         SetClipVisible( pHud, "/HUD/time", false );
         SetClipVisible( pHud, "/HUD/time_cd", false );
         SetClipVisible( pHud, "/HUD/driving", false );
@@ -2981,7 +3125,7 @@ bool GameMechanism::processExtraChallengeAborted(
 
 bool GameMechanism::processFinished( const eStateProcess process ) {
     // FUN_00735e10
-    FlashPlayer *pHud = GetHudPlayer();
+    FlashPlayer *pHud = GetHudFlashPlayer();
     switch ( process ) {
     case SP_Init:
         pOwner->setBlockPauseByStart( true );

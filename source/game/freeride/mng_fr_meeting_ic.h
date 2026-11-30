@@ -24,6 +24,10 @@ static constexpr uint32_t kLocalICEPlayer = 999;
 void GetICEPlayerNickname( const ICEChallenger &player,
                            char *pOutName,
                            const size_t nameLength );
+static constexpr float kICZoneNoCandidate = 1000000.0f; // DAT_00f03e70
+
+float GetSquaredDistanceInICZone( const Matrix4x4f_t &localWorld,
+                                  const Eigen::Vector4f &opponentPosition );
 bool IsICEPlayerValid( const ICEChallenger &player );
 CarState *GetICEPlayerCarState( const ICEChallenger &player );
 void FillICEPlayerInfo( const ICEChallenger &player,

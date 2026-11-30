@@ -62,6 +62,35 @@ struct FriendEntry {
     std::string Nick;
 };
 
+// Drive-in custom challenge (Database::*custom_challenge*), one per creator
+struct CustomChallengeRow {
+    uint32_t ID = 0u;
+    uint32_t CreatorID = 0u;
+    std::string Name;
+    uint32_t Fee = 0u;
+    uint32_t Reward = 0u;
+    uint32_t GameType = 0u;
+    uint32_t Field4 = 0u;
+    uint32_t Field7 = 0u;
+    int64_t CreatedAt = 0;
+    int64_t ExpiresAt = 0;
+    uint32_t Popularity = 0u;
+    uint32_t BestScore = 0u;
+    uint32_t BestUserID = 0u;
+    uint32_t BestCarID = 0u;
+};
+
+// a_custom_challenge_check record waiting for its user (creator / winner of an
+// expired challenge)
+struct CustomChallengePayout {
+    uint8_t Kind = 0u;
+    uint32_t ChallengeID = 0u;
+    uint32_t BestScore = 0u;
+    uint32_t Amount = 0u;
+    uint32_t Plays = 0u;
+    std::string Name;
+};
+
 // SQLite storage of the server's persistent state (accounts for now).
 // Car data stored with a listing (edNetCarTable), for the eBay filters
 struct NewsRow {
@@ -129,6 +158,11 @@ public:
     bool areFriends( const uint32_t a, const uint32_t b );
     bool hasFriendRequest( const uint32_t from, const uint32_t to );
     bool addFriendRequest( const uint32_t from, const uint32_t to );
+    bool storeUserStatistics( const uint32_t userID,
+                              const uint32_t level,
+                              const uint32_t carID,
+                              const uint8_t *pExtraDatas,
+                              const uint32_t extraSize );
     bool removeFriendRequest( const uint32_t from, const uint32_t to );
     // Also drops the pending requests between the two accounts.
     bool addFriendship( const uint32_t a, const uint32_t b );
@@ -186,6 +220,42 @@ public:
     int64_t
     setClubMemberScore( const edNetTeam::StatsMemberScoreUpdate &update );
     int64_t setClubTeamScore( const edNetTeam::StatsTeamScoreUpdate &update );
+
+    // Replaces the creator's challenge (and its results); returns the new id
+    uint32_t setCustomChallenge( const CustomChallengeRow &row );
+    // Active = not expired at nowSeconds
+    bool findActiveCustomChallengeOf( const uint32_t creatorID,
+                                      const int64_t nowSeconds,
+                                      CustomChallengeRow &outRow );
+    bool findActiveCustomChallenge( const uint32_t challengeID,
+                                    const int64_t nowSeconds,
+                                    CustomChallengeRow &outRow );
+    bool settleExpiredCustomChallenges( const int64_t nowSeconds );
+    std::vector<CustomChallengePayout>
+    takeCustomChallengePayouts( const uint32_t userID );
+    bool deleteCustomChallengeOf( const uint32_t creatorID );
+    uint32_t countActiveCustomChallenges( const int64_t nowSeconds );
+    // By popularity, then oldest first
+    std::vector<CustomChallengeRow>
+    listActiveCustomChallenges( const int64_t nowSeconds,
+                                const uint32_t startAt,
+                                const uint32_t maxCount );
+    bool addCustomChallengeParticipation( const uint32_t challengeID );
+    // Keeps the user's best and the challenge's best (bLowerIsBetter: times)
+    bool submitCustomChallengeScore( const uint32_t challengeID,
+                                     const uint32_t userID,
+                                     const uint32_t score,
+                                     const uint32_t carID,
+                                     const bool bLowerIsBetter,
+                                     bool *pOutImproved = nullptr,
+                                     bool *pOutNewBest = nullptr );
+    // Stored with the user's result row (created if missing)
+    bool setCustomChallengeCheckpoints( const uint32_t challengeID,
+                                        const uint32_t userID,
+                                        const std::vector<uint32_t> &times );
+    std::vector<uint32_t>
+    getCustomChallengeCheckpoints( const uint32_t challengeID,
+                                   const uint32_t userID );
 
     // Returns the news id (0 on failure)
     uint32_t addNews( const NewsRow &row );

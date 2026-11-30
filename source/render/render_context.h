@@ -3,7 +3,6 @@
 #include "gs_render_helper.h"
 #include "material.h"
 #include "render/shaders/shader_types.h"
-#include "render/shaders/shader_binary_cache.h"
 
 struct RenderBucket;
 class RenderScene;
@@ -171,6 +170,7 @@ public:
     void submitInstance( Instance *param_2 );
     void submitHeightmap( Heightmap *param_1, Instance *param_2 );
     void submitObject( RenderObject *param_1, Instance *param_2 );
+    bool submitLODCrossfade( Instance *pInstance ); // OTDU_ADDITION
     void
     submitInstanceWithCustomMaterial( RenderObject *param_2,
                                       InstanceWithCustomMaterial *param_3 );

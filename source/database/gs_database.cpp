@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "gs_database.h"
 
+#include "database/gs_database.h"
 #include "game/scenaric/spots.h"
 
 #include "config/gs_config.h"
@@ -2593,8 +2594,6 @@ bool GSDatabase::isCarShopSlotAvailable( DBEntryCarShop *pCarShop,
               gpConfig->getResRootPath(), pCar->CarResourceFilename.pAsString );
     return gpFile->fileExists( bankPath );
 }
-
-static constexpr uint32_t kCarPackDatabaseIndex = 0xd;
 
 int32_t GSDatabase::getNumShopCarPacks( const DBEntryCarShop *pCarShop ) {
     // FUN_009aaf40

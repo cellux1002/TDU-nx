@@ -4,6 +4,7 @@
 #include "tdu_instance.h"
 #include "user_profile.h"
 
+#include "core/arg_parser.h"
 #include "core/crypto/tea.h"
 #include "core/ed_store.h"
 #include "online/gs_online.h"
@@ -12,7 +13,7 @@
 #include "player_data_interface.h"
 #include "player_save.h"
 
-bool BOOL_010e7364 = false;              // Always false at runtime
+bool gbUseSaveThread = false;            // DAT_010e7364
 int32_t gPreviousSaveStreamRevision = 0; // DAT_010e7360
 
 static constexpr uint32_t kBufferSize = 0x2000;
@@ -92,21 +93,25 @@ static bool WriteSaveContext( const char *pContextName,
     return bPlayerSaveWritten && bCommonDTWritten;
 }
 
+static CmdLineArg CmdLineArgSaveThread( "savethread", []( const char *pArg ) {
+    gbUseSaveThread = true;
+} );
+
 SavegameManager gSavegameManager = {};
 PlayerSaveDescriptor gPlayerSaveDescriptor = {}; // DAT_01041b48
 
 SavegameManager::SavegameManager()
     : event(),
       mutex(),
-      pendingSaveCount( 0 ),
-      unknownDword( 0 ),
-      unknownDword2( 0 ),
+      saveThread( "SavegameThread" ),
+      pendingSaveCount( 0u ),
+      unknownDword( 0u ),
+      unknownDword2( 0u ),
       bProfileChange( false ),
-      bUnknownBool1( false ),
       bUnknownBool2( true ),
-      bUnknownBool3( false ),
       bUnknownBool4( false ),
-      bSaveRequeued( false ) {
+      bUnknownBool1( false ),
+      bUnknownBool3( false ) {
     memset( DAT_01041f50, 0, sizeof( uint8_t ) * kBufferSize );
 }
 
@@ -114,21 +119,84 @@ SavegameManager::~SavegameManager() {}
 
 void SavegameManager::create() {
     // FUN_0097c830
-    if ( BOOL_010e7364 ) {
-        // TODO: Looks like this is a dead branch (which somehow did not get
-        // culled at compile time)
-        OTDU_UNIMPLEMENTED;
+    if ( gbUseSaveThread ) {
+        saveThread.setWakeEvent( &event );
+        saveThread.initialize(
+            (TestDriveThread::StartRoutine_t)SaveThreadRoutine, this, 0x3c00,
+            0 );
+        saveThread.setPriority( TP_Normal );
     }
 
-    pendingSaveCount = 0;
-    unknownDword = 0;
+    pendingSaveCount = 0u;
+    unknownDword = 0u;
     bProfileChange = false;
     bUnknownBool2 = true;
-    unknownDword2 = 0;
+    unknownDword2 = 0u;
     bUnknownBool3 = false;
     bUnknownBool4 = false;
-    bSaveRequeued = false;
     bUnknownBool1 = false;
+}
+
+void SavegameManager::destroy() { saveThread.terminate(); }
+
+TestDriveThread::ThreadReturnType_t
+SavegameManager::SaveThreadRoutine( void *pParam ) {
+    // FUN_0097c4c0
+    SavegameManager *pManager = static_cast<SavegameManager *>( pParam );
+
+    while ( true ) {
+        pManager->event.waitForEvent();
+        if ( pManager->saveThread.isStopRequested() ) {
+            break;
+        }
+
+        if ( gpTestDriveInstance->hasRequestedExit() ) {
+            continue;
+        }
+
+        pManager->writeQueuedSave( nullptr );
+    }
+
+    return 0;
+}
+
+void SavegameManager::writeQueuedSave( LocalPlayerData *pPlayerData ) {
+    ScopedMutexLock lock( &mutex );
+
+    unknownDword2 = 0u;
+    const uint32_t numQueuedSaves = pendingSaveCount - unknownDword;
+    gUserProfileRegister.FUN_0060a160();
+
+    const std::wstring timestamp = FormatPlayerSaveTimestamp( L"Player Save" );
+
+    const char *pTargetContextName = gActiveSaveContextName;
+    if ( bUnknownBool2 ) {
+        const bool bActiveIsFirstContext =
+            strcmp( gActiveSaveContextName, kPlayerSaveContextName ) == 0;
+        pTargetContextName = bActiveIsFirstContext ? kPlayerSave2ContextName
+                                                   : kPlayerSaveContextName;
+    }
+
+    if ( WriteSaveContext( pTargetContextName, timestamp, pPlayerData ) ) {
+        if ( pTargetContextName != gActiveSaveContextName ) {
+            strncpy( gActiveSaveContextName, pTargetContextName,
+                     sizeof( gActiveSaveContextName ) - 1 );
+        }
+        unknownDword2 = 1u;
+    } else {
+        gSaveStreamRevision = gPreviousSaveStreamRevision;
+    }
+
+    bool bRequeue = false;
+    if ( bProfileChange ) {
+        bProfileChange = false;
+        pendingSaveCount++;
+        bRequeue = true;
+    }
+
+    unknownDword += numQueuedSaves;
+
+    bUnknownBool4 = bRequeue && !gbUseSaveThread;
 }
 
 void SavegameManager::refreshService() {
@@ -139,7 +207,7 @@ void SavegameManager::refreshService() {
         savegameSave.reset();
     }
 
-    if ( BOOL_010e7364 || bUnknownBool4 ) {
+    if ( bUnknownBool4 ) {
         return;
     }
 
@@ -175,14 +243,10 @@ void SavegameManager::refreshService() {
             savegameSave, pSave->getDriver()->ID, gPlayerSaveDescriptor );
     }
 
-    if ( BOOL_010e7364 ) {
-        // The dead threaded path: the save thread would be woken up here
-        // instead of arming the blocking write.
-        OTDU_UNIMPLEMENTED;
-        return;
-    }
-
     bUnknownBool4 = true;
+    if ( gbUseSaveThread ) {
+        event.reset();
+    }
 }
 
 bool PlayerSaveDescriptor::isSameAs( const PlayerSaveDescriptor &other ) const {
@@ -253,41 +317,12 @@ bool SavegameManager::buildPlayerSaveBuffer() {
 
 bool SavegameManager::doSaveBlocking( LocalPlayerData *pPlayerData ) {
     // FUN_0097c2f0
-    if ( ( gpTestDriveInstance->hasRequestedExit() ) ||
-         ( bUnknownBool4 == false ) ) {
+    if ( gpTestDriveInstance->hasRequestedExit() || !bUnknownBool4 ||
+         gbUseSaveThread ) {
         return false;
     }
 
-    ScopedMutexLock lock( &mutex );
-
-    unknownDword2 = 0;
-    const uint32_t numQueuedSaves = pendingSaveCount - unknownDword;
-    gUserProfileRegister.FUN_0060a160();
-
-    const std::wstring timestamp = FormatPlayerSaveTimestamp( L"Player Save" );
-
-    const bool bActiveIsFirstContext =
-        strcmp( gActiveSaveContextName, kPlayerSaveContextName ) == 0;
-    const char *pNextContextName = bActiveIsFirstContext
-                                       ? kPlayerSave2ContextName
-                                       : kPlayerSaveContextName;
-
-    if ( WriteSaveContext( pNextContextName, timestamp, pPlayerData ) ) {
-        strncpy( gActiveSaveContextName, pNextContextName,
-                 sizeof( gActiveSaveContextName ) - 1 );
-        unknownDword2 = 1;
-    } else {
-        gSaveStreamRevision = gPreviousSaveStreamRevision;
-    }
-
-    bUnknownBool4 = false;
-    if ( bSaveRequeued ) {
-        bSaveRequeued = false;
-        pendingSaveCount++;
-        bUnknownBool4 = true;
-    }
-
-    unknownDword += numQueuedSaves;
+    writeQueuedSave( pPlayerData );
 
     return true;
 }

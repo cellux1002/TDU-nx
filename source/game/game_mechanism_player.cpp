@@ -204,7 +204,7 @@ static constexpr float kLogginInRetryDelay = 5.0f; // DAT_00f41750
 
 PlayerGameMech::PlayerGameMech()
     : GameMechanism( 4, 0xc0c3 ),
-      currentActivityHashcode( 0ull ),
+      currentActivityHashcode( ~0ull ),
       pCurrentSpot( nullptr ),
       pCurrentSpotEntity( nullptr ),
       spotDisplayTypeIndex( -1 ),
@@ -218,7 +218,6 @@ PlayerGameMech::PlayerGameMech()
       retryTime( 0.0f ),
       bICERankRequested( false ) {
     // FUN_00737730
-    OTDU_UNIMPLEMENTED; // TODO: GameLogic
     gpCP2PGameService->setSessionListener( this );
 }
 

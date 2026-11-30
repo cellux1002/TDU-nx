@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "ai_path.h"
 
+#include "ai/ai_road_map.h"
 #include "ai/ai_road_shape.h"
 #include "ai/gs_ai.h"
 #include "player_data/saved_road_discovery.h"
@@ -33,14 +34,6 @@ static float ComputeTravelledFraction( const AiRoadShape *pShape,
         fraction = 1.0f - fraction;
     }
     return fraction;
-}
-
-static const AiRoadMap::Entity *GetFirstEntity( const AiRoadMap::Road *pRoad ) {
-    return pRoad->pDetail->pEntities[0];
-}
-
-static const AiRoadMap::Entity *GetLastEntity( const AiRoadMap::Road *pRoad ) {
-    return pRoad->pDetail->pEntities[pRoad->pDetail->NumEntities - 1];
 }
 
 static bool IsSplitJunction( const AiRoadMap::Junction *pJunction ) {

@@ -41,7 +41,7 @@ struct EigenTransform {
           Rotation( Eigen::Quaternionf::Identity() ) {}
 };
 
-static Eigen::Vector3f Lerp( const Eigen::Vector3f &vec1,
+inline Eigen::Vector3f Lerp( const Eigen::Vector3f &vec1,
                              const Eigen::Vector3f &vec2,
                              const float param_4 ) {
     // FUN_00413a60
@@ -51,7 +51,7 @@ static Eigen::Vector3f Lerp( const Eigen::Vector3f &vec1,
     return local_40;
 }
 
-static Eigen::Vector4f Vector4DLerp( const Eigen::Vector4f &param_2,
+inline Eigen::Vector4f Vector4DLerp( const Eigen::Vector4f &param_2,
                                      const Eigen::Vector4f &param_3,
                                      const float t ) {
 
@@ -59,7 +59,7 @@ static Eigen::Vector4f Vector4DLerp( const Eigen::Vector4f &param_2,
     return param_2 * t + param_3 * ( 1.0f - t );
 }
 
-static Eigen::Vector4f &Vector4DSaturate( Eigen::Vector4f &vec1 ) {
+inline Eigen::Vector4f &Vector4DSaturate( Eigen::Vector4f &vec1 ) {
     for ( int32_t i = 0; i < 4; i++ ) {
         if ( 1.0f <= vec1[i] ) {
             vec1[i] = 1.0f;
@@ -72,7 +72,7 @@ static Eigen::Vector4f &Vector4DSaturate( Eigen::Vector4f &vec1 ) {
     return vec1;
 }
 
-static void DecomposeMatrix( const Matrix4x4f_t &transform,
+inline void DecomposeMatrix( const Matrix4x4f_t &transform,
                              Eigen::Vector3f &translation,
                              Eigen::Vector3f &scale,
                              Eigen::Quaternionf &rotation ) {
@@ -259,7 +259,7 @@ inline Matrix4x4f_t MakeScaleMatrix( Eigen::Vector3f &scale ) {
     return matrix;
 }
 
-static Eigen::Vector4f RotateByMatrix( const Matrix4x4f_t &param_1_00,
+inline Eigen::Vector4f RotateByMatrix( const Matrix4x4f_t &param_1_00,
                                        const Eigen::Vector3f &param_3 )
 
 {
@@ -270,7 +270,7 @@ static Eigen::Vector4f RotateByMatrix( const Matrix4x4f_t &param_1_00,
         .transpose();
 }
 
-static Eigen::Vector4f FUN_004134a0( Matrix4x4f_t &param_1_00,
+inline Eigen::Vector4f FUN_004134a0( Matrix4x4f_t &param_1_00,
                                      Eigen::Vector4f &param_3 )
 
 {
@@ -323,7 +323,7 @@ Mat4x4fTransform( const Matrix4x4f_t &param_1,
     return param_2;
 }
 
-static Eigen::Matrix4f
+inline Eigen::Matrix4f
 BuildRotationMatrix( const Eigen::Quaternionf &param_1 ) {
     // FUN_00501df0
     Matrix4x4f_t param_2 = Matrix4x4f_t::Identity();
@@ -357,7 +357,7 @@ BuildRotationMatrix( const Eigen::Quaternionf &param_1 ) {
     return param_2;
 }
 
-static Eigen::Quaternionf
+inline Eigen::Quaternionf
 BuildQuaternionFromMatrix( const Matrix4x4f_t &matrix ) {
     // FUN_00501ac0
     Eigen::Quaternionf quat;
@@ -397,7 +397,7 @@ BuildQuaternionFromMatrix( const Matrix4x4f_t &matrix ) {
     return quat;
 }
 
-static bool IntersectSegmentWithPlane( const Eigen::Vector4f &pointA,
+inline bool IntersectSegmentWithPlane( const Eigen::Vector4f &pointA,
                                        const TDUPlane &plane,
                                        Eigen::Vector4f &outPoint,
                                        const Eigen::Vector4f &pointB ) {
@@ -414,14 +414,14 @@ static bool IntersectSegmentWithPlane( const Eigen::Vector4f &pointA,
     return true;
 }
 
-static Eigen::Vector4f ProjectPointOntoPlane( const Eigen::Vector4f &point,
+inline Eigen::Vector4f ProjectPointOntoPlane( const Eigen::Vector4f &point,
                                               const TDUPlane &plane ) {
     // FUN_004306f0
     const float distance = plane.Normal.dot( point ) - plane.DistanceFromOrigin;
     return point - plane.Normal * distance;
 }
 
-static bool IntersectRayWithPlane( const Eigen::Vector4f &origin,
+inline bool IntersectRayWithPlane( const Eigen::Vector4f &origin,
                                    const Eigen::Vector4f &direction,
                                    const TDUPlane &plane,
                                    Eigen::Vector4f &outPoint ) {
@@ -454,7 +454,7 @@ inline float WrapAngle( float angle ) {
     return angle;
 }
 
-static bool AreVectorsNearlyEqual( const Eigen::Vector4f &left,
+inline bool AreVectorsNearlyEqual( const Eigen::Vector4f &left,
                                    const Eigen::Vector4f &right,
                                    const float epsilon ) {
     // FUN_00407080
@@ -476,7 +476,7 @@ inline Eigen::Vector4f Vector4DCross( const Eigen::Vector4f &left,
                             left.x() * right.y() - left.y() * right.x(), 0.0f );
 }
 
-static Eigen::Vector4f Normalize( const Eigen::Vector4f &param_1 ) {
+inline Eigen::Vector4f Normalize( const Eigen::Vector4f &param_1 ) {
     const float length = param_1.norm();
     if ( length <= 0.0f ) {
         return Eigen::Vector4f::Zero();
@@ -632,7 +632,7 @@ static inline Eigen::Vector4f CrossVector4( const Eigen::Vector4f &a,
                             a.x() * b.y() - a.y() * b.x(), 0.0f );
 }
 
-static Matrix4x4f_t BuildBasisAlongZ( const Eigen::Vector4f &direction ) {
+inline Matrix4x4f_t BuildBasisAlongZ( const Eigen::Vector4f &direction ) {
     // FUN_0045a8e0
     const Eigen::Vector4f axisZ = NormalizeVector4( direction );
     const Eigen::Vector4f axisY =
@@ -647,7 +647,7 @@ static Matrix4x4f_t BuildBasisAlongZ( const Eigen::Vector4f &direction ) {
     return basis;
 }
 
-static void ExtractEulerAnglesXYZ( const Matrix4x4f_t &matrix,
+inline void ExtractEulerAnglesXYZ( const Matrix4x4f_t &matrix,
                                    float &x,
                                    float &y,
                                    float &z ) {
@@ -687,7 +687,7 @@ static inline float Length3( const Eigen::Vector4f &vector ) {
     return vector.head<3>().norm();
 }
 
-static Eigen::Quaternionf MakeAxisAngleQuaternion( const Eigen::Vector4f &axis,
+inline Eigen::Quaternionf MakeAxisAngleQuaternion( const Eigen::Vector4f &axis,
                                                    const float angle ) {
     // FUN_00501d50
     const float axisLength = Length3( axis );
@@ -701,16 +701,16 @@ static Eigen::Quaternionf MakeAxisAngleQuaternion( const Eigen::Vector4f &axis,
     return Eigen::Quaternionf( cosf( halfAngle ), v.x(), v.y(), v.z() );
 }
 
-static float LengthSq4( const Eigen::Vector4f &vector ) {
+inline float LengthSq4( const Eigen::Vector4f &vector ) {
     // FUN_00406390
     return vector.squaredNorm();
 }
 
-static float Dot4( const Eigen::Vector4f &a, const Eigen::Vector4f &b ) {
+inline float Dot4( const Eigen::Vector4f &a, const Eigen::Vector4f &b ) {
     return a.dot( b );
 }
 
-static float Project( const Eigen::Vector4f &point,
+inline float Project( const Eigen::Vector4f &point,
                       const Eigen::Vector4f &a,
                       const Eigen::Vector4f &b ) {
     // FUN_00909890

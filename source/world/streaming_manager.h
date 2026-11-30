@@ -1,7 +1,5 @@
 #pragma once
 
-#include "shared.h"
-
 #include "filesystem/bank.h"
 #include "sector_manager.h"
 #include "spot_stream.h"
@@ -97,9 +95,6 @@ public:
     void debugRecenter( const Eigen::Vector4f &worldPos );
     void onWorldOriginStepped( const Eigen::Vector4f &newOrigin );
     void requestDebugJump( const Eigen::Vector4f &worldPos );
-
-    void refreshSectorSpots();
-    void refreshSectorProps();
 
     void gatherSectorEnvImpostors( Sector &sector,
                                    RenderScene *pScene,

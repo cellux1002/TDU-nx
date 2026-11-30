@@ -4,6 +4,7 @@
 #include "ai/ai_pool.h"
 #include "ai/ai_vehicle.h"
 #include "ai/gs_ai.h"
+#include "core/units.h"
 
 #include "gs_physics.h"
 #include "vehicle/physics_vehicle.h"
@@ -863,8 +864,6 @@ void Replay::tick() {
 
 void Replay::updateRemoteVariables( PhysicsVehicle &vehicle ) {
     // FUN_0081c330 (inlined)
-    static constexpr float kMsToKmh = 3.6f;       // DAT_00f41768
-    static constexpr float kMsToMph = 2.2374156f; // DAT_00f419f4
 
     const int32_t gear = vehicle.getDrivingGearbox().Gear;
     if ( gear == 0 ) {

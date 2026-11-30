@@ -120,7 +120,9 @@ void main() {
                : vec4( 0.0 );
 #ifdef FOLIAGE_FADE
     float fade = gVSLODDist.y + -0.5;
-    out_Texcoord3.y = -max( fade + fade, 0.0 ) + 1.0;
+    out_Texcoord3.y = tdu_lod_retail_fade( gVSLODDist )
+                          ? -max( fade + fade, 0.0 ) + 1.0
+                          : 1.0;
 #endif
 
     out_Color0 = vec4( 1.0 );

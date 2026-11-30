@@ -6,6 +6,7 @@
 #include "render/geometry_upgrader.h"
 #include "render/gs_render.h"
 #include "render/gs_render_helper.h"
+#include "render/render_device.h"
 #include "render/state_cache.h"
 
 #include <cmath>

@@ -2,12 +2,14 @@
 #include "game_mech_speed_radar.h"
 
 #include "ai/ai_game_session.h"
+#include "core/units.h"
 #include "database/gs_database.h"
 #include "debug/ed_debug_text.h"
 #include "flash/gs_flash.h"
 #include "flash/entities/flash_entity.h"
 #include "flash/implementation/flash_player.h"
 #include "flash/implementation/flash_sprite.h"
+#include "game/game_mechanism.h"
 #include "game/gm_world.h"
 #include "game/mission/game_mech_penalty.h"
 #include "game/mng_hud.h"
@@ -20,11 +22,6 @@
 #include "player_data/player_data_interface.h"
 #include "player_data/saved_ranking.h"
 
-static constexpr float kMetersPerSecondToKmh = 3.6f;        // DAT_00f41768
-static constexpr float kMetersPerSecondToMph = 2.2374146f;  // DAT_00f419f4
-static constexpr float kKmhToMetersPerSecond = 0.27777779f; // DAT_00f41868
-static constexpr float kMetersToMillimeters = 1000.0f;      // DAT_00f41718
-static constexpr float kMillimetersToMeters = 0.001f;       // FLOAT_00f4167c
 static constexpr float kSpeedParameterScale = 0.01f;        // DAT_00f416d4
 static constexpr float kPenaltyScoreScale = 0.1f;           // FLOAT_00f41668
 static constexpr uint32_t kCurrentSpeedBase = 900000;
@@ -34,15 +31,9 @@ static constexpr int32_t kMaxResultPlayers = 16;
 static constexpr int32_t kMsgRadarPassed = 5;
 static constexpr int32_t kRaceMessageRadarSpeed = 4;
 static constexpr int32_t kRaceMessageScore = 5;
-static constexpr uint64_t kNetworkPlayerNameHashcode = 0x3383742;
-
-static FlashPlayer *GetHudPlayer() {
-    return ( gpMngHud != nullptr ) ? gpMngHud->getHudPlayer() : nullptr;
-}
 
 static float GetSpeedUnitScale() {
-    return gpPlayerData->isUsingImperialUnits() ? kMetersPerSecondToMph
-                                                : kMetersPerSecondToKmh;
+    return gpPlayerData->isUsingImperialUnits() ? kMsToMph : kMsToKmh;
 }
 
 static float GetLocalCarTrapSpeed() {
@@ -108,7 +99,7 @@ void GameMechSpeedRadar::printDebug() {
 
 bool GameMechSpeedRadar::setupHUD() {
     // FUN_0072cb90
-    FlashPlayer *pPlayer = GetHudPlayer();
+    FlashPlayer *pPlayer = GetHudFlashPlayer();
     SetClipDisplayFlag( pPlayer, "/HUD/radars", true );
 
     const CommonDB &commonDB = gpDatabase->getCommonDB();
@@ -190,7 +181,7 @@ void GameMechSpeedRadar::showRadarResult( const char *pPosText,
                                           const int32_t radarIndex,
                                           const float displaySpeed ) {
     // FUN_0072c0d0
-    FlashPlayer *pPlayer = GetHudPlayer();
+    FlashPlayer *pPlayer = GetHudFlashPlayer();
     char speedText[0x20] = "--";
     if ( displaySpeed != 0.0f ) {
         snprintf( speedText, sizeof( speedText ), "%d",
@@ -260,7 +251,7 @@ bool GameMechSpeedRadar::onRadarPassed( EntityCheckPoint *pCheckpoint ) {
         return false;
     }
 
-    FlashPlayer *pPlayer = GetHudPlayer();
+    FlashPlayer *pPlayer = GetHudFlashPlayer();
     const float speed = GetLocalCarTrapSpeed();
     const float displaySpeed = speed * GetSpeedUnitScale();
     const uint32_t record = pRecordTimes[radarIndex - 1];
@@ -268,7 +259,7 @@ bool GameMechSpeedRadar::onRadarPassed( EntityCheckPoint *pCheckpoint ) {
     const int32_t trapSpeed = int32_t(
         pMech->getOwner()->getMissionDescription()->getTrapSpeed().getValue() );
 
-    if ( speed < float( trapSpeed / 100 ) * kKmhToMetersPerSecond ) {
+    if ( speed < float( trapSpeed / 100 ) * kKmhToMs ) {
         if ( current == 0 ) {
             char path[0x20];
             snprintf( path, sizeof( path ), "/HUD/radars/%d", radarIndex );
@@ -358,7 +349,7 @@ bool GameMechSpeedRadar::onMessage( Entity *pSender,
 
 void GameMechSpeedRadar::setupRadarHud() {
     // FUN_0072c870
-    FlashPlayer *pPlayer = GetHudPlayer();
+    FlashPlayer *pPlayer = GetHudFlashPlayer();
     SetClipDisplayFlag( pPlayer, "/HUD/endRace", false );
 
     char text[0x20];
@@ -512,13 +503,13 @@ int32_t GameMechSpeedRadar::fillResults( FlashPlayer *pPlayer ) {
         if ( cup == -1 ) {
             const float goldSpeed =
                 float( int32_t( pEventParams->getGoldSpeed().getValue() ) ) *
-                kSpeedParameterScale * kKmhToMetersPerSecond;
+                kSpeedParameterScale * kKmhToMs;
             const float silverSpeed =
                 float( int32_t( pEventParams->getSilverSpeed().getValue() ) ) *
-                kSpeedParameterScale * kKmhToMetersPerSecond;
+                kSpeedParameterScale * kKmhToMs;
             const float bronzeSpeed =
                 float( int32_t( pEventParams->getBronzeSpeed().getValue() ) ) *
-                kSpeedParameterScale * kKmhToMetersPerSecond;
+                kSpeedParameterScale * kKmhToMs;
             const float score = getFinalScore();
             int32_t rank = -1;
             if ( score >= goldSpeed ) {

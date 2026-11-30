@@ -43,6 +43,7 @@ public:
     void writeFinalPlayersStats();
     void bindResultsTables( MngFlash *pFlashManager, FlashPlayer *pHud );
     void close();
+    FlashRankingTable *getActiveTable();
 
 private:
     using Writer_t = bool ( LeaderboardsManager::* )();
@@ -81,7 +82,6 @@ private:
     bool writeLocalUserStats();
     void showWaitPopup();
     void queueWriter( const Writer_t writer );
-    FlashRankingTable *getActiveTable();
 
 private:
     LeaderboardsRankingsFilter filter;          // +0x0

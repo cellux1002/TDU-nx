@@ -104,6 +104,7 @@ public:
     void addPlayTime( const float seconds );
     void addCounter( const int32_t index, const int32_t value );
     void countClubMembership( const bool bCreated );
+    void countCustomChallenge( const bool bWon );
     void countCarTuned( const bool bBike );
     void countCarPainted( const bool bBike );
     void countCarRented();

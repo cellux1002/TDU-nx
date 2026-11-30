@@ -59,6 +59,8 @@ public:
     uint32_t getNumCustomChallengesWon() const;
     uint32_t getNumETradeTransactions() const;
     void countETradeTransaction();
+    void countCustomChallengeUploaded();
+    void countCustomChallengeWon();
     int32_t getTotalRoadLength();
     int32_t getExploredRoadLength();
 
@@ -87,6 +89,7 @@ public:
     bool isRewardLocked( const uint64_t rewardHashcode,
                          const int32_t rewardData ) const;
     bool isRewardCarBought( const uint32_t carID ) const;
+    void refreshLockedZoneRewards();
     uint32_t getAchievedPoints() const;
     int32_t getPlayerLevel() const;
 
