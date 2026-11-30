@@ -1608,6 +1608,13 @@ namespace GPSTrackerProbe {
         }
         bSuccess &= FreeRidePair::Check( inA.DensityMap.NumPlayers == 2u,
                                          "density map counts 2 players" );
+        uint32_t numDensityCells = 0u;
+        for ( const uint8_t value : inA.DensityMap.Map ) {
+            numDensityCells += ( value != 0u ) ? 1u : 0u;
+        }
+        bSuccess &= FreeRidePair::Check(
+            inA.DensityMap.Map[0] == 255u && numDensityCells == 1u,
+            "density map: A in cell 0 at 255, B (z < 0) off the grid" );
 
         if ( !Run(
                  "A r_sessiondensity", a, inA, b,

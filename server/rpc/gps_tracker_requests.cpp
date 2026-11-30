@@ -2,6 +2,7 @@
 #include "gps_tracker_requests.h"
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 #include "service/action_service.h"
@@ -140,9 +141,38 @@ bool GPSTrackerService::onDensityMap( RPCCall &call ) {
         return false;
     }
 
-    // TODO: Implement DensityMap (purple cloud) (41x33 density grid)
+    constexpr int32_t kNumColumns = kDensityMapCellsX;
+    constexpr int32_t kNumRows = kDensityMapCellsY;
+    constexpr float kWorldWidth = 67584.0f;  // numAreas * numSectors * 0x300
+    constexpr float kWorldHeight = 55296.0f; // numSubAreas * numSubSectors
+    constexpr float kCellWidth = kWorldWidth / float( kNumColumns );
+    constexpr float kCellHeight = kWorldHeight / float( kNumRows );
+
+    uint32_t counts[kDensityMapSize] = {};
+    uint32_t maxCount = 0u;
+    for ( const auto &entry : presences ) {
+        const UpdateUserEvent &infos = entry.second.Infos;
+        if ( infos.CarCategory != ~0ull &&
+             ( infos.CarCategory & request.FilterSubcat ) == 0u ) {
+            continue;
+        }
+        const int32_t column = int32_t( std::floor( infos.X / kCellWidth ) );
+        const int32_t row = int32_t( std::floor( infos.Z / kCellHeight ) );
+        if ( column < 0 || column >= kNumColumns || row < 0 ||
+             row >= kNumRows ) {
+            continue;
+        }
+        uint32_t &count = counts[column * kNumRows + row];
+        count++;
+        maxCount = std::max( maxCount, count );
+    }
+
     DensityMapReply reply;
     reply.NumPlayers = uint32_t( presences.size() );
+    for ( uint32_t i = 0; i < kDensityMapSize && maxCount != 0u; i++ ) {
+        reply.Map[i] =
+            uint8_t( ( counts[i] * 255u + maxCount - 1u ) / maxCount );
+    }
 
     edStore message;
     reply.write( message );
