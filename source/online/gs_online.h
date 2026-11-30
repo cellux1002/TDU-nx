@@ -2,7 +2,7 @@
 
 namespace TestDrive {
     namespace CRC {
-        static uint32_t Protocol = 1;
+        extern uint32_t Protocol; // DAT_00f56aa4
     }
 } // namespace TestDrive
 
@@ -366,8 +366,8 @@ private:
     uint32_t customChallengeCount;
     edNetCustomChallenge::ListReply customChallengeList;
     StringCheck stringCheck;
-    uint32_t ebayCheckTimeMs;                  // +0xbd9c
-    uint32_t ebayCheckCursor;                  // +0xbda0
+    uint32_t ebayCheckTimeMs; // +0xbd9c
+    uint32_t ebayCheckCursor; // +0xbda0
     bool bORBFromIni;
 
     bool bXBLModeSecure;

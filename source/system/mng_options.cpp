@@ -1,4 +1,5 @@
 #include "shared.h"
+#include "online/ed_net_gamespy_manager.h"
 #include "mng_options.h"
 
 #include "audio/gs_audio.h"
@@ -227,7 +228,6 @@ void MngOptions::tick( float, float ) {
     }
 
     onLanguageChanged( false );
-
 }
 
 void MngOptions::terminate() {
@@ -1108,7 +1108,9 @@ void MngOptions::commitPlayerOptions() {
     localPlayerData.bEnablePlayerVoices =
         pPlayer->getVariableAsInt( "/:IsPlayerVoices" ) != 0;
 
-    OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE
+    if ( gpEdNetGamespyManager != nullptr ) {
+        gpEdNetGamespyManager->applyVoiceSettings();
+    }
 }
 
 void MngOptions::FUN_006c6db0() {

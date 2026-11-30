@@ -848,9 +848,8 @@ bool CP2PGameService::onIncomingAction( edNetActionClient::Request &request ) {
 
     const uint16_t messageID = message.getStreamCRC();
     if ( messageID == edNetRPC::EVoicePacket() ) {
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_008673b0 voice playback,
-                                 // no voice chat yet)
-        return true;
+        return gpEdNetGamespyManager == nullptr ||
+               gpEdNetGamespyManager->onVoicePacket( message );
     }
     if ( messageID == edNetRPC::ATrackUsers() ) {
         return onTrackUsers( message );
@@ -2432,9 +2431,17 @@ void CP2PGameService::activatePlayer( const int32_t index,
         sessionPlayerCount++;
     }
     pPlayer->activate( peerAddress, bMaster );
+    if ( index != localPlayerIndex ) {
+        resetCorrection( index );
+    }
     splitQoSBandwidth();
-    OTDU_UNIMPLEMENTED; // TODO: ONLINE (FUN_00854720 per-slot objects reset,
-                        // GameSpy Peer)
+
+    if ( index == localPlayerIndex && gpEdNetGamespyManager != nullptr ) {
+        edNetVoice &voice = gpEdNetGamespyManager->getVoice();
+        voice.setLocalSource( index );
+        voice.start();
+        gpEdNetGamespyManager->applyVoiceSettings();
+    }
 }
 
 bool CP2PGameService::uninstallPlayer( const int32_t index ) {
@@ -4048,8 +4055,9 @@ bool CP2PGameService::changeSessionMode( const int32_t mode ) {
         if ( gpEdNetGamespyManager != nullptr ) {
             gpEdNetGamespyManager->deleteSessionMultiChallenge();
         }
-        OTDU_UNIMPLEMENTED_ONCE; // TODO: ONLINE (FUN_006358e0 voice stop, no
-                                 // voice chat yet)
+        if ( gpEdNetGamespyManager != nullptr ) {
+            gpEdNetGamespyManager->getVoice().stop();
+        }
         bRefreshEnabled = false;
         return true;
     case SM_ClearSession:

@@ -101,6 +101,16 @@ if ( ${OTDU_USE_SDL} )
     endif()
 endif()
 
+# Opus (player voice chat)
+if ( NOT OTDU_SERVER_ONLY )
+    set( OPUS_BUILD_SHARED_LIBRARY OFF CACHE BOOL "" FORCE )
+    set( OPUS_BUILD_TESTING OFF CACHE BOOL "" FORCE )
+    set( OPUS_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE )
+    set( OPUS_INSTALL_PKG_CONFIG_MODULE OFF CACHE BOOL "" FORCE )
+    set( OPUS_INSTALL_CMAKE_CONFIG_MODULE OFF CACHE BOOL "" FORCE )
+    add_subdirectory( "${OTDU_THIRDPARTY_FOLDER}/opus" EXCLUDE_FROM_ALL )
+endif()
+
 if ( ${OTDU_USE_IMGUI} )
     add_definitions( -DOTDU_USE_IMGUI )
 endif()
@@ -798,6 +808,7 @@ file( GLOB OTDU_SRC "${OTDU_SRC_FOLDER}/tdu_instance.cpp"
                     "${OTDU_SRC_FOLDER}/flash/implementation/flash_action.cpp"
                     "${OTDU_SRC_FOLDER}/flash/flash_global_materials.cpp"
                     "${OTDU_SRC_FOLDER}/online/ed_net_gamespy_manager.cpp"
+                    "${OTDU_SRC_FOLDER}/online/ed_net_voice.cpp"
                     "${OTDU_SRC_FOLDER}/input/input_device.cpp"
                     "${OTDU_SRC_FOLDER}/input/input_templates.cpp"
                     "${OTDU_SRC_FOLDER}/input/head_tracking.cpp"
@@ -1448,6 +1459,7 @@ file( GLOB OTDU_INC "${OTDU_SRC_FOLDER}/tdu_instance.h"
                     "${OTDU_SRC_FOLDER}/flash/implementation/flash_action.h"
                     "${OTDU_SRC_FOLDER}/flash/flash_global_materials.h"
                     "${OTDU_SRC_FOLDER}/online/ed_net_gamespy_manager.h"
+                    "${OTDU_SRC_FOLDER}/online/ed_net_voice.h"
                     "${OTDU_SRC_FOLDER}/input/input_device.h"
                     "${OTDU_SRC_FOLDER}/input/input_templates.h"
                     "${OTDU_SRC_FOLDER}/input/head_tracking.h"
@@ -1548,6 +1560,7 @@ endif()
 # zlib
 include_directories( "${OTDU_THIRDPARTY_FOLDER}/zlib/" )
 include_directories( "${OTDU_THIRDPARTY_FOLDER}/minimp3/" )
+target_link_libraries( opentdu opus )
 if ( WIN32 )
     target_link_libraries(opentdu debug "${OTDU_THIRDPARTY_FOLDER}/zlib/lib/Debug/zsd.lib"
                                   optimized "${OTDU_THIRDPARTY_FOLDER}/zlib/lib/Release/zs.lib" )

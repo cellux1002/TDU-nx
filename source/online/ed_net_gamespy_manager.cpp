@@ -62,8 +62,11 @@ edNetGamespyManager::edNetGamespyManager()
       bFriendIDsSynced( false ),
       friendRequestProfileID( 0u ),
       friendRequestNick{},
-      friendRequestText{} {
+      friendRequestText{},
+      voice(),
+      voicePacket{} {
     // FUN_00867650
+    voice.setCaptureCallback( &edNetGamespyManager::OnVoiceCaptured );
 }
 
 edNetGamespyManager::~edNetGamespyManager() {}
@@ -78,8 +81,14 @@ void edNetGamespyManager::initialize() {
 void edNetGamespyManager::tick() {
     // FUN_00868450
     tickSessionHeartbeat();
+    if ( state == S_Connected ) {
+        voice.think();
+    }
     if ( state != S_ConnectRequested ) {
         return;
+    }
+    if ( !voice.isInitialized() ) {
+        voice.initialize();
     }
 
     edNetProxy &proxy = gpCP2PGameService->getProxy();
@@ -151,6 +160,7 @@ void edNetGamespyManager::onIdentityReply(
 
 void edNetGamespyManager::disconnect() {
     // FUN_008663d0
+    voice.terminate();
     connectGeneration++;
     bIdentityRequestSent = false;
     state = S_Idle;
@@ -790,4 +800,61 @@ bool edNetGamespyManager::onSessionMasterAction( edStore &message ) {
         return true;
     }
     return false;
+}
+
+void edNetGamespyManager::applyVoiceSettings() {
+    // FUN_00866dc0
+    const LocalPlayerData &localPlayerData = gpPlayerData->getLocalPlayerData();
+    voice.setCaptureThreshold( localPlayerData.VoicesThreshold );
+    voice.setCaptureVolume( localPlayerData.VoicesInput );
+    voice.setPlaybackVolume( localPlayerData.VoicesVolume );
+    voice.setLoopback( localPlayerData.bUseLoopBack );
+    voice.setCaptureEnabled( localPlayerData.bEnablePlayerVoices );
+}
+
+void edNetGamespyManager::OnVoiceCaptured( const int32_t sourceIndex,
+                                           const uint8_t *pPacket,
+                                           const int32_t packetSize,
+                                           const uint16_t frameStamp ) {
+    // FUN_00867450
+    if ( !gpPlayerData->getLocalPlayerData().bEnablePlayerVoices ||
+         gpCP2PGameService == nullptr ) {
+        return;
+    }
+
+    constexpr int8_t kBroadcastTarget = -1;
+    uint8_t buffer[0x480];
+    edStore message;
+    message.bindExternalBuffer( buffer, sizeof( buffer ) );
+    message.updateCRC( edNetRPC::EVoicePacket() );
+    message.writeInteger( int32_t( gpCP2PGameService->getGameID() ) );
+    message.writeByte( uint8_t( sourceIndex ) );
+    message.writeByte( uint8_t( kBroadcastTarget ) );
+    message.writeBuffer( pPacket, uint32_t( packetSize ) );
+    message.writeUShort( frameStamp );
+    gpCP2PGameService->sendUnreliableToOthers( message );
+}
+
+bool edNetGamespyManager::onVoicePacket( edStore &message ) {
+    // FUN_008673b0
+    if ( !gpPlayerData->getLocalPlayerData().bEnablePlayerVoices ) {
+        return true;
+    }
+    message.readUInteger();
+    const uint8_t senderIndex = message.readByte();
+    message.readByte();
+    P2PPlayer *pSender = gpCP2PGameService->getPlayer( senderIndex );
+    if ( senderIndex >= CP2PGameService::kMaxPlayers || pSender == nullptr ||
+         pSender->isIgnored() ) {
+        return true;
+    }
+    const uint32_t packetSize =
+        message.readBufferNoAlloc( voicePacket, sizeof( voicePacket ) );
+    const uint16_t frameStamp = message.readUShort();
+    if ( message.getStatus() != 0 ) {
+        return true;
+    }
+    voice.playPacket( senderIndex, voicePacket, int32_t( packetSize ),
+                      frameStamp );
+    return true;
 }

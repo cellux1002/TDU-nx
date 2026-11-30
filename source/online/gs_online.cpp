@@ -38,6 +38,13 @@
 #include "game/scenaric/local_player.h"
 #include "online/net/ed_net_config.h"
 #include "core/arg_parser.h"
+#include "core/hash/crc32.h"
+
+namespace TestDrive {
+    namespace CRC {
+        uint32_t Protocol = 1;
+    }
+} // namespace TestDrive
 
 GSOnline gOnline = {};
 GSOnline *gpOnline = nullptr;
@@ -299,6 +306,8 @@ GSOnline::GSOnline()
       numChallengeLeaderboards() {
     // FUN_0087c1c0
     gpOnline = this;
+
+    TestDrive::CRC::Protocol = TestDriveCRC32( "Protocol??" );
 }
 
 GSOnline::~GSOnline() {}
