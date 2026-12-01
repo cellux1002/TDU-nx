@@ -261,6 +261,11 @@ void AddPrimToBucket( Material *param_1,
                       Eigen::Vector4f &boundingSphereAndRadius,
                       InstanceLOD *param_6 ) {
     // FUN_005f21b0
+    if ( isHeightmap == 0 &&
+         ( param_3->NumVertex == 0 || param_3->NumIndex == 0 ) ) {
+        return;
+    }
+
     // OTDU_ADDITION
     LODCrossfade crossfade = gPendingLODCrossfade;
     if ( ( param_1->FXFlags & 4 ) != 0 && crossfade.Flags != 0u ) {

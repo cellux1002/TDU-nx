@@ -214,6 +214,10 @@ RenderFile::Section *Render3DG::findGeometryForHashcode( uint64_t hashcode ) {
 bool Render3DG::UploadPrimitiveToGPU( Primitive *param_1,
                                       InstanceLOD *param_2 ) {
     // FUN_005fe4a0
+    if ( param_1->NumVertex == 0 || param_1->NumIndex == 0 ) {
+        return false;
+    }
+
     PrimtiveVertexAttributes local_38 = param_1->VertexStreams;
     int8_t *peVar1Header = (int8_t *)param_1->pVertexBuffer;
     uint32_t uVar1 = local_38.adjustAttributesFormat();
