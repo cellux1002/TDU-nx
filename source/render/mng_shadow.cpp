@@ -41,12 +41,55 @@ MngShadow *gpMngShadow = nullptr; // DAT_010e7fa8
 bool gbDebugShadowDisableGroundStrip = false;
 bool gbDebugShadowDisableRoadReceiver = false;
 
+static constexpr uint64_t kShadowCasterParameter = 0xac78df32bc4589ff;
+
+static bool UsesShadowCasterMaterial( Material *pMaterial ) {
+    MaterialParameter *pParameter =
+        pMaterial != nullptr ? pMaterial->getParameterByIndex( 0 ) : nullptr;
+    return pParameter != nullptr && pParameter->Type == MPT_Generic &&
+           pParameter->Hashcode == kShadowCasterParameter;
+}
+
+static bool NeedsVehicleShadowMaterial( Instance *pInstance ) {
+    if ( pInstance == nullptr || pInstance->getNumLODs() == 0 ) {
+        return false;
+    }
+    auto *pBank = pInstance->getMaterialBank();
+    if ( pBank == nullptr ||
+         pBank->DataSize !=
+             sizeof( RenderFile::Section ) + sizeof( Render3DDHashEntry ) ) {
+        return false;
+    }
+    auto *pEntry = reinterpret_cast<Render3DDHashEntry *>( pBank + 1 );
+    return pEntry->pEntry != nullptr &&
+           !UsesShadowCasterMaterial( pInstance->getMaterial( 0 ) );
+}
+
+static void EnqueueVehicleShadow( RenderScene &scene,
+                                  HiearchyNode *pRoot,
+                                  Material *pFallbackMaterial ) {
+    if ( pFallbackMaterial == nullptr ) {
+        scene.enqueueDynamicHiearchy( pRoot );
+        return;
+    }
+    const HiearchyNode *pNode = pRoot;
+    for ( uint32_t i = 0; i <= pRoot->NumChildren; ++i, pNode = pNode->pNext ) {
+        Instance *pInstance = pNode->pInstance;
+        if ( NeedsVehicleShadowMaterial( pInstance ) ) {
+            scene.enqueueDynamicInstanceWithCustomMaterial( pInstance,
+                                                            pFallbackMaterial );
+        } else if ( pInstance != nullptr && pInstance->getNumLODs() != 0 ) {
+            scene.enqueueDynamicInstance( pInstance );
+        }
+    }
+}
+
 inline void BindShadowMaterialUniforms( Material *param_1,
                                         const Eigen::Vector4f &param_2 ) {
     // FUN_0042fdb0
     MaterialShaderParameterArray *peVar2 =
         (MaterialShaderParameterArray *)param_1->getParameterByIndex( 0 );
-    if ( peVar2->Hashcode == 0xac78df32bc4589ff ) {
+    if ( peVar2->Hashcode == kShadowCasterParameter ) {
         if ( peVar2->NumParameters != 0 ) {
             float *puVar3 = (float *)peVar2->getParameterDataByIndex( 0 );
             puVar3[0] = param_2[0];
@@ -130,59 +173,53 @@ void ShadowCaster::bind( Instance *param_1,
     }
 }
 
-void ShadowCaster::bind( CarState *param_1, bool param_3, float param_4 ) {
+void ShadowCaster::bind( CarState *pCar,
+                         float distance,
+                         Material *pFallbackMaterial ) {
     // FUN_009d9450
-    pCarState = param_1;
+    pCarState = pCar;
     pInstance = nullptr;
     pMaterial = nullptr;
 
-    VehicleBase *pDVar1 = param_1->getVehicleInstance();
-    HiearchyNode *local_30 = nullptr;
-    Eigen::Vector4f uStack_20 = Eigen::Vector4f::Zero();
-    if ( param_3 ) {
-        uStack_20.y() = 0.0f;
-        if ( pDVar1->shouldUnstream() != false ) {
-            return;
-        }
-        local_30 = pDVar1->getNodeByIndex( 0x1d );
-    } else {
-        float local_28 = 0.0f;
-        float fVar1 = FUN_009d91c0( local_28, param_4 );
-        uStack_20.y() = 1.0f - pDVar1->getAlpha() * fVar1;
-        gpMngShadow->setLastCasterDebug( param_4, uStack_20.y() );
-
-        if ( pDVar1->shouldUnstream() != false ) {
-            return;
-        }
-        local_30 = pDVar1->getNodeByIndex( 1 );
+    VehicleBase *pVehicle = pCar->getVehicleInstance();
+    float falloff = 0.0f;
+    const float intensity = FUN_009d91c0( falloff, distance );
+    const float shadowFade = 1.0f - pVehicle->getAlpha() * intensity;
+    gpMngShadow->setLastCasterDebug( distance, shadowFade );
+    if ( pVehicle->shouldUnstream() ) {
+        return;
     }
 
-    uStack_20.w() = 0.7f;
-    uStack_20.z() = 1.0f;
-    uStack_20.x() = 0.0f;
-
-    for ( ; local_30 != nullptr; local_30 = local_30->pNext ) {
-        Instance *local_24 = local_30->pInstance;
-        if ( local_24 != nullptr ) {
-            RenderFile::Section *pBankMat = local_24->getMaterialBank();
-            if ( pBankMat != nullptr ) {
-                uint32_t uVar9 = ( pBankMat->DataSize - 0x10 ) / 0x10;
-                for ( uint32_t uVar7 = 0; uVar7 < uVar9; uVar7++ ) {
-                    Material *puVar6 = local_24->getMaterial( uVar7 );
-                    MaterialShaderParameterArray *peVar5 =
-                        (MaterialShaderParameterArray *)
-                            puVar6->getParameterByIndex( 0 );
-                    if ( peVar5->Hashcode == 0xac78df32bc4589ff ) {
-                        float *pfVar6 =
-                            (float *)peVar5->getParameterDataByIndex( 0 );
-                        pfVar6[0] = uStack_20[0];
-                        pfVar6[1] = uStack_20[1];
-                        pfVar6[2] = uStack_20[2];
-                        pfVar6[3] = uStack_20[3];
-                    }
-                }
+    const Eigen::Vector4f uniforms = { 0.0f, shadowFade, 1.0f, 0.7f };
+    for ( HiearchyNode *pNode = pVehicle->getShadowDummyNode();
+          pNode != nullptr; pNode = pNode->pNext ) {
+        Instance *pInstance = pNode->pInstance;
+        // Some modded shadow meshes use an ordinary body material.
+        if ( pMaterial == nullptr && NeedsVehicleShadowMaterial( pInstance ) ) {
+            pMaterial = pFallbackMaterial;
+        }
+        auto *pBank =
+            pInstance != nullptr ? pInstance->getMaterialBank() : nullptr;
+        if ( pBank == nullptr ||
+             pBank->DataSize < sizeof( RenderFile::Section ) ) {
+            continue;
+        }
+        const int32_t numMaterials = static_cast<int32_t>(
+            ( pBank->DataSize - sizeof( RenderFile::Section ) ) /
+            sizeof( Render3DDHashEntry ) );
+        auto *pEntries = reinterpret_cast<Render3DDHashEntry *>( pBank + 1 );
+        for ( int32_t i = 0; i < numMaterials; ++i ) {
+            if ( pEntries[i].pEntry == nullptr ) {
+                continue;
+            }
+            Material *pNodeMaterial = pInstance->getMaterial( i );
+            if ( UsesShadowCasterMaterial( pNodeMaterial ) ) {
+                BindShadowMaterialUniforms( pNodeMaterial, uniforms );
             }
         }
+    }
+    if ( pMaterial != nullptr ) {
+        BindShadowMaterialUniforms( pMaterial, uniforms );
     }
 }
 
@@ -412,7 +449,8 @@ void MngShadow::draw() {
                         if ( ( pDVar2->shouldUnstream() == false ) &&
                              ( peVar3 = pDVar2->getShadowDummyNode(),
                                peVar3 != nullptr ) ) {
-                            peVar13->enqueueDynamicHiearchy( peVar3 );
+                            EnqueueVehicleShadow( *peVar13, peVar3,
+                                                  pSVar15.pMaterial );
                         }
 
                         if ( ( ( pDVar2->getType() !=
@@ -844,8 +882,8 @@ void MngShadow::create2DMCaster(
 
     int32_t iVar11 = ( !bRoad ) ? 0 : 1;
 
-    Material *pPVar3 =
-        Render2DM::Create( param_2, 0xac78df32bc4589ff, iVar11, 1, 0x10, 0 );
+    Material *pPVar3 = Render2DM::Create( param_2, kShadowCasterParameter,
+                                          iVar11, 1, 0x10, 0 );
     MaterialShaderParameterArray *peVar4 =
         (MaterialShaderParameterArray *)pPVar3->getParameterByIndex( 0 );
     MaterialLayer *peVar5 = peVar4->getLayer( 0 );
@@ -1894,7 +1932,8 @@ void MngShadow::addShadowCaster( CarState *param_2 ) {
         if ( ( ( bRenderReceivers == false ) &&
                ( fVar9 <= falloff * falloff ) ) &&
              ( local_a0.y() < 4.0f ) ) {
-            casters[numCaster].bind( param_2, false, sqrtf( fVar9 ) );
+            casters[numCaster].bind( param_2, sqrtf( fVar9 ),
+                                     pMaterialCaster[numCaster] );
             param_2->getVehicleInstance()->setShadowsDisabled( true );
 
             MaterialParameter *peVar6 =
