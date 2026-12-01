@@ -7050,7 +7050,8 @@ void GSPhysics::physicsStep( float dt, float accTime ) {
                 JPH::BodyInterface &bi = pPhysicsSystem->GetBodyInterface();
                 for ( auto it = gPropConstraints.begin();
                       it != gPropConstraints.end(); ) {
-                    if ( it->bBreakable && it->pConstraint != nullptr ) {
+                    if ( it->bBreakable && it->pConstraint != nullptr &&
+                         it->pConstraint->IsActive() ) {
                         bool bBreak = false;
                         if ( it->MotorLimit > 0.0f ) {
                             bBreak = IsBreakableWeldSaturated( *it, dt );
@@ -7067,10 +7068,12 @@ void GSPhysics::physicsStep( float dt, float accTime ) {
                             pPhysicsSystem->RemoveConstraint( it->pConstraint );
                             it->pConstraint = nullptr;
                             it->bBroken = true;
-                            // Wake the freed pieces so they respond to
-                            // gravity.
-                            bi.ActivateBody( it->BodyA );
-                            bi.ActivateBody( it->BodyB );
+                            for ( const JPH::BodyID id :
+                                  { it->BodyA, it->BodyB } ) {
+                                if ( bi.IsAdded( id ) ) {
+                                    bi.ActivateBody( id );
+                                }
+                            }
                         }
                     }
                     ++it;
