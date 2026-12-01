@@ -778,6 +778,13 @@ bool PhysicsVehicle::create( JPH::PhysicsSystem *pSystem,
     prevInputBrake = 0.0f;
     prevInputSteer = 0.0f;
 
+    rawInputThrottle = 0.0f;
+    rawInputBrake = 0.0f;
+    inputHandbrake = 0.0f;
+    inputSteer = 0.0f;
+    bLightsRequest = false;
+    windowsDirection = 0;
+
     for ( int i = 0; i < PhysicsVehicleState::kMaxWheels; ++i ) {
         wheelTyreHeat[i] = 0.0f;
     }

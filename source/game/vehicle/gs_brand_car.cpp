@@ -302,8 +302,6 @@ void BrandCar::instanciate() {
 
     if ( pSpawned != nullptr ) {
         refreshTransform();
-        gpCarState->registerCallback( pSpawned, pSpawned->pVehicleBase,
-                                      nullptr );
     }
 
     OTDU_LOG_DEBUG( "Brand car %d %s\n", pRes != nullptr ? pRes->CarID : -1,
@@ -321,7 +319,23 @@ void BrandCar::instanciate() {
         return;
     }
 
+    PhysicsVehicle *pPhysicsVehicle = pSpawned->getPhysicsVehicle();
+    if ( pPhysicsVehicle != nullptr ) {
+        PhysicsLock lock;
+        pPhysicsVehicle->setDrivingControl( this );
+        pPhysicsVehicle->setDrivingControlArgument( 0 );
+        setPhase( 1 );
+        pPhysicsVehicle->setEngineState( eEngineState::ES_Off );
+    }
+
     state = IS_Done;
+}
+
+void BrandCar::forwardInput( PhysicsVehicle &vehicle, float, int32_t ) {
+    // FUN_008b24b0
+    vehicle.setInput( 0.0f, 0.0f, 0.0f );
+    vehicle.setHandbrake( 1.0f );
+    vehicle.setLean( 0.0f );
 }
 
 void BrandCar::refreshTransform() {

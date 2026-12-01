@@ -2,6 +2,7 @@
 
 #include "game/gs_base.h"
 #include "filesystem/streamed_resource.h"
+#include "physics/vehicle/physics_driving_control.h"
 
 #include <array>
 
@@ -10,7 +11,7 @@ class EntityCarPlayer;
 struct VehicleBaseResources;
 
 // One showcased vehicle parked at a spot exterior
-class BrandCar : public StreamedResource {
+class BrandCar : public PhysicsDrivingControl, public StreamedResource {
 public:
     enum eInstanciateState : int32_t {
         IS_None = 0,
@@ -28,6 +29,9 @@ public:
     BrandCar() = default;
 
     void instanciate() override;
+    void forwardInput( PhysicsVehicle &vehicle,
+                       float deltaTime,
+                       int32_t argument ) override;
 
     bool load( EntityCarPlayer *pSpawnPoint,
                int32_t carID,
