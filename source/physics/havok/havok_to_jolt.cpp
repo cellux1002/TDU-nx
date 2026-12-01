@@ -753,7 +753,8 @@ static bool isBvTreeShapeClass( const HavokPackfile &pf, int32_t shapeOffset ) {
 }
 
 void HavokToJolt::buildBodies( const HavokPackfile &pf,
-                               std::vector<RigidBody> &outBodies ) {
+                               std::vector<RigidBody> &outBodies,
+                               std::vector<RigidBody> *pOutAnchors ) {
     const uint8_t *pData = pf.getDataBytes();
     if ( pData == nullptr ) {
         return;
@@ -777,14 +778,17 @@ void HavokToJolt::buildBodies( const HavokPackfile &pf,
         const int32_t shapeOffset =
             pf.resolvePointer( static_cast<uint32_t>( bodyOffset ) + 0x14 );
         JPH::ShapeRefC shape = buildShape( pf, shapeOffset );
-        if ( shape.GetPtr() == nullptr ) {
+        const bool bShapeless = shape.GetPtr() == nullptr;
+        if ( bShapeless && ( pOutAnchors == nullptr || shapeOffset >= 0 ) ) {
             continue;
         }
 
         RigidBody body;
-        body.Shape = shape;
-        body.bBvTreeShape = isBvTreeShapeClass( pf, shapeOffset );
-        body.Scalable = readScalablePrimitive( pf, shapeOffset );
+        if ( !bShapeless ) {
+            body.Shape = shape;
+            body.bBvTreeShape = isBvTreeShapeClass( pf, shapeOffset );
+            body.Scalable = readScalablePrimitive( pf, shapeOffset );
+        }
         body.Position = JPH::Vec3::sZero();
         body.Rotation = JPH::Quat::sIdentity();
 
@@ -839,7 +843,11 @@ void HavokToJolt::buildBodies( const HavokPackfile &pf,
             body.Restitution = pMaterial[1];
         }
 
-        outBodies.push_back( body );
+        if ( !bShapeless ) {
+            outBodies.push_back( body );
+        } else if ( body.bFixedMotion ) {
+            pOutAnchors->push_back( body );
+        }
     }
 }
 

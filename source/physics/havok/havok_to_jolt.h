@@ -125,9 +125,11 @@ namespace HavokToJolt {
                                      const JPH::Vec3 &scale );
 
     // Walk hkPhysicsSystem -> rigid bodies, building each body's Jolt shape +
-    // vehicle-local transform.
+    // vehicle-local transform. Shapeless hkFixedRigidMotion bodies (world
+    // anchors a Mecha member is jointed to) go to `pOutAnchors` when given.
     void buildBodies( const HavokPackfile &packfile,
-                      std::vector<RigidBody> &outBodies );
+                      std::vector<RigidBody> &outBodies,
+                      std::vector<RigidBody> *pOutAnchors = nullptr );
 
     // Walk hkPhysicsSystem.m_constraints -> the joints linking member bodies of
     // the breakable Mechas. Body references are stored as registry indices;
@@ -147,4 +149,7 @@ struct HavokFactoryData {
     std::vector<std::pair<uint64_t, std::vector<HavokToJolt::MechaMember>>>
         MechaMembers;
     std::vector<HavokToJolt::Constraint> Constraints;
+    // Shapeless fixed bodies pinning prop members to the world (traffic light
+    // poles, anchored signs); Shape is null.
+    std::vector<HavokToJolt::RigidBody> Anchors;
 };

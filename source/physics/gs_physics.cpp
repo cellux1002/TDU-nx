@@ -96,6 +96,7 @@
 #include <Jolt/Physics/Collision/ShapeCast.h>
 #include <Jolt/Physics/Collision/GroupFilterTable.h>
 #include <Jolt/Physics/Constraints/FixedConstraint.h>
+#include <Jolt/Physics/Constraints/SixDOFConstraint.h>
 #include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/EActivation.h>
 #include <Jolt/Physics/Character/CharacterVirtual.h>
@@ -163,7 +164,8 @@ namespace {
     public:
         bool ShouldCollide( JPH::ObjectLayer inLayer ) const override {
             return inLayer != TDUPhysLayers::SENSOR &&
-                   inLayer != TDUPhysLayers::ROAD_GROUND;
+                   inLayer != TDUPhysLayers::ROAD_GROUND &&
+                   inLayer != TDUPhysLayers::WORLD_ANCHOR;
         }
     };
 
@@ -1084,10 +1086,11 @@ JoltReallocate( void *inBlock, size_t inOldSize, size_t inNewSize ) {
 }
 
 struct PropConstraintRecord {
-    JPH::Ref<JPH::FixedConstraint> pConstraint;
+    JPH::Ref<JPH::TwoBodyConstraint> pConstraint;
     JPH::BodyID BodyA;
     JPH::BodyID BodyB;
     float Threshold = 0.0f;
+    float MotorLimit = 0.0f;
     bool bBreakable = false;
     bool bBroken = false;
 };
@@ -1103,6 +1106,52 @@ uint32_t gNextPropGroupID = 1;
 // (273 member bodies / 93 mechas ~= 3 each; 32 is a safe ceiling).
 constexpr uint32_t kMaxPropMembers = 32;
 constexpr float kBreakThresholdScale = 1.0f;
+constexpr float kBreakableWeldFrequency = 20.0f;
+constexpr float kBreakableWeldSaturation = 0.98f;
+
+JPH::TwoBodyConstraint *CreateBreakableWeld( JPH::Body &bodyA,
+                                             JPH::Body &bodyB,
+                                             const float motorLimit ) {
+    JPH::SixDOFConstraintSettings settings;
+    settings.mSpace = JPH::EConstraintSpace::WorldSpace;
+    const auto inverseMass = []( const JPH::Body &body ) {
+        return body.IsStatic() ? 0.0f
+                               : body.GetMotionProperties()->GetInverseMass();
+    };
+    settings.mPosition1 = settings.mPosition2 =
+        inverseMass( bodyA ) > inverseMass( bodyB )
+            ? bodyA.GetCenterOfMassPosition()
+            : bodyB.GetCenterOfMassPosition();
+    for ( int32_t axis = 0; axis < JPH::SixDOFConstraintSettings::EAxis::Num;
+          axis++ ) {
+        const JPH::SixDOFConstraintSettings::EAxis eAxis =
+            static_cast<JPH::SixDOFConstraintSettings::EAxis>( axis );
+        settings.MakeFreeAxis( eAxis );
+        settings.mMotorSettings[axis] = JPH::MotorSettings(
+            kBreakableWeldFrequency, 1.0f, motorLimit, motorLimit );
+    }
+
+    JPH::SixDOFConstraint *pWeld =
+        static_cast<JPH::SixDOFConstraint *>( settings.Create( bodyA, bodyB ) );
+    for ( int32_t axis = 0; axis < JPH::SixDOFConstraintSettings::EAxis::Num;
+          axis++ ) {
+        pWeld->SetMotorState(
+            static_cast<JPH::SixDOFConstraintSettings::EAxis>( axis ),
+            JPH::EMotorState::Position );
+    }
+    return pWeld;
+}
+
+bool IsBreakableWeldSaturated( const PropConstraintRecord &record,
+                               const float deltaTime ) {
+    const JPH::SixDOFConstraint *pWeld =
+        static_cast<const JPH::SixDOFConstraint *>(
+            record.pConstraint.GetPtr() );
+    const float limit =
+        record.MotorLimit * deltaTime * kBreakableWeldSaturation;
+    return pWeld->GetTotalLambdaMotorTranslation().Abs().ReduceMax() >= limit ||
+           pWeld->GetTotalLambdaMotorRotation().Abs().ReduceMax() >= limit;
+}
 
 JPH::GroupFilterTable *GetPropGroupFilter() {
     if ( gPropGroupFilter == nullptr ) {
@@ -3527,7 +3576,7 @@ PhysFactory *GSPhysics::createFromBinary( void *param_3, int32_t param_2 ) {
     }
 
     HavokFactoryData *pData = new HavokFactoryData();
-    HavokToJolt::buildBodies( packfile, pData->Bodies );
+    HavokToJolt::buildBodies( packfile, pData->Bodies, &pData->Anchors );
     if ( pData->Bodies.empty() ) {
         OTDU_LOG_WARN( "Havok scene produced no collision bodies\n" );
         delete pData;
@@ -3535,14 +3584,17 @@ PhysFactory *GSPhysics::createFromBinary( void *param_3, int32_t param_2 ) {
     }
 
     const int32_t entryCount = container.getEntryCount();
-    for ( HavokToJolt::RigidBody &b : pData->Bodies ) {
-        if ( b.RegistryIndex >= static_cast<uint32_t>( entryCount ) ) {
-            continue;
-        }
-        const PhysFactory::Entry e =
-            container.getEntry( static_cast<int32_t>( b.RegistryIndex ) );
-        if ( e.Type == ePhysEntityType::PET_RigidBody ) {
-            b.Hashcode = e.Hashcode;
+    for ( std::vector<HavokToJolt::RigidBody> *pList :
+          { &pData->Bodies, &pData->Anchors } ) {
+        for ( HavokToJolt::RigidBody &b : *pList ) {
+            if ( b.RegistryIndex >= static_cast<uint32_t>( entryCount ) ) {
+                continue;
+            }
+            const PhysFactory::Entry e =
+                container.getEntry( static_cast<int32_t>( b.RegistryIndex ) );
+            if ( e.Type == ePhysEntityType::PET_RigidBody ) {
+                b.Hashcode = e.Hashcode;
+            }
         }
     }
 
@@ -3692,16 +3744,24 @@ void GSPhysics::createVehicleParts( PhysicsVehicle &vehicle,
             continue;
         }
 
-        JPH::FixedConstraintSettings cs;
-        cs.mAutoDetectPoint = true;
-        JPH::TwoBodyConstraint *pConstraint = cs.Create( *pBodyA, *pBodyB );
+        PropConstraintRecord record;
+        JPH::TwoBodyConstraint *pConstraint = nullptr;
+        if ( jc.bBreakable ) {
+            record.MotorLimit =
+                jc.Threshold * kBreakThresholdScale / kPhysicsMaxDt;
+            pConstraint =
+                CreateBreakableWeld( *pBodyA, *pBodyB, record.MotorLimit );
+        } else {
+            JPH::FixedConstraintSettings cs;
+            cs.mAutoDetectPoint = true;
+            pConstraint = cs.Create( *pBodyA, *pBodyB );
+        }
         if ( pConstraint == nullptr ) {
             continue;
         }
         pPhysicsSystem->AddConstraint( pConstraint );
 
-        PropConstraintRecord record;
-        record.pConstraint = static_cast<JPH::FixedConstraint *>( pConstraint );
+        record.pConstraint = pConstraint;
         record.BodyA = pBodyA->GetID();
         record.BodyB = pBodyB->GetID();
         record.Threshold = jc.Threshold;
@@ -3743,7 +3803,7 @@ PhysicsVehicle *GSPhysics::installVehicle( VehicleInstallRequest &request ) {
              request.InstallType == VIT_Opponent ) {
             pVehicle->setSteerControlUsed( false );
             pVehicle->setAutoReverseAllowed( false );
-            pVehicle->setDrivingMode( PhysicsVehicle::DM_Parked );
+            pVehicle->setElectronicMode( 2 );
         }
 
         Matrix4x4f_t placed = request.Transform;
@@ -6499,15 +6559,27 @@ void GSPhysics::placeProp(
     std::vector<GatheredMember> members;
     members.reserve( count );
     for ( size_t i = 0; i < count; i++ ) {
+        const HavokToJolt::RigidBody *pFound = nullptr;
         for ( const HavokToJolt::RigidBody &b : pData->Bodies ) {
             if ( b.Hashcode == pList[i].BodyHashcode &&
                  b.Shape.GetPtr() != nullptr ) {
-                const uint64_t renderKey = pList[i].LogicIDs.empty()
-                                               ? b.Hashcode
-                                               : pList[i].LogicIDs.front();
-                members.push_back( { &b, renderKey } );
+                pFound = &b;
                 break;
             }
+        }
+        if ( pFound == nullptr && bDynamic ) {
+            for ( const HavokToJolt::RigidBody &b : pData->Anchors ) {
+                if ( b.Hashcode == pList[i].BodyHashcode ) {
+                    pFound = &b;
+                    break;
+                }
+            }
+        }
+        if ( pFound != nullptr ) {
+            const uint64_t renderKey = pList[i].LogicIDs.empty()
+                                           ? pFound->Hashcode
+                                           : pList[i].LogicIDs.front();
+            members.push_back( { pFound, renderKey } );
         }
     }
     if ( members.empty() ) {
@@ -6546,12 +6618,17 @@ void GSPhysics::placeProp(
                 JPH::Mat44::sRotationTranslation( m->Rotation, m->Position );
             const JPH::Mat44 placedM = world * local;
             const bool bAnchor = m->bFixedMotion;
+            const bool bWorldAnchor = m->Shape.GetPtr() == nullptr;
 
+            const JPH::RefConst<JPH::Shape> shape =
+                bWorldAnchor ? new JPH::SphereShape( 0.01f ) : m->Shape;
             JPH::BodyCreationSettings settings(
-                m->Shape, placedM.GetTranslation(),
+                shape, placedM.GetTranslation(),
                 placedM.GetQuaternion().Normalized(),
                 bAnchor ? JPH::EMotionType::Static : JPH::EMotionType::Dynamic,
-                bAnchor ? TDUPhysLayers::NON_MOVING : TDUPhysLayers::MOVING );
+                bWorldAnchor ? TDUPhysLayers::WORLD_ANCHOR
+                : bAnchor    ? TDUPhysLayers::NON_MOVING
+                             : TDUPhysLayers::MOVING );
             if ( !bAnchor ) {
                 settings.mOverrideMassProperties =
                     JPH::EOverrideMassProperties::CalculateInertia;
@@ -6613,16 +6690,23 @@ void GSPhysics::placeProp(
                 continue; // nothing to simulate
             }
 
-            JPH::FixedConstraintSettings cs;
-            cs.mAutoDetectPoint = true; // weld at the current relative pose
-            JPH::TwoBodyConstraint *pC = cs.Create( *bA, *bB );
+            PropConstraintRecord rec;
+            JPH::TwoBodyConstraint *pC = nullptr;
+            if ( jc.bBreakable ) {
+                rec.MotorLimit =
+                    jc.Threshold * kBreakThresholdScale / kPhysicsMaxDt;
+                pC = CreateBreakableWeld( *bA, *bB, rec.MotorLimit );
+            } else {
+                JPH::FixedConstraintSettings cs;
+                cs.mAutoDetectPoint = true; // weld at the current relative pose
+                pC = cs.Create( *bA, *bB );
+            }
             if ( pC == nullptr ) {
                 continue;
             }
             pPhysicsSystem->AddConstraint( pC );
 
-            PropConstraintRecord rec;
-            rec.pConstraint = static_cast<JPH::FixedConstraint *>( pC );
+            rec.pConstraint = pC;
             rec.BodyA = bA->GetID();
             rec.BodyB = bB->GetID();
             rec.Threshold = jc.Threshold;
@@ -6967,9 +7051,19 @@ void GSPhysics::physicsStep( float dt, float accTime ) {
                 for ( auto it = gPropConstraints.begin();
                       it != gPropConstraints.end(); ) {
                     if ( it->bBreakable && it->pConstraint != nullptr ) {
-                        const float impulse =
-                            it->pConstraint->GetTotalLambdaPosition().Length();
-                        if ( impulse > it->Threshold * kBreakThresholdScale ) {
+                        bool bBreak = false;
+                        if ( it->MotorLimit > 0.0f ) {
+                            bBreak = IsBreakableWeldSaturated( *it, dt );
+                        } else {
+                            const float impulse =
+                                static_cast<JPH::FixedConstraint *>(
+                                    it->pConstraint.GetPtr() )
+                                    ->GetTotalLambdaPosition()
+                                    .Length();
+                            bBreak =
+                                impulse > it->Threshold * kBreakThresholdScale;
+                        }
+                        if ( bBreak ) {
                             pPhysicsSystem->RemoveConstraint( it->pConstraint );
                             it->pConstraint = nullptr;
                             it->bBroken = true;

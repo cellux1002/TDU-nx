@@ -18,25 +18,29 @@ namespace TDUPhysLayers {
     static constexpr JPH::ObjectLayer ROAD_GROUND = 5;
     // Phantom (ghost) chassis: retail layer 4, solid to everything but cars
     static constexpr JPH::ObjectLayer VEHICLE_GHOST = 6;
-    static constexpr JPH::ObjectLayer NUM_LAYERS = 7;
+    // Constraint target for a shapeless Havok hkFixedRigidMotion body
+    static constexpr JPH::ObjectLayer WORLD_ANCHOR = 7;
+    static constexpr JPH::ObjectLayer NUM_LAYERS = 8;
 
     inline constexpr bool ShouldCollide( JPH::ObjectLayer a,
                                          JPH::ObjectLayer b ) {
         constexpr bool kMatrix[NUM_LAYERS][NUM_LAYERS] = {
-            //          NM     MV     SN     RD     VH     RG     VG
-            /* NM */ {false, true,  false, false, true,  false, true},
+            //          NM     MV     SN     RD     VH     RG     VG     WA
+            /* NM */ {false, true,  false, false, true,  false, true,  false},
             /* MV */
-            {true,  true,  true,  true,  true,  false, true},
+            {true,  true,  true,  true,  true,  false, true,  false},
             /* SN */
-            {false, true,  false, false, true,  false, true},
+            {false, true,  false, false, true,  false, true,  false},
             /* RD */
-            {false, true,  false, false, true,  false, true},
+            {false, true,  false, false, true,  false, true,  false},
             /* VH */
-            {true,  true,  true,  true,  true,  false, false},
+            {true,  true,  true,  true,  true,  false, false, false},
             /* RG */
-            {false, false, false, false, false, false, false},
+            {false, false, false, false, false, false, false, false},
             /* VG */
-            {true,  true,  true,  true,  false, false, false},
+            {true,  true,  true,  true,  false, false, false, false},
+            /* WA */
+            {false, false, false, false, false, false, false, false},
         };
         return kMatrix[a][b];
     }
@@ -48,6 +52,7 @@ namespace TDUPhysLayers {
         case NON_MOVING:
         case ROAD:
         case ROAD_GROUND:
+        case WORLD_ANCHOR:
             return 0; // BP NON_MOVING
         case MOVING:
         case VEHICLE:
