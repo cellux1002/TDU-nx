@@ -57,9 +57,9 @@ Extract the archive to your TestDriveUnlimited folder.
 | -freeride | Launch freeride (alias for '-gm 1') |
 | -login | Launch login screen (alias for '-gm 24') |
 | -profile (name) | Launch game with a specific profile (must match savegame name) |
-| `-bigbnk` | Allow oversized vehicle banks. Useful for mods whose car bodies, interiors, or wheels appear invisible because their banks exceed the standard buffer size. |
+| `-bigbnk [body,interior,rims,traffic]` | Expand the vehicle display pool for mods with large banks. The default slot sizes are 12.25, 25, 2.25, and 4.25 MiB. |
 
-For example, run `.\OpenTDU_x64.exe -bigbnk` from the game folder in PowerShell. The option is off by default. When enabled, OpenTDU allocates extra memory only for vehicle banks that need it.
+Pass `-bigbnk` to your OpenTDU executable to allocate larger fixed-size slots in the vehicle display pool at startup. To override the defaults, pass all four sizes as one comma-separated argument in whole MiB, from 1 to 64 each. For example, `-bigbnk 16,26,3,5` sets the body, interior, rim, and traffic slots in that order. Use the 64-bit build for the larger pool.
 
 ### Video
 | Command | Description |

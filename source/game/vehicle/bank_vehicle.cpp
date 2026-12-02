@@ -1,16 +1,10 @@
 #include "shared.h"
 #include "bank_vehicle.h"
 
-#include "core/arg_parser.h"
 #include "filesystem/gs_file.h"
 #include "config/gs_config.h"
 #include "physics/gs_physics.h"
 #include "tdu_instance.h"
-
-static bool gAllowOversizedVehicleBanks = false;
-static CmdLineArg CmdLineBigBNK( "bigbnk", []( const char * ) {
-    gAllowOversizedVehicleBanks = true;
-} );
 
 static constexpr const char *kBankVehicleUnloaded = "NoCar"; // DAT_00f15234
 static constexpr const char *kBankVehicleBadName = "NoName"; // DAT_00f03640
@@ -82,28 +76,9 @@ bool BankVehicle::loadToPooledMemory( bool param_2,
     name[len - 1] = '\0';
 
     std::string local_200 = GetVehiculeBankPath( pBankName );
-    uint32_t fileSize = 0;
-    if ( !gpFile->getBankSize( local_200.c_str(), &fileSize ) ||
-         fileSize > INT32_MAX - 0x800 ) {
+    bool bVar3 = gpFile->fileExists( local_200.c_str() );
+    if ( !bVar3 ) {
         strcpy( name, kBankVehicleUnloaded );
-        return false;
-    }
-    // File reads may include the final 2 KiB sector's padding.
-    const uint32_t requiredSize =
-        std::max( fileSize + 0x1a1u, ( fileSize + 0x7ffu ) & ~0x7ffu );
-    const bool oversized = requiredSize > memorySize;
-    if ( oversized ) {
-        if ( !gAllowOversizedVehicleBanks ) {
-            OTDU_LOG_WARN( "Vehicle bank '%s' exceeds its buffer. "
-                           "Launch with -bigbnk to load it.\n", pBankName );
-            strcpy( name, kBankVehicleUnloaded );
-            return false;
-        }
-        pMemory = TestDrive::Alloc( requiredSize );
-        if ( pMemory == nullptr ) {
-            return false;
-        }
-        memorySize = requiredSize;
     }
 
     bLoadAsync = param_2;
@@ -111,18 +86,10 @@ bool BankVehicle::loadToPooledMemory( bool param_2,
 
     bool bVar4 = loadBankWithMemory( gpFile, local_200.c_str(), pMemory,
                                      memorySize, false );
-    if ( oversized ) {
-        bExternalMemoryAlloc = false;
-    }
-    if ( bVar4 && bLoaded ) {
-        if ( oversized ) {
-            OTDU_LOG_INFO( "Loaded oversized vehicle bank '%s' (%u bytes)\n",
-                           pBankName, fileSize );
-        }
-        return true;
+    if ( bVar4 ) {
+        return bVar3;
     }
 
-    Bank::unload();
     resourceState = eState::BVS_None;
     strcpy( name, kBankVehicleUnloaded );
 
@@ -245,18 +212,6 @@ void BankVehicle::copy( BankVehicle *pOther, void *pOtherMemory ) {
         void *puVar8 = pBankFile;
 
         if ( uVar7 != 0 && puVar8 != nullptr ) {
-            if ( uVar7 > originalMemorySize ) {
-                if ( !gAllowOversizedVehicleBanks ) {
-                    pOther->resourceState = eState::BVS_None;
-                    return;
-                }
-                pOtherMemory = TestDrive::Alloc( uVar7 );
-                if ( pOtherMemory == nullptr ) {
-                    pOther->resourceState = eState::BVS_None;
-                    return;
-                }
-                pOther->bExternalMemoryAlloc = false;
-            }
             memcpy( pOtherMemory, puVar8, uVar7 );
             pOther->pBankFile = pOtherMemory;
             pOther->bankFileSize = bankFileSize;
@@ -272,9 +227,6 @@ void BankVehicle::copy( BankVehicle *pOther, void *pOtherMemory ) {
                 pOther->bUnknownBoolean = false;
                 pOther->bLoaded = true;
                 pOther->loadContent();
-            } else {
-                pOther->Bank::unload();
-                pOther->resourceState = eState::BVS_None;
             }
         }
     }

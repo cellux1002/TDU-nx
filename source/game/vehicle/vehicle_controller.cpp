@@ -233,7 +233,8 @@ void VehicleController::setRimsFromDB( DBEntryRim *pRim ) {
 
     if ( pRim->ResourcePathFront.Hashcode == pRim->ResourcePathRear.Hashcode ) {
         pRimsFrontBank->pBankInstance->setOriginal(
-            pRimsRearBank->pBankInstance, pRimsRearBank->pBankData, 0x87ae1 );
+            pRimsRearBank->pBankInstance, pRimsRearBank->pBankData,
+            GSCarDisplay::GetBankCapacity( VRT_Rims ) );
     } else {
         std::string rearPath = "rim/";
         rearPath += pRim->ResourcePath.pAsString;
@@ -243,8 +244,8 @@ void VehicleController::setRimsFromDB( DBEntryRim *pRim ) {
         pRimsRearBank->pBankInstance->validateResourcePath( bIsBike, false,
                                                             rearPath, 0x87ae1 );
         pRimsRearBank->pBankInstance->loadToPooledMemory(
-            kLoadRimsAsync, pRimsRearBank->pBankData, 0x87ae1,
-            rearPath.c_str() );
+            kLoadRimsAsync, pRimsRearBank->pBankData,
+            GSCarDisplay::GetBankCapacity( VRT_Rims ), rearPath.c_str() );
     }
 
     std::string frontPath = "rim/";
@@ -255,7 +256,8 @@ void VehicleController::setRimsFromDB( DBEntryRim *pRim ) {
     pRimsFrontBank->pBankInstance->validateResourcePath( bIsBike, true,
                                                          frontPath, 0x87ae1 );
     pRimsFrontBank->pBankInstance->loadToPooledMemory(
-        kLoadRimsAsync, pRimsFrontBank->pBankData, 0x87ae1, frontPath.c_str() );
+        kLoadRimsAsync, pRimsFrontBank->pBankData,
+        GSCarDisplay::GetBankCapacity( VRT_Rims ), frontPath.c_str() );
 
     wheelsFront.pResourceBank = pRimsFrontBank->pBankInstance;
     wheelsRear.pResourceBank = pRimsRearBank->pBankInstance;
