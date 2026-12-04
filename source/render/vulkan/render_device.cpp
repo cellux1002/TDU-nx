@@ -101,16 +101,15 @@ static CmdLineArg
                                    } );
 
 #ifdef OTDU_MACOS
-static constexpr const VkFormat kDepth24Stencil8 =
-    VK_FORMAT_D32_SFLOAT_S8_UINT; // VF_D24S8
-static constexpr const VkFormat kDepth24Stencil8Float =
-    VK_FORMAT_D32_SFLOAT_S8_UINT; // VF_D24S8F
+static constexpr const VkFormat kPreferredDepth24Stencil8 =
+    VK_FORMAT_D32_SFLOAT_S8_UINT;
 #else
-static constexpr const VkFormat kDepth24Stencil8 =
-    VK_FORMAT_D24_UNORM_S8_UINT; // VF_D24S8
+static constexpr const VkFormat kPreferredDepth24Stencil8 =
+    VK_FORMAT_D24_UNORM_S8_UINT;
+#endif
+static VkFormat gDepth24Stencil8 = kPreferredDepth24Stencil8;
 static constexpr const VkFormat kDepth24Stencil8Float =
     VK_FORMAT_D32_SFLOAT_S8_UINT; // VF_D24S8F
-#endif
 
 static constexpr const VkFormat kDepth16 = VK_FORMAT_D16_UNORM; // VF_D16
 
@@ -403,21 +402,21 @@ inline uint32_t GetNumMipMaps( Texture *pTexture ) {
 }
 
 bool HasStencilBits( VkFormat fmt ) {
-    return fmt == kDepth24Stencil8 || fmt == kDepth24Stencil8Float;
+    return fmt == gDepth24Stencil8 || fmt == kDepth24Stencil8Float;
 }
 
 VkFormat GetPortableAttachmentFormat( const VkFormat format ) {
-    return ( format == kDepth24Stencil8 ) ? VK_FORMAT_D24_UNORM_S8_UINT
+    return ( format == gDepth24Stencil8 ) ? VK_FORMAT_D24_UNORM_S8_UINT
                                           : format;
 }
 
 VkFormat GetNativeAttachmentFormat( const VkFormat format ) {
-    return ( format == VK_FORMAT_D24_UNORM_S8_UINT ) ? kDepth24Stencil8
+    return ( format == VK_FORMAT_D24_UNORM_S8_UINT ) ? gDepth24Stencil8
                                                      : format;
 }
 
 inline bool IsVulkanDepthStencilFormat( VkFormat fmt ) {
-    return fmt == kDepth16 || fmt == kDepth24Stencil8 ||
+    return fmt == kDepth16 || fmt == gDepth24Stencil8 ||
            fmt == kDepth24Stencil8Float;
 }
 
@@ -1041,7 +1040,7 @@ RenderDevice::createRenderTarget( const uint32_t width,
             imgCreateInfo.format = kDepth16;
             break;
         case eViewFormat::VF_D24S8:
-            imgCreateInfo.format = kDepth24Stencil8;
+            imgCreateInfo.format = gDepth24Stencil8;
             break;
         case eViewFormat::VF_D24S8F:
             imgCreateInfo.format = kDepth24Stencil8Float;
@@ -1091,6 +1090,14 @@ RenderDevice::createRenderTarget( const uint32_t width,
         allocator, &imgCreateInfo, &allocCreateInfo, &renderTarget->Image,
         &renderTarget->Allocation, nullptr );
     OTDU_ASSERT( imageCreationResult == VK_SUCCESS );
+    if ( imageCreationResult != VK_SUCCESS ) {
+        OTDU_LOG_ERROR( "Failed to create %ux%u render target (format %d): "
+                        "VkResult %d\n",
+                        width, height, imgCreateInfo.format,
+                        imageCreationResult );
+        delete renderTarget;
+        return nullptr;
+    }
 
 #if OTDU_DEVBUILD
     VkDebugUtilsObjectNameInfoEXT nameInfo = {};
@@ -4247,6 +4254,21 @@ bool RenderDevice::selectPhysicalDevice() {
     }
 
     physicalDevice = physicalDevices[physicalDeviceIndex];
+
+    gDepth24Stencil8 = kPreferredDepth24Stencil8;
+    VkFormatProperties depthProperties = {};
+    vkGetPhysicalDeviceFormatProperties( physicalDevice, gDepth24Stencil8,
+                                         &depthProperties );
+    const VkFormatFeatureFlags requiredDepthFeatures =
+        VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT |
+        VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+    if ( ( depthProperties.optimalTilingFeatures & requiredDepthFeatures ) !=
+         requiredDepthFeatures ) {
+        OTDU_LOG_DEBUG(
+            "VK_FORMAT_D24_UNORM_S8_UINT is unsupported on this device; using "
+            "VK_FORMAT_D32_SFLOAT_S8_UINT\n" );
+        gDepth24Stencil8 = VK_FORMAT_D32_SFLOAT_S8_UINT;
+    }
 
     deviceProperties = {};
     memset( &deviceProperties, 0, sizeof( VkPhysicalDeviceProperties2 ) );
