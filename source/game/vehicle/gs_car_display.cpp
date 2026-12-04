@@ -2,6 +2,7 @@
 #include "gs_car_display.h"
 
 #include "gs_car_common.h"
+#include "core/arg_parser.h"
 
 #include "render/light.h"
 #include "render/setup_node.h"
@@ -13,6 +14,8 @@
 
 #include "car_state.h"
 #include "player_data/opentdu_settings.h"
+
+#include <charconv>
 
 #ifdef OTDU_USE_IMGUI
 #include "imgui.h"
@@ -80,8 +83,78 @@ GSCarDisplay::~GSCarDisplay() {
 
 uint8_t *puStack_8 = nullptr;
 void *puVar10 = nullptr;
-void *puVar9 = nullptr;
+uint8_t *puVar9 = nullptr;
 void *puVar3 = nullptr;
+
+static constexpr uint32_t kMiB = 1 << 20;
+static constexpr std::array<uint32_t, VRT_Unknown> kRetailBankCapacity = {
+    0x851eb, 0x300000, 0x87ae1, 0x633333 };
+static constexpr std::array<uint32_t, VRT_Unknown> kBigBNKCapacity = {
+    4 * kMiB + kMiB / 4, 12 * kMiB + kMiB / 4, 2 * kMiB + kMiB / 4, 25 * kMiB };
+static auto gVehicleBankCapacity = kRetailBankCapacity;
+static bool gBigBNK = false;
+
+static bool ParseBankCapacities( const char *pValue ) {
+    static constexpr eVehicleResourceType kOrder[] = {
+        VRT_Exterior, VRT_Interior, VRT_Rims, VRT_Traffic };
+    std::array<uint32_t, VRT_Unknown> sizes{};
+    const char *pEnd = pValue + strlen( pValue );
+    if ( pEnd - pValue >= 2 && *pValue == '"' && pEnd[-1] == '"' ) {
+        ++pValue;
+        --pEnd;
+    }
+    for ( eVehicleResourceType type : kOrder ) {
+        uint32_t sizeMiB = 0;
+        const auto result = std::from_chars( pValue, pEnd, sizeMiB );
+        if ( result.ec != std::errc() || sizeMiB == 0 || sizeMiB > 64 ) {
+            return false;
+        }
+        sizes[type] = sizeMiB * kMiB;
+        if ( type == VRT_Traffic ) {
+            if ( result.ptr != pEnd ) {
+                return false;
+            }
+        } else {
+            if ( result.ptr == pEnd || *result.ptr != ',' ) {
+                return false;
+            }
+            pValue = result.ptr + 1;
+        }
+    }
+    gVehicleBankCapacity = sizes;
+    return true;
+}
+
+static CmdLineArg CmdLineBigBNK( "bigbnk", []( const char * ) {
+    gBigBNK = true;
+    gVehicleBankCapacity = kBigBNKCapacity;
+    // The value is in the next argv entry on both Windows and Unix.
+    for ( int32_t i = gCmdLineArgCount - 1; i >= 0; --i ) {
+        if ( StringCmpI( gpCmdLineArgs[i], "-bigbnk" ) != 0 ) {
+            continue;
+        }
+        if ( i + 1 < gCmdLineArgCount && gpCmdLineArgs[i + 1][0] != '-' &&
+             !ParseBankCapacities( gpCmdLineArgs[i + 1] ) ) {
+            OTDU_LOG_WARN( "-bigbnk expects body,interior,rims,traffic in "
+                           "whole MiB (1 to 64 each). Using defaults.\n" );
+        }
+        break;
+    }
+} );
+
+static constexpr size_t kExpandedBankHeaderSize =
+    ( sizeof( BankVehicle ) + 15 ) & ~size_t( 15 );
+
+uint32_t GSCarDisplay::GetBankCapacity( eVehicleResourceType type ) {
+    return gVehicleBankCapacity[type];
+}
+
+static size_t GetExpandedBankSlotSize( eVehicleResourceType type ) {
+    // Archive reads can round up to a full sector.
+    const size_t capacity = GSCarDisplay::GetBankCapacity( type );
+    return kExpandedBankHeaderSize +
+           ( ( capacity + 0x7ff ) & ~size_t( 0x7ff ) );
+}
 
 bool GSCarDisplay::initialize( TestDriveGameInstance * ) {
     // FUN_008b4550
@@ -105,13 +178,28 @@ bool GSCarDisplay::initialize( TestDriveGameInstance * ) {
         return false;
     }
 
-    uint8_t *puVar16 = (uint8_t *)gpIntroPool->pIntroPool + 0xa80000;
-    pMemoryPool = puVar16;
-
-    uint32_t *pIVar16 = (uint32_t *)pMemoryPool;
-    for ( uint32_t uVar8 = 0x00cc261b; uVar8 != 0; uVar8 = uVar8 - 1 ) {
-        *pIVar16 = 0xdddddddd;
-        pIVar16 = pIVar16 + 1;
+    if ( gBigBNK ) {
+        const size_t poolSize = 10 * GetExpandedBankSlotSize( VRT_Exterior ) +
+                                20 * GetExpandedBankSlotSize( VRT_Rims ) +
+                                8 * GetExpandedBankSlotSize( VRT_Traffic ) +
+                                GetExpandedBankSlotSize( VRT_Interior );
+        pMemoryPool = TestDrive::AllocAligned( poolSize, 0x10 );
+        if ( pMemoryPool == nullptr ) {
+            OTDU_LOG_ERROR(
+                "Failed to allocate the expanded vehicle bank pool\n" );
+            return false;
+        }
+        OTDU_LOG_INFO(
+            "Vehicle bank pool slots (MiB): body %.2f, interior %.2f, "
+            "rims %.2f, traffic %.2f (%.0f MiB for base slots)\n",
+            double( GetBankCapacity( VRT_Exterior ) ) / kMiB,
+            double( GetBankCapacity( VRT_Interior ) ) / kMiB,
+            double( GetBankCapacity( VRT_Rims ) ) / kMiB,
+            double( GetBankCapacity( VRT_Traffic ) ) / kMiB,
+            double( poolSize ) / kMiB );
+    } else {
+        pMemoryPool = (uint8_t *)gpIntroPool->pIntroPool + 0xa80000;
+        memset( pMemoryPool, 0xdd, 0x00cc261b * sizeof( uint32_t ) );
     }
 
     puVar9 = (uint8_t *)pMemoryPool;
@@ -174,16 +262,29 @@ bool GSCarDisplay::initialize( TestDriveGameInstance * ) {
         static constexpr size_t kSizeExterior = 0x30081c;
         static constexpr size_t kSizeRims = 0x85a07;
         static constexpr size_t kSizeTraffic = 0x882fd;
-        const size_t extraSize =
+        size_t extraSize =
             size_t( numExtraEntries ) *
                 ( kSizeExterior + 2 * kSizeRims + kSizeTraffic ) +
             8 * sizeof( BankVehicle ) + 0x40;
+        if ( gBigBNK ) {
+            const size_t bytesPerCar = GetExpandedBankSlotSize( VRT_Exterior ) +
+                                       2 * GetExpandedBankSlotSize( VRT_Rims ) +
+                                       GetExpandedBankSlotSize( VRT_Traffic );
+            if ( bytesPerCar > SIZE_MAX / size_t( numExtraEntries ) ) {
+                OTDU_LOG_ERROR(
+                    "The BigBNK pool exceeds the addressable size\n" );
+                return false;
+            }
+            extraSize = size_t( numExtraEntries ) * bytesPerCar;
+        }
         pExtraBankPool = TestDrive::AllocAligned( extraSize, 0x10 );
         if ( pExtraBankPool == nullptr ) {
             return false;
         }
-        memset( pExtraBankPool, 0xdd, extraSize );
-        puVar9 = pExtraBankPool;
+        if ( !gBigBNK ) {
+            memset( pExtraBankPool, 0xdd, extraSize );
+        }
+        puVar9 = (uint8_t *)pExtraBankPool;
         puStack_8 = (uint8_t *)pExtraBankPool + sizeof( BankVehicle );
         reservePoolRange( eVehicleResourceType::VRT_Exterior, numExtraEntries );
         reservePoolRange( eVehicleResourceType::VRT_Rims, 2 * numExtraEntries );
@@ -302,6 +403,10 @@ void GSCarDisplay::terminate() {
             *ppExtra = nullptr;
         }
     }
+    if ( gBigBNK && pMemoryPool != nullptr ) {
+        TestDrive::FreeAligned( pMemoryPool );
+    }
+    pMemoryPool = nullptr;
     numPoolEntries = kNumRetailPoolEntries;
     numSmallPoolEntries = kNumRetailSmallPoolEntries;
 
@@ -873,6 +978,20 @@ void GSCarDisplay::reservePoolRange( eVehicleResourceType type,
     static constexpr size_t kSizePerType[] = { 0x85a07, 0x30081c, 0x882fd, 0,
                                                0 };
     const void *pPattern = &field_0x1c;
+
+    if ( gBigBNK ) {
+        const size_t slotSize = GetExpandedBankSlotSize( type );
+        for ( int32_t i = 0; i < numEntries; i++ ) {
+            PoolEntry &entry = resourcePool[poolUsageIndex++];
+            entry.pMemory = puVar9;
+            entry.pBankData = puVar9 + kExpandedBankHeaderSize;
+            entry.Type = type;
+            entry.bIsFree = true;
+            memcpy( entry.pMemory, pPattern, sizeof( BankVehicle ) );
+            puVar9 += slotSize;
+        }
+        return;
+    }
 
     for ( int32_t i = 0; i < numEntries; i++ ) {
         puVar3 = puVar9;

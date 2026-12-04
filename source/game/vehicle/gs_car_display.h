@@ -49,6 +49,7 @@ public:
     void reset() override;
 
     void freeResources();
+    static uint32_t GetBankCapacity( eVehicleResourceType type );
     bool allocateFromPool( eVehicleResourceType type,
                            StreamedInBankVehicle *pOutEntry );
     void releaseEntry( StreamedInBankVehicle *pEntry );
