@@ -47,6 +47,9 @@ WIN8_PLUS_IMPORTS = {
     "PathAllocCombine": "Win8, Pathcch.h",
 }
 
+CONSTEXPR_MUTEX_REASON = ("constexpr std::mutex without _Mtx_init_in_situ: crashes on a pre-17.10 "
+                          "MSVCP140.dll (_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR missing)")
+
 
 class PEFile:
     def __init__(self, path):
@@ -154,21 +157,27 @@ def main():
             print("ERROR: %s: could not parse (%s)" % (path, e))
             return 2
 
-        offenders = [(dll, symbol, kind) for dll, symbol, kind in image.getImports()
+        imports = image.getImports()
+        offenders = [(dll, symbol, kind) for dll, symbol, kind in imports
                      if symbol in WIN8_PLUS_IMPORTS]
+        importedSymbols = {(dll, symbol) for dll, symbol, _ in imports}
+        if (("msvcp140.dll", "_Mtx_lock") in importedSymbols
+                and ("msvcp140.dll", "_Mtx_init_in_situ") not in importedSymbols):
+            offenders.append(("msvcp140.dll", "_Mtx_lock", "import"))
         print("%-44s %-4s subsystem %d.%02d  %s"
               % (os.path.relpath(path, root),
                  "x64" if image.bIs64Bits else "x86",
                  image.subsystemVersion[0], image.subsystemVersion[1],
                  "FAIL" if offenders else "ok"))
         for dll, symbol, kind in offenders:
-            print("      %s!%s [%s] -- %s" % (dll, symbol, kind, WIN8_PLUS_IMPORTS[symbol]))
+            print("      %s!%s [%s] -- %s" % (dll, symbol, kind,
+                                           WIN8_PLUS_IMPORTS.get(symbol, CONSTEXPR_MUTEX_REASON)))
             failures.append((path, dll, symbol))
 
     if failures:
         print("\n%d import(s) unavailable on Windows 7 SP1 in %d binary/binaries."
               % (len(failures), len({path for path, _, _ in failures})))
-        print("Each one makes the module fail to load. Add a down-level thunk in "
+        print("Each Win8+ entry point makes the module fail to load: add a down-level thunk in "
               "source/core/win7_thunks.* and make sure the object reaches this target's link.")
         return 1
 

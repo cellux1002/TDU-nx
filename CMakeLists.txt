@@ -45,6 +45,14 @@ set( OTDU_USE_JOLT ON CACHE BOOL "Use Jolt for physics" )
 set( OTDU_TARGET_WIN7 OFF CACHE BOOL "Target legacy Windows 7 (Win32/x64) API level" )
 set( OTDU_BUILD_DATA ON CACHE BOOL "Compile the shader cache and pack the built-in mods (platform agnostic)" )
 set( OTDU_SERVER_ONLY OFF CACHE BOOL "Only build the online server" )
+
+if ( MSVC )
+    # Disable constexpr mutex ctor to allow backcompatibility with older versions of MSVC C++ redist
+    # (see https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited/issues/601)
+    # Note: must stay at the top of the build script (to make sure this is applied to 3rd party libs too)
+    add_compile_definitions( _DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR )
+endif()
+
 if ( APPLE )
     set( OTDU_APPLE_BUNDLE ON CACHE BOOL "Build OpenTDU as an application bundle (OpenTDU.app)" )
     if ( OTDU_IOS AND NOT OTDU_APPLE_BUNDLE )
@@ -1830,7 +1838,7 @@ if( MSVC )
     target_compile_options( opentdu PRIVATE /W3 /WX /MP )
 
     if( OTDU_TARGET_WIN7 )
-        target_compile_definitions( opentdu PRIVATE _WIN32_WINNT=0x0601 WINVER=0x0601 NTDDI_VERSION=0x06010000 )
+        target_compile_definitions( opentdu PRIVATE _WIN32_WINNT=0x0601 WINVER=0x0601 NTDDI_VERSION=0x06010000 OTDU_WIN7 )
     endif()
 elseif( ${CMAKE_CXX_COMPILER_ID} STREQUAL "Clang" OR ${CMAKE_CXX_COMPILER_ID} STREQUAL "AppleClang" )
     target_compile_options( opentdu PRIVATE -Wall -Wextra -Werror )
