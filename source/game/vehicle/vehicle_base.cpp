@@ -2964,8 +2964,12 @@ bool VehicleBaseResources::load( int32_t carID,
             bool bVar6 =
                 gpCarDisplay->allocateFromPool( resourceType, &Exterior );
             if ( bVar6 ) {
+                const uint32_t bankCapacity =
+                    std::min( GSCarDisplay::GetBankCapacity( VRT_Traffic ),
+                              GSCarDisplay::GetBankCapacity( resourceType ) );
                 bVar6 = Exterior.pBankInstance->loadToPooledMemory(
-                    bVar12, Exterior.pBankData, 0x851eb, local_480.c_str() );
+                    bVar12, Exterior.pBankData, bankCapacity,
+                    local_480.c_str() );
                 if ( bVar6 ) {
                     if ( bVar12 == false ||
                          Exterior.pBankInstance == nullptr ) {
@@ -3025,8 +3029,9 @@ bool VehicleBaseResources::load( int32_t carID,
     if ( !bVar6 ) {
         bDefault = true;
     }
-    Exterior.pBankInstance->loadToPooledMemory( bVar12, Exterior.pBankData,
-                                                0x300000, local_480.c_str() );
+    Exterior.pBankInstance->loadToPooledMemory(
+        bVar12, Exterior.pBankData,
+        GSCarDisplay::GetBankCapacity( VRT_Exterior ), local_480.c_str() );
 
     // Interior Bank
     if ( param_6 != eVehicleResourceType::VRT_Traffic ) {
@@ -3043,7 +3048,8 @@ bool VehicleBaseResources::load( int32_t carID,
             bDefault = true;
         }
         Interior.pBankInstance->loadToPooledMemory(
-            bVar12, Interior.pBankData, 0x633333, local_480.c_str() );
+            bVar12, Interior.pBankData,
+            GSCarDisplay::GetBankCapacity( VRT_Interior ), local_480.c_str() );
     }
 
     gpCarDisplay->allocateFromPool( eVehicleResourceType::VRT_Rims,
@@ -3083,8 +3089,9 @@ bool VehicleBaseResources::load( int32_t carID,
 
     if ( pGVar8->ResourcePathFront.Hashcode ==
          pGVar8->ResourcePathRear.Hashcode ) {
-        FrontRims.pBankInstance->setOriginal( RearRims.pBankInstance,
-                                              RearRims.pBankData, 0x87ae1 );
+        FrontRims.pBankInstance->setOriginal(
+            RearRims.pBankInstance, RearRims.pBankData,
+            GSCarDisplay::GetBankCapacity( VRT_Rims ) );
     } else {
         std::string acStack_400 = "rim/";
         acStack_400 += pGVar8->ResourcePath.pAsString;
@@ -3095,7 +3102,8 @@ bool VehicleBaseResources::load( int32_t carID,
                                                       acStack_400, 0x87ae1 );
 
         RearRims.pBankInstance->loadToPooledMemory(
-            bVar12, RearRims.pBankData, 0x87ae1, acStack_400.c_str() );
+            bVar12, RearRims.pBankData,
+            GSCarDisplay::GetBankCapacity( VRT_Rims ), acStack_400.c_str() );
     }
 
     std::string acStack_450 = "rim/";
@@ -3106,8 +3114,9 @@ bool VehicleBaseResources::load( int32_t carID,
     Exterior.pBankInstance->validateResourcePath( bIsBike, true, acStack_450,
                                                   0x87ae1 );
 
-    FrontRims.pBankInstance->loadToPooledMemory( bVar12, FrontRims.pBankData,
-                                                 0x87ae1, acStack_450.c_str() );
+    FrontRims.pBankInstance->loadToPooledMemory(
+        bVar12, FrontRims.pBankData, GSCarDisplay::GetBankCapacity( VRT_Rims ),
+        acStack_450.c_str() );
 
     if ( bVar12 == false || Exterior.pBankInstance == nullptr ) {
         bIsLoading = false;
@@ -3227,7 +3236,9 @@ bool VehicleBase::loadInterior() {
     pInteriorBank->pBankInstance->validateResourcePath( bIsBike, false,
                                                         bankName, 0x633333 );
     if ( pInteriorBank->pBankInstance->loadToPooledMemory(
-             true, pInteriorBank->pBankData, 0x633333, bankName.c_str() ) ) {
+             true, pInteriorBank->pBankData,
+             GSCarDisplay::GetBankCapacity( VRT_Interior ),
+             bankName.c_str() ) ) {
         return true;
     }
 
