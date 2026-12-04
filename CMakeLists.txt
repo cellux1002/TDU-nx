@@ -129,6 +129,13 @@ if ( ${OTDU_USE_JOLT} )
     set(DEBUG_RENDERER_IN_DEBUG_AND_RELEASE OFF)
     set(DEBUG_RENDERER_IN_DISTRIBUTION OFF)
 
+    if ( OTDU_TARGET_WIN7 )
+        # Disable unsupported SIMD instruction sets on Win7 
+        foreach( OTDU_JOLT_ISA USE_SSE4_1 USE_SSE4_2 USE_AVX USE_AVX2 USE_AVX512 USE_LZCNT USE_TZCNT USE_F16C USE_FMADD )
+            set( ${OTDU_JOLT_ISA} OFF )
+        endforeach()
+    endif()
+
     if ( NOT OTDU_SERVER_ONLY )
         add_subdirectory( "${OTDU_THIRDPARTY_FOLDER}/JoltPhysics/Build" EXCLUDE_FROM_ALL )
         target_compile_definitions( Jolt PUBLIC "$<$<CONFIG:Debug>:JPH_DEBUG_RENDERER>" )
