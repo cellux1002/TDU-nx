@@ -5087,8 +5087,10 @@ bool RenderDevice::createBackbufferTexture( const VkFormat format,
         allocator, &imageInfo, &allocCreateInfo, &backbuffer.pTexture->Image,
         &backbuffer.pTexture->Allocation, nullptr );
     if ( imageCreationResult != VK_SUCCESS ) {
-        OTDU_LOG_ERROR( "Failed to allocate the backbuffer (format %u)\n",
-                        format );
+        OTDU_LOG_ERROR( "Failed to allocate the backbuffer (format %u, %ux%u, "
+                        "VkResult %d)\n",
+                        format, extent.width, extent.height,
+                        imageCreationResult );
         return false;
     }
 
@@ -6136,6 +6138,17 @@ void RenderDevice::recreateSwapchain() {
 #if defined( OTDU_USE_SDL )
     SDL_GetWindowSize( (SDL_Window *)gEdSys.getWindow(), &width, &height );
 #endif
+
+    if ( surface != VK_NULL_HANDLE ) {
+        VkSurfaceCapabilitiesKHR capabilities = {};
+        vkGetPhysicalDeviceSurfaceCapabilitiesKHR( physicalDevice, surface,
+                                                   &capabilities );
+        if ( capabilities.currentExtent.width == 0 ||
+             capabilities.currentExtent.height == 0 ) {
+            bSwapchainOutOfDate.store( true, std::memory_order_release );
+            return;
+        }
+    }
 
     waitForIdle();
     bSwapchainOutOfDate.store( false, std::memory_order_release );
