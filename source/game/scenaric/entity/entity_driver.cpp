@@ -2515,6 +2515,24 @@ bool EntityDriver::draw( RenderScene *pScene ) {
     return true;
 }
 
+bool EntityDriver::isShadowCaster() {
+    // FUN_007ebca0
+    if ( pPooledAvatarEntry == nullptr || InstanceRefCount <= 0 ||
+         gpCamera == nullptr ) {
+        return false;
+    }
+
+    CameraVehicle *pActiveCamera = gpCamera->getActiveVehicleCamera();
+    if ( pActiveCamera == nullptr ) {
+        return false;
+    }
+
+    const uint32_t showFlags = pActiveCamera->getFlags();
+    return avatarType != kAvatarTypeDriver ||
+           ( showFlags & kShowFlagHideDriver ) == 0 ||
+           ( showFlags & kShowFlagViewCockpit ) != 0;
+}
+
 int32_t EntityDriver::getRenderSceneID() {
     // FUN_007ec180
     CameraGame *pCamera =

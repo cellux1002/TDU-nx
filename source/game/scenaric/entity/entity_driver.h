@@ -147,6 +147,7 @@ public:
     void deserialize( BinaryReader *param_2 ) override;
     void setHeadVisible( bool bVisible ) override;
     int32_t getRenderSceneID() override;
+    bool isShadowCaster() override;
     EntityDriver *getDriver() override;
     void getCarAlphaScreenRect( Eigen::Vector4f &outRect ) override;
     void onHeadUpdate( Matrix4x4f_t &headTransform ) override;
