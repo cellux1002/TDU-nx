@@ -25,7 +25,7 @@ struct ShadowCaster {
                Material *param_4,
                float param_5,
                float param_6 );
-    void bind( CarState *param_1, bool param_3, float param_4 );
+    void bind( CarState *pCar, float distance, Material *pFallbackMaterial );
 };
 
 // Instances sampling dynamic shadow map (ie non-baked shadow map used by
