@@ -299,29 +299,39 @@ namespace {
                FarImpostorPack::kLevelsFolder / kLevelName /
                FarImpostorPack::kFileName;
     }
-} // namespace
 
-namespace AssetExtractor {
-    bool BuildFarImpostors( const char *pOutputPath ) {
-        std::filesystem::path levelFolder =
-            std::filesystem::path( pOutputPath ) / kLevelBankFolder /
-            kLevelName;
+    std::filesystem::path GetSpotTablePath( const char *pOutputPath ) {
+        return std::filesystem::path( pOutputPath ) /
+               FarImpostorPack::kLevelsFolder / kLevelName /
+               edNetSpotTable::kFileName;
+    }
+
+    std::filesystem::path ResolveSourcePath( std::filesystem::path path ) {
 #ifdef OTDU_UNIX
         const std::filesystem::path insensitivePath =
-            ResolvePathInsensitive( levelFolder );
+            ResolvePathInsensitive( path );
         if ( !insensitivePath.empty() ) {
-            levelFolder = insensitivePath;
+            path = insensitivePath;
         }
 #endif
-        std::error_code errorCode;
-        if ( !std::filesystem::is_directory( levelFolder, errorCode ) ) {
-            OTDU_LOG_ALWAYS( "Far impostors: level folder '%s' not found\n",
-                             levelFolder.string().c_str() );
-            return false;
-        }
+        return path;
+    }
 
-        // Sorted for a deterministic pack.
+    std::filesystem::path GetLevelFolder( const char *pSourcePath ) {
+        return ResolveSourcePath( std::filesystem::path( pSourcePath ) /
+                                  kLevelBankFolder / kLevelName );
+    }
+
+    std::filesystem::path GetSpotBankPath( const char *pSourcePath ) {
+        return ResolveSourcePath( GetLevelFolder( pSourcePath ) /
+                                  "HawaiSpt.bnk" );
+    }
+
+    // Sorted for a deterministic pack
+    std::vector<std::pair<std::filesystem::path, SectorCoords>>
+    CollectSectorBanks( const std::filesystem::path &levelFolder ) {
         std::vector<std::pair<std::filesystem::path, SectorCoords>> banks;
+        std::error_code errorCode;
         for ( const std::filesystem::directory_entry &entry :
               std::filesystem::recursive_directory_iterator( levelFolder,
                                                              errorCode ) ) {
@@ -336,6 +346,31 @@ namespace AssetExtractor {
                    []( const auto &lhs, const auto &rhs ) {
                        return lhs.first < rhs.first;
                    } );
+        return banks;
+    }
+
+    uint64_t FingerprintSectorBanks( const char *pSourcePath ) {
+        std::vector<std::filesystem::path> bankPaths;
+        for ( const auto &bank :
+              CollectSectorBanks( GetLevelFolder( pSourcePath ) ) ) {
+            bankPaths.push_back( bank.first );
+        }
+        return AssetExtractor::FingerprintSourceFiles( bankPaths );
+    }
+} // namespace
+
+namespace AssetExtractor {
+    bool BuildFarImpostors( const char *pSourcePath, const char *pOutputPath ) {
+        const std::filesystem::path levelFolder = GetLevelFolder( pSourcePath );
+        std::error_code errorCode;
+        if ( !std::filesystem::is_directory( levelFolder, errorCode ) ) {
+            OTDU_LOG_ALWAYS( "Far impostors: level folder '%s' not found\n",
+                             levelFolder.string().c_str() );
+            return false;
+        }
+
+        const std::vector<std::pair<std::filesystem::path, SectorCoords>>
+            banks = CollectSectorBanks( levelFolder );
 
         PackBuilder builder;
         std::vector<uint8_t> pmi;
@@ -355,18 +390,25 @@ namespace AssetExtractor {
                          "instance(s) baked from %zu bank(s)\n",
                          builder.sectors.size(), builder.typeHashcodes.size(),
                          builder.records.size(), banks.size() );
+        WriteGeneratedAssetStamp( GetPackPath( pOutputPath ),
+                                  FarImpostorPack::kVersion,
+                                  FingerprintSectorBanks( pSourcePath ) );
         return true;
     }
 
-    bool AreFarImpostorsBuilt( const char *pOutputPath ) {
+    bool AreFarImpostorsBuilt( const char *pSourcePath,
+                               const char *pOutputPath ) {
         std::ifstream file( GetPackPath( pOutputPath ), std::ios::binary );
         FarImpostorPack::Header header = {};
         file.read( reinterpret_cast<char *>( &header ), sizeof( header ) );
         return file && header.Magic == FarImpostorPack::kMagic &&
-               header.Version == FarImpostorPack::kVersion;
+               header.Version == FarImpostorPack::kVersion &&
+               IsGeneratedAssetStampCurrent(
+                   GetPackPath( pOutputPath ), FarImpostorPack::kVersion,
+                   FingerprintSectorBanks( pSourcePath ) );
     }
 
-    bool BuildSpotTable( const char *pOutputPath ) {
+    bool BuildSpotTable( const char *pSourcePath, const char *pOutputPath ) {
         // TODO: MOVE TO A SEPARATE FILE
         static constexpr uint32_t kSpotFileMagic = 0x5450532e;  // ".SPT"
         static constexpr uint32_t kSpotArrayMagic = 0x41545053; // "SPTA"
@@ -376,16 +418,7 @@ namespace AssetExtractor {
         static constexpr int16_t kSpotGroup = 8;
         static constexpr int16_t kSpotSubType = 0x13;
 
-        std::filesystem::path bankPath = std::filesystem::path( pOutputPath ) /
-                                         kLevelBankFolder / kLevelName /
-                                         "HawaiSpt.bnk";
-#ifdef OTDU_UNIX
-        const std::filesystem::path insensitivePath =
-            ResolvePathInsensitive( bankPath );
-        if ( !insensitivePath.empty() ) {
-            bankPath = insensitivePath;
-        }
-#endif
+        const std::filesystem::path bankPath = GetSpotBankPath( pSourcePath );
         std::vector<uint8_t> spots;
         if ( !ReadBankEntry( bankPath, kSpotGroup, kSpotSubType, spots ) ||
              spots.size() < kSpotHeaderSize ) {
@@ -416,10 +449,7 @@ namespace AssetExtractor {
                          sizeof( uint64_t ) );
         }
 
-        const std::filesystem::path outPath =
-            std::filesystem::path( pOutputPath ) /
-            FarImpostorPack::kLevelsFolder / kLevelName /
-            edNetSpotTable::kFileName;
+        const std::filesystem::path outPath = GetSpotTablePath( pOutputPath );
         std::error_code errorCode;
         std::filesystem::create_directories( outPath.parent_path(), errorCode );
         if ( !edNetSpotTable::Write( outPath.string().c_str(), hashcodes ) ) {
@@ -429,15 +459,19 @@ namespace AssetExtractor {
         }
         OTDU_LOG_ALWAYS( "Spot table: %u world spot(s) written to '%s'\n",
                          numSpots, outPath.string().c_str() );
+        WriteGeneratedAssetStamp(
+            outPath, edNetSpotTable::kVersion,
+            FingerprintSourceFiles( { GetSpotBankPath( pSourcePath ) } ) );
         return true;
     }
 
-    bool IsSpotTableBuilt( const char *pOutputPath ) {
-        const std::filesystem::path path =
-            std::filesystem::path( pOutputPath ) /
-            FarImpostorPack::kLevelsFolder / kLevelName /
-            edNetSpotTable::kFileName;
+    bool IsSpotTableBuilt( const char *pSourcePath, const char *pOutputPath ) {
+        const std::filesystem::path path = GetSpotTablePath( pOutputPath );
         std::vector<uint64_t> hashcodes;
-        return edNetSpotTable::Read( path.string().c_str(), hashcodes );
+        return edNetSpotTable::Read( path.string().c_str(), hashcodes ) &&
+               IsGeneratedAssetStampCurrent(
+                   path, edNetSpotTable::kVersion,
+                   FingerprintSourceFiles(
+                       { GetSpotBankPath( pSourcePath ) } ) );
     }
 } // namespace AssetExtractor

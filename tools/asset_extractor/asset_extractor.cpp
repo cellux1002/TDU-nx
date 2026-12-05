@@ -1246,45 +1246,134 @@ namespace AssetExtractor {
         return result;
     }
 
+    uint64_t FingerprintSourceFiles(
+        const std::vector<std::filesystem::path> &sourceFiles ) {
+        // FNV-1a over the absolute path, size and write time of each file
+        uint64_t fingerprint = 0xcbf29ce484222325ull;
+        const auto mix = [&fingerprint]( const void *pData, size_t size ) {
+            const uint8_t *pBytes = static_cast<const uint8_t *>( pData );
+            for ( size_t i = 0; i < size; i++ ) {
+                fingerprint = ( fingerprint ^ pBytes[i] ) * 0x100000001b3ull;
+            }
+        };
+
+        for ( const std::filesystem::path &sourceFile : sourceFiles ) {
+            std::error_code errorCode;
+            const std::filesystem::path absolutePath =
+                std::filesystem::absolute( sourceFile, errorCode );
+            const auto &nativePath = absolutePath.native();
+            mix( nativePath.data(),
+                 nativePath.size() * sizeof( nativePath[0] ) );
+
+            uint64_t size = std::filesystem::file_size( sourceFile, errorCode );
+            if ( errorCode ) {
+                size = UINT64_MAX;
+            }
+            mix( &size, sizeof( size ) );
+
+            const int64_t writeTime = static_cast<int64_t>(
+                std::filesystem::last_write_time( sourceFile, errorCode )
+                    .time_since_epoch()
+                    .count() );
+            mix( &writeTime, sizeof( writeTime ) );
+        }
+        return fingerprint;
+    }
+
+    static std::filesystem::path
+    GetStampPath( const std::filesystem::path &assetPath ) {
+        std::filesystem::path stampPath = assetPath;
+        stampPath += ".stamp";
+        return stampPath;
+    }
+
+    bool IsGeneratedAssetStampCurrent( const std::filesystem::path &assetPath,
+                                       const uint32_t version,
+                                       const uint64_t fingerprint ) {
+        std::ifstream stamp( GetStampPath( assetPath ) );
+        uint32_t stampVersion = 0;
+        uint64_t stampFingerprint = 0;
+        return ( stamp >> stampVersion >> stampFingerprint ) &&
+               stampVersion == version && stampFingerprint == fingerprint;
+    }
+
+    bool WriteGeneratedAssetStamp( const std::filesystem::path &assetPath,
+                                   const uint32_t version,
+                                   const uint64_t fingerprint ) {
+        const std::filesystem::path stampPath = GetStampPath( assetPath );
+        std::error_code errorCode;
+        std::filesystem::create_directories( stampPath.parent_path(),
+                                             errorCode );
+        std::ofstream stamp( stampPath );
+        stamp << version << ' ' << fingerprint << '\n';
+        return static_cast<bool>( stamp );
+    }
+
     // Bump when kGeneratedMovies or a builder changes: movies stamped with
     // another version are generated again
     constexpr uint32_t kGeneratedMoviesVersion = 4;
     constexpr const char *kGeneratedMoviesStamp =
-        "opentdu_data/flash/generated_version.txt";
+        "opentdu_data/flash/generated_movies";
 
-    bool BuildGeneratedMovies( const char *pOutputPath ) {
-        bool bSuccess = true;
+    static uint64_t
+    FingerprintGeneratedMovieSources( const char *pSourcePath ) {
+        std::vector<std::filesystem::path> sourceBanks;
         for ( const GeneratedMovieFolders &folders : kGeneratedMovieFolders ) {
-            const std::string root = std::string( pOutputPath ) + "/";
             for ( const GeneratedMovie &movie : kGeneratedMovies ) {
-                bSuccess &=
-                    BuildGeneratedMovie( root + folders.pSourceFolder,
-                                         root + folders.pOutputFolder, movie );
+                std::filesystem::path sourceBank =
+                    std::filesystem::path( pSourcePath ) /
+                    folders.pSourceFolder / movie.pSourceBank;
+#ifdef OTDU_UNIX
+                const std::filesystem::path insensitivePath =
+                    ResolvePathInsensitive( sourceBank );
+                if ( !insensitivePath.empty() ) {
+                    sourceBank = insensitivePath;
+                }
+#endif
+                sourceBanks.push_back( sourceBank );
+            }
+        }
+        return FingerprintSourceFiles( sourceBanks );
+    }
+
+    bool BuildGeneratedMovies( const char *pSourcePath,
+                               const char *pOutputPath ) {
+        bool bSuccess = true;
+        const std::string sourceRoot = std::string( pSourcePath ) + "/";
+        const std::string outputRoot = std::string( pOutputPath ) + "/";
+        for ( const GeneratedMovieFolders &folders : kGeneratedMovieFolders ) {
+            for ( const GeneratedMovie &movie : kGeneratedMovies ) {
+                bSuccess &= BuildGeneratedMovie(
+                    sourceRoot + folders.pSourceFolder,
+                    outputRoot + folders.pOutputFolder, movie );
             }
         }
 
         if ( bSuccess ) {
-            std::ofstream stamp( std::string( pOutputPath ) + "/" +
-                                 kGeneratedMoviesStamp );
-            stamp << kGeneratedMoviesVersion;
+            WriteGeneratedAssetStamp(
+                std::filesystem::path( pOutputPath ) / kGeneratedMoviesStamp,
+                kGeneratedMoviesVersion,
+                FingerprintGeneratedMovieSources( pSourcePath ) );
         }
         return bSuccess;
     }
 
-    bool AreGeneratedMoviesBuilt( const char *pOutputPath ) {
-        const std::string root = std::string( pOutputPath ) + "/";
-        uint32_t version = 0;
-        std::ifstream stamp( root + kGeneratedMoviesStamp );
-        if ( !( stamp >> version ) || version != kGeneratedMoviesVersion ) {
+    bool AreGeneratedMoviesBuilt( const char *pSourcePath,
+                                  const char *pOutputPath ) {
+        if ( !IsGeneratedAssetStampCurrent(
+                 std::filesystem::path( pOutputPath ) / kGeneratedMoviesStamp,
+                 kGeneratedMoviesVersion,
+                 FingerprintGeneratedMovieSources( pSourcePath ) ) ) {
             return false;
         }
 
+        const std::string outputRoot = std::string( pOutputPath ) + "/";
         for ( const GeneratedMovieFolders &folders : kGeneratedMovieFolders ) {
             for ( const GeneratedMovie &movie : kGeneratedMovies ) {
                 std::error_code errorCode;
-                if ( !std::filesystem::exists( root + folders.pOutputFolder +
-                                                   movie.pBankName,
-                                               errorCode ) ) {
+                if ( !std::filesystem::exists(
+                         outputRoot + folders.pOutputFolder + movie.pBankName,
+                         errorCode ) ) {
                     return false;
                 }
             }
@@ -1292,17 +1381,28 @@ namespace AssetExtractor {
         return true;
     }
 
-    bool AreIniFilesExtracted( const char *pOutputPath ) {
+    bool AreIniFilesExtracted( const char *pOutputPath,
+                               const char *pFallbackPath ) {
         ExtractorContext ctx;
         ctx.OutputPath = pOutputPath;
+        ExtractorContext fallbackCtx;
+        fallbackCtx.OutputPath =
+            ( pFallbackPath != nullptr ) ? pFallbackPath : "";
 
         for ( const TestDrivePackedIniEntry &packedIni : kPackedIniFiles ) {
+            std::error_code errorCode;
             const std::string filePath =
                 GetIniOutputPath( ctx ) + packedIni.Name;
-            if ( !std::filesystem::exists( filePath ) ) {
-                OTDU_LOG_ALWAYS( "'%s' not found\n", filePath.c_str() );
-                return false;
+            if ( std::filesystem::exists( filePath, errorCode ) ||
+                 ( pFallbackPath != nullptr &&
+                   std::filesystem::exists( GetIniOutputPath( fallbackCtx ) +
+                                                packedIni.Name,
+                                            errorCode ) ) ) {
+                continue;
             }
+
+            OTDU_LOG_ALWAYS( "'%s' not found\n", filePath.c_str() );
+            return false;
         }
         return true;
     }

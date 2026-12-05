@@ -11,8 +11,6 @@
 namespace CrashReporter {
     Context gContext;
 
-    static constexpr const char *kCrashFolderName = "crashes";
-
     static bool gbTriggerTestCrash = false;
     static CmdLineArg CmdLineArgCrashTest( "crashtest", []( const char *pArg ) {
         gbTriggerTestCrash = true;
@@ -298,11 +296,9 @@ namespace CrashReporter {
         }
     } // namespace
 
-    void ProcessPendingReports() {
+    void ProcessPendingReports( const std::filesystem::path &crashFolder ) {
         std::error_code errorCode;
-        const std::filesystem::path crashFolder =
-            std::filesystem::absolute( kCrashFolderName, errorCode );
-        if ( errorCode ||
+        if ( crashFolder.empty() ||
              !std::filesystem::is_directory( crashFolder, errorCode ) ) {
             return;
         }
@@ -334,15 +330,18 @@ namespace CrashReporter {
         }
     }
 
-    void Install( const char *pLogFilePath,
+    void Install( const std::filesystem::path &crashFolder,
+                  const char *pLogFilePath,
                   const char **pCmdLineArgs,
                   const int32_t argCount ) {
         std::error_code errorCode;
         gContext.CrashFolder =
-            std::filesystem::absolute( kCrashFolderName, errorCode );
-        if ( errorCode ) {
+            std::filesystem::absolute( crashFolder, errorCode );
+        if ( crashFolder.empty() || errorCode ) {
             return;
         }
+
+        std::filesystem::create_directories( gContext.CrashFolder, errorCode );
 
         if ( pLogFilePath != nullptr && pLogFilePath[0] != '\0' ) {
             gContext.LogFilePath =

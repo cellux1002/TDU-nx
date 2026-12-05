@@ -51,6 +51,17 @@ static constexpr const char *kGamePCIniSections[] = {
     "AI",    "CarStateConfig", "Online",  "Weather", "Woosh", "PostFX",
     "Grass", "Physics",        "Devices", "Ocean" };
 
+static std::string ResolveIniPath( const char *pPath ) {
+    if ( gpFile->fileExists( pPath ) ) {
+        return pPath;
+    }
+
+    std::string generatedPath = GSFile::kOpenTDUFSUnit;
+    generatedPath += ":/";
+    generatedPath += pPath;
+    return gpFile->fileExists( generatedPath.c_str() ) ? generatedPath : pPath;
+}
+
 static void ResetDeviceAction( DeviceAction &action ) {
     for ( int32_t i = 0; i < action.NumChannels; i++ ) {
         action.pChannel[i] = InputChanneMapping();
@@ -350,6 +361,8 @@ void GSConfig::parseSyncToVBL( const char *pArg ) {
 }
 
 bool GSConfig::parseIniFile( const char *pPath, const char *pSection ) {
+    const std::string diskPath = ResolveIniPath( pPath ); // OTDU_ADDITION
+
     char *pIniContent = nullptr;
     uint32_t iniLength = 0;
 
@@ -359,8 +372,8 @@ bool GSConfig::parseIniFile( const char *pPath, const char *pSection ) {
         // Boot Data bank lookup first?
         bVar2 = loadIniFromBootData( pPath, &pIniContent, iniLength );
         if ( !bVar2 ) {
-            bVar2 =
-                gpFile->loadFile( pPath, (void **)&pIniContent, &iniLength );
+            bVar2 = gpFile->loadFile( diskPath.c_str(), (void **)&pIniContent,
+                                      &iniLength );
             if ( !bVar2 ) {
                 OTDU_LOG_ERROR(
                     "Failed to open .ini '%s'; default config will be used\n",
@@ -371,7 +384,8 @@ bool GSConfig::parseIniFile( const char *pPath, const char *pSection ) {
             bExternalMemoryAlloc = true;
         }
     } else {
-        bVar2 = gpFile->loadFile( pPath, (void **)&pIniContent, &iniLength );
+        bVar2 = gpFile->loadFile( diskPath.c_str(), (void **)&pIniContent,
+                                  &iniLength );
         if ( !bVar2 ) {
             bVar2 = loadIniFromBootData( pPath, &pIniContent, iniLength );
             if ( !bVar2 ) {

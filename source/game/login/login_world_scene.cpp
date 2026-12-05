@@ -33,7 +33,7 @@ static CmdLineArg CmdLineArgStockLogin( "vanilla_loginscreen",
 static constexpr const char *kLoginMovieName = "LOG_IN";
 
 // Generated there by AssetExtractor::BuildGeneratedMovies
-static constexpr const char *kGeneratedMovieRoot = "opentdu_data/flash/";
+static constexpr const char *kGeneratedMovieRoot = GSFile::kGeneratedMoviesRoot;
 static constexpr const char *kBackdropClip = "/otdu_bg";
 
 // Fallback view (if bank streaming fails/does not exist)
@@ -88,9 +88,8 @@ bool LoginWorldScene::SelectLoginMovie() {
     const std::string moviePath = std::string( kGeneratedMovieRoot ) +
                                   gpConfig->getAssetQualityFolder() + "/" +
                                   kLoginMovieName + ".bnk";
-    std::error_code errorCode;
     const bool bEnabled =
-        !gbStockLoginMenu && std::filesystem::exists( moviePath, errorCode );
+        !gbStockLoginMenu && gpFile->fileExists( moviePath.c_str() );
     if ( !gbStockLoginMenu && !bEnabled ) {
         OTDU_LOG_WARN( "'%s' not found; using the retail login menu\n",
                        moviePath.c_str() );

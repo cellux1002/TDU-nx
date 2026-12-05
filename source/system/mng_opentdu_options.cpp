@@ -4,6 +4,7 @@
 #include "config/gs_config.h"
 #include "database/gs_database.h"
 #include "database/port_strings.h"
+#include "filesystem/gs_file.h"
 #include "flash/gs_flash.h"
 #include "flash/implementation/flash_display_list.h"
 #include "flash/implementation/flash_player.h"
@@ -201,7 +202,7 @@ void MngOpenTDUOptions::RegisterMovie() {
     movie.NumDrawListStrips = 2500;
     movie.NumDrawListVertices = 30000;
     // Generated there by AssetExtractor::BuildGeneratedMovies
-    movie.RootPath = "opentdu_data/flash/";
+    movie.RootPath = GSFile::kGeneratedMoviesRoot;
 
     gpFlash->pushMovie( movie );
 }

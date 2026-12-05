@@ -266,6 +266,7 @@ static CmdLineArg CmdLineBoatTour( "boattour", []( const char *pArg ) {
     gGameModeOverride = GM_BoatTour;
 } );
 
+static constexpr const char *kDefaultLogFilename = "opentdu.log";
 static char gLogFilePath[OTDU_MAX_PATH] = "opentdu.log";
 static CmdLineArg CmdLineArgLog( "log", []( const char *pArg ) {
     strncpy( gLogFilePath, pArg, OTDU_MAX_PATH - 1 );
@@ -275,6 +276,17 @@ static CmdLineArg CmdLineArgLog( "log", []( const char *pArg ) {
 static CmdLineArg CmdLineArgNoLog( "nolog", []( const char *pArg ) {
     gLogFilePath[0] = '\0';
 } );
+
+static std::filesystem::path RetrieveUserDataFolder() {
+    std::wstring userDataFolder;
+    if ( !GSFile::RetrieveUserDataFolder( userDataFolder ) ) {
+        return std::filesystem::path();
+    }
+
+    std::error_code errorCode;
+    std::filesystem::create_directories( userDataFolder, errorCode );
+    return std::filesystem::path( userDataFolder );
+}
 
 static void StartLogFile() {
     if ( !GlobalLogger::OpenLogFile( gLogFilePath ) ) {
@@ -292,7 +304,7 @@ static void StartLogFile() {
 
 // Runs the asset extractor in-process (the remaining first time actions are run
 // by GMFirstRunSetup)
-static bool OnFirstTimeRun() {
+static bool OnFirstTimeRun( const char *pOutputPath ) {
     if ( !std::filesystem::exists( gExecutablePath ) ) {
         OTDU_LOG_ERROR( "Cannot auto-extract assets: executable '%s' not found "
                         "(pass -executable <path> to override)\n",
@@ -300,15 +312,12 @@ static bool OnFirstTimeRun() {
         return false;
     }
 
-    char pWorkingDir[OTDU_MAX_PATH];
-    TestDrive::GetWorkingDir( pWorkingDir, OTDU_MAX_PATH );
-
-    OTDU_LOG_ALWAYS( "Running asset extraction from '%s'...\n",
-                     gExecutablePath );
+    OTDU_LOG_ALWAYS( "Running asset extraction from '%s' to '%s'...\n",
+                     gExecutablePath, pOutputPath );
 
     AssetExtractor::ExtractionParams params;
     params.pExecutablePath = gExecutablePath;
-    params.pOutputPath = pWorkingDir;
+    params.pOutputPath = pOutputPath;
 
     AssetExtractor::ExtractionResult result = AssetExtractor::Run( params );
     return result.bSuccess;
@@ -422,12 +431,26 @@ int32_t TestDrive::InitAndRun( const char **pCmdLineArgs,
     gCmdLineArgCount = argCount;
 
     GetArgParserRegister().parseCmdLineArgs( gpCmdLineArgs, gCmdLineArgCount );
+
+    const std::filesystem::path userDataFolder = RetrieveUserDataFolder();
+    if ( !userDataFolder.empty() &&
+         strcmp( gLogFilePath, kDefaultLogFilename ) == 0 ) {
+        const std::string logFilePath =
+            GSFile::ToNarrowHostPath( userDataFolder / kDefaultLogFilename );
+        strncpy( gLogFilePath, logFilePath.c_str(), OTDU_MAX_PATH - 1 );
+        gLogFilePath[OTDU_MAX_PATH - 1] = '\0';
+    }
+
     if ( gLogFilePath[0] != '\0' ) {
         StartLogFile();
     }
 
-    CrashReporter::ProcessPendingReports();
-    CrashReporter::Install( gLogFilePath, gpCmdLineArgs, gCmdLineArgCount );
+    const std::filesystem::path crashFolder =
+        userDataFolder.empty() ? std::filesystem::path( "crashes" )
+                               : userDataFolder / "crashes";
+    CrashReporter::ProcessPendingReports( crashFolder );
+    CrashReporter::Install( crashFolder, gLogFilePath, gpCmdLineArgs,
+                            gCmdLineArgCount );
 
     TestDriveGameInstance gameInstance( pCmdLineArgs, argCount );
     gSavegameManager.create();
@@ -891,10 +914,17 @@ bool TestDriveGameInstance::initializeBaseServices() {
     char pWorkingDir[OTDU_MAX_PATH];
     TestDrive::GetWorkingDir( pWorkingDir, OTDU_MAX_PATH );
 
-    if ( !AssetExtractor::AreIniFilesExtracted( pWorkingDir ) ) {
+    std::string generatedAssetsFolder =
+        GSFile::ToNarrowHostPath( GSFile::GetGeneratedAssetsFolder() );
+    if ( generatedAssetsFolder.empty() ) {
+        generatedAssetsFolder = pWorkingDir;
+    }
+
+    if ( !AssetExtractor::AreIniFilesExtracted(
+             pWorkingDir, generatedAssetsFolder.c_str() ) ) {
         // Extract the packed .ini files in-process so users don't have to run
         // the standalone opentdu_assetExtractor tool first.
-        bool bExtracted = OnFirstTimeRun();
+        bool bExtracted = OnFirstTimeRun( generatedAssetsFolder.c_str() );
         if ( !bExtracted ) {
             std::string messageError =
                 "Fatal: Automatic asset extraction failed.\n"

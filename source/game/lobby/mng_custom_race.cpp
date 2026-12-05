@@ -2,6 +2,7 @@
 #include "mng_custom_race.h"
 
 #include "database/gs_database.h"
+#include "filesystem/gs_file.h"
 #include "flash/flash_callbacks_register.h"
 #include "flash/gs_flash.h"
 #include "flash/implementation/ed_flash.h"
@@ -286,7 +287,7 @@ void MngCustomRace::RegisterMovies() {
     // As OPENTDU (see MngOpenTDUOptions::RegisterMovie)
     menu.NumDrawListStrips = 2500;
     menu.NumDrawListVertices = 30000;
-    menu.RootPath = "opentdu_data/flash/";
+    menu.RootPath = GSFile::kGeneratedMoviesRoot;
     gpFlash->pushMovie( menu );
 
     FlashMovie prompt;
@@ -295,7 +296,7 @@ void MngCustomRace::RegisterMovies() {
     prompt.MaxNumVars = 64;
     prompt.NumDrawListStrips = 256;
     prompt.NumDrawListVertices = 4096;
-    prompt.RootPath = "opentdu_data/flash/";
+    prompt.RootPath = GSFile::kGeneratedMoviesRoot;
     gpFlash->pushMovie( prompt );
 }
 

@@ -25,9 +25,17 @@ bool FileIterator::findFirstMatch( const char *pPattern ) {
     Matches.clear();
 
     SearchPattern = pPattern;
-    gFilePathRegister.resolveMountedUnit( SearchPattern );
-    pVFS =
-        gVirtualFileSystemRegister.get( SearchDirectory, SearchPattern, false );
+    const bool bMountedUnit =
+        gFilePathRegister.resolveMountedUnit( SearchPattern );
+    const std::filesystem::path hostPath( SearchPattern );
+    if ( bMountedUnit && hostPath.is_absolute() ) {
+        SearchDirectory = hostPath.parent_path().string();
+        SearchPattern = hostPath.filename().string();
+        pVFS = gVirtualFileSystemRegister.find( "<PC>" );
+    } else {
+        pVFS = gVirtualFileSystemRegister.get( SearchDirectory, SearchPattern,
+                                               false );
+    }
     if ( pVFS != nullptr ) {
         bool bVar1 =
             pVFS->findFile( this, FileIterator::eOpenMode::FIOM_FindFirst );

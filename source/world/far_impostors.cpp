@@ -3,6 +3,8 @@
 
 #include "core/arg_parser.h"
 #include "core/maths_helper.h"
+#include "filesystem/file_path_register.h"
+#include "filesystem/gs_file.h"
 #include "render/3dd.h"
 #include "render/ed_render.h"
 #include "render/file_collection_3d.h"
@@ -240,10 +242,13 @@ void FarImpostorField::unload() {
 }
 
 bool FarImpostorField::loadPack( const char *pLevelName ) {
-    std::string path = FarImpostorPack::kLevelsFolder;
+    std::string path = GSFile::kOpenTDUFSUnit;
+    path += ":/";
+    path += FarImpostorPack::kLevelsFolder;
     path += pLevelName;
     path += '/';
     path += FarImpostorPack::kFileName;
+    gFilePathRegister.resolveMountedUnit( path );
 
     std::ifstream file( path, std::ios::binary | std::ios::ate );
     if ( !file ) {

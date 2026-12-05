@@ -100,6 +100,13 @@ enum eContextState : int32_t {
 
 class GSFile : public GameSystem {
 public:
+    // OTDU_ADDITION: unit mounted with write access (used for runtime asset
+    // creation; e.g. .ini creation, .vmf extraction)
+    static constexpr const char *kOpenTDUFSUnit = "opentdu";
+    static constexpr const char *kGeneratedMoviesRoot =
+        "opentdu:/opentdu_data/flash/";
+
+public:
     const char *getName() const override { return "Service : File"; }
     const std::wstring &getSaveFolder() {
         if ( savegameFolder.empty() ) {
@@ -180,6 +187,14 @@ public:
     static bool SaveFile( const char *pFilename,
                           const void *pContent,
                           uint32_t contentSize );
+
+    // Returns per-user data folder (game save folder).
+    static bool RetrieveUserDataFolder( std::wstring &outFolder );
+    // Returns runtime generated assets folder (OpenTDU)
+    static std::filesystem::path GetGeneratedAssetsFolder();
+    static std::string
+    ToNarrowHostPath( const std::filesystem::path
+                          &path ); // TODO: Move this to a shared header?
 
     bool deleteFile( const char *pContextName,
                      const char *pFilename,

@@ -144,6 +144,16 @@ GSFile::~GSFile() {
 bool GSFile::initialize( TestDriveGameInstance * ) {
     bool bInitialized = retrieveSaveFolder();
 
+    // OTDU_ADDITION
+    const std::filesystem::path generatedAssetsFolder =
+        GetGeneratedAssetsFolder();
+    if ( !generatedAssetsFolder.empty() ) {
+        std::error_code errorCode;
+        std::filesystem::create_directories( generatedAssetsFolder, errorCode );
+        gFilePathRegister.mountUnit(
+            kOpenTDUFSUnit, ToNarrowHostPath( generatedAssetsFolder ) );
+    }
+
     hardDriveVFS.initialize();
     gVirtualFileSystemRegister.registerVFS( &hardDriveVFS );
 
@@ -368,9 +378,7 @@ bool GSFile::loadBank( const char *pFilename,
     return true;
 }
 
-bool GSFile::retrieveSaveFolder() {
-    savegameFolder = L"\\";
-
+bool GSFile::RetrieveUserDataFolder( std::wstring &outFolder ) {
     // TODO: Move platform specific under system/
 #if defined( OTDU_WIN32 )
     HANDLE tokenHandle = NULL;
@@ -385,24 +393,61 @@ bool GSFile::retrieveSaveFolder() {
         return false;
     }
 
-    savegameFolder = pSavegameFolderPath;
-    savegameFolder += L"\\Test Drive Unlimited\\";
+    outFolder = pSavegameFolderPath;
+    outFolder += L"\\Test Drive Unlimited\\";
 #elif defined( OTDU_UNIX )
-    std::string homeDirectory = getenv( "HOME" );
-    if ( homeDirectory.empty() ) {
+    const char *pHomeDirectory = getenv( "HOME" );
+    if ( pHomeDirectory == nullptr || *pHomeDirectory == '\0' ) {
         return false;
     }
 
-    savegameFolder = std::wstring( homeDirectory.begin(), homeDirectory.end() );
+    const std::string homeDirectory = pHomeDirectory;
+    outFolder = std::wstring( homeDirectory.begin(), homeDirectory.end() );
 #ifdef OTDU_MACOS
-    savegameFolder += L"/Library/Application Support";
+    outFolder += L"/Library/Application Support";
 #endif
 
-    savegameFolder += L"/Test Drive Unlimited/";
+    outFolder += L"/Test Drive Unlimited/";
 #else
     static_assert( false, "Unimplemented" );
     return false;
 #endif
+    return true;
+}
+
+std::filesystem::path GSFile::GetGeneratedAssetsFolder() {
+    std::wstring userDataFolder;
+    if ( !RetrieveUserDataFolder( userDataFolder ) ) {
+        return std::filesystem::path();
+    }
+
+    return std::filesystem::path( userDataFolder ) / "cache" / "generated";
+}
+
+std::string GSFile::ToNarrowHostPath( const std::filesystem::path &path ) {
+#if defined( OTDU_WIN32 )
+    const std::wstring &widePath = path.native();
+    const int32_t length = WideCharToMultiByte( CP_ACP, 0, widePath.c_str(), -1,
+                                                nullptr, 0, nullptr, nullptr );
+    if ( length <= 0 ) {
+        return std::string();
+    }
+
+    std::string narrowPath( static_cast<size_t>( length ), '\0' );
+    WideCharToMultiByte( CP_ACP, 0, widePath.c_str(), -1, narrowPath.data(),
+                         length, nullptr, nullptr );
+    narrowPath.resize( static_cast<size_t>( length - 1 ) );
+    return narrowPath;
+#else
+    return path.native();
+#endif
+}
+
+bool GSFile::retrieveSaveFolder() {
+    savegameFolder = L"\\";
+    if ( !RetrieveUserDataFolder( savegameFolder ) ) {
+        return false;
+    }
 
     OTDU_LOG_DEBUG( "Active savegame folder: '%S'\n", savegameFolder.c_str() );
 

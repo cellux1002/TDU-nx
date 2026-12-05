@@ -118,11 +118,13 @@ int main( int argc, char *argv[] ) {
 
     AssetExtractor::ExtractionResult result = AssetExtractor::Run( params );
     const bool bMoviesBuilt =
-        AssetExtractor::BuildGeneratedMovies( gpOutputPath );
+        AssetExtractor::BuildGeneratedMovies( gpOutputPath, gpOutputPath );
     const bool bFarImpostorsBuilt =
-        AssetExtractor::BuildFarImpostors( gpOutputPath );
-    const bool bSpotTableBuilt = AssetExtractor::BuildSpotTable( gpOutputPath );
-    const bool bCarTableBuilt = AssetExtractor::BuildCarTable( gpOutputPath );
+        AssetExtractor::BuildFarImpostors( gpOutputPath, gpOutputPath );
+    const bool bSpotTableBuilt =
+        AssetExtractor::BuildSpotTable( gpOutputPath, gpOutputPath );
+    const bool bCarTableBuilt =
+        AssetExtractor::BuildCarTable( gpOutputPath, gpOutputPath );
     return ( result.bSuccess && bMoviesBuilt && bFarImpostorsBuilt &&
              bSpotTableBuilt && bCarTableBuilt )
                ? 0

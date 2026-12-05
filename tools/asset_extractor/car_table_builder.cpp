@@ -211,29 +211,40 @@ namespace AssetExtractor {
             return ( it != strings.end() ) ? it->second : std::string();
         }
 
+        // Bump when the table content changes
+        constexpr uint32_t kCarTableVersion = 1;
+
         std::filesystem::path GetCarTablePath( const char *pOutputPath ) {
             return std::filesystem::path( pOutputPath ) / kDataFolder /
                    edNetCarTable::kFileName;
         }
+
+        std::filesystem::path GetDatabaseBankPath( const char *pSourcePath,
+                                                   const char *pBankName ) {
+            std::filesystem::path path = std::filesystem::path( pSourcePath ) /
+                                         kDatabaseFolder / pBankName;
+#ifdef OTDU_UNIX
+            const std::filesystem::path insensitivePath =
+                ResolvePathInsensitive( path );
+            if ( !insensitivePath.empty() ) {
+                path = insensitivePath;
+            }
+#endif
+            return path;
+        }
+
+        uint64_t FingerprintDatabaseBanks( const char *pSourcePath ) {
+            return FingerprintSourceFiles(
+                { GetDatabaseBankPath( pSourcePath, "DB.bnk" ),
+                  GetDatabaseBankPath( pSourcePath, "DB_US.bnk" ) } );
+        }
     } // namespace
 
-    bool BuildCarTable( const char *pOutputPath ) {
-        const std::filesystem::path databaseFolder =
-            std::filesystem::path( pOutputPath ) / kDatabaseFolder;
-        std::filesystem::path dbPath = databaseFolder / "DB.bnk";
-        std::filesystem::path stringsPath = databaseFolder / "DB_US.bnk";
-#ifdef OTDU_UNIX
-        const std::filesystem::path insensitiveDB =
-            ResolvePathInsensitive( dbPath );
-        if ( !insensitiveDB.empty() ) {
-            dbPath = insensitiveDB;
-        }
-        const std::filesystem::path insensitiveStrings =
-            ResolvePathInsensitive( stringsPath );
-        if ( !insensitiveStrings.empty() ) {
-            stringsPath = insensitiveStrings;
-        }
-#endif
+    bool BuildCarTable( const char *pSourcePath, const char *pOutputPath ) {
+        const std::filesystem::path dbPath =
+            GetDatabaseBankPath( pSourcePath, "DB.bnk" );
+        const std::filesystem::path stringsPath =
+            GetDatabaseBankPath( pSourcePath, "DB_US.bnk" );
 
         std::vector<std::vector<uint8_t>> dbSections;
         std::vector<std::vector<uint8_t>> stringSections;
@@ -349,13 +360,18 @@ namespace AssetExtractor {
         }
         OTDU_LOG_ALWAYS( "Car table: %zu car(s) written to '%s'\n",
                          entries.size(), outPath.string().c_str() );
+        WriteGeneratedAssetStamp( outPath, kCarTableVersion,
+                                  FingerprintDatabaseBanks( pSourcePath ) );
         return true;
     }
 
-    bool IsCarTableBuilt( const char *pOutputPath ) {
+    bool IsCarTableBuilt( const char *pSourcePath, const char *pOutputPath ) {
         std::vector<edNetCarTable::Entry> entries;
         return edNetCarTable::Read(
                    GetCarTablePath( pOutputPath ).string().c_str(), entries ) &&
-               !entries.empty();
+               !entries.empty() &&
+               IsGeneratedAssetStampCurrent(
+                   GetCarTablePath( pOutputPath ), kCarTableVersion,
+                   FingerprintDatabaseBanks( pSourcePath ) );
     }
 } // namespace AssetExtractor
