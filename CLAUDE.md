@@ -37,11 +37,6 @@ cmake --build build -j$(nproc)
 
 Output lands in `build/bin/`. There is no test suite.
 
-**Before first run**, the asset extractor must be run once:
-```
-opentdu_assetExtractor
-```
-
 ## Architecture
 
 ### Module layout (`source/`)
@@ -96,4 +91,4 @@ The Flash tag vtable system is unusual: during `.vmf` parsing the game replaces 
 
 ### Render pipeline
 
-Vulkan-only (no other backends). The render device is in `source/render/vulkan/`. Shaders are compiled to SPIRV by the asset extractor tool and read at runtime. Rendering follows a draw-list model: subsystems submit primitives to a `DrawList`, which the render device flushes each frame.
+Vulkan-only (no other backends). The render device is in `source/render/vulkan/`. Shaders are compiled offline (or by the CI) to SPIRV from the rewritten shader sources; only PSOs are compiled at runtime. Rendering follows a draw-list model: subsystems submit primitives to a `DrawList`, which the render device flushes each frame.

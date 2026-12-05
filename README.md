@@ -14,20 +14,32 @@ This project is feature complete. Only debug leftovers and proprietary SDK code 
 
 Regular updates/screenshots can be found in this [thread](https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited/discussions/175).
 
-## Download
+## Playing
+
+### Requirements
+* A legal copy of Test Drive Unlimited (PC)
+* GPU supporting Vulkan 1.2 (or newer)
+* Windows 10 or newer (use the `Win7` build for Windows 7 / 8.x), with the latest Microsoft Visual C++ Redistributable installed
+* Linux x86_64 (glibc 2.35 or newer; e.g. Ubuntu 22.04, Debian 12)
+* macOS 11 or newer (Apple Silicon)
+
+### Download
 Latest stable binary can be found here: [https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited/releases/tag/v0.1](https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited/releases/tag/v0.1).
 
 Nightly binaries are also available here: [https://github.com/opentestdriveunlimited/opentestdriveunlimited/releases](https://github.com/opentestdriveunlimited/opentestdriveunlimited/releases). 
 
-## Installation
+### Installation
 Extract the archive to your TestDriveUnlimited folder.
 
-## Dependencies
+## Building
+Only needed if you want to modify or contribute to OpenTDU.
+
+### Dependencies
 * CMake (3.15 or newer)
 * C++17 compiler (eg. clang; gcc or MSVC)
 * Vulkan SDK (1.3.204.0 or newer)
 
-## Build instructions
+### Build instructions
 1. Clone the code using: `git clone --recursive git@github.com:opentestdriveunlimited/OpenTestDriveUnlimited.git`
 2. Run the build script for your host platform (`build_win.bat x64` for **Windows** or `build_unix.sh` for **Linux or macOS**)
 
