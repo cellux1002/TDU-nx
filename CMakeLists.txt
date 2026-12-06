@@ -1953,8 +1953,6 @@ if ( APPLE AND OTDU_APPLE_BUNDLE )
 endif()
 
 if ( NOT OTDU_IOS )
-    add_subdirectory( tools/save_decryptor )
-    add_subdirectory( tools/zc_uncompressor )
     add_subdirectory( server )
 endif()
 
