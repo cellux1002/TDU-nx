@@ -31,6 +31,20 @@ Nightly binaries are also available here: [https://github.com/opentestdriveunlim
 ### Installation
 Extract the archive to your TestDriveUnlimited folder.
 
+### Save/log/crashlog location
+| Platform | User data folder |
+| ----------- | ----------- |
+| Windows | `%USERPROFILE%\Documents\Test Drive Unlimited\` |
+| Linux | `~/Test Drive Unlimited/` |
+| macOS | `~/Library/Application Support/Test Drive Unlimited/` |
+
+| File/folder name | Content |
+| ----------- | ----------- |
+| `opentdu.log` | Game log (note: can be redirected using `-log`) |
+| `crashes/` | Crash reports |
+| `cache/generated/` | Assets generated on first launch (extracted .ini files, patched UI movies, far impostors, etc.) |
+| `cache/pso_cache.bin` | Vulkan PSO cache |
+
 ## Building
 Only needed if you want to modify or contribute to OpenTDU.
 
@@ -54,7 +68,7 @@ Only needed if you want to modify or contribute to OpenTDU.
 | -norunlock | Disable single game instance run lock |
 | -car (id) | Override the local player car in world game modes (e.g. freeride) with a car database ID |
 | -silent | Disable logging (stdout, outpudebug and file) | 
-| -log (path) | Redirect game logs to a specific file (default: ./opentdu.log) |
+| -log (path) | Redirect game logs to a specific file (default: opentdu.log in the user data folder) |
 | -nolog | Disable logging to file (note: does not disable stdout/outputdebug) |
 | -logtransient | Write transient log to file |
 | -verbose | Enable verbose (aka Debug) logging. Adds significant runtime overhead |
