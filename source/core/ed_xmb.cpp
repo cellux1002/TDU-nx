@@ -3,6 +3,8 @@
 
 #include "binary_helpers.h"
 
+#include <algorithm>
+
 static constexpr uint32_t kMagic = 0x46424d58;  // 'XMBF'
 static constexpr float kXMBFloatDefault = 0.0f; // FLOAT_00f41660
 
@@ -22,6 +24,149 @@ edXMBNode::edXMBNode()
       CachedChildIndex( 0 ),
       CachedChildDataOffset( 0 ) {}
 
+static void ReverseBytes( uint8_t *pData, const int32_t size ) {
+    std::reverse( pData, pData + size );
+}
+
+static int32_t GetValueSize( const eXMBType type ) {
+    // FUN_0045ec20
+    switch ( type ) {
+    case XMBT_Bool:
+    case XMBT_Int8:
+    case XMBT_UInt8:
+    case XMBT_String:
+        return 1;
+    case XMBT_Int16:
+    case XMBT_UInt16:
+        return 2;
+    case XMBT_Int32:
+    case XMBT_UInt32:
+    case XMBT_Single:
+        return 4;
+    case XMBT_Int64:
+    case XMBT_UInt64:
+    case XMBT_Double:
+        return 8;
+    default:
+        return 0;
+    }
+}
+
+static void SwapNodeTableNode( uint32_t *pNode ) {
+    // FUN_0045ef50
+    ReverseBytes( reinterpret_cast<uint8_t *>( pNode ), 4 );
+    ReverseBytes( reinterpret_cast<uint8_t *>( pNode + 1 ), 4 );
+
+    // {name offset, entry} pairs are swapped as one 64 bits value
+    const int32_t childCount =
+        static_cast<int32_t>( ( pNode[0] >> 4 ) & 0x7ff );
+    uint8_t *pEntry = reinterpret_cast<uint8_t *>( pNode + 2 );
+    for ( int32_t i = 0; i < childCount; i++ ) {
+        ReverseBytes( pEntry, 8 );
+        pEntry += 8;
+    }
+}
+
+void edXMBNode::SwapEndianness( uint8_t *pBuffer ) {
+    // FUN_0045ed80
+    const edXMBNode root = SwapHeader( pBuffer );
+    root.swapNodeTable();
+    root.swapData();
+}
+
+edXMBNode edXMBNode::SwapHeader( uint8_t *pBuffer ) {
+    // FUN_0045ede0
+    for ( uint32_t offset = 0x08; offset < 0x1c; offset += 4 ) {
+        ReverseBytes( pBuffer + offset, 4 );
+    }
+    return edXMBNode( pBuffer );
+}
+
+void edXMBNode::swapNodeTable() const {
+    // FUN_0045eec0
+    uint32_t *pNode = const_cast<uint32_t *>( pNodeTable );
+    while ( pDataBase - reinterpret_cast<const uint8_t *>( pNode ) > 8 ) {
+        SwapNodeTableNode( pNode );
+        pNode += ( ( pNode[0] >> 4 ) & 0x7ff ) * 2 + 2;
+    }
+
+    if ( pDataBase - reinterpret_cast<const uint8_t *>( pNode ) == 8 ) {
+        const uint8_t *pHeader = reinterpret_cast<const uint8_t *>( pNode );
+        const uint32_t header = ( uint32_t( pHeader[0] ) << 24 ) |
+                                ( uint32_t( pHeader[1] ) << 16 ) |
+                                ( uint32_t( pHeader[2] ) << 8 ) | pHeader[3];
+        if ( HeaderChildCount( header ) == 0 ) {
+            SwapNodeTableNode( pNode );
+        }
+    }
+}
+
+void edXMBNode::swapData() const {
+    // FUN_0045f010
+    if ( pValue == nullptr ) {
+        return;
+    }
+
+    uint8_t *pData = const_cast<uint8_t *>( pValue );
+    const int32_t childCount = HeaderChildCount( getHeader( NodeIndex ) );
+    if ( childCount == 0 ) {
+        ReverseBytes( pData, GetValueSize( Type ) );
+        return;
+    }
+
+    int32_t dataOffset = 0;
+    for ( int32_t i = 0; i < childCount; i++ ) {
+        uint32_t nameOffset = 0;
+        uint32_t entryHigh = 0;
+        readEntry( i, nameOffset, entryHigh );
+
+        if ( EntryIsArray( entryHigh ) ) {
+            ReverseBytes( pData + dataOffset, 4 );
+            ReverseBytes( pData + dataOffset + 4, 4 );
+            const int32_t arrayCount = ReadInt32( pData + dataOffset );
+            const int32_t arrayOffset = ReadInt32( pData + dataOffset + 4 );
+
+            const uint32_t elementHeader =
+                getHeader( EntryNodeIndex( entryHigh ) );
+            if ( HeaderType( elementHeader ) == XMBT_String ) {
+                uint8_t *pStringOffsets =
+                    const_cast<uint8_t *>( pDataBase ) + arrayOffset;
+                for ( int32_t k = 0; k < arrayCount; k++ ) {
+                    ReverseBytes( pStringOffsets + k * 4, 4 );
+                }
+            }
+
+            edXMBNode array;
+            array.setFromEntry( *this, nameOffset, entryHigh,
+                                pData + dataOffset );
+            for ( int32_t k = 0; k < arrayCount; k++ ) {
+                array.getElement( k ).swapData();
+            }
+            dataOffset += 8;
+            continue;
+        }
+
+        const uint32_t childHeader = getHeader( entryHigh );
+        const eXMBType childType = HeaderType( childHeader );
+        if ( childType == XMBT_String ) {
+            ReverseBytes( pData + dataOffset, 4 );
+            dataOffset += 4;
+            continue;
+        }
+
+        if ( childType == XMBT_Reference ) {
+            ReverseBytes( pData + dataOffset, 4 );
+            ReverseBytes( pData + dataOffset + 4, 4 );
+        }
+
+        edXMBNode child;
+        child.setFromEntry( *this, nameOffset, entryHigh, pData + dataOffset );
+        child.swapData();
+        dataOffset +=
+            childType == XMBT_Reference ? 8 : HeaderDataSize( childHeader );
+    }
+}
+
 edXMBNode::edXMBNode( const void *pBuffer ) : edXMBNode() {
     // FUN_0045e5e0
     const uint8_t *pBytes = reinterpret_cast<const uint8_t *>( pBuffer );
@@ -30,13 +175,11 @@ edXMBNode::edXMBNode( const void *pBuffer ) : edXMBNode() {
         return;
     }
 
-    const uint32_t stringPoolOffset = ReadUint32( pBytes + 0x08 );
-    if ( ( stringPoolOffset & 0xff000000u ) != 0 ) {
-        // Swap endianess if needed (using FUN_0045ed80). Not implemented since
-        // this is presumably Xbox only
-        OTDU_UNIMPLEMENTED;
-        return;
+    if ( ( ReadUint32( pBytes + 0x08 ) & 0xff000000u ) != 0 ) {
+        SwapEndianness( const_cast<uint8_t *>( pBytes ) );
     }
+
+    const uint32_t stringPoolOffset = ReadUint32( pBytes + 0x08 );
 
     pStringPool = reinterpret_cast<const char *>( pBytes + stringPoolOffset );
     pNodeTable = reinterpret_cast<const uint32_t *>(

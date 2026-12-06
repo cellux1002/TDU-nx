@@ -206,10 +206,12 @@ namespace TestDrive {
                 gpModInstaller->getDatabaseInjections();
             for ( const ModDBInjection &injection : injections ) {
                 ImGui::BulletText(
-                    "%s -> %s: %zu row(s), %zu string(s)",
+                    "%s -> %s: %zu row(s), %zu replaced row(s), %zu "
+                    "string(s)%s",
                     WideToUtf8( injection.PackName.c_str() ).c_str(),
                     injection.Table.c_str(), injection.Rows.size(),
-                    injection.Strings.size() );
+                    injection.ReplacedRows.size(), injection.Strings.size(),
+                    injection.bOfficial ? " [official]" : "" );
             }
         }
     }

@@ -33,6 +33,106 @@ static inline bool IsUpgradePackEmpty( const uint64_t packReference ) {
            0;
 }
 
+static void AppendUTF8AsUTF16LE( const std::string &utf8,
+                                 std::vector<char> &outBuffer ) {
+    auto pushCodeUnit = [&outBuffer]( const uint32_t codeUnit ) {
+        outBuffer.push_back( (char)( codeUnit & 0xff ) );
+        outBuffer.push_back( (char)( ( codeUnit >> 8 ) & 0xff ) );
+    };
+
+    size_t i = 0;
+    while ( i < utf8.size() ) {
+        const uint8_t lead = (uint8_t)utf8[i];
+
+        uint32_t numContinuations = 0;
+        uint32_t codepoint = lead;
+        if ( lead >= 0xf0 && lead < 0xf8 ) {
+            numContinuations = 3;
+            codepoint = lead & 0x07;
+        } else if ( lead >= 0xe0 ) {
+            numContinuations = ( lead < 0xf0 ) ? 2 : 0;
+            codepoint = lead & 0x0f;
+        } else if ( lead >= 0xc0 ) {
+            numContinuations = 1;
+            codepoint = lead & 0x1f;
+        }
+
+        bool bValid = ( lead < 0x80 ) || ( numContinuations != 0 &&
+                                           i + numContinuations < utf8.size() );
+        for ( uint32_t c = 1; bValid && c <= numContinuations; c++ ) {
+            const uint8_t continuation = (uint8_t)utf8[i + c];
+            bValid = ( continuation & 0xc0 ) == 0x80;
+            codepoint = ( codepoint << 6 ) | ( continuation & 0x3f );
+        }
+
+        if ( !bValid ) {
+            pushCodeUnit( '?' );
+            i++;
+            continue;
+        }
+
+        if ( codepoint >= 0x10000 ) {
+            codepoint -= 0x10000;
+            pushCodeUnit( 0xd800 + ( codepoint >> 10 ) );
+            pushCodeUnit( 0xdc00 + ( codepoint & 0x3ff ) );
+        } else {
+            pushCodeUnit( codepoint );
+        }
+
+        i += 1 + numContinuations;
+    }
+}
+
+static std::string GetDBRowKey( const std::string &line ) {
+    if ( line.empty() || line[0] == '{' || line.compare( 0, 2, "//" ) == 0 ) {
+        return std::string();
+    }
+    const size_t separator = line.find( ';' );
+    return ( separator == std::string::npos ) ? std::string()
+                                              : line.substr( 0, separator );
+}
+
+static int32_t ApplyDBRowReplacements( const ModDBInjection &injection,
+                                       std::vector<std::string> &lines ) {
+    std::vector<std::pair<std::string, std::vector<const std::string *>>>
+        groups;
+    for ( const std::string &row : injection.ReplacedRows ) {
+        const std::string key = GetDBRowKey( row );
+        auto group = std::find_if(
+            groups.begin(), groups.end(),
+            [&key]( const auto &entry ) { return entry.first == key; } );
+        if ( group == groups.end() ) {
+            groups.push_back( { key, {} } );
+            group = groups.end() - 1;
+        }
+        group->second.push_back( &row );
+    }
+
+    int32_t delta = 0;
+    for ( const auto &group : groups ) {
+        std::vector<std::string> replacement;
+        for ( const std::string *pRow : group.second ) {
+            replacement.push_back( *pRow );
+        }
+
+        size_t insertAt = lines.size();
+        for ( size_t i = 0; i < lines.size(); ) {
+            if ( GetDBRowKey( lines[i] ) != group.first ) {
+                i++;
+                continue;
+            }
+            insertAt = std::min( insertAt, i );
+            lines.erase( lines.begin() + i );
+            delta--;
+        }
+
+        lines.insert( lines.begin() + insertAt, replacement.begin(),
+                      replacement.end() );
+        delta += (int32_t)replacement.size();
+    }
+    return delta;
+}
+
 GSDatabase::GSDatabase()
     : NbChallengeNames( 0xa0 ),
       NbChallengeDesc( 0x38 ),
@@ -1329,7 +1429,7 @@ bool GSDatabase::initializeDatabase( const char *pName,
                                      const uint32_t index,
                                      const uint32_t stride,
                                      char **pDatabaseItems,
-                                     const uint32_t numInjectedRows ) {
+                                     const int32_t numInjectedRows ) {
     // FUN_009ab470
     bool bVar2 = openDatabase( pName, index );
     if ( bVar2 ) {
@@ -1378,57 +1478,7 @@ void GSDatabase::releaseDatabase( const uint32_t index,
     gameDatabase.pNumItems[index] = 0;
 }
 
-static void AppendUTF8AsUTF16LE( const std::string &utf8,
-                                 std::vector<char> &outBuffer ) {
-    auto pushCodeUnit = [&outBuffer]( const uint32_t codeUnit ) {
-        outBuffer.push_back( (char)( codeUnit & 0xff ) );
-        outBuffer.push_back( (char)( ( codeUnit >> 8 ) & 0xff ) );
-    };
-
-    size_t i = 0;
-    while ( i < utf8.size() ) {
-        const uint8_t lead = (uint8_t)utf8[i];
-
-        uint32_t numContinuations = 0;
-        uint32_t codepoint = lead;
-        if ( lead >= 0xf0 && lead < 0xf8 ) {
-            numContinuations = 3;
-            codepoint = lead & 0x07;
-        } else if ( lead >= 0xe0 ) {
-            numContinuations = ( lead < 0xf0 ) ? 2 : 0;
-            codepoint = lead & 0x0f;
-        } else if ( lead >= 0xc0 ) {
-            numContinuations = 1;
-            codepoint = lead & 0x1f;
-        }
-
-        bool bValid = ( lead < 0x80 ) || ( numContinuations != 0 &&
-                                           i + numContinuations < utf8.size() );
-        for ( uint32_t c = 1; bValid && c <= numContinuations; c++ ) {
-            const uint8_t continuation = (uint8_t)utf8[i + c];
-            bValid = ( continuation & 0xc0 ) == 0x80;
-            codepoint = ( codepoint << 6 ) | ( continuation & 0x3f );
-        }
-
-        if ( !bValid ) {
-            pushCodeUnit( '?' );
-            i++;
-            continue;
-        }
-
-        if ( codepoint >= 0x10000 ) {
-            codepoint -= 0x10000;
-            pushCodeUnit( 0xd800 + ( codepoint >> 10 ) );
-            pushCodeUnit( 0xdc00 + ( codepoint & 0x3ff ) );
-        } else {
-            pushCodeUnit( codepoint );
-        }
-
-        i += 1 + numContinuations;
-    }
-}
-
-uint32_t GSDatabase::buildInjectedBuffers(
+int32_t GSDatabase::buildInjectedBuffers(
     const uint32_t index,
     const std::vector<const ModDBInjection *> &injections ) {
     const DBInstallRequest<char> &baseText = baseDbInstallRequests[index];
@@ -1442,17 +1492,19 @@ uint32_t GSDatabase::buildInjectedBuffers(
     injectedDbList.clear();
 
     if ( injections.empty() ) {
-        return 0u;
+        return 0;
     }
 
-    uint32_t numRows = 0u;
+    bool bHasRows = false;
     uint32_t numStrings = 0u;
     for ( const ModDBInjection *pInjection : injections ) {
-        numRows += (uint32_t)pInjection->Rows.size();
+        bHasRows |=
+            !pInjection->Rows.empty() || !pInjection->ReplacedRows.empty();
         numStrings += (uint32_t)pInjection->Strings.size();
     }
 
-    if ( numRows != 0u && baseText.pBuffer != nullptr ) {
+    int32_t rowDelta = 0;
+    if ( bHasRows && baseText.pBuffer != nullptr ) {
         size_t textLength = baseText.BufferSize;
         for ( size_t i = 0; i < baseText.BufferSize; i++ ) {
             if ( baseText.pBuffer[i] == '\0' ) {
@@ -1461,20 +1513,38 @@ uint32_t GSDatabase::buildInjectedBuffers(
             }
         }
 
-        injectedDbText.assign( baseText.pBuffer,
-                               baseText.pBuffer + textLength );
-        if ( !injectedDbText.empty() && injectedDbText.back() != '\n' ) {
-            injectedDbText.push_back( '\r' );
-            injectedDbText.push_back( '\n' );
+        std::vector<std::string> lines;
+        size_t lineStart = 0;
+        while ( lineStart < textLength ) {
+            size_t lineEnd = lineStart;
+            while ( lineEnd < textLength && baseText.pBuffer[lineEnd] != '\r' &&
+                    baseText.pBuffer[lineEnd] != '\n' ) {
+                lineEnd++;
+            }
+            lines.emplace_back( baseText.pBuffer + lineStart,
+                                baseText.pBuffer + lineEnd );
+
+            if ( lineEnd < textLength && baseText.pBuffer[lineEnd] == '\r' ) {
+                lineEnd++;
+            }
+            if ( lineEnd < textLength && baseText.pBuffer[lineEnd] == '\n' ) {
+                lineEnd++;
+            }
+            lineStart = lineEnd;
         }
 
         for ( const ModDBInjection *pInjection : injections ) {
-            for ( const std::string &row : pInjection->Rows ) {
-                injectedDbText.insert( injectedDbText.end(), row.begin(),
-                                       row.end() );
-                injectedDbText.push_back( '\r' );
-                injectedDbText.push_back( '\n' );
-            }
+            rowDelta += ApplyDBRowReplacements( *pInjection, lines );
+            lines.insert( lines.end(), pInjection->Rows.begin(),
+                          pInjection->Rows.end() );
+            rowDelta += (int32_t)pInjection->Rows.size();
+        }
+
+        for ( const std::string &line : lines ) {
+            injectedDbText.insert( injectedDbText.end(), line.begin(),
+                                   line.end() );
+            injectedDbText.push_back( '\r' );
+            injectedDbText.push_back( '\n' );
         }
         injectedDbText.push_back( '\0' );
 
@@ -1518,7 +1588,7 @@ uint32_t GSDatabase::buildInjectedBuffers(
         localizedDbInstallRequests[index].BufferSize = injectedDbList.size();
     }
 
-    return numRows;
+    return rowDelta;
 }
 
 bool GSDatabase::tryLoadDatabase(
@@ -1529,7 +1599,7 @@ bool GSDatabase::tryLoadDatabase(
     const std::vector<const ModDBInjection *> &injections ) {
     releaseDatabase( index, pDatabaseItems );
 
-    const uint32_t numInjectedRows = buildInjectedBuffers( index, injections );
+    const int32_t numInjectedRows = buildInjectedBuffers( index, injections );
 
     return initializeDatabase( pName, index, stride, pDatabaseItems,
                                numInjectedRows );
@@ -1547,16 +1617,25 @@ bool GSDatabase::loadDatabaseWithInjections( const char *pName,
                 continue;
             }
             if ( StringCmpI( injection.Table.c_str(), pName ) == 0 &&
-                 ( !injection.Rows.empty() || !injection.Strings.empty() ) ) {
+                 !injection.isEmpty() ) {
                 candidates.push_back( &injection );
             }
         }
     }
 
-    std::stable_partition( candidates.begin(), candidates.end(),
-                           []( const ModDBInjection *pInjection ) {
-                               return pInjection->bMandatory;
-                           } );
+    auto getTier = []( const ModDBInjection *pInjection ) {
+        return pInjection->bMandatory ? 0 : ( pInjection->bOfficial ? 1 : 2 );
+    };
+    std::stable_sort( candidates.begin(), candidates.end(),
+                      [&getTier]( const ModDBInjection *pLeft,
+                                  const ModDBInjection *pRight ) {
+                          if ( getTier( pLeft ) != getTier( pRight ) ) {
+                              return getTier( pLeft ) < getTier( pRight );
+                          }
+                          return pLeft->bOfficial &&
+                                 pLeft->OfficialRevision <
+                                     pRight->OfficialRevision;
+                      } );
 
     std::vector<const ModDBInjection *> accepted;
     if ( !tryLoadDatabase( pName, index, stride, pDatabaseItems, accepted ) ) {
@@ -1609,11 +1688,11 @@ bool GSDatabase::loadDatabaseWithInjections( const char *pName,
                 }
                 bLastAttemptAccepted = true;
                 OTDU_LOG_INFO(
-                    "  -'%s' added %zu row(s) and %zu string(s) "
-                    "to %s\n",
+                    "  -'%s' added %zu row(s), replaced %zu row(s) and added "
+                    "%zu string(s) to %s\n",
                     WideToUtf8( pInjection->PackName.c_str() ).c_str(),
-                    pInjection->Rows.size(), pInjection->Strings.size(),
-                    pName );
+                    pInjection->Rows.size(), pInjection->ReplacedRows.size(),
+                    pInjection->Strings.size(), pName );
                 continue;
             }
 

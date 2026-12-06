@@ -75,6 +75,16 @@ void ModInstaller::markInjectionsMandatory( const std::wstring &packName ) {
     }
 }
 
+void ModInstaller::markInjectionsOfficial( const std::wstring &packName,
+                                           const uint32_t revision ) {
+    for ( ModDBInjection &injection : dbInjections ) {
+        if ( injection.PackName == packName ) {
+            injection.bOfficial = true;
+            injection.OfficialRevision = revision;
+        }
+    }
+}
+
 static std::string GetTrimmedData( const CMarkup &reader ) {
     static constexpr const char *kXMLSpaces = " \t\r\n";
 
@@ -85,6 +95,23 @@ static std::string GetTrimmedData( const CMarkup &reader ) {
     }
     return data.substr( begin,
                         data.find_last_not_of( kXMLSpaces ) - begin + 1 );
+}
+
+static std::string GetActionName( const CMarkup &reader ) {
+    const std::string type = reader.getAttrib( "type" );
+    return type.empty() ? reader.getAttrib( "name" ) : type;
+}
+
+static std::string GetLanguageText( const CMarkup &reader ) {
+    static constexpr const char *kXMLSpaces = " \t\r\n";
+
+    const std::string value = reader.getAttrib( "value" );
+    const size_t begin = value.find_first_not_of( kXMLSpaces );
+    if ( begin == std::string::npos ) {
+        return GetTrimmedData( reader );
+    }
+    return value.substr( begin,
+                         value.find_last_not_of( kXMLSpaces ) - begin + 1 );
 }
 
 static inline const char *NullIfEmpty( const std::string &value ) {
@@ -314,22 +341,32 @@ ModInstaller::getInjectionSlot( const EnumerateContextItem &item,
 
 void ModInstaller::onAddDBRow( const EnumerateContextItem &item,
                                const char *pTable,
-                               const char *pRow ) {
+                               const char *pRow,
+                               const bool bReplace ) {
+    const char *pActionName = bReplace ? "REPLACEDBROW" : "ADDDBROW";
     if ( pTable == nullptr || *pTable == '\0' || pRow == nullptr ||
          *pRow == '\0' ) {
-        OTDU_LOG_WARN( "ADDDBROW needs a table attribute and a row body\n" );
+        OTDU_LOG_WARN( "%s needs a table attribute and a row body\n",
+                       pActionName );
         return;
     }
 
     if ( strchr( pRow, '\n' ) != nullptr || strchr( pRow, '\r' ) != nullptr ) {
-        OTDU_LOG_ERROR( "ADDDBROW for '%s' spans several lines; a row must be "
+        OTDU_LOG_ERROR( "%s for '%s' spans several lines; a row must be "
                         "a single ';'-separated line\n",
+                        pActionName, pTable );
+        return;
+    }
+
+    if ( bReplace && strchr( pRow, ';' ) == nullptr ) {
+        OTDU_LOG_ERROR( "REPLACEDBROW for '%s' has no ';'-terminated key\n",
                         pTable );
         return;
     }
 
-    OTDU_LOG_DEBUG( "OnAddDBRow(table=%s,row=%.64s)\n", pTable, pRow );
-    getInjectionSlot( item, pTable ).Rows.push_back( pRow );
+    OTDU_LOG_DEBUG( "On%s(table=%s,row=%.64s)\n", pActionName, pTable, pRow );
+    ModDBInjection &injection = getInjectionSlot( item, pTable );
+    ( bReplace ? injection.ReplacedRows : injection.Rows ).push_back( pRow );
 }
 
 void ModInstaller::readDBStringTranslations( ModDBString &string ) {
@@ -344,7 +381,7 @@ void ModInstaller::readDBStringTranslations( ModDBString &string ) {
         ModDBStringTranslation translation;
         translation.Language[0] = (char)tolower( language[0] );
         translation.Language[1] = (char)tolower( language[1] );
-        translation.Value = GetTrimmedData( reader );
+        translation.Value = GetLanguageText( reader );
 
         if ( !IsValidDBStringValue( translation.Value ) ) {
             OTDU_LOG_ERROR( "ADDDBSTRING %llu <%s> contains a brace or a "
@@ -358,7 +395,8 @@ void ModInstaller::readDBStringTranslations( ModDBString &string ) {
 }
 
 bool ModInstaller::ReadPackDescription( const std::string &packPath,
-                                        ModDBString &outDescription ) {
+                                        ModDBString &outDescription,
+                                        ModPackOrigin &outOrigin ) {
     std::filesystem::path descPath( packPath );
     descPath /= kContentDescFilename;
 
@@ -379,10 +417,14 @@ bool ModInstaller::ReadPackDescription( const std::string &packPath,
         return false;
     }
 
+    outOrigin.bOfficial =
+        StringCmpI( descReader.getAttrib( "origin" ).c_str(), "xbox360" ) == 0;
+    outOrigin.Revision = (uint32_t)strtoul(
+        descReader.getAttrib( "revision" ).c_str(), nullptr, 10 );
+
     descReader.intoElem();
     while ( descReader.findElem( "ACTION" ) ) {
-        if ( StringCmpI( descReader.getAttrib( "name" ).c_str(), "DESC" ) !=
-             0 ) {
+        if ( StringCmpI( GetActionName( descReader ).c_str(), "DESC" ) != 0 ) {
             continue;
         }
 
@@ -396,7 +438,7 @@ bool ModInstaller::ReadPackDescription( const std::string &packPath,
             ModDBStringTranslation translation;
             translation.Language[0] = (char)tolower( language[0] );
             translation.Language[1] = (char)tolower( language[1] );
-            translation.Value = GetTrimmedData( descReader );
+            translation.Value = GetLanguageText( descReader );
             if ( !translation.Value.empty() ) {
                 outDescription.Translations.push_back( translation );
             }
@@ -497,7 +539,7 @@ eContentDescResult ModInstaller::loadFromMem( const uint32_t licenceFlags,
     int32_t radioSlot = -1;
     reader.intoElem();
     while ( reader.findElem( "ACTION" ) ) {
-        const std::string actionName = reader.getAttrib( "name" );
+        const std::string actionName = GetActionName( reader );
         const std::string envName = reader.getAttrib( "envname" );
         const std::string databaseIdText = reader.getAttrib( "database_id" );
         const std::string licenceFlagsText = reader.getAttrib( "licenceflags" );
@@ -552,14 +594,14 @@ eContentDescResult ModInstaller::loadFromMem( const uint32_t licenceFlags,
             actionMask = ( actionMask & ~CA_AddVehicle ) | CA_UnlockVehicle;
         } else if ( StringCmpI( pActionName, "POSTNEWS" ) == 0 ) {
             if ( reader.findElem( pLanguage ) || reader.findElem( "us" ) ) {
-                const std::string news = GetTrimmedData( reader );
+                const std::string news = GetLanguageText( reader );
                 if ( bApplyContent && bHasEnvName && !news.empty() ) {
                     onPostNews( pEnvName, news.c_str(), moneyReward );
                 }
             }
         } else if ( StringCmpI( pActionName, "DESC" ) == 0 ) {
             if ( reader.findElem( pLanguage ) || reader.findElem( "us" ) ) {
-                const std::string desc = GetTrimmedData( reader );
+                const std::string desc = GetLanguageText( reader );
                 if ( !desc.empty() ) {
                     strncpy( pDescription, desc.c_str(),
                              kMaxContentDescriptionLength - 1 );
@@ -574,7 +616,9 @@ eContentDescResult ModInstaller::loadFromMem( const uint32_t licenceFlags,
         } else if ( StringCmpI( pActionName, "ADDDBSTRING" ) == 0 ) {
             onAddDBString( item, pTable, pHashcodeText, pActionBody );
         } else if ( StringCmpI( pActionName, "ADDDBROW" ) == 0 ) {
-            onAddDBRow( item, pTable, pActionBody );
+            onAddDBRow( item, pTable, pActionBody, false );
+        } else if ( StringCmpI( pActionName, "REPLACEDBROW" ) == 0 ) {
+            onAddDBRow( item, pTable, pActionBody, true );
         } else {
             OTDU_LOG_WARN( "Unknown ACTION '%s' in %s\n", pActionName,
                            kContentDescFilename );

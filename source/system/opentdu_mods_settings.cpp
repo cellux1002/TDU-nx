@@ -55,6 +55,12 @@ static std::vector<OptionsDetail> GetPackDetails( const ModPack &pack ) {
                       "+" + std::to_string( injection.Rows.size() ) + " " +
                           GetPortString( PS_ModRows ) } );
             }
+            if ( !injection.ReplacedRows.empty() ) {
+                details.push_back(
+                    { injection.Table,
+                      "~" + std::to_string( injection.ReplacedRows.size() ) +
+                          " " + GetPortString( PS_ModRows ) } );
+            }
             if ( !injection.Strings.empty() ) {
                 details.push_back(
                     { injection.Table,

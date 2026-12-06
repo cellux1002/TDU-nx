@@ -770,6 +770,9 @@ void GSFile::initCarPacks( bool bApplyContent ) {
 
             if ( pack.bMandatory ) {
                 gpModInstaller->markInjectionsMandatory( pack.DisplayName );
+            } else if ( pack.Origin.bOfficial ) {
+                gpModInstaller->markInjectionsOfficial( pack.DisplayName,
+                                                        pack.Origin.Revision );
             }
         }
 

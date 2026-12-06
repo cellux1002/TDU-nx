@@ -1,4 +1,5 @@
 file( GLOB OTDU_EMP_SRC "${OTDU_BASE_FOLDER}/tools/mod_packer/main.cpp"
+                        "${OTDU_BASE_FOLDER}/tools/mod_packer/mod_pack_writer.cpp"
                         "${OTDU_SRC_FOLDER}/core/arg_parser.cpp"
                         "${OTDU_SRC_FOLDER}/core/logger.cpp"
                         "${OTDU_SRC_FOLDER}/core/mutex.cpp"

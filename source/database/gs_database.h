@@ -265,7 +265,7 @@ private:
                              const uint32_t index,
                              const uint32_t maxNumElements,
                              char **pDatabaseItems,
-                             const uint32_t numInjectedRows = 0u );
+                             const int32_t numInjectedRows = 0 );
     bool loadDatabaseWithInjections( const char *pName,
                                      const uint32_t index,
                                      const uint32_t stride,
@@ -276,7 +276,7 @@ private:
                      const uint32_t stride,
                      char **pDatabaseItems,
                      const std::vector<const ModDBInjection *> &injections );
-    uint32_t buildInjectedBuffers(
+    int32_t buildInjectedBuffers(
         const uint32_t index,
         const std::vector<const ModDBInjection *> &injections );
     void releaseDatabase( const uint32_t index, char **pDatabaseItems );

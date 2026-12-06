@@ -3,7 +3,7 @@
 #include "file_map.h"
 #include "core/markup.h"
 
-static constexpr uint32_t kMaxContentDescSize = 0x8000;
+static constexpr uint32_t kMaxContentDescSize = 0x100000;
 static constexpr uint32_t kMaxFoundCars = 0x180;
 static constexpr uint32_t kMaxInstalledContent = 0x7f;
 static constexpr uint32_t kMaxContentDescriptionLength = 0x100;
@@ -60,10 +60,22 @@ struct ModDBInjection {
     std::wstring PackName;
     std::string Table;
     std::vector<std::string> Rows;
+    std::vector<std::string> ReplacedRows;
     std::vector<ModDBString> Strings;
+    uint32_t OfficialRevision = 0u;
     uint8_t bMandatory : 1;
+    uint8_t bOfficial : 1;
 
-    ModDBInjection() : bMandatory( false ) {}
+    ModDBInjection() : bMandatory( false ), bOfficial( false ) {}
+
+    inline bool isEmpty() const {
+        return Rows.empty() && ReplacedRows.empty() && Strings.empty();
+    }
+};
+
+struct ModPackOrigin {
+    uint32_t Revision = 0u;
+    bool bOfficial = false;
 };
 
 class ModInstaller {
@@ -82,10 +94,13 @@ public:
 
     void reset();
     void markInjectionsMandatory( const std::wstring &packName );
+    void markInjectionsOfficial( const std::wstring &packName,
+                                 const uint32_t revision );
 
     static bool HasContentDesc( const EnumerateContextItem &item );
     static bool ReadPackDescription( const std::string &packPath,
-                                     ModDBString &outDescription );
+                                     ModDBString &outDescription,
+                                     ModPackOrigin &outOrigin );
 
     eContentDescResult loadContentDesc( const EnumerateContextItem &item,
                                         const bool bApplyContent );
@@ -117,7 +132,8 @@ private:
 
     void onAddDBRow( const EnumerateContextItem &item,
                      const char *pTable,
-                     const char *pRow );
+                     const char *pRow,
+                     const bool bReplace );
     void onAddDBString( const EnumerateContextItem &item,
                         const char *pTable,
                         const char *pHashcode,

@@ -265,6 +265,11 @@ void ModManager::detectConflicts() {
                       "the file with CRC %08X", crc );
         }
 
+        if ( !left.bMandatory && !right.bMandatory &&
+             ( left.Origin.bOfficial || right.Origin.bOfficial ) ) {
+            continue;
+        }
+
         numCollisions++;
 
         if ( left.bMandatory || right.bMandatory ) {
@@ -308,7 +313,8 @@ static void DetectPackContent( ModPack &pack ) {
     const std::filesystem::path packPath( pack.Path );
 
     pack.Description.Value = pack.Id;
-    ModInstaller::ReadPackDescription( pack.Path, pack.Description );
+    ModInstaller::ReadPackDescription( pack.Path, pack.Description,
+                                       pack.Origin );
 
     const bool bHasMap = std::filesystem::is_regular_file(
         packPath / kPackMapFilename, errorCode );
@@ -383,9 +389,17 @@ void ModManager::refresh() {
             packs.push_back( pack );
         }
 
-        std::sort(
-            packs.begin(), packs.end(),
-            []( const ModPack &a, const ModPack &b ) { return a.Id < b.Id; } );
+        std::sort( packs.begin(), packs.end(),
+                   []( const ModPack &a, const ModPack &b ) {
+                       if ( a.Origin.bOfficial != b.Origin.bOfficial ) {
+                           return b.Origin.bOfficial;
+                       }
+                       if ( a.Origin.bOfficial &&
+                            a.Origin.Revision != b.Origin.Revision ) {
+                           return a.Origin.Revision > b.Origin.Revision;
+                       }
+                       return a.Id < b.Id;
+                   } );
     }
 
     addBuiltInPacks();

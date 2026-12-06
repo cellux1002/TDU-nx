@@ -96,4 +96,9 @@ private:
                        uint32_t nameOffset,
                        uint32_t entryHigh,
                        const uint8_t *pData );
+
+    static void SwapEndianness( uint8_t *pBuffer );
+    static edXMBNode SwapHeader( uint8_t *pBuffer );
+    void swapNodeTable() const;
+    void swapData() const;
 };

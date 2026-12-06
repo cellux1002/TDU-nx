@@ -18,7 +18,7 @@ IF "%~2"=="Win7" (
 )
 
 pushd "build"
-cmake --build . --parallel --config Release  --target opentdu
+cmake --build . --parallel --config Release --target opentdu opentdu_xboxImporter
 popd
 
 IF %ERRORLEVEL% NEQ 0 (
