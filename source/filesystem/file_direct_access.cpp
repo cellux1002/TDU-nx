@@ -2,6 +2,7 @@
 #include "file_direct_access.h"
 
 #include "core/mutex.h"
+#include "core/locale.h"
 #include "file_path_register.h"
 #include "gs_file.h"
 #include "player_data/user_profile.h"
@@ -39,13 +40,15 @@ static int32_t INT_00f479a0 = -1; // DAT_00f479a0
 static bool CreateFolders( const std::wstring &path ) {
     std::error_code ec;
 
-    bool bSuccess = std::filesystem::create_directories( path, ec );
-    if ( !bSuccess ) {
-        OTDU_LOG_ERROR( "Failed to create directory '%S': %s\n", path.c_str(),
+    std::filesystem::create_directories( path, ec );
+    if ( ec ) {
+        OTDU_LOG_ERROR( "Failed to create directory '%s': %s\n",
+                        WideToUtf8( path.c_str() ).c_str(),
                         ec.message().c_str() );
+        return false;
     }
 
-    return bSuccess;
+    return true;
 }
 
 static uint32_t GetZCMagic() {
@@ -160,8 +163,8 @@ bool FileDirectAccess::enumerateContext( const uint64_t profileHashcode,
     std::error_code errorCode;
     if ( !std::filesystem::is_directory( FolderName, errorCode ) ) {
         OTDU_LOG_WARN(
-            "Directory '%S' does not exist; skipping context enumeration...\n",
-            FolderName.c_str() );
+            "Directory '%s' does not exist; skipping context enumeration...\n",
+            WideToUtf8( FolderName.c_str() ).c_str() );
         return false;
     }
 
@@ -334,8 +337,9 @@ bool FileDirectAccess::deleteFileInContext( const char *pFilename ) {
     const bool bRemoved = std::filesystem::remove(
         std::filesystem::path( FolderName ) / pFilename, errorCode );
     if ( !bRemoved || errorCode ) {
-        OTDU_LOG_WARN( "Failed to delete '%S%s': %s\n", FolderName.c_str(),
-                       pFilename, errorCode.message().c_str() );
+        OTDU_LOG_WARN( "Failed to delete '%s%s': %s\n",
+                       WideToUtf8( FolderName.c_str() ).c_str(), pFilename,
+                       errorCode.message().c_str() );
         return false;
     }
 

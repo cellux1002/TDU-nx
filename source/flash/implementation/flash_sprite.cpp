@@ -11,6 +11,8 @@
 #include "flash/flash_global_materials.h"
 #include "flash/gs_flash.h"
 
+#include "core/locale.h"
+
 int32_t DAT_010e8084 = 0; // DAT_010e8084
 int32_t DAT_010e8088 = 0; // DAT_010e8088
 int32_t DAT_010e808c = 0; // DAT_010e808c
@@ -187,27 +189,6 @@ static void FlashSprite_FetchVariableString( char *pVarName,
     }
 }
 
-static int32_t CountUTF8Chars( char *pStr ) {
-    // FUN_00451d10
-    int32_t count = 0;
-    char ch = *pStr;
-    while ( ch != 0 ) {
-        if ( ch < '\0' ) {
-            if ( ( ch & 0xe0 ) == 0xc0 )
-                pStr += 2;
-            else if ( ( ch & 0xf0 ) == 0xe0 )
-                pStr += 3;
-            else
-                pStr += 1;
-        } else {
-            pStr += 1;
-        }
-        ch = *pStr;
-        count++;
-    }
-    return count;
-}
-
 static uint16_t uint16_t_ARRAY_00fa3db8[146] = { // DAT_00fa3db8
     0x103,  0xE3, 0x104,  0xA5, 0x105,  0xB9, 0x106,  0xC6, 0x107,  0xE6,
     0x10C,  0xC8, 0x10D,  0xE8, 0x10E,  0xCF, 0x10F,  0xEF, 0x110,  0xD0,
@@ -241,59 +222,6 @@ static uint16_t UnicodeToCP125( uint16_t codepoint ) {
             lo = mid + 1;
     } while ( lo <= hi );
     return 0;
-}
-
-// Decodes up to maxIn UTF-8 characters from pSrc into the UTF-16 buffer pDst
-// (maxOut entries). Returns the number of UTF-16 units written (including null
-// terminator when maxOut allows), or -1 on a malformed sequence.
-static int32_t
-UTF8ToWChar( uint16_t *pDst, int32_t maxOut, const char *pSrc, int32_t maxIn ) {
-    // FUN_00451ba0
-    if ( maxIn < 1 )
-        return 0;
-
-    int32_t nProcessed = 0;
-    if ( maxOut == -1 )
-        maxOut = 0x7fffffff;
-
-    char srcByte = *pSrc;
-    uint16_t *pDstCur = pDst;
-    while ( true ) {
-        if ( srcByte == 0 || nProcessed >= maxOut ) {
-            if ( maxOut == 0x7fffffff || nProcessed < maxOut ) {
-                *pDstCur = 0;
-                pDstCur++;
-            }
-            return (int32_t)( ( (uintptr_t)pDstCur - (uintptr_t)pDst ) >> 1 );
-        }
-        *pDstCur = 0;
-        srcByte = *pSrc;
-        uint16_t wc;
-        if ( (char)srcByte < '\0' ) {
-            if ( ( srcByte & 0xe0 ) == 0xc0 ) {
-                wc = (uint16_t)(char)( srcByte & 0x1f ) << 6;
-                wc |= (uint16_t)(char)( pSrc[1] & 0x3f );
-                pSrc += 2;
-            } else {
-                if ( ( srcByte & 0xf0 ) != 0xe0 )
-                    return -1;
-                wc = (uint16_t)(char)srcByte << 12;
-                wc |= (uint16_t)(char)( pSrc[1] & 0x3f ) << 6;
-                wc |= (uint16_t)(char)( pSrc[2] & 0x3f );
-                pSrc += 3;
-            }
-        } else {
-            wc = (uint16_t)(char)srcByte;
-            pSrc++;
-        }
-        *pDstCur = wc;
-        pDstCur++;
-        nProcessed++;
-        if ( nProcessed >= maxIn )
-            break;
-        srcByte = *pSrc;
-    }
-    return (int32_t)( ( ( (uintptr_t)pDstCur - (uintptr_t)pDst ) >> 1 ) + 1 );
 }
 
 // Returns false if inserting a line break between prevChar and curChar is

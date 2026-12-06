@@ -9,6 +9,7 @@
 
 #include "config/gs_config.h"
 #include "core/mutex.h"
+#include "core/locale.h"
 #include "file_direct_access.h"
 #include "file_map.h"
 #include "file_path_register.h"
@@ -449,7 +450,8 @@ bool GSFile::retrieveSaveFolder() {
         return false;
     }
 
-    OTDU_LOG_DEBUG( "Active savegame folder: '%S'\n", savegameFolder.c_str() );
+    OTDU_LOG_DEBUG( "Active savegame folder: '%s'\n",
+                    WideToUtf8( savegameFolder.c_str() ).c_str() );
 
     std::error_code errorCode;
     for ( const wchar_t *pSubFolder :
@@ -457,8 +459,9 @@ bool GSFile::retrieveSaveFolder() {
         std::filesystem::create_directories( savegameFolder + pSubFolder,
                                              errorCode );
         if ( errorCode ) {
-            OTDU_LOG_ERROR( "Failed to create save folder '%S%S': %s\n",
-                            savegameFolder.c_str(), pSubFolder,
+            OTDU_LOG_ERROR( "Failed to create save folder '%s%s': %s\n",
+                            WideToUtf8( savegameFolder.c_str() ).c_str(),
+                            WideToUtf8( pSubFolder ).c_str(),
                             errorCode.message().c_str() );
         }
     }
@@ -720,13 +723,14 @@ void GSFile::initCarPacks( bool bApplyContent ) {
 
     uint32_t numMounted = 0u;
     for ( ModPack &pack : packs ) {
-        OTDU_LOG_INFO( "  -Found Pack: Name:%S  Enabled:%d Conflicting:%d "
+        OTDU_LOG_INFO( "  -Found Pack: Name:%s  Enabled:%d Conflicting:%d "
                        "Mandatory:%d\n",
-                       pack.DisplayName.c_str(), pack.bEnabled,
-                       pack.bConflicting, pack.bMandatory );
+                       WideToUtf8( pack.DisplayName.c_str() ).c_str(),
+                       pack.bEnabled, pack.bConflicting, pack.bMandatory );
 
         if ( !pack.bEnabled || pack.bConflicting ) {
-            OTDU_LOG_INFO( "  -Skipping '%S': %s\n", pack.DisplayName.c_str(),
+            OTDU_LOG_INFO( "  -Skipping '%s': %s\n",
+                           WideToUtf8( pack.DisplayName.c_str() ).c_str(),
                            pack.Status.empty() ? "disabled"
                                                : pack.Status.c_str() );
             continue;
@@ -735,7 +739,8 @@ void GSFile::initCarPacks( bool bApplyContent ) {
         if ( !pack.bDescriptorOnly &&
              numMounted >= kMaxFilemapCount - kFirstPackFilemapIndex ) {
             pack.Status = "there are no filemap slots left";
-            OTDU_LOG_WARN( "  -Skipping '%S': %s\n", pack.DisplayName.c_str(),
+            OTDU_LOG_WARN( "  -Skipping '%s': %s\n",
+                           WideToUtf8( pack.DisplayName.c_str() ).c_str(),
                            pack.Status.c_str() );
             continue;
         }
@@ -757,8 +762,9 @@ void GSFile::initCarPacks( bool bApplyContent ) {
 
             if ( descResult == CDR_Invalid ) {
                 pack.Status = "its content descriptor is unusable";
-                OTDU_LOG_ERROR( "  -Skipping pack '%S': %s\n",
-                                pack.DisplayName.c_str(), pack.Status.c_str() );
+                OTDU_LOG_ERROR( "  -Skipping pack '%s': %s\n",
+                                WideToUtf8( pack.DisplayName.c_str() ).c_str(),
+                                pack.Status.c_str() );
                 continue;
             }
 
@@ -769,8 +775,8 @@ void GSFile::initCarPacks( bool bApplyContent ) {
 
         if ( pack.bDescriptorOnly ) {
             pack.Status.clear();
-            OTDU_LOG_DEBUG( "  -Loaded '%S' (content descriptor only)\n",
-                            pack.DisplayName.c_str() );
+            OTDU_LOG_DEBUG( "  -Loaded '%s' (content descriptor only)\n",
+                            WideToUtf8( pack.DisplayName.c_str() ).c_str() );
             continue;
         }
 
@@ -783,8 +789,8 @@ void GSFile::initCarPacks( bool bApplyContent ) {
             nullptr, kMaxFilemapCount, false, kFirstPackFilemapIndex );
         if ( filemapIndex <= 0 ) {
             pack.Status = "its CarPack.map could not be mounted";
-            OTDU_LOG_ERROR( "  -Failed to mount pack '%S'\n",
-                            pack.DisplayName.c_str() );
+            OTDU_LOG_ERROR( "  -Failed to mount pack '%s'\n",
+                            WideToUtf8( pack.DisplayName.c_str() ).c_str() );
             continue;
         }
 
@@ -799,9 +805,9 @@ void GSFile::initCarPacks( bool bApplyContent ) {
         pack.Status.clear();
         numMounted++;
 
-        OTDU_LOG_DEBUG( "  -Mounted '%S' on map %d: %u entries\n",
-                        pack.DisplayName.c_str(), filemapIndex,
-                        pack.NumEntries );
+        OTDU_LOG_DEBUG( "  -Mounted '%s' on map %d: %u entries\n",
+                        WideToUtf8( pack.DisplayName.c_str() ).c_str(),
+                        filemapIndex, pack.NumEntries );
     }
 
     gpModManager->setPendingChanges( false );
@@ -1301,8 +1307,8 @@ eContextState GSFile::ensureContext( const char *pContextName,
         return CST_Error;
     }
 
-    OTDU_LOG_DEBUG( "Save context '%s' ('%S') is ready\n", pContextName,
-                    ( pDisplayName != nullptr ) ? pDisplayName : L"" );
+    OTDU_LOG_DEBUG( "Save context '%s' ('%s') is ready\n", pContextName,
+                    WideToUtf8( pDisplayName ).c_str() );
 
     fileAccess.reset();
     return CST_Ready;

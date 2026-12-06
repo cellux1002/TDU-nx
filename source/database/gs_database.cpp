@@ -5,6 +5,7 @@
 #include "game/scenaric/spots.h"
 
 #include "config/gs_config.h"
+#include "core/locale.h"
 #include "debug/mng_debug_hud.h"
 #include "filesystem/bank.h"
 #include "filesystem/gs_file.h"
@@ -1607,11 +1608,12 @@ bool GSDatabase::loadDatabaseWithInjections( const char *pName,
                         { string.Hashcode, pInjection->PackName } );
                 }
                 bLastAttemptAccepted = true;
-                OTDU_LOG_INFO( "  -'%S' added %zu row(s) and %zu string(s) "
-                               "to %s\n",
-                               pInjection->PackName.c_str(),
-                               pInjection->Rows.size(),
-                               pInjection->Strings.size(), pName );
+                OTDU_LOG_INFO(
+                    "  -'%s' added %zu row(s) and %zu string(s) "
+                    "to %s\n",
+                    WideToUtf8( pInjection->PackName.c_str() ).c_str(),
+                    pInjection->Rows.size(), pInjection->Strings.size(),
+                    pName );
                 continue;
             }
 
@@ -1619,10 +1621,11 @@ bool GSDatabase::loadDatabaseWithInjections( const char *pName,
             pRejection = "its rows do not parse";
         }
 
-        OTDU_LOG_ERROR( "  -Rejected '%S' from %s: %s%S%S\n",
-                        pInjection->PackName.c_str(), pName, pRejection,
-                        collidesWith.empty() ? L"" : L" already owned by ",
-                        collidesWith.c_str() );
+        OTDU_LOG_ERROR( "  -Rejected '%s' from %s: %s%s%s\n",
+                        WideToUtf8( pInjection->PackName.c_str() ).c_str(),
+                        pName, pRejection,
+                        collidesWith.empty() ? "" : " already owned by ",
+                        WideToUtf8( collidesWith.c_str() ).c_str() );
     }
 
     if ( !bLastAttemptAccepted &&

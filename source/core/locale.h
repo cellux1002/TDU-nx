@@ -421,3 +421,122 @@ inline int32_t ToUTF8( int32_t maxChars,
 
     return static_cast<int32_t>( pOut - reinterpret_cast<uint8_t *>( pDest ) );
 }
+
+static int32_t
+UTF8ToWChar( uint16_t *pDst, int32_t maxOut, const char *pSrc, int32_t maxIn ) {
+    // FUN_00451ba0
+    if ( maxIn < 1 )
+        return 0;
+
+    int32_t nProcessed = 0;
+    if ( maxOut == -1 )
+        maxOut = 0x7fffffff;
+
+    char srcByte = *pSrc;
+    uint16_t *pDstCur = pDst;
+    while ( true ) {
+        if ( srcByte == 0 || nProcessed >= maxOut ) {
+            if ( maxOut == 0x7fffffff || nProcessed < maxOut ) {
+                *pDstCur = 0;
+                pDstCur++;
+            }
+            return (int32_t)( ( (uintptr_t)pDstCur - (uintptr_t)pDst ) >> 1 );
+        }
+        *pDstCur = 0;
+        srcByte = *pSrc;
+        uint16_t wc;
+        if ( (char)srcByte < '\0' ) {
+            if ( ( srcByte & 0xe0 ) == 0xc0 ) {
+                wc = (uint16_t)(char)( srcByte & 0x1f ) << 6;
+                wc |= (uint16_t)(char)( pSrc[1] & 0x3f );
+                pSrc += 2;
+            } else {
+                if ( ( srcByte & 0xf0 ) != 0xe0 )
+                    return -1;
+                wc = (uint16_t)(char)srcByte << 12;
+                wc |= (uint16_t)(char)( pSrc[1] & 0x3f ) << 6;
+                wc |= (uint16_t)(char)( pSrc[2] & 0x3f );
+                pSrc += 3;
+            }
+        } else {
+            wc = (uint16_t)(char)srcByte;
+            pSrc++;
+        }
+        *pDstCur = wc;
+        pDstCur++;
+        nProcessed++;
+        if ( nProcessed >= maxIn )
+            break;
+        srcByte = *pSrc;
+    }
+    return (int32_t)( ( ( (uintptr_t)pDstCur - (uintptr_t)pDst ) >> 1 ) + 1 );
+}
+
+inline std::string WideToUtf8( const wchar_t *pString ) {
+    std::string result;
+    if ( pString == nullptr ) {
+        return result;
+    }
+
+    for ( const wchar_t *pChar = pString; *pChar != L'\0'; pChar++ ) {
+        uint32_t codepoint = static_cast<uint32_t>( *pChar );
+
+        if constexpr ( sizeof( wchar_t ) == 2 ) {
+            codepoint &= 0xffff;
+            if ( codepoint >= 0xd800 && codepoint <= 0xdbff ) {
+                const uint32_t lowSurrogate =
+                    static_cast<uint32_t>( pChar[1] ) & 0xffff;
+                if ( lowSurrogate >= 0xdc00 && lowSurrogate <= 0xdfff ) {
+                    codepoint = 0x10000 + ( ( codepoint - 0xd800 ) << 10 ) +
+                                ( lowSurrogate - 0xdc00 );
+                    pChar++;
+                }
+            }
+        }
+
+        if ( ( codepoint >= 0xd800 && codepoint <= 0xdfff ) ||
+             codepoint > 0x10ffff ) {
+            codepoint = 0xfffd;
+        }
+
+        if ( codepoint < 0x80 ) {
+            result += static_cast<char>( codepoint );
+        } else if ( codepoint < 0x800 ) {
+            result += static_cast<char>( 0xc0 | ( codepoint >> 6 ) );
+            result += static_cast<char>( 0x80 | ( codepoint & 0x3f ) );
+        } else if ( codepoint < 0x10000 ) {
+            result += static_cast<char>( 0xe0 | ( codepoint >> 12 ) );
+            result += static_cast<char>( 0x80 | ( ( codepoint >> 6 ) & 0x3f ) );
+            result += static_cast<char>( 0x80 | ( codepoint & 0x3f ) );
+        } else {
+            result += static_cast<char>( 0xf0 | ( codepoint >> 18 ) );
+            result +=
+                static_cast<char>( 0x80 | ( ( codepoint >> 12 ) & 0x3f ) );
+            result += static_cast<char>( 0x80 | ( ( codepoint >> 6 ) & 0x3f ) );
+            result += static_cast<char>( 0x80 | ( codepoint & 0x3f ) );
+        }
+    }
+
+    return result;
+}
+
+static int32_t CountUTF8Chars( char *pStr ) {
+    // FUN_00451d10
+    int32_t count = 0;
+    char ch = *pStr;
+    while ( ch != 0 ) {
+        if ( ch < '\0' ) {
+            if ( ( ch & 0xe0 ) == 0xc0 )
+                pStr += 2;
+            else if ( ( ch & 0xf0 ) == 0xe0 )
+                pStr += 3;
+            else
+                pStr += 1;
+        } else {
+            pStr += 1;
+        }
+        ch = *pStr;
+        count++;
+    }
+    return count;
+}

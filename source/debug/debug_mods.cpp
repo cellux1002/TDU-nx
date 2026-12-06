@@ -5,6 +5,7 @@
 #include "imgui.h"
 
 #include "database/gs_database.h"
+#include "core/locale.h"
 #include "filesystem/gs_file.h"
 #include "filesystem/mod_installer.h"
 #include "filesystem/mod_manager.h"
@@ -196,18 +197,19 @@ namespace TestDrive {
                     actions += "adds a radio station";
                 }
 
-                ImGui::BulletText( "%S - %s", entry.DisplayName.c_str(),
-                                   actions.empty() ? "no declared action"
-                                                   : actions.c_str() );
+                ImGui::BulletText(
+                    "%s - %s", WideToUtf8( entry.DisplayName.c_str() ).c_str(),
+                    actions.empty() ? "no declared action" : actions.c_str() );
             }
 
             const std::vector<ModDBInjection> &injections =
                 gpModInstaller->getDatabaseInjections();
             for ( const ModDBInjection &injection : injections ) {
                 ImGui::BulletText(
-                    "%S -> %s: %zu row(s), %zu string(s)",
-                    injection.PackName.c_str(), injection.Table.c_str(),
-                    injection.Rows.size(), injection.Strings.size() );
+                    "%s -> %s: %zu row(s), %zu string(s)",
+                    WideToUtf8( injection.PackName.c_str() ).c_str(),
+                    injection.Table.c_str(), injection.Rows.size(),
+                    injection.Strings.size() );
             }
         }
     }
