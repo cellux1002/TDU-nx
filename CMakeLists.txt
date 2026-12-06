@@ -1958,7 +1958,7 @@ if ( NOT OTDU_IOS )
 endif()
 
 if( MSVC AND OTDU_TARGET_WIN7 )
-    foreach( OTDU_WIN7_TOOL opentdu_assetExtractor opentdu_modPacker opentdu_shaderPacker opentdu_savedecryptor opentdu_zcuncompressor opentdu_vmfTool opentdu_xboxImporter )
+    foreach( OTDU_WIN7_TOOL opentdu_assetExtractor opentdu_modPacker opentdu_shaderPacker opentdu_vmfTool opentdu_xboxImporter )
         target_sources( ${OTDU_WIN7_TOOL} PRIVATE $<TARGET_OBJECTS:otdu_win7thunks> )
     endforeach()
 endif()
