@@ -50,7 +50,7 @@ struct PostFXStepDesaturate : public PostFXStep {
     bool initialize() override;
     void tick() override;
     void destroy() override;
-    bool onConfigurationChanged() override { /* FUN_0042df00 */ return true; }
+    bool onConfigurationChanged() override;
     PostFXNode *getInput() override { /* FUN_00419de0 */ return pNode; }
 
     PostFXNodeDesaturate *pNode;

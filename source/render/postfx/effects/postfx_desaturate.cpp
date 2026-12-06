@@ -197,6 +197,14 @@ void PostFXStepDesaturate::tick() {
                       0 );
 }
 
+bool PostFXStepDesaturate::onConfigurationChanged() {
+    // FUN_0042df00
+    if ( pImpl != nullptr && pNode != nullptr ) {
+        tick();
+    }
+    return true;
+}
+
 void PostFXStepDesaturate::destroy() {
     // FUN_006d59e0
     if ( pImpl != nullptr ) {
