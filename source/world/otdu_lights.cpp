@@ -64,7 +64,7 @@ static constexpr OTDUGlowQualityDesc kGlowQualities[GQ_Count] = {
 };
 static constexpr uint32_t kMaxNumGlows =
     kGlowQualities[GQ_Count - 1].MaxNumGlows;
-static eOTDUGlowQuality gGlowQuality = GQ_Default;
+static eOTDUGlowQuality gGlowQuality = GQ_Low;
 static constexpr float kGlowHalfSize = 0.5f;
 static const Eigen::Vector4f kGlowDistanceScale( 10.0f, 1500.0f, 12.0f, 0.02f );
 

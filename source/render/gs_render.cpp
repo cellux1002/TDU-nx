@@ -62,7 +62,7 @@ static constexpr float kDrawDistanceImpostorScales[DD_Count] = { 1.0f, 2.0f,
                                                                  4.0f, 10.0f };
 static_assert( int32_t( DD_Count ) == int32_t( GQ_Count ),
                "one lamp glow quality per draw distance level" );
-static eDrawDistance gDrawDistance = DD_Default;
+static eDrawDistance gDrawDistance = DD_Low;
 
 void SetDrawDistance( const eDrawDistance level ) {
     gDrawDistance =

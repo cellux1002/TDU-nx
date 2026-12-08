@@ -126,7 +126,7 @@ namespace OpenTDUSettings {
         }
 
         gProfileMaxFrameRate = IsMaxFrameRateForced() ? 0 : GetMaxFrameRate();
-        SetDrawDistance( DD_Default );
+        SetDrawDistance( DD_Low );
         VehicleBase::bCalibratedDeluxePaint = false;
         FirstPersonMode::bAlwaysWalk = false;
         gProfileMaxVisiblePlayers = kP2PMaxPlayers;
