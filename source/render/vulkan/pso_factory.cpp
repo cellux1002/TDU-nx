@@ -608,7 +608,18 @@ CachedPSO &PSOFactory::getOrBuildPSO( VkDevice device,
 
     VkResult psoCreationResult = vkCreateGraphicsPipelines(
         device, psoCache, 1, &psoInfos, nullptr, &pso );
-    OTDU_ASSERT( psoCreationResult == VK_SUCCESS );
+    if ( psoCreationResult != VK_SUCCESS || pso == VK_NULL_HANDLE ) {
+        OTDU_LOG_ERROR(
+            "Failed to create graphics PSO %016llx (VS: %016llx, "
+            "PS: %016llx): VkResult %d\n",
+            (unsigned long long)psoHashcode,
+            (unsigned long long)pGraphicsShaderStages[0]->Hashcode,
+            bIsStageBound[1]
+                ? (unsigned long long)pGraphicsShaderStages[1]->Hashcode
+                : 0ull,
+            psoCreationResult );
+        OTDU_FATAL_ERROR( "Failed to create graphics PSO\n" );
+    }
 
 #if OTDU_DEVBUILD
     std::string objName =

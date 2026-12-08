@@ -5288,6 +5288,32 @@ void RenderDevice::queueSubmission( FrameSubmission &&submission ) {
     submitCondition.notify_all();
 }
 
+static constexpr uint64_t kFenceWaitStepNs = 1000000000ull;
+static constexpr uint32_t kFenceWaitMaxSteps = 10u;
+
+static void OnDeviceLost( const char *pCallName, const VkResult result ) {
+    OTDU_LOG_ERROR( "GPU timeout detected (%s returned VkResult "
+                    "%d)\n",
+                    pCallName, result );
+    OTDU_FATAL_ERROR( "GPU device lost\n" );
+}
+
+static void WaitForFenceOrDie( VkDevice device, VkFence fence ) {
+    // Basic watchdog to detect GPU timeout (wait 10sec for the GPU; if no reply
+    // assume timeout and abort)
+    for ( uint32_t step = 0u; step < kFenceWaitMaxSteps; step++ ) {
+        const VkResult result =
+            vkWaitForFences( device, 1, &fence, VK_TRUE, kFenceWaitStepNs );
+        if ( result == VK_SUCCESS ) {
+            return;
+        }
+        if ( result != VK_TIMEOUT ) {
+            OnDeviceLost( "vkWaitForFences", result );
+        }
+    }
+    OnDeviceLost( "vkWaitForFences", VK_TIMEOUT );
+}
+
 void RenderDevice::processSubmission( FrameSubmission &submission ) {
     VkSubmitInfo submitInfo = {};
     submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
@@ -5295,10 +5321,10 @@ void RenderDevice::processSubmission( FrameSubmission &submission ) {
     submitInfo.pCommandBuffers = submission.CommandBuffers;
     VkResult result =
         vkQueueSubmit( queues[0].queue, 1, &submitInfo, VK_NULL_HANDLE );
-    if ( result == VK_ERROR_DEVICE_LOST ) {
+    if ( result != VK_SUCCESS ) {
         bDeviceLost.store( true, std::memory_order_release );
+        OnDeviceLost( "vkQueueSubmit", result );
     }
-    OTDU_ASSERT( result == VK_SUCCESS || result == VK_ERROR_DEVICE_LOST );
 
     const uint32_t slot = submission.Slot;
     uint32_t imageIndex = ~0u;
@@ -5306,7 +5332,10 @@ void RenderDevice::processSubmission( FrameSubmission &submission ) {
         result = vkAcquireNextImageKHR( device, swapchain, UINT64_MAX,
                                         nextImageSemaphore[slot],
                                         VK_NULL_HANDLE, &imageIndex );
-        if ( result == VK_SUBOPTIMAL_KHR ) {
+        if ( result == VK_ERROR_DEVICE_LOST ) {
+            bDeviceLost.store( true, std::memory_order_release );
+            OnDeviceLost( "vkAcquireNextImageKHR", result );
+        } else if ( result == VK_SUBOPTIMAL_KHR ) {
             bSwapchainOutOfDate.store( true, std::memory_order_release );
         } else if ( result != VK_SUCCESS ) {
             // Frame dropped; the main thread recreates the swapchain
@@ -5344,10 +5373,10 @@ void RenderDevice::processSubmission( FrameSubmission &submission ) {
         bImageAcquired ? &presentSemaphores[imageIndex] : nullptr;
     result =
         vkQueueSubmit( queues[0].queue, 1, &submitInfo, inFlightFence[slot] );
-    if ( result == VK_ERROR_DEVICE_LOST ) {
+    if ( result != VK_SUCCESS ) {
         bDeviceLost.store( true, std::memory_order_release );
+        OnDeviceLost( "vkQueueSubmit", result );
     }
-    OTDU_ASSERT( result == VK_SUCCESS || result == VK_ERROR_DEVICE_LOST );
 
     if ( !bImageAcquired ) {
         return;
@@ -5364,6 +5393,7 @@ void RenderDevice::processSubmission( FrameSubmission &submission ) {
     result = vkQueuePresentKHR( queues[0].queue, &presentInfo );
     if ( result == VK_ERROR_DEVICE_LOST ) {
         bDeviceLost.store( true, std::memory_order_release );
+        OnDeviceLost( "vkQueuePresentKHR", result );
     } else if ( result == VK_ERROR_OUT_OF_DATE_KHR ||
                 result == VK_SUBOPTIMAL_KHR ) {
         bSwapchainOutOfDate.store( true, std::memory_order_release );
@@ -5377,7 +5407,7 @@ void RenderDevice::retireOldestSubmission(
     const uint32_t slot = submission.Slot;
 
     lock.unlock();
-    vkWaitForFences( device, 1, &inFlightFence[slot], VK_TRUE, UINT64_MAX );
+    WaitForFenceOrDie( device, inFlightFence[slot] );
     vkResetFences( device, 1, &inFlightFence[slot] );
     vkResetCommandPool( device, framePools[slot], 0 );
     vkResetCommandPool( device, presentPools[slot], 0 );
