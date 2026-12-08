@@ -434,8 +434,8 @@ void AiVehLocomotion::moveKinematic() {
     targetRows.row( 2 ) = direction;
     const Eigen::Quaternionf targetRotation(
         Eigen::Matrix3f( targetRows.transpose() ) );
-    const Eigen::Quaternionf currentRotation( Eigen::Matrix3f(
-        infos.GroundMatrix.block<3, 3>( 0, 0 ).transpose() ) );
+    const Eigen::Quaternionf currentRotation(
+        Eigen::Matrix3f( infos.GroundMatrix.block<3, 3>( 0, 0 ).transpose() ) );
     const float ratio = std::min(
         kMaxSlerpRatio, ( kMaxSlerpRatio / kSlerpSpeedDivisor ) * speed );
     const Eigen::Matrix3f rotationRows =
@@ -452,9 +452,8 @@ void AiVehLocomotion::moveKinematic() {
     center.block<1, 3>( 0, 0 ) = row0.transpose();
     center.block<1, 3>( 1, 0 ) = row1Ortho.transpose();
     center.block<1, 3>( 2, 0 ) = row2.normalized().transpose();
-    center.row( 3 ) =
-        groupPosNew.transpose() +
-        center.row( 1 ) * pVehicle->computeCenterHeight();
+    center.row( 3 ) = groupPosNew.transpose() +
+                      center.row( 1 ) * pVehicle->computeCenterHeight();
     center( 3, 3 ) = 1.0f;
     {
         PhysicsLock lock;
