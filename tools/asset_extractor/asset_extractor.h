@@ -23,6 +23,8 @@ namespace AssetExtractor {
         bool bSuccess = false;
         uint32_t ShaderTablesExtracted = 0;
         uint32_t IniFilesExtracted = 0;
+        bool bUnsupportedExecutable = false;
+        std::string ExecutableVersion; // FileVersion (e.g. 'MC 1.66 A')
     };
 
     // Performs the one-shot asset extraction (packed .ini files + optional

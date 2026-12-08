@@ -946,6 +946,58 @@ namespace {
         }
     }
 
+    constexpr const char *kSupportedExecutableVersion = "MC 1.66 A";
+
+    // Reads the 'FileVersion' string of the executable version resource
+    std::string ReadExecutableFileVersion( std::ifstream &fileStream ) {
+        fileStream.seekg( 0, std::ios::end );
+        std::vector<char> fileContent( size_t( fileStream.tellg() ) );
+        fileStream.seekg( 0, std::ios::beg );
+        fileStream.read( fileContent.data(), fileContent.size() );
+        fileStream.clear();
+
+        static constexpr char kKey[] = "FileVersion";
+        std::string keyUTF16;
+        for ( size_t i = 0; i < sizeof( kKey ); i++ ) {
+            keyUTF16 += kKey[i];
+            keyUTF16 += '\0';
+        }
+
+        auto keyIt = std::search( fileContent.begin(), fileContent.end(),
+                                  keyUTF16.begin(), keyUTF16.end() );
+        if ( keyIt == fileContent.end() ) {
+            return std::string();
+        }
+
+        size_t offset = size_t( keyIt - fileContent.begin() ) + keyUTF16.size();
+        offset = ( offset + 3 ) & ~size_t( 3 );
+
+        std::string version;
+        for ( ; offset + 1 < fileContent.size(); offset += 2 ) {
+            const char character = fileContent[offset];
+            if ( character == '\0' && fileContent[offset + 1] == '\0' ) {
+                break;
+            }
+            version += character;
+        }
+        return version;
+    }
+
+    bool IsIniFileText( const std::string &filePath ) {
+        std::ifstream fileStream( filePath, std::ios::binary );
+        char buffer[64] = {};
+        fileStream.read( buffer, sizeof( buffer ) );
+        const std::streamsize readCount = fileStream.gcount();
+        for ( std::streamsize i = 0; i < readCount; i++ ) {
+            const uint8_t character = uint8_t( buffer[i] );
+            if ( character < 0x20 && character != '\t' && character != '\r' &&
+                 character != '\n' ) {
+                return false;
+            }
+        }
+        return readCount > 0;
+    }
+
     std::string GetIniOutputPath( const ExtractorContext &ctx ) {
         return ctx.OutputPath + "/";
     }
@@ -1190,6 +1242,17 @@ namespace AssetExtractor {
             return result;
         }
 
+        result.ExecutableVersion = ReadExecutableFileVersion( fileStream );
+        if ( result.ExecutableVersion != kSupportedExecutableVersion ) {
+            OTDU_LOG_ALWAYS( "Unsupported executable '%s' (version '%s'; "
+                             "expected '%s')!\n",
+                             params.pExecutablePath,
+                             result.ExecutableVersion.c_str(),
+                             kSupportedExecutableVersion );
+            result.bUnsupportedExecutable = true;
+            return result;
+        }
+
         if ( params.bExtractShaders ) {
             ExtractShaderTables( ctx, fileStream, shaderExtractedCount );
         }
@@ -1200,8 +1263,7 @@ namespace AssetExtractor {
 
             std::string fileOutputPath =
                 GetIniOutputPath( ctx ) + packedIni.Name;
-            if ( !ctx.bForceExtraction &&
-                 std::filesystem::exists( fileOutputPath ) ) {
+            if ( !ctx.bForceExtraction && IsIniFileText( fileOutputPath ) ) {
                 OTDU_LOG_INFO( "'%s' already exists; skipping...\n",
                                fileOutputPath.c_str() );
                 continue;
@@ -1390,18 +1452,16 @@ namespace AssetExtractor {
             ( pFallbackPath != nullptr ) ? pFallbackPath : "";
 
         for ( const TestDrivePackedIniEntry &packedIni : kPackedIniFiles ) {
-            std::error_code errorCode;
             const std::string filePath =
                 GetIniOutputPath( ctx ) + packedIni.Name;
-            if ( std::filesystem::exists( filePath, errorCode ) ||
+            if ( IsIniFileText( filePath ) ||
                  ( pFallbackPath != nullptr &&
-                   std::filesystem::exists( GetIniOutputPath( fallbackCtx ) +
-                                                packedIni.Name,
-                                            errorCode ) ) ) {
+                   IsIniFileText( GetIniOutputPath( fallbackCtx ) +
+                                  packedIni.Name ) ) ) {
                 continue;
             }
 
-            OTDU_LOG_ALWAYS( "'%s' not found\n", filePath.c_str() );
+            OTDU_LOG_ALWAYS( "'%s' not found or invalid\n", filePath.c_str() );
             return false;
         }
         return true;

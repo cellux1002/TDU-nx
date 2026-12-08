@@ -304,7 +304,9 @@ static void StartLogFile() {
 
 // Runs the asset extractor in-process (the remaining first time actions are run
 // by GMFirstRunSetup)
-static bool OnFirstTimeRun( const char *pOutputPath ) {
+static bool OnFirstTimeRun( const char *pOutputPath,
+                            bool &bUnsupportedExecutable,
+                            std::string &executableVersion ) {
     if ( !std::filesystem::exists( gExecutablePath ) ) {
         OTDU_LOG_ERROR( "Cannot auto-extract assets: executable '%s' not found "
                         "(pass -executable <path> to override)\n",
@@ -320,6 +322,8 @@ static bool OnFirstTimeRun( const char *pOutputPath ) {
     params.pOutputPath = pOutputPath;
 
     AssetExtractor::ExtractionResult result = AssetExtractor::Run( params );
+    bUnsupportedExecutable = result.bUnsupportedExecutable;
+    executableVersion = result.ExecutableVersion;
     return result.bSuccess;
 }
 
@@ -924,7 +928,21 @@ bool TestDriveGameInstance::initializeBaseServices() {
              pWorkingDir, generatedAssetsFolder.c_str() ) ) {
         // Extract the packed .ini files in-process so users don't have to run
         // the standalone opentdu_assetExtractor tool first.
-        bool bExtracted = OnFirstTimeRun( generatedAssetsFolder.c_str() );
+        bool bUnsupportedExecutable = false;
+        std::string executableVersion;
+        bool bExtracted =
+            OnFirstTimeRun( generatedAssetsFolder.c_str(),
+                            bUnsupportedExecutable, executableVersion );
+        if ( bUnsupportedExecutable ) {
+            std::string messageError =
+                "Fatal: Unsupported TestDriveUnlimited.exe version ('";
+            messageError += executableVersion;
+            messageError +=
+                "').\nPlease install the official 1.66A patch and try again.";
+            TestDrive::DisplayMessageBox( messageError.c_str() );
+            return false;
+        }
+
         if ( !bExtracted ) {
             std::string messageError =
                 "Fatal: Automatic asset extraction failed.\n"
