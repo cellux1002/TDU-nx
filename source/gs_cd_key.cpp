@@ -69,8 +69,8 @@ void GSCDKey::loadKeyFromCache() {
     std::wstring pathToKeyCache = gpFile->getSaveFolder();
     pathToKeyCache += L"CDKey.txt";
 
-    std::wstring_convert<std::codecvt_utf8<wchar_t>> converter;
-    std::string narrowFilename = converter.to_bytes( pathToKeyCache );
+    const std::string narrowFilename =
+        GSFile::ToNarrowHostPath( pathToKeyCache );
 
     char pvStack_e84[0x20];
     memset( pvStack_e84, 0, sizeof( char ) * 0x20 );
@@ -92,8 +92,8 @@ void GSCDKey::writeKeyToCache() {
     std::wstring pathToKeyCache = gpFile->getSaveFolder();
     pathToKeyCache += L"CDKey.txt";
 
-    std::wstring_convert<std::codecvt_utf8<wchar_t>> converter;
-    std::string narrowFilename = converter.to_bytes( pathToKeyCache );
+    const std::string narrowFilename =
+        GSFile::ToNarrowHostPath( pathToKeyCache );
 
     FileDirectAccess directFileAccess;
     bool bVar1 =
@@ -137,8 +137,8 @@ bool GSCDKey::checkAddonKey() {
     std::wstring pathToKeyCache = gpFile->getSaveFolder();
     pathToKeyCache += L"Addon.txt";
 
-    std::wstring_convert<std::codecvt_utf8<wchar_t>> converter;
-    std::string narrowFilename = converter.to_bytes( pathToKeyCache );
+    const std::string narrowFilename =
+        GSFile::ToNarrowHostPath( pathToKeyCache );
 
     void *pAddonKey = pAddonCDKey;
     FileDirectAccess directFileAccess;

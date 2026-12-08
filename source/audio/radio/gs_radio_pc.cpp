@@ -147,8 +147,10 @@ void GSRadioPC::reset() {
             continue;
         }
 
-        const std::string stationName = entry.path().filename().string();
-        const std::string stationFolder = entry.path().string();
+        const std::string stationName =
+            GSFile::ToNarrowHostPath( entry.path().filename() );
+        const std::string stationFolder =
+            GSFile::ToNarrowHostPath( entry.path() );
 
         RadioStation *pStation = AllocatePoolStation( pUserStationPool );
         pStation->loadFolder( stationName.c_str(), stationFolder.c_str() );

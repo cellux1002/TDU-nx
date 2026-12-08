@@ -373,8 +373,6 @@ void ModManager::refresh() {
     std::error_code errorCode;
     const std::filesystem::path modsFolder( kModsFolderPath );
     if ( std::filesystem::is_directory( modsFolder, errorCode ) ) {
-        std::wstring_convert<std::codecvt_utf8<wchar_t>> converter;
-
         for ( const auto &entry :
               std::filesystem::directory_iterator( modsFolder, errorCode ) ) {
             if ( !entry.is_directory() ) {
@@ -382,9 +380,10 @@ void ModManager::refresh() {
             }
 
             ModPack pack;
-            pack.Id = entry.path().filename().string();
-            pack.Path = entry.path().string();
-            pack.DisplayName = converter.from_bytes( pack.Id );
+            pack.Id = GSFile::ToNarrowHostPath( entry.path().filename() );
+            pack.Path = GSFile::ToNarrowHostPath( entry.path() );
+            pack.DisplayName =
+                GSFile::ToWideHostPath( entry.path().filename() );
             DetectPackContent( pack );
             packs.push_back( pack );
         }

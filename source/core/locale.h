@@ -520,6 +520,66 @@ inline std::string WideToUtf8( const wchar_t *pString ) {
     return result;
 }
 
+inline std::wstring Utf8ToWide( const char *pString ) {
+    std::wstring result;
+    if ( pString == nullptr ) {
+        return result;
+    }
+
+    const unsigned char *pByte =
+        reinterpret_cast<const unsigned char *>( pString );
+    while ( *pByte != 0 ) {
+        uint32_t codepoint = 0xfffd;
+        int32_t numContinuations = 0;
+        uint32_t minCodepoint = 0;
+
+        const unsigned char lead = *pByte++;
+        if ( lead < 0x80 ) {
+            codepoint = lead;
+        } else if ( ( lead & 0xe0 ) == 0xc0 ) {
+            codepoint = lead & 0x1f;
+            numContinuations = 1;
+            minCodepoint = 0x80;
+        } else if ( ( lead & 0xf0 ) == 0xe0 ) {
+            codepoint = lead & 0x0f;
+            numContinuations = 2;
+            minCodepoint = 0x800;
+        } else if ( ( lead & 0xf8 ) == 0xf0 ) {
+            codepoint = lead & 0x07;
+            numContinuations = 3;
+            minCodepoint = 0x10000;
+        }
+
+        for ( int32_t i = 0; i < numContinuations; i++ ) {
+            if ( ( *pByte & 0xc0 ) != 0x80 ) {
+                codepoint = 0xfffd;
+                numContinuations = 0;
+                break;
+            }
+            codepoint = ( codepoint << 6 ) | ( *pByte++ & 0x3f );
+        }
+
+        if ( numContinuations != 0 &&
+             ( codepoint < minCodepoint || codepoint > 0x10ffff ||
+               ( codepoint >= 0xd800 && codepoint <= 0xdfff ) ) ) {
+            codepoint = 0xfffd;
+        }
+
+        if constexpr ( sizeof( wchar_t ) == 2 ) {
+            if ( codepoint >= 0x10000 ) {
+                codepoint -= 0x10000;
+                result += static_cast<wchar_t>( 0xd800 + ( codepoint >> 10 ) );
+                result +=
+                    static_cast<wchar_t>( 0xdc00 + ( codepoint & 0x3ff ) );
+                continue;
+            }
+        }
+        result += static_cast<wchar_t>( codepoint );
+    }
+
+    return result;
+}
+
 static int32_t CountUTF8Chars( char *pStr ) {
     // FUN_00451d10
     int32_t count = 0;

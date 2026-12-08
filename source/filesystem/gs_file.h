@@ -195,6 +195,7 @@ public:
     static std::string
     ToNarrowHostPath( const std::filesystem::path
                           &path ); // TODO: Move this to a shared header?
+    static std::wstring ToWideHostPath( const std::filesystem::path &path );
 
     bool deleteFile( const char *pContextName,
                      const char *pFilename,

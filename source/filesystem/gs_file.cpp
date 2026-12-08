@@ -402,8 +402,7 @@ bool GSFile::RetrieveUserDataFolder( std::wstring &outFolder ) {
         return false;
     }
 
-    const std::string homeDirectory = pHomeDirectory;
-    outFolder = std::wstring( homeDirectory.begin(), homeDirectory.end() );
+    outFolder = Utf8ToWide( pHomeDirectory );
 #ifdef OTDU_MACOS
     outFolder += L"/Library/Application Support";
 #endif
@@ -441,6 +440,14 @@ std::string GSFile::ToNarrowHostPath( const std::filesystem::path &path ) {
     return narrowPath;
 #else
     return path.native();
+#endif
+}
+
+std::wstring GSFile::ToWideHostPath( const std::filesystem::path &path ) {
+#if defined( OTDU_WIN32 )
+    return path.native();
+#else
+    return Utf8ToWide( path.c_str() );
 #endif
 }
 
@@ -784,8 +791,10 @@ void GSFile::initCarPacks( bool bApplyContent ) {
         }
 
         const std::filesystem::path packPath( pack.Path );
-        const std::string mapPath = ( packPath / kPackMapFilename ).string();
-        const std::string bigPath = ( packPath / kPackBigFilename ).string();
+        const std::string mapPath =
+            ToNarrowHostPath( packPath / kPackMapFilename );
+        const std::string bigPath =
+            ToNarrowHostPath( packPath / kPackBigFilename );
 
         const int32_t filemapIndex = appendMapFile(
             gpConfig->getResRootPath(), bigPath.c_str(), mapPath.c_str(),

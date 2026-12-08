@@ -2,6 +2,7 @@
 #include "user_profile.h"
 
 #include "core/hash/crc32.h"
+#include "core/locale.h"
 #include "filesystem/gs_file.h"
 
 #include <filesystem>
@@ -58,14 +59,10 @@ void UserProfileRegister::deserialize() {
     }
     saveLocation += L"/ProfileList.dat";
 
-    std::wstring_convert<std::codecvt_utf8<wchar_t>> converter;
-
-    std::string narrowFilename = converter.to_bytes( saveLocation );
-
     OTDU_LOG_DEBUG( "Deserializing profile list '%s'...\n",
-                    narrowFilename.c_str() );
+                    WideToUtf8( saveLocation.c_str() ).c_str() );
 
-    std::ifstream profileListStream( narrowFilename.c_str(),
+    std::ifstream profileListStream( std::filesystem::path( saveLocation ),
                                      std::ios::in | std::ios::binary );
 
     uint64_t activeProfileCRC = 0ull;
@@ -138,7 +135,7 @@ std::string UserProfileRegister::getProfileFolderPath() const {
         std::filesystem::path(
             gpFile->getSaveLocation( eContextSource::CS_Savegame ) ) /
         activeProfileName;
-    return folderPath.string();
+    return GSFile::ToNarrowHostPath( folderPath );
 }
 
 int32_t UserProfileRegister::getProfileIndex( uint64_t hashcode ) const {
@@ -249,15 +246,12 @@ void UserProfileRegister::serialize() {
     }
     saveLocation += L"/ProfileList.dat";
 
-    std::wstring_convert<std::codecvt_utf8<wchar_t>> converter;
-    std::string narrowFilename = converter.to_bytes( saveLocation );
-
-    std::ofstream profileListStream( narrowFilename.c_str(),
+    std::ofstream profileListStream( std::filesystem::path( saveLocation ),
                                      std::ios::out | std::ios::binary |
                                          std::ios::trunc );
     if ( !profileListStream.good() ) {
         OTDU_LOG_ERROR( "Failed to open '%s' for writing\n",
-                        narrowFilename.c_str() );
+                        WideToUtf8( saveLocation.c_str() ).c_str() );
         return;
     }
 

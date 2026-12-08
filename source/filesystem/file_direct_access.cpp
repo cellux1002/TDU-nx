@@ -147,7 +147,7 @@ bool FileDirectAccess::enumerateContext( const uint64_t profileHashcode,
     }
 
     std::wstring_convert<std::codecvt_utf8<wchar_t>> converter;
-    AbsoluteFilename = converter.to_bytes( saveFolder );
+    AbsoluteFilename = GSFile::ToNarrowHostPath( saveFolder );
 
     const std::string profileName =
         gUserProfileRegister.getProfileName( profileHashcode );
@@ -180,7 +180,8 @@ bool FileDirectAccess::enumerateContext( const uint64_t profileHashcode,
             continue;
         }
 
-        const std::string folderName = entry.path().filename().string();
+        const std::string folderName =
+            GSFile::ToNarrowHostPath( entry.path().filename() );
         if ( deviceFilterLength != 0 &&
              StringNCmpI( folderName.c_str(), pDeviceFilter,
                           deviceFilterLength ) != 0 ) {
@@ -204,7 +205,7 @@ bool FileDirectAccess::enumerateContext( const uint64_t profileHashcode,
         item.StoredOnHDD = uint32_t( profileHashcode );
         item.Source = source;
         item.Filename = folderName;
-        item.DisplayName = converter.from_bytes( folderName );
+        item.DisplayName = GSFile::ToWideHostPath( entry.path().filename() );
 
         numItems++;
         if ( numItems >= maxNumItems ) {
@@ -247,13 +248,13 @@ bool FileDirectAccess::openContext( const uint64_t hashcode,
     }
 
     std::wstring_convert<std::codecvt_utf8<wchar_t>> converter;
-    FolderPath = converter.to_bytes( saveFolder );
+    FolderPath = GSFile::ToNarrowHostPath( saveFolder );
 
     FolderName = saveFolder;
     FolderName += L"/";
     FolderName += converter.from_bytes( profileName );
     FolderName += L"/";
-    FolderName += converter.from_bytes( ContainerFolderPath );
+    FolderName += GSFile::ToWideHostPath( ContainerFolderPath );
     FolderName += L"/";
 
     CreateFolders( FolderName );
@@ -299,7 +300,8 @@ bool FileDirectAccess::findFirstFile( const char *pPattern,
             continue;
         }
 
-        std::string filename = entry.path().filename().string();
+        std::string filename =
+            GSFile::ToNarrowHostPath( entry.path().filename() );
         if ( MatchesFilePattern( filename, pPattern ) ) {
             FindResults.push_back( std::move( filename ) );
         }
@@ -527,15 +529,15 @@ bool FileDirectAccess::openFile( const char *pFilename,
     }
 #endif
 
-    std::wstring_convert<std::codecvt_utf8<wchar_t>> converter;
-    std::wstring fullPath = bIsOpen ? FolderName : std::wstring();
-    fullPath += converter.from_bytes( filename );
+    std::filesystem::path fullPath =
+        bIsOpen ? std::filesystem::path( FolderName ) : std::filesystem::path();
+    fullPath += std::filesystem::path( filename );
 
-    AbsoluteFilename = converter.to_bytes( fullPath );
+    AbsoluteFilename = GSFile::ToNarrowHostPath( fullPath );
 
     if ( bWriteAccess ) {
-        StreamWrite = std::ofstream(
-            AbsoluteFilename, std::ifstream::out | std::ifstream::binary );
+        StreamWrite = std::ofstream( fullPath, std::ofstream::out |
+                                                   std::ofstream::binary );
         return StreamWrite.is_open() && StreamWrite.good();
     }
 
@@ -543,8 +545,8 @@ bool FileDirectAccess::openFile( const char *pFilename,
         return false;
     }
 
-    Stream = std::ifstream( AbsoluteFilename,
-                            std::ifstream::in | std::ifstream::binary );
+    Stream =
+        std::ifstream( fullPath, std::ifstream::in | std::ifstream::binary );
     return Stream.is_open() && Stream.good();
 }
 
@@ -559,9 +561,9 @@ bool FileDirectAccess::fileExists( const char *pFilename ) {
     }
 #endif
 
-    std::wstring_convert<std::codecvt_utf8<wchar_t>> converter;
-    std::wstring fullPath = bIsOpen ? FolderName : std::wstring();
-    fullPath += converter.from_bytes( pFilename );
+    std::filesystem::path fullPath =
+        bIsOpen ? std::filesystem::path( FolderName ) : std::filesystem::path();
+    fullPath += std::filesystem::path( pFilename );
 
     std::error_code errorCode;
     return std::filesystem::exists( fullPath, errorCode );

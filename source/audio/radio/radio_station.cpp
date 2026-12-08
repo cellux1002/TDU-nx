@@ -3,6 +3,7 @@
 
 #include "audio/radio/radio_stream_player.h"
 #include "filesystem/file_direct_access.h"
+#include "filesystem/gs_file.h"
 
 #include <filesystem>
 
@@ -162,7 +163,7 @@ static void
 GetFileTitle( const char *pFilePath, char *pOutTitle, const size_t maxLength ) {
     // GetFileTitleA
     const std::string title =
-        std::filesystem::path( pFilePath ).stem().string();
+        GSFile::ToNarrowHostPath( std::filesystem::path( pFilePath ).stem() );
     strncpy( pOutTitle, title.c_str(), maxLength );
 }
 
@@ -483,7 +484,8 @@ void RadioStation::loadFolder( const char *pName, const char *pFolder ) {
             continue;
         }
 
-        const std::string filename = entry.path().filename().string();
+        const std::string filename =
+            GSFile::ToNarrowHostPath( entry.path().filename() );
 
         char filePath[261] = {};
         snprintf( filePath, sizeof( filePath ), "%s%c%s", pFolder,
