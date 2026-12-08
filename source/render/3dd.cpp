@@ -56,7 +56,7 @@ bool Render3DD::initialize( void *pStream ) {
 void Render3DD::destroy() {
     RenderFile::destroy(); // unparse() + reset()
     if ( pUpgradedBuffer != nullptr ) {
-        std::free( pUpgradedBuffer );
+        TestDrive::FreeAligned( pUpgradedBuffer );
         pUpgradedBuffer = nullptr;
     }
 }

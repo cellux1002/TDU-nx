@@ -117,7 +117,7 @@ void Render2DM::destroy() {
     pLayers = nullptr;
 #if OTDU_NATIVE_MATERIAL
     if ( pUpgradedBuffer != nullptr ) {
-        std::free( pUpgradedBuffer );
+        TestDrive::FreeAligned( pUpgradedBuffer );
         pUpgradedBuffer = nullptr;
     }
 #endif

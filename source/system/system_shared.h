@@ -60,7 +60,7 @@ extern char **environ;
 
 namespace TestDrive {
 #if defined( OTDU_WIN32 )
-    // TODO: For now we'll stick with what CRT offers (probably good enough)
+#if defined( _WIN64 )
     inline void *Alloc( const size_t size ) { return malloc( size ); }
 
     inline void *Realloc( void *pMemory, size_t size ) {
@@ -68,6 +68,20 @@ namespace TestDrive {
     }
 
     inline void Free( void *pMemory ) { free( pMemory ); }
+#else
+    // x86 CRT malloc is only 8 bytes aligned; Eigen types (and SSE code) need
+    // 16 bytes alignment (see
+    // https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited/issues/605)
+    inline void *Alloc( const size_t size ) {
+        return _aligned_malloc( size, 0x10 );
+    }
+
+    inline void *Realloc( void *pMemory, size_t size ) {
+        return _aligned_realloc( pMemory, size, 0x10 );
+    }
+
+    inline void Free( void *pMemory ) { _aligned_free( pMemory ); }
+#endif
 
     inline void *AllocAligned( const size_t size,
                                const size_t alignment = 0x10 ) {

@@ -99,10 +99,10 @@ GSAI::GSAI()
 
 GSAI::~GSAI() {
     if ( pUpgradedRoadMap != nullptr ) {
-        std::free( pUpgradedRoadMap );
+        TestDrive::FreeAligned( pUpgradedRoadMap );
     }
     if ( pUpgradedRoadDetails != nullptr ) {
-        std::free( pUpgradedRoadDetails );
+        TestDrive::FreeAligned( pUpgradedRoadDetails );
     }
     if ( pReplayBuffer != nullptr ) {
         TestDrive::FreeAligned( pReplayBuffer );

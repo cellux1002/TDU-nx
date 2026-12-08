@@ -344,7 +344,7 @@ void *UpgradeGeometryBlob( const void *pDiskBlob, size_t *pOutSize ) {
     uint32_t totalSize = Align( (uint32_t)up.Blob.size(), kSectionAlign );
     up.Blob.resize( totalSize, 0 );
 
-    void *pNative = std::malloc( totalSize );
+    void *pNative = TestDrive::AllocAligned( totalSize, kSectionAlign );
     OTDU_ASSERT( pNative &&
                  ( ( (uintptr_t)pNative & ( kSectionAlign - 1 ) ) == 0 ) );
     memcpy( pNative, up.Blob.data(), totalSize );

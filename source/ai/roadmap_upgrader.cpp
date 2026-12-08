@@ -86,7 +86,7 @@ namespace {
         }
 
         void *release( size_t *pOutSize ) {
-            void *pResult = std::malloc( blob.size() );
+            void *pResult = TestDrive::AllocAligned( blob.size() );
             if ( pResult == nullptr ) {
                 return nullptr;
             }
