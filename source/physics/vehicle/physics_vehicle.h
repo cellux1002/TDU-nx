@@ -227,9 +227,11 @@ public:
     }
     void setAIDriven( const bool bAIDriven ) { bIsAI = bAIDriven; }
     bool areWheelsActive() const { return bWheelsActive; }
+    void setWheelsActive( const bool bActive ) { bWheelsActive = bActive; }
     bool isBike() const { return bIsBike; }
     bool isSimuMode() const { return bSimuMode; }
     float getVirtualSpeed() const { return virtualSpeed; }
+    float getRideHeightFront() const { return rideHeightFront; }
     void setVirtualSpeed( float speed ) { virtualSpeed = speed; }
     bool isNetInterpolated() const { return bNetInterpolated; }
     void setNetInterpolated( const bool bState ) { bNetInterpolated = bState; }

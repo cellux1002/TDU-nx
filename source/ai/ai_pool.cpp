@@ -348,7 +348,8 @@ CarState *AiPool::installVehicle( AiPoolTraffic::Template *pTemplate,
                                                  pPack, true, false );
         }
         if ( pPhysics != nullptr ) {
-            pPhysics->setPhysicsPaused( true );
+            PhysicsLock lock;
+            pPhysics->pauseSimulation();
         }
     }
 

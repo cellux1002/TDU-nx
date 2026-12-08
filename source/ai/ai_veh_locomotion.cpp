@@ -43,7 +43,9 @@ static constexpr int32_t kPidMaxValues = 100;
 static constexpr float kPidIntegralTime = 1.0f;
 
 static Matrix4x4f_t ComputePhysicsMatrix( const AiVehicle &vehicle ) {
-    return vehicle.getInfos().GroundMatrix;
+    Matrix4x4f_t matrix = vehicle.getInfos().GroundMatrix;
+    matrix.row( 3 ) = vehicle.computeCenterPosition().transpose();
+    return matrix;
 }
 
 static PhysicsVehicle *GetPhysicsVehicle( AiVehicle *pVehicle ) {
@@ -221,13 +223,18 @@ void AiVehLocomotion::setPhysicsActive( const bool bActive,
         const Matrix4x4f_t matrix = ComputePhysicsMatrix( *pVehicle );
         const Eigen::Vector4f velocity =
             matrix.row( 2 ) * pVehicle->getInfos().Speed;
-        pPhysics->setVirtual( false );
-        pPhysics->resetToTransform( matrix, true );
-        pPhysics->setVelocity( velocity.head<3>(), true, -1 );
+
+        pPhysics->resetSimulationState();
+        pPhysics->requestPostponedMatrix( matrix, true );
+        pPhysics->requestPostponedSyncedVelocity( velocity.head<3>(), -1 );
         pPhysics->setEngineState( eEngineState::ES_Running );
+        pPhysics->setWheelsActive( true );
+        pPhysics->setVirtualFlag( false );
+        pPhysics->setPostponedPause( 2 );
         bPhysicsPaused = false;
     } else {
-        pPhysics->setVirtual( true );
+        pPhysics->setPostponedPause( 1 );
+        pPhysics->setVirtualFlag( true );
         bPhysicsPaused = true;
     }
 }
@@ -385,18 +392,12 @@ void AiVehLocomotion::moveKinematic() {
     static constexpr float kSmoothedSpeedEpsilon = 1.0e-4f; // DAT_00f41760
 
     AiVehicleInfo &infos = pVehicle->getInfos();
-    CarState *pCarState = pVehicle->getCarState();
     PhysicsVehicle *pPhysics = GetPhysicsVehicle( pVehicle );
     if ( pPhysics == nullptr ) {
         return;
     }
 
-    const Matrix4x4f_t chassisWorld = pPhysics->getChassisWorldMatrix();
-    const float groundOffset = pPhysics->computeGroundToOriginOffset();
-    Eigen::Vector4f groundPos =
-        chassisWorld.row( 3 ).transpose() -
-        chassisWorld.row( 1 ).transpose() * groundOffset;
-
+    Eigen::Vector4f groundPos = infos.GroundMatrix.row( 3 ).transpose();
     if ( infos.bHandbrake && infos.Speed <= 0.0f ) {
         return;
     }
@@ -433,8 +434,8 @@ void AiVehLocomotion::moveKinematic() {
     targetRows.row( 2 ) = direction;
     const Eigen::Quaternionf targetRotation(
         Eigen::Matrix3f( targetRows.transpose() ) );
-    const Eigen::Quaternionf currentRotation(
-        Eigen::Matrix3f( chassisWorld.block<3, 3>( 0, 0 ).transpose() ) );
+    const Eigen::Quaternionf currentRotation( Eigen::Matrix3f(
+        infos.GroundMatrix.block<3, 3>( 0, 0 ).transpose() ) );
     const float ratio = std::min(
         kMaxSlerpRatio, ( kMaxSlerpRatio / kSlerpSpeedDivisor ) * speed );
     const Eigen::Matrix3f rotationRows =
@@ -451,18 +452,13 @@ void AiVehLocomotion::moveKinematic() {
     center.block<1, 3>( 0, 0 ) = row0.transpose();
     center.block<1, 3>( 1, 0 ) = row1Ortho.transpose();
     center.block<1, 3>( 2, 0 ) = row2.normalized().transpose();
-
-    const float halfHeight = pCarState->getBody()->BodyDimensions.y() * 0.5f;
-    const float centerHeight = halfHeight + groundOffset;
-    center.row( 3 ) = groupPosNew.transpose() + center.row( 1 ) * centerHeight;
+    center.row( 3 ) =
+        groupPosNew.transpose() +
+        center.row( 1 ) * pVehicle->computeCenterHeight();
     center( 3, 3 ) = 1.0f;
-
-    Matrix4x4f_t chassis = center;
-    chassis.row( 3 ) -= center.row( 1 ) * halfHeight;
-    chassis( 3, 3 ) = 1.0f;
     {
         PhysicsLock lock;
-        pPhysics->setPostponedMatrix( chassis );
+        pPhysics->requestPostponedMatrix( center, false );
     }
 
     infos.Speed = speed;
@@ -475,12 +471,7 @@ void AiVehLocomotion::moveKinematic() {
     }
     infos.SmoothedSpeed = smoothedSpeed;
 
-    Matrix4x4f_t chassisShifted = chassis;
-    chassisShifted.row( 3 ).head<3>() -=
-        GSPhysics::GetShiftOrigin().head<3>().transpose();
-    infos.GroundMatrix = pPhysics->computeDisplayMatrix( chassisShifted );
-    infos.GroundMatrix.row( 3 ).head<3>() +=
-        GSPhysics::GetShiftOrigin().head<3>().transpose();
+    pVehicle->setGroundMatrixFromCenter( center );
 }
 
 void AiVehLocomotion::writeInputs( PhysicsVehicle &vehicle,

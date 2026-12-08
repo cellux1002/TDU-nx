@@ -807,6 +807,10 @@ bool PhysicsVehicle::create( JPH::PhysicsSystem *pSystem,
     virtualSpeed = 0.0f;
     bPostponedReset = false;
     bPostponedCastGround = false;
+    bPostponedMatrix = false;
+    bPostponedVelocity = false;
+    bPostponedAngularVelocity = false;
+    postponedPause = 0;
     bNetInterpolated = false;
     bKeyframed = false;
     bForceKeyframeMatrix = false;

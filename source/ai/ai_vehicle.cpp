@@ -1476,7 +1476,7 @@ void AiVehicle::initialize( const eAiVehicleCategory newCategory,
     const Eigen::Vector4f position = pCar->getWorldPosition();
     infos.bValid = !position.head<3>().isZero( kPositionEpsilon );
     infos.GroundMatrix = pCar->getWorldMatrix();
-    infos.GroundMatrix( 3, 1 ) -= pPhysics->computeGroundToOriginOffset();
+    infos.GroundMatrix( 3, 1 ) -= pPhysics->getRideHeightFront();
     infos.LastRoadPos = location;
     infos.LastRoadLane = lane;
     if ( location.pRoad != nullptr ) {
@@ -1776,7 +1776,7 @@ void AiVehicle::onEvent( CarState *pCar, float deltaTime, void *pData ) {
     }
 
     infos.bValid = true;
-    infos.Speed = pCar->getBody()->SpeedInKmh;
+    infos.Speed = pCar->getBody()->LocalLinearVelocity.z();
     infos.SmoothedSpeed = ( 1.0f - kSpeedSmoothing ) * infos.Speed +
                           kSpeedSmoothing * infos.SmoothedSpeed;
     if ( infos.SmoothedSpeed >= -kSpeedEpsilon &&
@@ -1784,33 +1784,41 @@ void AiVehicle::onEvent( CarState *pCar, float deltaTime, void *pData ) {
         infos.SmoothedSpeed = 0.0f;
     }
 
-    infos.GroundMatrix = pCar->getWorldMatrix();
+    PhysicsVehicle *pPhysics = pCar->getPhysicsVehicle();
+    if ( pPhysics == nullptr ) {
+        return;
+    }
+    Matrix4x4f_t physicsMatrix = pPhysics->getPhysicsMatrix();
+    physicsMatrix.row( 3 ) += GSPhysics::GetShiftOrigin().transpose();
+    setGroundMatrixFromCenter( physicsMatrix );
 }
 
-static float GetFrontWheelRadius( CarState *pCarState ) {
+static float GetFrontRideHeight( CarState *pCarState ) {
     PhysicsVehicle *pPhysics = pCarState->getPhysicsVehicle();
-    return ( pPhysics != nullptr ) ? pPhysics->getWheelState( 0 ).Radius : 0.0f;
+    return ( pPhysics != nullptr ) ? pPhysics->getRideHeightFront() : 0.0f;
+}
+
+float AiVehicle::computeCenterHeight() const {
+    return pCarState->getBody()->BodyDimensions.y() * 0.5f +
+           GetFrontRideHeight( pCarState );
 }
 
 Eigen::Vector4f AiVehicle::computeCenterPosition() const {
     // FUN_00924530
-    const float height = pCarState->getBody()->BodyDimensions.y() * 0.5f +
-                         GetFrontWheelRadius( pCarState );
-    return infos.GroundMatrix.row( 3 ) + infos.GroundMatrix.row( 1 ) * height;
+    return infos.GroundMatrix.row( 3 ) +
+           infos.GroundMatrix.row( 1 ) * computeCenterHeight();
 }
 
 void AiVehicle::setGroundMatrixFromCenter( const Matrix4x4f_t &center ) {
     // FUN_00924b40
-    const float height = pCarState->getBody()->BodyDimensions.y() * 0.5f +
-                         GetFrontWheelRadius( pCarState );
     infos.GroundMatrix = center;
-    infos.GroundMatrix.row( 3 ) -= center.row( 1 ) * height;
+    infos.GroundMatrix.row( 3 ) -= center.row( 1 ) * computeCenterHeight();
 }
 
 void AiVehicle::teleport( const Matrix4x4f_t &frame, const bool bSnapToRoad ) {
     // FUN_00927850
     infos.GroundMatrix = frame;
-    infos.GroundMatrix( 3, 1 ) -= GetFrontWheelRadius( pCarState );
+    infos.GroundMatrix( 3, 1 ) -= GetFrontRideHeight( pCarState );
     if ( !bSnapToRoad ) {
         return;
     }

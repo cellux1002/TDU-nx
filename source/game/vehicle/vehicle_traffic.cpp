@@ -493,6 +493,7 @@ bool VehicleTraffic::instantiateGeometry() {
 
 void VehicleTraffic::setupHiearchy() {
     // FUN_008c4070
+    bHasBeenDamaged = false;
     type = eType::VBT_TrafficCar;
     numHiearchyNodes = kTrafficNumPrimitives;
 
