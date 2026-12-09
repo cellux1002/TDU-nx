@@ -383,6 +383,23 @@ namespace InputTemplates {
     void SetSelection( const Selection &selection ) { gSelection = selection; }
 
     void ApplyToActions( PlayerConfiguration &playerConfig ) {
+        std::set<std::pair<const DeviceAction *, const Device *>>
+            userBoundActions;
+        std::set<const InputChannel *> userBoundChannels;
+        for ( uint32_t i = 0; i < playerConfig.NumActions; i++ ) {
+            const DeviceAction &action = playerConfig.pActions[i];
+            if ( action.pName[0] == '\0' ) {
+                break;
+            }
+            for ( int32_t j = 0; j < action.NumAddedChannels; j++ ) {
+                const InputChannel *pChannel = action.pChannel[j].pChannel;
+                if ( pChannel != nullptr ) {
+                    userBoundActions.emplace( &action, pChannel->pParent );
+                    userBoundChannels.insert( pChannel );
+                }
+            }
+        }
+
         for ( uint32_t i = 0; i < gEdDev.MaxNumJoystick; i++ ) {
             DeviceJoystick *pDevice = gEdDev.getConnectedJoystick( i );
             if ( pDevice == nullptr ) {
@@ -395,21 +412,32 @@ namespace InputTemplates {
             }
 
             int32_t numBound = 0;
+            int32_t numOverridden = 0;
             for ( const InputTemplateBinding &binding : pTemplate->Bindings ) {
                 DeviceAction *pAction =
                     FindAction( playerConfig, binding.ActionName );
                 InputChannel *pChannel =
                     pDevice->getChannel( binding.ChannelName );
-                if ( pAction != nullptr && pChannel != nullptr ) {
-                    PrependChannel( *pAction, pChannel, binding.bInverted );
-                    numBound++;
+                if ( pAction == nullptr || pChannel == nullptr ) {
+                    continue;
                 }
+
+                if ( userBoundActions.count( { pAction, pDevice } ) != 0 ||
+                     userBoundChannels.count( pChannel ) != 0 ) {
+                    numOverridden++;
+                    continue;
+                }
+
+                PrependChannel( *pAction, pChannel, binding.bInverted );
+                numBound++;
             }
 
             OTDU_LOG_INFO( "Input template '%s' applied to '%s' (%d/%zu "
-                           "binding(s) resolved)\n",
+                           "binding(s) resolved, %d overridden by the key "
+                           "mapping)\n",
                            pTemplate->Name.c_str(), pDevice->getProductName(),
-                           numBound, pTemplate->Bindings.size() );
+                           numBound, pTemplate->Bindings.size(),
+                           numOverridden );
         }
     }
 
