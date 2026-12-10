@@ -1067,15 +1067,27 @@ void GSCamera::tickActiveCamera( float param_2 ) {
 }
 
 void GSCamera::onWorldOriginStepped( const Eigen::Vector3f &originDelta ) {
+    Eigen::Vector3f positionShift = -originDelta;
+    Eigen::Vector3f targetShift = -originDelta;
     if ( pActiveVehicleCamera != nullptr ) {
+        const Eigen::Vector3f oldPosition =
+            pActiveVehicleCamera->getWorldPositionOffset();
+        const Eigen::Vector3f oldTarget =
+            pActiveVehicleCamera->getTargetOffset();
         pActiveVehicleCamera->rebaseToStreamOrigin();
+
+        if ( pInterpolationCamera == pActiveVehicleCamera ) {
+            positionShift =
+                pActiveVehicleCamera->getWorldPositionOffset() - oldPosition;
+            targetShift = pActiveVehicleCamera->getTargetOffset() - oldTarget;
+        }
     }
     defaultCamera.rebaseToStreamOrigin();
     activeCamera.rebaseToStreamOrigin();
 
     for ( RenderInterpolationPose &pose : interpolationPoses ) {
-        pose.Position -= originDelta;
-        pose.Target -= originDelta;
+        pose.Position += positionShift;
+        pose.Target += targetShift;
     }
 }
 

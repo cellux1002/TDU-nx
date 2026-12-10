@@ -41,12 +41,12 @@ static constexpr float kBikeHelmetPitchLow = 0.5f;  // DAT_00fab3bc
 static float gBikeHelmetPitchHigh = 0.0f;           // DAT_016a2cb0
 static constexpr float kFixedFwdStep =
     20.0f; // DAT_00f03ee0 (in-car target forward step)
-static constexpr float kLeanCross = 1.0f;              // DAT_00fab3c8
-static constexpr float kLeanFwd = -3.0f;               // DAT_00fab3cc
-static constexpr float kSweepMargin = 0.5f;            // FLOAT_00f7c80c
-static constexpr float kSweepNormalY = 0.75f;          // DAT_00f416a4
-static constexpr float kSweepBodyPad = 1.0f;           // DAT_00fab3a8
-static constexpr float kSweepBodyLift = 1.5f;          // DAT_00fab3a4
+static constexpr float kLeanCross = 1.0f;        // DAT_00fab3c8
+static constexpr float kLeanFwd = -3.0f;         // DAT_00fab3cc
+static constexpr float kSweepMargin = 0.5f;      // FLOAT_00f7c80c
+static constexpr float kSweepNormalY = 0.75f;    // DAT_00f416a4
+static constexpr float kSweepBodyPad = 1.0f;     // DAT_00fab3a8
+static constexpr float kSweepBodyLift = 1.5f;    // DAT_00fab3a4
 static constexpr float kBlurSpeedScale = 0.2f;   // DAT_00f41730 (km/h -> byte)
 static constexpr float kBlurOutputScale = 0.04f; // DAT_00f41980
 static constexpr float kBlurIntensityScale = 30.0f; // DAT_00fab38c
@@ -144,9 +144,7 @@ static inline uint32_t AdvanceCameraRandom() {
     return gCameraRandomSeed;
 }
 
-float CameraRandom01() {
-    return RandFloat01( AdvanceCameraRandom() );
-}
+float CameraRandom01() { return RandFloat01( AdvanceCameraRandom() ); }
 
 float CameraRandomGaussian( float center, float spread ) {
     // FUN_008e23e0
@@ -655,13 +653,16 @@ bool CameraVehicle::tick( float deltaTime, bool param_1, bool param_2 ) {
         }
 
         if ( !param_2 && gpPhysics != nullptr ) {
-            const Matrix4x4f_t &carWorld = pBody->WorldMatrix;
-            Matrix4x4f_t carChassis = pBody->PhysicsWorldMatrix;
-            carChassis.row( 3 ) += ( pBody->WorldMatrix.row( 3 ) -
-                                     pBody->OffsetedWorldMatrix.row( 3 ) );
+            const Eigen::Vector4f streamOffset =
+                worldPosition - worldPositionWithUnknownOffset;
+            Matrix4x4f_t carChassis = ( pPhys != nullptr )
+                                          ? pPhys->getPhysicsMatrix()
+                                          : pBody->PhysicsWorldMatrix;
+            carChassis.row( 3 ) += streamOffset.transpose();
             const Matrix4x4f_t invCarWorld = OrthoInvert( carChassis );
 
-            Eigen::Vector4f segStart = carWorld.row( 3 ).transpose();
+            Eigen::Vector4f segStart =
+                carMatrix.row( 3 ).transpose() + streamOffset + kWorldUpVector;
             segStart.w() = 1.0f;
             Eigen::Vector4f segEnd = worldPosition;
             segEnd.w() = 1.0f;
@@ -674,12 +675,12 @@ bool CameraVehicle::tick( float deltaTime, bool param_1, bool param_2 ) {
             int32_t numAccepted = 0;
 
             if ( segLength > 0.0f ) {
-                gpPhysics->castCameraSegment( segStart, segEnd,
-                                              gCameraSweepHits );
+                gpPhysics->castCameraSphere( segStart, segEnd, kSweepMargin,
+                                             gCameraSweepHits );
                 for ( const CameraSegmentHit &hit : gCameraSweepHits ) {
                     const uint32_t surface = hit.SurfaceClass;
                     if ( surface == TDUSurface::Vehicle || surface == 0xbu ||
-                         surface == 8u ) {
+                         ( surface == 8u && hit.Mass > 0.0f ) ) {
                         continue;
                     }
                     if ( gbCamClampedUp &&
@@ -698,8 +699,10 @@ bool CameraVehicle::tick( float deltaTime, bool param_1, bool param_2 ) {
                     }
 
                     numAccepted++;
-                    const float distance =
-                        hit.Fraction * segLength - kSweepMargin;
+                    const Eigen::Vector4f toHit = hit.Point - segStart;
+                    const float alongSegment =
+                        toHit.head<3>().dot( segment.head<3>() ) / segLength;
+                    const float distance = alongSegment - kSweepMargin;
                     if ( distance < bestDistance ) {
                         bestDistance = distance;
                     }
