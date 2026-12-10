@@ -5185,6 +5185,24 @@ GSPhysics::queryPhantomOverlaps( RigidBody_t phantom,
     return static_cast<int32_t>( overlaps.size() );
 }
 
+static void FillCameraHitBody( const JPH::PhysicsSystem &physicsSystem,
+                               const JPH::BodyID bodyID,
+                               CameraSegmentHit &hit ) {
+    JPH::BodyLockRead lock( physicsSystem.GetBodyLockInterfaceNoLock(),
+                            bodyID );
+    if ( !lock.Succeeded() ) {
+        return;
+    }
+    const JPH::Body &body = lock.GetBody();
+    hit.SurfaceClass =
+        static_cast<uint32_t>( body.GetUserData() & TDUSurface::kClassMask );
+    const JPH::MotionProperties *pMotion =
+        body.IsDynamic() ? body.GetMotionProperties() : nullptr;
+    if ( pMotion != nullptr && pMotion->GetInverseMass() != 0.0f ) {
+        hit.Mass = 1.0f / pMotion->GetInverseMass();
+    }
+}
+
 int32_t GSPhysics::castCameraSegment( const Eigen::Vector4f &from,
                                       const Eigen::Vector4f &to,
                                       std::vector<CameraSegmentHit> &hits ) {
@@ -5227,22 +5245,77 @@ int32_t GSPhysics::castCameraSegment( const Eigen::Vector4f &from,
             static_cast<float>( point.GetZ() ) + origin.z(), 1.0f );
         hit.Normal = Eigen::Vector4f( 0.0f, 1.0f, 0.0f, 0.0f );
 
-        JPH::BodyLockRead lock( pPhysicsSystem->GetBodyLockInterfaceNoLock(),
-                                result.mBodyID );
-        if ( lock.Succeeded() ) {
-            const JPH::Body &body = lock.GetBody();
-            const JPH::Vec3 normal =
-                body.GetWorldSpaceSurfaceNormal( result.mSubShapeID2, point );
-            hit.Normal = Eigen::Vector4f( normal.GetX(), normal.GetY(),
-                                          normal.GetZ(), 0.0f );
-            hit.SurfaceClass = static_cast<uint32_t>( body.GetUserData() &
-                                                      TDUSurface::kClassMask );
-            const JPH::MotionProperties *pMotion =
-                body.IsDynamic() ? body.GetMotionProperties() : nullptr;
-            if ( pMotion != nullptr && pMotion->GetInverseMass() != 0.0f ) {
-                hit.Mass = 1.0f / pMotion->GetInverseMass();
+        {
+            JPH::BodyLockRead lock(
+                pPhysicsSystem->GetBodyLockInterfaceNoLock(), result.mBodyID );
+            if ( lock.Succeeded() ) {
+                const JPH::Vec3 normal =
+                    lock.GetBody().GetWorldSpaceSurfaceNormal(
+                        result.mSubShapeID2, point );
+                hit.Normal = Eigen::Vector4f( normal.GetX(), normal.GetY(),
+                                              normal.GetZ(), 0.0f );
             }
         }
+        FillCameraHitBody( *pPhysicsSystem, result.mBodyID, hit );
+        hits.push_back( hit );
+    }
+    unlockMutex();
+
+    return static_cast<int32_t>( hits.size() );
+}
+
+int32_t GSPhysics::castCameraSphere( const Eigen::Vector4f &from,
+                                     const Eigen::Vector4f &to,
+                                     const float radius,
+                                     std::vector<CameraSegmentHit> &hits ) {
+    // FUN_00844730 (hkpShapePhantom::linearCast)
+    hits.clear();
+    if ( pPhysicsSystem == nullptr ) {
+        return 0;
+    }
+
+    const Eigen::Vector4f origin = GetShiftOrigin();
+    const Eigen::Vector3f delta = ( to - from ).head<3>();
+    if ( delta.squaredNorm() <= 0.0f ) {
+        return 0;
+    }
+
+    const JPH::SphereShape sphere( radius );
+    const JPH::RShapeCast cast(
+        &sphere, JPH::Vec3::sReplicate( 1.0f ),
+        JPH::RMat44::sTranslation( JPH::RVec3( from.x() - origin.x(),
+                                               from.y() - origin.y(),
+                                               from.z() - origin.z() ) ),
+        JPH::Vec3( delta.x(), delta.y(), delta.z() ) );
+
+    JPH::ShapeCastSettings settings;
+    settings.mBackFaceModeTriangles = JPH::EBackFaceMode::CollideWithBackFaces;
+    settings.mReturnDeepestPoint = true;
+
+    JPH::AllHitCollisionCollector<JPH::CastShapeCollector> collector;
+
+    lockMutex();
+    pPhysicsSystem->GetNarrowPhaseQuery().CastShape(
+        cast, settings, JPH::RVec3::sZero(), collector,
+        JPH::BroadPhaseLayerFilter(), NonSensorLayerFilter() );
+
+    hits.reserve( collector.mHits.size() );
+    for ( const JPH::ShapeCastResult &result : collector.mHits ) {
+        CameraSegmentHit hit;
+        hit.Fraction = result.mFraction;
+        hit.Point = Eigen::Vector4f(
+            static_cast<float>( result.mContactPointOn2.GetX() ) + origin.x(),
+            static_cast<float>( result.mContactPointOn2.GetY() ) + origin.y(),
+            static_cast<float>( result.mContactPointOn2.GetZ() ) + origin.z(),
+            1.0f );
+
+        // The penetration axis points from the sphere into the hit surface
+        const JPH::Vec3 normal = -result.mPenetrationAxis.NormalizedOr(
+            JPH::Vec3( 0.0f, -1.0f, 0.0f ) );
+        hit.Normal = Eigen::Vector4f( normal.GetX(), normal.GetY(),
+                                      normal.GetZ(), 0.0f );
+
+        FillCameraHitBody( *pPhysicsSystem, result.mBodyID2, hit );
         hits.push_back( hit );
     }
     unlockMutex();

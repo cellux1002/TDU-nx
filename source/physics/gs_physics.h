@@ -89,7 +89,8 @@ struct CameraPhantomOverlap {
     float Radius = 0.0f;
 };
 
-// One hit from GSPhysics::castCameraSegment, in absolute world space.
+// One hit from GSPhysics::castCameraSegment/castCameraSphere, in absolute
+// world space.
 struct CameraSegmentHit {
     Eigen::Vector4f Point;
     Eigen::Vector4f Normal;
@@ -403,6 +404,10 @@ public:
     int32_t castCameraSegment( const Eigen::Vector4f &from,
                                const Eigen::Vector4f &to,
                                std::vector<CameraSegmentHit> &hits );
+    int32_t castCameraSphere( const Eigen::Vector4f &from,
+                              const Eigen::Vector4f &to,
+                              float radius,
+                              std::vector<CameraSegmentHit> &hits );
     bool probeSurface( const Eigen::Vector4f &position,
                        bool bSearchAbove,
                        float &outHeight,
