@@ -31,6 +31,15 @@ Nightly binaries are also available here: [https://github.com/opentestdriveunlim
 ### Installation
 Extract the archive to your TestDriveUnlimited folder.
 
+### TDU Platinum installation (optional)
+TDU Platinum can be installed as a standalone mod (main benefits: automatically handles -bigbnk, does not overwrite your original installation). Using `opentdu_modinstaller`, select the extracted TDU Platinum archive and follow the instructions on screen. Once installed, the mod can be disabled in the mod manager (from the main menu, Options > OpenTDU > Mods).
+
+### Xbox360 DLC installation
+Using `opentdu_modinstaller`, select your XboxLive DLC backup (STFS binary) and follow the instructions on screen. Once installed, the mod can be disabled in the mod manager (from the main menu, Options > OpenTDU > Mods).
+
+### TDU Platinum support
+Pass `-bigbnk` to your OpenTDU executable to allocate larger fixed-size slots in the vehicle display pool at startup. To override the defaults, pass all four sizes as one comma-separated argument in whole MiB, from 1 to 64 each. For example, `-bigbnk 16,26,3,5` sets the body, interior, rim, and traffic slots in that order. Use the 64-bit build for the larger pool.
+
 ### Save/log/crashlog location
 | Platform | User data folder |
 | ----------- | ----------- |
@@ -72,6 +81,9 @@ Only needed if you want to modify or contribute to OpenTDU.
 | -nolog | Disable logging to file (note: does not disable stdout/outputdebug) |
 | -logtransient | Write transient log to file |
 | -verbose | Enable verbose (aka Debug) logging. Adds significant runtime overhead |
+| -nofocuspause | Disable automatic pause trigger on window focus loss (eg. after Alt+Tab). Useful for data capture (like GPU frame capture) |
+| -notraffic | Disable AI traffic (all GMs) |
+| -tod (hh:mm) | Set initial time of the day (note: does not freeze weather clock) |
 
 ### Game
 | Command | Description |
@@ -83,9 +95,8 @@ Only needed if you want to modify or contribute to OpenTDU.
 | -freeride | Launch freeride (alias for '-gm 1') |
 | -login | Launch login screen (alias for '-gm 24') |
 | -profile (name) | Launch game with a specific profile (must match savegame name) |
-| `-bigbnk [body,interior,rims,traffic]` | Expand the vehicle display pool for mods with large banks. The default slot sizes are 12.25, 25, 2.25, and 4.25 MiB. |
+| -bigbnk (body,interior,rims,traffic) | Expand the vehicle display pool for mods with large banks (default: 12.25, 25, 2.25, 4.25 MiB) |
 
-Pass `-bigbnk` to your OpenTDU executable to allocate larger fixed-size slots in the vehicle display pool at startup. To override the defaults, pass all four sizes as one comma-separated argument in whole MiB, from 1 to 64 each. For example, `-bigbnk 16,26,3,5` sets the body, interior, rim, and traffic slots in that order. Use the 64-bit build for the larger pool.
 
 ### Video
 | Command | Description |
@@ -94,6 +105,8 @@ Pass `-bigbnk` to your OpenTDU executable to allocate larger fixed-size slots in
 | -vbl (value) | Set target vsync blank |
 | -vk_enable_validation_layer | Create Vulkan render device with validation layer enabled |
 | -maxfps (fps) | Set framecap (0: unlimited) (default: 0) |
+| -vanilla_loginscreen | Disable 3D realtime login menu (fallbacks to the original login screen) |
+| -safemode | Fallbacks to the lowest graphics presets possible |
 
 ### Online
 | Command | Description |
