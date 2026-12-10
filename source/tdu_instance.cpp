@@ -452,7 +452,9 @@ int32_t TestDrive::InitAndRun( const char **pCmdLineArgs,
     const std::filesystem::path crashFolder =
         userDataFolder.empty() ? std::filesystem::path( "crashes" )
                                : userDataFolder / "crashes";
-    CrashReporter::ProcessPendingReports( crashFolder );
+    if ( CrashReporter::ProcessPendingReports( crashFolder ) ) {
+        OpenTDUSettings::RequestGraphicsReset();
+    }
     CrashReporter::Install( crashFolder, gLogFilePath, gpCmdLineArgs,
                             gCmdLineArgCount );
 

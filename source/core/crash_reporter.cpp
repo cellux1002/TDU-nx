@@ -259,19 +259,29 @@ namespace CrashReporter {
 #endif
         }
 
-        void ShowCrashNotice( const std::filesystem::path &archivePath ) {
+        // Returns true if the user asked to reset the graphics settings
+        bool ShowCrashNotice( const std::filesystem::path &archivePath ) {
             const std::string message =
                 "OpenTDU crashed during the previous session.\n\n"
                 "A crash report was saved to:\n" +
                 archivePath.u8string() +
-                "\n\nPlease attach this file when reporting the issue.";
+                "\n\nPlease attach this file when reporting the issue.\n\n"
+                "If the game keeps crashing, 'Reset graphics settings' "
+                "switches to windowed mode and sets every graphics option to "
+                "its lowest value (draw distance, anti-aliasing, HDR, level "
+                "of detail).";
 
-            enum eButton : int { B_Ok = 0, B_OpenFolder = 1 };
+            enum eButton : int {
+                B_Ok = 0,
+                B_OpenFolder = 1,
+                B_ResetGraphics = 2
+            };
 
             const SDL_MessageBoxButtonData buttons[] = {
                 {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT |
-                      SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, B_Ok,         "OK"         },
-                {0,                                                             B_OpenFolder, "Open folder"},
+                      SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, B_Ok,            "OK"                     },
+                {0,                                                             B_ResetGraphics, "Reset graphics settings"},
+                {0,                                                             B_OpenFolder,    "Open folder"            },
             };
 
             SDL_MessageBoxData messageBox = {};
@@ -286,21 +296,22 @@ namespace CrashReporter {
                 OTDU_LOG_ALWAYS(
                     "Previous session crashed; report saved to '%s'\n",
                     archivePath.u8string().c_str() );
-                return;
+                return false;
             }
 
             if ( pressedButton == B_OpenFolder ) {
                 SDL_OpenURL(
                     BuildFolderURL( archivePath.parent_path() ).c_str() );
             }
+            return pressedButton == B_ResetGraphics;
         }
     } // namespace
 
-    void ProcessPendingReports( const std::filesystem::path &crashFolder ) {
+    bool ProcessPendingReports( const std::filesystem::path &crashFolder ) {
         std::error_code errorCode;
         if ( crashFolder.empty() ||
              !std::filesystem::is_directory( crashFolder, errorCode ) ) {
-            return;
+            return false;
         }
 
         std::vector<std::filesystem::path> pendingReports;
@@ -325,9 +336,7 @@ namespace CrashReporter {
             latestArchive = archivePath;
         }
 
-        if ( !latestArchive.empty() ) {
-            ShowCrashNotice( latestArchive );
-        }
+        return !latestArchive.empty() && ShowCrashNotice( latestArchive );
     }
 
     void Install( const std::filesystem::path &crashFolder,

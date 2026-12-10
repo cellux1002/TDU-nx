@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "opentdu_settings.h"
 
+#include "core/arg_parser.h"
 #include "core/format.h"
 #include "filesystem/gs_file.h"
 #include "game/first_person_mode.h"
@@ -8,6 +9,7 @@
 #include "input/input_templates.h"
 #include "gs_timer.h"
 #include "online/p2p_limits.h"
+#include "player_data/gs_playerdata.h"
 #include "player_data/user_profile.h"
 #include "render/ed_render.h"
 #include "render/gs_render.h"
@@ -34,6 +36,11 @@ static bool gbHDROutput = false;
 static float gHDRPaperWhiteNits = kDefaultHDRPaperWhiteNits;
 static float gHDRPeakNits = kAutoHDRPeakNits;
 static float gHDRHighlightStrength = kDefaultHDRHighlightStrength;
+
+static bool gbGraphicsResetPending = false;
+static CmdLineArg CmdLineArgSafeMode( "safemode", []( const char * ) {
+    gbGraphicsResetPending = true;
+} );
 
 static constexpr const char *kDisplayModeNames[int32_t(
     eDisplayMode::DM_Count )] = { "Windowed", "Fullscreen", "Borderless" };
@@ -118,6 +125,25 @@ static void ApplySetting( const std::string &key, const std::string &value ) {
     }
 }
 
+static void ApplyLowestGraphicsSettings() {
+    ApplyDisplayMode( eDisplayMode::DM_Windowed );
+    SetDrawDistance( DD_Low );
+    gbDebugEnvMapDenseReflection = false;
+    gbLODCrossfade = false;
+    gbHDROutput = false;
+    gbSoftHighlights = false;
+
+    // Applied by the login (ApplySavedVideoSettings)
+    LocalPlayerData &localPlayerData = gpPlayerData->getLocalPlayerData();
+    localPlayerData.AntiAliasing = eAntiAliasingMethod::AAM_Disabled;
+    localPlayerData.bHDREnabled = false;
+    if ( gpRender != nullptr ) {
+        gpRender->setLODQuality( 0u );
+    } else {
+        localPlayerData.LODQuality = 0u;
+    }
+}
+
 namespace OpenTDUSettings {
     void Load() {
         std::filesystem::path settingsPath;
@@ -138,21 +164,15 @@ namespace OpenTDUSettings {
         gbSoftHighlights = false;
 
         std::ifstream stream( settingsPath );
-        if ( !stream.is_open() ) {
-            gEdRender.pRenderDevice->setHDROutput( gbHDROutput,
-                                                   gHDRPaperWhiteNits );
-            gEdRender.pRenderDevice->setHDRPeakNits( gHDRPeakNits );
-            gEdRender.pRenderDevice->setHDRHighlightStrength(
-                gHDRHighlightStrength );
-            return;
-        }
+        const bool bHasSettingsFile = stream.is_open();
+        const bool bGraphicsReset = gbGraphicsResetPending;
 
         const eVSyncMode vsyncModeBeforeLoad = ( gpRender != nullptr )
                                                    ? gpRender->getVSyncMode()
                                                    : eVSyncMode::VSM_Immediate;
 
         std::string line;
-        while ( std::getline( stream, line ) ) {
+        while ( bHasSettingsFile && std::getline( stream, line ) ) {
             const size_t comment = line.find_first_of( ";#" );
             if ( comment != std::string::npos ) {
                 line.erase( comment );
@@ -166,6 +186,11 @@ namespace OpenTDUSettings {
             ApplySetting( TrimWhitespace( line.substr( 0, equals ) ),
                           TrimWhitespace( line.substr( equals + 1 ) ) );
         }
+        stream.close();
+
+        if ( bGraphicsReset ) {
+            ApplyLowestGraphicsSettings();
+        }
 
         // Applied once so that resetting the defaults does not recreate the
         // swapchain
@@ -174,6 +199,18 @@ namespace OpenTDUSettings {
         gEdRender.pRenderDevice->setHDRPeakNits( gHDRPeakNits );
         gEdRender.pRenderDevice->setHDRHighlightStrength(
             gHDRHighlightStrength );
+
+        if ( bGraphicsReset ) {
+            gbGraphicsResetPending = false;
+            Save();
+            OTDU_LOG_ALWAYS( "Safe mode: graphics settings reset to the lowest "
+                             "values ('%s')\n",
+                             settingsPath.u8string().c_str() );
+        }
+
+        if ( !bHasSettingsFile && !bGraphicsReset ) {
+            return;
+        }
 
         if ( gpRender != nullptr && gpRender->isInitialized() &&
              gpConfig != nullptr &&
@@ -272,6 +309,9 @@ namespace OpenTDUSettings {
                               TrimWhitespace( line.substr( equals + 1 ) ) );
             }
         }
+        if ( gbGraphicsResetPending ) {
+            SetDrawDistance( DD_Low );
+        }
         if ( !gbMaxVisiblePlayersFromCmdLine ) {
             gMaxVisiblePlayers = gProfileMaxVisiblePlayers;
         }
@@ -279,6 +319,8 @@ namespace OpenTDUSettings {
                        gbMaxVisiblePlayersFromCmdLine ? "command line"
                                                       : "profile" );
     }
+
+    void RequestGraphicsReset() { gbGraphicsResetPending = true; }
 
     int32_t GetMaxVisiblePlayers() { return gProfileMaxVisiblePlayers; }
 

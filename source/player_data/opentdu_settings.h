@@ -10,6 +10,10 @@ namespace OpenTDUSettings {
     // load, before the services allocate their pools. Null = the active one.
     void LoadBootSettings( const char *pProfileName );
 
+    // Safe mode (after a crash or with -safemode): the next profile load
+    // replaces its graphics settings with the lowest ones and saves them
+    void RequestGraphicsReset();
+
     // Profile value of the max visible players (gMaxVisiblePlayers keeps the
     // boot value until a restart)
     int32_t GetMaxVisiblePlayers();
