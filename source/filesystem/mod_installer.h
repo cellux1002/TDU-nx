@@ -3,7 +3,7 @@
 #include "file_map.h"
 #include "core/markup.h"
 
-static constexpr uint32_t kMaxContentDescSize = 0x100000;
+static constexpr uint32_t kMaxContentDescSize = 0x1000000;
 static constexpr uint32_t kMaxFoundCars = 0x180;
 static constexpr uint32_t kMaxInstalledContent = 0x7f;
 static constexpr uint32_t kMaxContentDescriptionLength = 0x100;
@@ -78,6 +78,22 @@ struct ModPackOrigin {
     bool bOfficial = false;
 };
 
+// <CONTENTDESC bigbnk="body,interior,rims,traffic"> (whole MiB, the -bigbnk
+// order), or bigbnk="1" for the -bigbnk defaults: car banks larger than the
+// retail buffers
+struct ModPackRequirements {
+    static constexpr size_t kNumBankTypes = 4;
+
+    std::array<uint32_t, kNumBankTypes> BankCapacityMiB = {};
+    bool bDefaultBigBNK = false;
+
+    inline bool needsBigBNK() const {
+        return bDefaultBigBNK ||
+               std::any_of( BankCapacityMiB.begin(), BankCapacityMiB.end(),
+                            []( const uint32_t size ) { return size != 0u; } );
+    }
+};
+
 class ModInstaller {
 public:
     inline const char *getDescription() const { return pDescription; }
@@ -100,7 +116,8 @@ public:
     static bool HasContentDesc( const EnumerateContextItem &item );
     static bool ReadPackDescription( const std::string &packPath,
                                      ModDBString &outDescription,
-                                     ModPackOrigin &outOrigin );
+                                     ModPackOrigin &outOrigin,
+                                     ModPackRequirements &outRequirements );
 
     eContentDescResult loadContentDesc( const EnumerateContextItem &item,
                                         const bool bApplyContent );

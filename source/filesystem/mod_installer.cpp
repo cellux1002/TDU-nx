@@ -394,9 +394,43 @@ void ModInstaller::readDBStringTranslations( ModDBString &string ) {
     }
 }
 
+static void ParseBankRequirement( const std::string &value,
+                                  ModPackRequirements &outRequirements ) {
+    if ( value.empty() ) {
+        return;
+    }
+
+    std::array<uint32_t, ModPackRequirements::kNumBankTypes> sizes = {};
+    size_t numSizes = 0;
+    const char *pCursor = value.c_str();
+    while ( numSizes < sizes.size() ) {
+        char *pEnd = nullptr;
+        const unsigned long size = strtoul( pCursor, &pEnd, 10 );
+        if ( pEnd == pCursor || size > 64 ) {
+            break;
+        }
+        sizes[numSizes++] = (uint32_t)size;
+        if ( *pEnd != ',' ) {
+            break;
+        }
+        pCursor = pEnd + 1;
+    }
+
+    if ( numSizes == sizes.size() ) {
+        outRequirements.BankCapacityMiB = sizes;
+    } else if ( numSizes == 1 && sizes[0] != 0u ) {
+        outRequirements.bDefaultBigBNK = true;
+    } else {
+        OTDU_LOG_WARN( "Ignoring bigbnk=\"%s\": expected 1, or "
+                       "body,interior,rims,traffic in whole MiB\n",
+                       value.c_str() );
+    }
+}
+
 bool ModInstaller::ReadPackDescription( const std::string &packPath,
                                         ModDBString &outDescription,
-                                        ModPackOrigin &outOrigin ) {
+                                        ModPackOrigin &outOrigin,
+                                        ModPackRequirements &outRequirements ) {
     std::filesystem::path descPath( packPath );
     descPath /= kContentDescFilename;
 
@@ -421,6 +455,7 @@ bool ModInstaller::ReadPackDescription( const std::string &packPath,
         StringCmpI( descReader.getAttrib( "origin" ).c_str(), "xbox360" ) == 0;
     outOrigin.Revision = (uint32_t)strtoul(
         descReader.getAttrib( "revision" ).c_str(), nullptr, 10 );
+    ParseBankRequirement( descReader.getAttrib( "bigbnk" ), outRequirements );
 
     descReader.intoElem();
     while ( descReader.findElem( "ACTION" ) ) {

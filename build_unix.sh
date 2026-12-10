@@ -14,7 +14,7 @@ echo "Building Open Test Drive Unlimited..."
 # OTDU_CMAKE_EXTRA_ARGS is intentionally unquoted (word-split into flags)
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release ${OTDU_CMAKE_EXTRA_ARGS:-}
 pushd build
-cmake --build . --parallel 12 --config Release --target opentdu opentdu_xboxImporter
+cmake --build . --parallel 12 --config Release --target opentdu opentdu_modImporter
 popd
 
 if [ $? -ne 0 ]; then

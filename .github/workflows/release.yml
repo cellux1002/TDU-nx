@@ -98,7 +98,7 @@ jobs:
         ${{ matrix.flavor_name == 'Win7' && '-DOTDU_TARGET_WIN7=ON' || '' }}
 
     - name: Build
-      run: cmake --build build --parallel --config Release --target opentdu opentdu_xboxImporter
+      run: cmake --build build --parallel --config Release --target opentdu opentdu_modImporter
 
     - name: Verify Windows 7 compatibility
       if: matrix.flavor_name == 'Win7'
@@ -157,7 +157,7 @@ jobs:
       run: cmake -S . -B build ${{ env.CMAKE_RELEASE_ARGS }}
 
     - name: Build
-      run: cmake --build build --parallel 4 --config Release --target opentdu opentdu_xboxImporter
+      run: cmake --build build --parallel 4 --config Release --target opentdu opentdu_modImporter
 
     - name: Package
       run: |

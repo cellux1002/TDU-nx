@@ -5,7 +5,6 @@
 
 #include "../mod_packer/mod_pack_writer.h"
 
-#include <fstream>
 #include <cctype>
 
 static constexpr const char *kModsFolder = "opentdu_data/mods";
@@ -100,60 +99,6 @@ static std::string MakePackId( const DLCPackage &package ) {
     return id;
 }
 
-static std::string Trim( const std::string &text ) {
-    const size_t first = text.find_first_not_of( " \t\r" );
-    const size_t last = text.find_last_not_of( " \t\r" );
-    return first == std::string::npos ? std::string()
-                                      : text.substr( first, last - first + 1 );
-}
-
-// Same layout as ModManager::save
-static bool EnablePack( const std::filesystem::path &statePath,
-                        const std::string &packId ) {
-    std::vector<std::string> lines;
-    {
-        std::ifstream stream( statePath );
-        std::string line;
-        while ( std::getline( stream, line ) ) {
-            lines.push_back( line );
-        }
-    }
-    if ( lines.empty() ) {
-        lines.push_back(
-            "; OpenTDU mod manager state. One section per folder in Mods/." );
-        lines.push_back(
-            "; A pack that is not listed here is off until you turn it on." );
-    }
-
-    const std::string header = "[" + packId + "]";
-    const std::string enabled = "Enabled = 1";
-    auto section = std::find_if(
-        lines.begin(), lines.end(),
-        [&]( const std::string &line ) { return Trim( line ) == header; } );
-    if ( section == lines.end() ) {
-        lines.push_back( "" );
-        lines.push_back( header );
-        lines.push_back( enabled );
-    } else {
-        auto it = section + 1;
-        for ( ; it != lines.end() && Trim( *it ).rfind( "[", 0 ) != 0; ++it ) {
-            if ( Trim( *it ).rfind( "Enabled", 0 ) == 0 ) {
-                *it = enabled;
-                break;
-            }
-        }
-        if ( it == lines.end() || Trim( *it ).rfind( "[", 0 ) == 0 ) {
-            lines.insert( section + 1, enabled );
-        }
-    }
-
-    std::ofstream stream( statePath, std::ios::trunc );
-    for ( const std::string &line : lines ) {
-        stream << line << "\n";
-    }
-    return bool( stream );
-}
-
 static bool CopyIntoMods( const std::filesystem::path &packFolder,
                           const std::filesystem::path &modsFolder,
                           const std::string &packId,
@@ -200,6 +145,7 @@ DLCInstallResult InstallDLCPackage( const DLCPackage &package,
     settings.Package = package.Path;
     settings.Game = gameFolder;
     settings.Output = workFolder / "import";
+    settings.PackId = result.PackId;
 
     XboxImportResult import;
     const std::filesystem::path packFolder = workFolder / "pack";
@@ -222,8 +168,8 @@ DLCInstallResult InstallDLCPackage( const DLCPackage &package,
             result.bInstalled = true;
             result.NumVehicles = import.NumVehicles;
             result.NumSkipped = import.NumSkipped + import.NumFailed;
-            if ( !EnablePack( modsFolder / kModsStateFileName,
-                              result.PackId ) ) {
+            if ( !EnableModPack( modsFolder / kModsStateFileName,
+                                 result.PackId ) ) {
                 result.Error = "Installed, but could not enable it in "
                                "mods.ini: turn it on from the Mods menu";
             }

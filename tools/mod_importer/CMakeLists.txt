@@ -1,4 +1,5 @@
-file( GLOB OTDU_EXI_SRC "${OTDU_BASE_FOLDER}/tools/xbox_importer/main.cpp"
+file( GLOB OTDU_EMI_SRC "${OTDU_BASE_FOLDER}/tools/mod_importer/main.cpp"
+                        "${OTDU_BASE_FOLDER}/tools/pc_mod_importer/pc_mod_import.cpp"
                         "${OTDU_BASE_FOLDER}/tools/xbox_importer/xbox_import.cpp"
                         "${OTDU_BASE_FOLDER}/tools/xbox_importer/dlc_install.cpp"
                         "${OTDU_BASE_FOLDER}/tools/mod_packer/mod_pack_writer.cpp"
@@ -18,28 +19,30 @@ file( GLOB OTDU_EXI_SRC "${OTDU_BASE_FOLDER}/tools/xbox_importer/main.cpp"
                         "${OTDU_SRC_FOLDER}/filesystem/bank_writer.cpp"
                         "${OTDU_SRC_FOLDER}/flash/vmf/vmf_document.cpp")
 
-add_executable( opentdu_xboxImporter ${OTDU_EXI_SRC} )
-set_property(TARGET opentdu_xboxImporter PROPERTY FOLDER "Tools")
+add_executable( opentdu_modImporter ${OTDU_EMI_SRC} )
+set_property(TARGET opentdu_modImporter PROPERTY FOLDER "Tools")
+target_include_directories( opentdu_modImporter PRIVATE "${OTDU_BASE_FOLDER}/tools/xbox_importer"
+                                                        "${OTDU_BASE_FOLDER}/tools/pc_mod_importer" )
 
 if ( WIN32 )
-    target_link_libraries( opentdu_xboxImporter winmm Pathcch Shlwapi
+    target_link_libraries( opentdu_modImporter winmm Pathcch Shlwapi
                            debug "${OTDU_THIRDPARTY_FOLDER}/zlib/lib/Debug/zsd.lib"
                            optimized "${OTDU_THIRDPARTY_FOLDER}/zlib/lib/Release/zs.lib" )
 else()
-    target_link_libraries( opentdu_xboxImporter "${OTDU_THIRDPARTY_FOLDER}/zlib/lib/libz.a" )
+    target_link_libraries( opentdu_modImporter "${OTDU_THIRDPARTY_FOLDER}/zlib/lib/libz.a" )
 endif ( WIN32 )
 
 if ( TARGET SDL3::SDL3-static )
-    target_link_libraries( opentdu_xboxImporter SDL3::SDL3-static )
-    target_compile_definitions( opentdu_xboxImporter PRIVATE OTDU_XBOX_IMPORTER_PICKER )
+    target_link_libraries( opentdu_modImporter SDL3::SDL3-static )
+    target_compile_definitions( opentdu_modImporter PRIVATE OTDU_MOD_IMPORTER_PICKER )
 endif()
 
 if ( WIN32 )
-    set_target_properties( opentdu_xboxImporter PROPERTIES OUTPUT_NAME "opentdu_xboximporter_${CMAKE_GENERATOR_PLATFORM}")
+    set_target_properties( opentdu_modImporter PROPERTIES OUTPUT_NAME "opentdu_modimporter_${CMAKE_GENERATOR_PLATFORM}")
 elseif ( APPLE )
-    set_target_properties( opentdu_xboxImporter PROPERTIES OUTPUT_NAME "opentdu_xboximporter_darwin")
+    set_target_properties( opentdu_modImporter PROPERTIES OUTPUT_NAME "opentdu_modimporter_darwin")
 else()
-    set_target_properties( opentdu_xboxImporter PROPERTIES OUTPUT_NAME "opentdu_xboximporter_unix")
+    set_target_properties( opentdu_modImporter PROPERTIES OUTPUT_NAME "opentdu_modimporter_unix")
 endif()
 
 add_definitions( -DOTDU_LOG_STDOUT )

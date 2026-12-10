@@ -14,6 +14,7 @@
 
 #include "car_state.h"
 #include "player_data/opentdu_settings.h"
+#include "filesystem/mod_manager.h"
 
 #include <charconv>
 
@@ -94,9 +95,12 @@ static constexpr std::array<uint32_t, VRT_Unknown> kBigBNKCapacity = {
 static auto gVehicleBankCapacity = kRetailBankCapacity;
 static bool gBigBNK = false;
 
+// -bigbnk and contentdesc bigbnk= order
+static constexpr eVehicleResourceType kBankCapacityOrder[] = {
+    VRT_Exterior, VRT_Interior, VRT_Rims, VRT_Traffic };
+
 static bool ParseBankCapacities( const char *pValue ) {
-    static constexpr eVehicleResourceType kOrder[] = {
-        VRT_Exterior, VRT_Interior, VRT_Rims, VRT_Traffic };
+    static constexpr const auto &kOrder = kBankCapacityOrder;
     std::array<uint32_t, VRT_Unknown> sizes{};
     const char *pEnd = pValue + strlen( pValue );
     if ( pEnd - pValue >= 2 && *pValue == '"' && pEnd[-1] == '"' ) {
@@ -142,6 +146,37 @@ static CmdLineArg CmdLineBigBNK( "bigbnk", []( const char * ) {
     }
 } );
 
+static void ApplyModBankRequirements() {
+    gpModManager->refresh();
+
+    std::string packIds;
+    const ModPackRequirements requirements =
+        gpModManager->getBankRequirements( &packIds );
+    if ( requirements.needsBigBNK() ) {
+        const bool bWasBigBNK = gBigBNK;
+        if ( requirements.bDefaultBigBNK && !gBigBNK ) {
+            gVehicleBankCapacity = kBigBNKCapacity;
+        }
+        gBigBNK = true;
+
+        for ( size_t i = 0; i < std::size( kBankCapacityOrder ); i++ ) {
+            const uint32_t required = requirements.BankCapacityMiB[i] * kMiB;
+            uint32_t &capacity = gVehicleBankCapacity[kBankCapacityOrder[i]];
+            capacity = std::max( capacity, required );
+        }
+
+        OTDU_LOG_INFO( "%s by mod(s) %s\n",
+                       bWasBigBNK ? "Car bank sizes raised" : "BigBNK enabled",
+                       packIds.c_str() );
+    }
+
+    std::array<uint32_t, ModPackRequirements::kNumBankTypes> allocated = {};
+    for ( size_t i = 0; i < std::size( kBankCapacityOrder ); i++ ) {
+        allocated[i] = gVehicleBankCapacity[kBankCapacityOrder[i]];
+    }
+    gpModManager->setAllocatedBankCapacity( allocated, gBigBNK );
+}
+
 static constexpr size_t kExpandedBankHeaderSize =
     ( sizeof( BankVehicle ) + 15 ) & ~size_t( 15 );
 
@@ -177,6 +212,8 @@ bool GSCarDisplay::initialize( TestDriveGameInstance * ) {
     if ( gpIntroPool->pIntroPool == nullptr ) {
         return false;
     }
+
+    ApplyModBankRequirements();
 
     if ( gBigBNK ) {
         const size_t poolSize = 10 * GetExpandedBankSlotSize( VRT_Exterior ) +

@@ -35,8 +35,6 @@ static constexpr const char *kCameraBinPath = "Euro/BNK/DataBase/Cameras.bin";
 static constexpr uint32_t kMaxFilemapCount = 0x80;
 static constexpr uint32_t kFirstPackFilemapIndex = 2;
 static constexpr const char *kModsFolderPath = "opentdu_data/mods";
-static constexpr const char *kPackMapFilename = "CarPack.map";
-static constexpr const char *kPackBigFilename = "CarPack.big";
 
 static constexpr const wchar_t *kSaveQueueNoName = L"NO NAME";
 static constexpr uint32_t kSaveDeviceFreeSpace = 0xffffffffu; // FUN_00608570
@@ -744,7 +742,8 @@ void GSFile::initCarPacks( bool bApplyContent ) {
         }
 
         if ( !pack.bDescriptorOnly &&
-             numMounted >= kMaxFilemapCount - kFirstPackFilemapIndex ) {
+             numMounted + pack.NumParts >
+                 kMaxFilemapCount - kFirstPackFilemapIndex ) {
             pack.Status = "there are no filemap slots left";
             OTDU_LOG_WARN( "  -Skipping '%s': %s\n",
                            WideToUtf8( pack.DisplayName.c_str() ).c_str(),
@@ -791,35 +790,50 @@ void GSFile::initCarPacks( bool bApplyContent ) {
         }
 
         const std::filesystem::path packPath( pack.Path );
-        const std::string mapPath =
-            ToNarrowHostPath( packPath / kPackMapFilename );
-        const std::string bigPath =
-            ToNarrowHostPath( packPath / kPackBigFilename );
+        std::vector<int32_t> partFilemapIndexes;
+        for ( uint32_t part = 0; part < pack.NumParts; part++ ) {
+            const std::string mapPath = ToNarrowHostPath(
+                packPath / GetModPackPartFilename( part, ".map" ) );
+            const std::string bigPath = ToNarrowHostPath(
+                packPath / GetModPackPartFilename( part, ".big" ) );
 
-        const int32_t filemapIndex = appendMapFile(
-            gpConfig->getResRootPath(), bigPath.c_str(), mapPath.c_str(),
-            nullptr, kMaxFilemapCount, false, kFirstPackFilemapIndex );
-        if ( filemapIndex <= 0 ) {
-            pack.Status = "its CarPack.map could not be mounted";
+            const int32_t filemapIndex = appendMapFile(
+                gpConfig->getResRootPath(), bigPath.c_str(), mapPath.c_str(),
+                nullptr, kMaxFilemapCount, false, kFirstPackFilemapIndex );
+            if ( filemapIndex <= 0 ) {
+                break;
+            }
+
+            FileMap &filemap = filemaps[filemapIndex];
+            filemap.bNeedName = false;
+            filemap.Context = item;
+            filemap.Context.bIsValid = false;
+            partFilemapIndexes.push_back( filemapIndex );
+        }
+
+        if ( partFilemapIndexes.size() != pack.NumParts ) {
+            for ( const int32_t filemapIndex : partFilemapIndexes ) {
+                filemaps[filemapIndex].releaseMap();
+            }
+
+            pack.Status = "its .map file(s) could not be mounted";
             OTDU_LOG_ERROR( "  -Failed to mount pack '%s'\n",
                             WideToUtf8( pack.DisplayName.c_str() ).c_str() );
             continue;
         }
 
-        FileMap &filemap = filemaps[filemapIndex];
-        filemap.bNeedName = false;
-        filemap.Context = item;
-        filemap.Context.bIsValid = false;
-
         pack.bMounted = true;
-        pack.FilemapIndex = filemapIndex;
-        pack.NumEntries = filemap.MapSize / 0x18;
+        pack.FilemapIndex = partFilemapIndexes.front();
+        pack.NumEntries = 0;
+        for ( const int32_t filemapIndex : partFilemapIndexes ) {
+            pack.NumEntries += filemaps[filemapIndex].MapSize / 0x18;
+        }
         pack.Status.clear();
-        numMounted++;
+        numMounted += pack.NumParts;
 
-        OTDU_LOG_DEBUG( "  -Mounted '%s' on map %d: %u entries\n",
+        OTDU_LOG_DEBUG( "  -Mounted '%s' on map %d (%u part(s)): %u entries\n",
                         WideToUtf8( pack.DisplayName.c_str() ).c_str(),
-                        filemapIndex, pack.NumEntries );
+                        pack.FilemapIndex, pack.NumParts, pack.NumEntries );
     }
 
     gpModManager->setPendingChanges( false );

@@ -19,6 +19,8 @@
 #include "player_data/player_data_interface.h"
 #include "player_data/saved_garage.h"
 
+#include <unordered_map>
+
 GSDatabase gDatabase = {};
 GSDatabase *gpDatabase = nullptr; // DAT_011ee900
 
@@ -94,42 +96,57 @@ static std::string GetDBRowKey( const std::string &line ) {
 
 static int32_t ApplyDBRowReplacements( const ModDBInjection &injection,
                                        std::vector<std::string> &lines ) {
-    std::vector<std::pair<std::string, std::vector<const std::string *>>>
-        groups;
+    struct RowGroup {
+        std::vector<const std::string *> Rows;
+        bool bPlaced = false;
+    };
+
+    std::vector<RowGroup> groups;
+    std::unordered_map<std::string, size_t> groupIndexes;
     for ( const std::string &row : injection.ReplacedRows ) {
-        const std::string key = GetDBRowKey( row );
-        auto group = std::find_if(
-            groups.begin(), groups.end(),
-            [&key]( const auto &entry ) { return entry.first == key; } );
-        if ( group == groups.end() ) {
-            groups.push_back( { key, {} } );
-            group = groups.end() - 1;
+        const auto found =
+            groupIndexes.emplace( GetDBRowKey( row ), groups.size() );
+        if ( found.second ) {
+            groups.emplace_back();
         }
-        group->second.push_back( &row );
+        groups[found.first->second].Rows.push_back( &row );
     }
 
+    // A group replaces every line sharing its key, at the first one; groups
+    // matching no line are appended in declaration order
     int32_t delta = 0;
-    for ( const auto &group : groups ) {
-        std::vector<std::string> replacement;
-        for ( const std::string *pRow : group.second ) {
-            replacement.push_back( *pRow );
+    std::vector<std::string> output;
+    output.reserve( lines.size() + injection.ReplacedRows.size() );
+    for ( std::string &line : lines ) {
+        const std::string key = GetDBRowKey( line );
+        const auto found =
+            key.empty() ? groupIndexes.end() : groupIndexes.find( key );
+        if ( found == groupIndexes.end() ) {
+            output.push_back( std::move( line ) );
+            continue;
         }
 
-        size_t insertAt = lines.size();
-        for ( size_t i = 0; i < lines.size(); ) {
-            if ( GetDBRowKey( lines[i] ) != group.first ) {
-                i++;
-                continue;
+        delta--;
+        RowGroup &group = groups[found->second];
+        if ( !group.bPlaced ) {
+            group.bPlaced = true;
+            for ( const std::string *pRow : group.Rows ) {
+                output.push_back( *pRow );
             }
-            insertAt = std::min( insertAt, i );
-            lines.erase( lines.begin() + i );
-            delta--;
+            delta += (int32_t)group.Rows.size();
         }
-
-        lines.insert( lines.begin() + insertAt, replacement.begin(),
-                      replacement.end() );
-        delta += (int32_t)replacement.size();
     }
+
+    for ( RowGroup &group : groups ) {
+        if ( !group.bPlaced ) {
+            for ( const std::string *pRow : group.Rows ) {
+                output.push_back( *pRow );
+            }
+            delta += (int32_t)group.Rows.size();
+        }
+    }
+
+    lines = std::move( output );
     return delta;
 }
 

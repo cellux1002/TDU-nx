@@ -788,6 +788,7 @@ static bool BuildDatabase( const std::vector<ImportedFile> &files,
                            const std::filesystem::path &resourceRoot,
                            const std::vector<uint32_t> &dlcCarIDs,
                            const std::filesystem::path &outputPath,
+                           const ReservedStringIDs &reservedIDs,
                            DatabaseActions &outActions,
                            std::string &report ) {
     std::string error;
@@ -838,7 +839,7 @@ static bool BuildDatabase( const std::vector<ImportedFile> &files,
     WriteDatabaseReport( xboxTables, pcTables, dlcCarIDs, report );
     report += "\n";
     if ( !BuildDatabaseActions( xboxTables, pcTables, xboxStrings, pcStrings,
-                                outActions, report, error ) ) {
+                                reservedIDs, outActions, report, error ) ) {
         AppendLine( report, "(database actions FAILED: %s)\n", error.c_str() );
         return false;
     }
@@ -1010,9 +1011,11 @@ bool ImportXboxPackage( const XboxImportSettings &settings,
     outResult.NumVehicles = uint32_t( addedVehicles.size() );
 
     DatabaseActions databaseActions;
-    outResult.bDatabaseBuilt =
-        BuildDatabase( files, resourceRoot, addedVehicles, outputPath,
-                       databaseActions, report );
+    outResult.bDatabaseBuilt = BuildDatabase(
+        files, resourceRoot, addedVehicles, outputPath,
+        CollectInstalledStringIDs( settings.Game / "opentdu_data" / "mods",
+                                   settings.PackId ),
+        databaseActions, report );
 
     for ( const ImportedFile &file : files ) {
         outResult.Revision = std::max( outResult.Revision, file.Version );

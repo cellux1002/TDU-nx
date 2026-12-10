@@ -6,6 +6,7 @@
 #include "xbox_tea.h"
 
 #include <map>
+#include <memory>
 
 static constexpr const char *kCarIDColumn = "ID_Car";
 
@@ -35,24 +36,61 @@ static std::string GetBraceName( const std::string &line ) {
                                           : line.substr( 1u, close - 1u );
 }
 
+// Only the "// items: N" rows count, as in the game's parser: a table
+// re-encrypted by a modding tool has no NUL before its padding, whose
+// decrypted junk would otherwise read as rows
 static void ParseTable( const std::string &text, DatabaseTable &outTable ) {
+    static constexpr const char *kItemsPrefix = "// items:";
+
     outTable.Text = text;
+    int64_t numItems = -1;
     for ( const std::string &line : SplitLines( text ) ) {
+        if ( numItems >= 0 && (int64_t)outTable.Lines.size() >= numItems ) {
+            break;
+        }
+
+        if ( line.compare( 0, strlen( kItemsPrefix ), kItemsPrefix ) == 0 ) {
+            numItems =
+                strtoll( line.c_str() + strlen( kItemsPrefix ), nullptr, 10 );
+            continue;
+        }
+
         if ( line.empty() || line[0] == '\0' ||
              line.compare( 0, 2, "//" ) == 0 ) {
             continue;
         }
 
         if ( line[0] == '{' ) {
+            const size_t close = line.find( '}' );
+            std::vector<std::string> words;
+            if ( close != std::string::npos ) {
+                std::string word;
+                for ( size_t i = close + 1u; i <= line.size(); i++ ) {
+                    if ( i == line.size() || line[i] == ' ' ) {
+                        if ( !word.empty() ) {
+                            words.push_back( word );
+                        }
+                        word.clear();
+                    } else {
+                        word += line[i];
+                    }
+                }
+            }
+
             if ( outTable.Name.empty() ) {
                 outTable.Name = GetBraceName( line );
+                outTable.ID = words.empty() ? std::string() : words[0];
             } else {
-                const size_t type =
-                    line.find_first_not_of( ' ', line.find( '}' ) + 1u );
                 outTable.Columns.push_back( GetBraceName( line ) );
                 outTable.ColumnTypes.push_back(
-                    type == std::string::npos ? '?' : line[type] );
+                    words.empty() || words[0].empty() ? '?' : words[0][0] );
+                outTable.ColumnTargets.push_back(
+                    words.size() > 1u ? words[1] : std::string() );
             }
+            continue;
+        }
+
+        if ( line.find( ';' ) == std::string::npos ) {
             continue;
         }
 
@@ -331,8 +369,14 @@ class StringIDRemapper {
 public:
     StringIDRemapper( const std::string &table,
                       const std::vector<LocalizedStringTables> &xboxStrings,
-                      const std::vector<LocalizedStringTables> &pcStrings )
+                      const std::vector<LocalizedStringTables> &pcStrings,
+                      const ReservedStringIDs &reservedIDs )
         : tableName( table ) {
+        const auto reserved = reservedIDs.find( table );
+        if ( reserved != reservedIDs.end() ) {
+            otherPackIDs = reserved->second;
+        }
+
         for ( const LocalizedStringTables &xbox : xboxStrings ) {
             for ( const LocalizedStringTables &pc : pcStrings ) {
                 if ( xbox.Language != pc.Language ) {
@@ -410,7 +454,8 @@ private:
     // shipping the same new string agree on its id
     std::string allocateID( const std::string &xboxID ) {
         uint64_t candidate = strtoull( xboxID.c_str(), nullptr, 10 );
-        while ( pcIDs.count( std::to_string( candidate ) ) != 0u ) {
+        while ( pcIDs.count( std::to_string( candidate ) ) != 0u ||
+                otherPackIDs.count( std::to_string( candidate ) ) != 0u ) {
             candidate = ( candidate * 2654435761ull + 1ull ) % 2147483647ull;
         }
         const std::string id = std::to_string( candidate );
@@ -424,23 +469,128 @@ private:
     std::vector<const StringTable *> xboxTables;
     std::vector<const StringTable *> pcTables;
     std::set<std::string> pcIDs;
+    std::set<std::string> otherPackIDs;
     std::map<StringTexts, std::string> pcIDByTexts;
     std::map<std::string, std::string> remapped;
     uint32_t numRemapped = 0u;
 };
+
+static std::string GetAttribute( const std::string &tag, const char *pName ) {
+    const std::string key = std::string( " " ) + pName + "=\"";
+    const size_t start = tag.find( key );
+    if ( start == std::string::npos ) {
+        return {};
+    }
+    const size_t valueStart = start + key.size();
+    const size_t valueEnd = tag.find( '"', valueStart );
+    return ( valueEnd == std::string::npos )
+               ? std::string()
+               : tag.substr( valueStart, valueEnd - valueStart );
+}
+
+ReservedStringIDs
+CollectInstalledStringIDs( const std::filesystem::path &modsFolder,
+                           const std::string &excludedPack ) {
+    ReservedStringIDs reserved;
+    std::error_code errorCode;
+    for ( const auto &entry :
+          std::filesystem::directory_iterator( modsFolder, errorCode ) ) {
+        if ( !entry.is_directory( errorCode ) ||
+             entry.path().filename().u8string() == excludedPack ) {
+            continue;
+        }
+
+        std::ifstream stream( entry.path() / "contentdesc.xml",
+                              std::ios::binary );
+        if ( !stream.is_open() ) {
+            continue;
+        }
+        const std::string xml( ( std::istreambuf_iterator<char>( stream ) ),
+                               std::istreambuf_iterator<char>() );
+
+        for ( size_t position = xml.find( "<ACTION" );
+              position != std::string::npos;
+              position = xml.find( "<ACTION", position + 1u ) ) {
+            const size_t tagEnd = xml.find( '>', position );
+            if ( tagEnd == std::string::npos ) {
+                break;
+            }
+            const std::string tag = xml.substr( position, tagEnd - position );
+            std::string action = GetAttribute( tag, "type" );
+            if ( action.empty() ) {
+                action = GetAttribute( tag, "name" );
+            }
+            if ( StringCmpI( action.c_str(), "ADDDBSTRING" ) != 0 ) {
+                continue;
+            }
+
+            const std::string table = GetAttribute( tag, "table" );
+            const std::string id = GetAttribute( tag, "id" );
+            if ( !table.empty() && !id.empty() ) {
+                reserved[table].insert( id );
+            }
+        }
+    }
+    return reserved;
+}
+
+struct TableStrings {
+    std::unique_ptr<StringIDRemapper> Remapper;
+    std::vector<DatabaseString> NewStrings;
+    std::set<std::string> UsedStrings;
+};
+
+// 'u'/'h' columns name a string of the row's own table, 'l' columns a string
+// of the table whose ID the column header gives
+static TableStrings *
+GetColumnStrings( const DatabaseTable &table,
+                  const size_t column,
+                  TableStrings &ownStrings,
+                  std::map<std::string, TableStrings *> &stringsByTableID ) {
+    const char type = table.ColumnTypes[column];
+    if ( type == 'u' || type == 'h' ) {
+        return &ownStrings;
+    }
+    if ( type == 'l' ) {
+        const auto target =
+            stringsByTableID.find( table.ColumnTargets[column] );
+        return ( target != stringsByTableID.end() ) ? target->second : nullptr;
+    }
+    return nullptr;
+}
 
 bool BuildDatabaseActions(
     const std::vector<DatabaseTable> &xboxTables,
     const std::vector<DatabaseTable> &pcTables,
     const std::vector<LocalizedStringTables> &xboxStrings,
     const std::vector<LocalizedStringTables> &pcStrings,
+    const ReservedStringIDs &reservedIDs,
     DatabaseActions &outActions,
     std::string &outReport,
     std::string &outError ) {
     AppendLine( outReport,
                 "== Database actions (row groups keyed by the first field) "
                 "==\n" );
-    for ( const DatabaseTable &xbox : xboxTables ) {
+
+    std::vector<TableStrings> tableStrings( xboxTables.size() );
+    std::map<std::string, TableStrings *> stringsByTableID;
+    for ( size_t t = 0; t < xboxTables.size(); t++ ) {
+        const DatabaseTable &xbox = xboxTables[t];
+        tableStrings[t].Remapper = std::make_unique<StringIDRemapper>(
+            xbox.Name, xboxStrings, pcStrings, reservedIDs );
+        if ( !tableStrings[t].Remapper->isValid() ) {
+            outError = "no localized strings for " + xbox.Name;
+            return false;
+        }
+        if ( !xbox.ID.empty() ) {
+            stringsByTableID[xbox.ID] = &tableStrings[t];
+        }
+    }
+
+    for ( size_t t = 0; t < xboxTables.size(); t++ ) {
+        const DatabaseTable &xbox = xboxTables[t];
+        TableStrings &ownStrings = tableStrings[t];
+
         const auto pc = std::find_if( pcTables.begin(), pcTables.end(),
                                       [&xbox]( const DatabaseTable &table ) {
                                           return table.Name == xbox.Name;
@@ -454,35 +604,31 @@ bool BuildDatabaseActions(
             return false;
         }
 
-        StringIDRemapper remapper( xbox.Name, xboxStrings, pcStrings );
-        if ( !remapper.isValid() ) {
-            outError = "no localized strings for " + xbox.Name;
-            return false;
-        }
-
         std::map<std::string, std::vector<std::string>> pcGroups;
         for ( auto &group : GroupRows( pc->Lines ) ) {
             pcGroups.emplace( group.first, std::move( group.second ) );
         }
 
-        std::vector<DatabaseString> strings;
-        std::set<std::string> usedStrings;
         uint32_t numNew = 0u;
         uint32_t numChanged = 0u;
         uint32_t numRows = 0u;
         std::string changedKeys;
         for ( const auto &group : GroupRows( xbox.Lines ) ) {
+            std::vector<std::vector<std::string>> rowFields;
             std::vector<std::string> rows;
             for ( const std::string &line : group.second ) {
                 std::vector<std::string> fields = SplitRow( line );
                 for ( size_t i = 0;
                       i < fields.size() && i < xbox.ColumnTypes.size(); i++ ) {
-                    const char type = xbox.ColumnTypes[i];
-                    if ( type == 'u' || type == 'h' ) {
-                        fields[i] = remapper.remap( fields[i], strings );
+                    TableStrings *pStrings = GetColumnStrings(
+                        xbox, i, ownStrings, stringsByTableID );
+                    if ( pStrings != nullptr ) {
+                        fields[i] = pStrings->Remapper->remap(
+                            fields[i], pStrings->NewStrings );
                     }
                 }
                 rows.push_back( JoinRow( fields ) );
+                rowFields.push_back( std::move( fields ) );
             }
 
             const auto pcGroup = pcGroups.find( group.first );
@@ -502,35 +648,28 @@ bool BuildDatabaseActions(
             if ( changedKeys.size() < 64u ) {
                 changedKeys += " " + group.first;
             }
-            for ( const std::string &row : rows ) {
-                const std::vector<std::string> fields = SplitRow( row );
+            for ( size_t r = 0; r < rows.size(); r++ ) {
+                const std::vector<std::string> &fields = rowFields[r];
                 for ( size_t i = 0;
                       i < fields.size() && i < xbox.ColumnTypes.size(); i++ ) {
-                    const char type = xbox.ColumnTypes[i];
-                    if ( type == 'u' || type == 'h' ) {
-                        usedStrings.insert( fields[i] );
+                    TableStrings *pStrings = GetColumnStrings(
+                        xbox, i, ownStrings, stringsByTableID );
+                    if ( pStrings != nullptr ) {
+                        pStrings->UsedStrings.insert( fields[i] );
                     }
                 }
-                outActions.ReplacedRows.push_back( { xbox.Name, row } );
+                outActions.ReplacedRows.push_back( { xbox.Name, rows[r] } );
                 numRows++;
             }
         }
 
-        uint32_t numNewStrings = 0u;
-        for ( const DatabaseString &string : strings ) {
-            if ( usedStrings.count( string.Hashcode ) != 0u ) {
-                outActions.Strings.push_back( string );
-                numNewStrings++;
-            }
+        std::set<std::string> xboxKeys;
+        for ( const std::string &line : xbox.Lines ) {
+            xboxKeys.insert( GetRowKey( line ) );
         }
-
         size_t numPCOnly = 0u;
         for ( const auto &group : pcGroups ) {
-            numPCOnly +=
-                std::none_of( xbox.Lines.begin(), xbox.Lines.end(),
-                              [&group]( const std::string &line ) {
-                                  return GetRowKey( line ) == group.first;
-                              } );
+            numPCOnly += xboxKeys.count( group.first ) == 0u;
         }
 
         if ( numNew == 0u && numChanged == 0u ) {
@@ -538,11 +677,26 @@ bool BuildDatabaseActions(
         }
         AppendLine( outReport,
                     "%-24s groups: new=%3u changed=%3u (%u rows) pc-only=%zu "
-                    "| string ids remapped=%u new=%u |%s%s\n",
+                    "|%s%s\n",
                     xbox.Name.c_str(), numNew, numChanged, numRows, numPCOnly,
-                    remapper.getNumRemapped(), numNewStrings,
                     changedKeys.c_str(),
                     changedKeys.size() >= 64u ? " ..." : "" );
+    }
+
+    for ( size_t t = 0; t < xboxTables.size(); t++ ) {
+        TableStrings &strings = tableStrings[t];
+        uint32_t numNewStrings = 0u;
+        for ( const DatabaseString &string : strings.NewStrings ) {
+            if ( strings.UsedStrings.count( string.Hashcode ) != 0u ) {
+                outActions.Strings.push_back( string );
+                numNewStrings++;
+            }
+        }
+        if ( numNewStrings != 0u || strings.Remapper->getNumRemapped() != 0u ) {
+            AppendLine( outReport, "%-24s string ids remapped=%u new=%u\n",
+                        xboxTables[t].Name.c_str(),
+                        strings.Remapper->getNumRemapped(), numNewStrings );
+        }
     }
     return true;
 }

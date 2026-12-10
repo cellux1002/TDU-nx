@@ -11,6 +11,7 @@ struct XboxImportSettings {
     std::filesystem::path Package; // STFS file (<titleID>/00000002/<id>)
     std::filesystem::path Game;    // PC install, the folder holding EURO/BNK
     std::filesystem::path Output;  // staging/, contentdesc.xml, report.txt
+    std::string PackId; // its mods folder name, whose own string ids are free
     bool bKeepRaw = false;
     // 0..1 over the conversion of one package
     std::function<void( float progress )> OnProgress;

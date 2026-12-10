@@ -50,6 +50,17 @@ static bool UsesShadowCasterMaterial( Material *pMaterial ) {
            pParameter->Hashcode == kShadowCasterParameter;
 }
 
+// FIXME: Remap incorrectly authored materials to bind shadow casters fade
+// constants to the right stage
+// (https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited/issues/597)
+static void BindShadowColorToVertexShader( Material *pMaterial ) {
+    auto *pParameters = reinterpret_cast<MaterialShaderParameterArray *>(
+        pMaterial->getParameterByIndex( 0 ) );
+    if ( pParameters->NumParameters != 0 ) {
+        pParameters->getParameterByIndex( 0 )->bBindToVS = 1u;
+    }
+}
+
 static bool NeedsVehicleShadowMaterial( Instance *pInstance ) {
     if ( pInstance == nullptr || pInstance->getNumLODs() == 0 ) {
         return false;
@@ -214,6 +225,7 @@ void ShadowCaster::bind( CarState *pCar,
             }
             Material *pNodeMaterial = pInstance->getMaterial( i );
             if ( UsesShadowCasterMaterial( pNodeMaterial ) ) {
+                BindShadowColorToVertexShader( pNodeMaterial );
                 BindShadowMaterialUniforms( pNodeMaterial, uniforms );
             }
         }

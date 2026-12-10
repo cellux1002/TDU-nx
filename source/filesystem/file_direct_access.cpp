@@ -388,8 +388,9 @@ bool FileDirectAccess::loadContentIntoMemory( const char *pFilename,
     Stream.read( (char *)pOutContent, sizeToRead );
 
     auto numBytesRead = Stream.gcount();
-    const int64_t numBytesAvailable =
-        static_cast<int64_t>( fileSize ) - static_cast<int64_t>( offset );
+    const int64_t numBytesAvailable = std::min(
+        static_cast<int64_t>( fileSize ) - static_cast<int64_t>( offset ),
+        static_cast<int64_t>( sizeToRead ) );
     if ( static_cast<int64_t>( numBytesRead ) < numBytesAvailable ) {
         OTDU_LOG_ERROR( "Short read on '%s': got %lld bytes, expected %lld "
                         "(requested %d, file is %lld bytes)\n",

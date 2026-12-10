@@ -1,15 +1,20 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
 struct DatabaseTable {
     std::string Name;
+    std::string ID; // hashcode after the {Name} header, what 'l'/'r' name
     std::string Text;
     std::vector<std::string> Columns;
     std::vector<char> ColumnTypes; // 'x' key, 'u'/'h' string id, 'r' ref...
+    // Table ID an 'l' (string of another table) or 'r' (row) column targets
+    std::vector<std::string> ColumnTargets;
 
     // Data rows in file order. The first field is not unique in every table
     // (TDU_CarColors holds one row per color of a car).
@@ -63,11 +68,20 @@ struct DatabaseActions {
     std::vector<DatabaseString> Strings;
 };
 
+// Table -> ADDDBSTRING ids the packs installed in modsFolder declare, but
+// excludedPack (the one being reinstalled). The game refuses a pack that
+// redefines a string id another pack owns, so new ids must avoid these.
+using ReservedStringIDs = std::map<std::string, std::set<std::string>>;
+ReservedStringIDs
+CollectInstalledStringIDs( const std::filesystem::path &modsFolder,
+                           const std::string &excludedPack );
+
 bool BuildDatabaseActions(
     const std::vector<DatabaseTable> &xboxTables,
     const std::vector<DatabaseTable> &pcTables,
     const std::vector<LocalizedStringTables> &xboxStrings,
     const std::vector<LocalizedStringTables> &pcStrings,
+    const ReservedStringIDs &reservedIDs,
     DatabaseActions &outActions,
     std::string &outReport,
     std::string &outError );

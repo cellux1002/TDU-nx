@@ -10,8 +10,7 @@ ModManager *gpModManager = &gModManager;
 
 static constexpr const char *kModsFolderPath = "opentdu_data/mods";
 static constexpr const char *kModsStateFilename = "opentdu_data/mods/mods.ini";
-static constexpr const char *kPackMapFilename = "CarPack.map";
-static constexpr const char *kPackBigFilename = "CarPack.big";
+static constexpr const char *kPackFileStem = "CarPack";
 static constexpr const char *kPackSidecarFilename = "files.txt";
 
 struct BuiltInPackDesc {
@@ -23,7 +22,83 @@ static constexpr BuiltInPackDesc kBuiltInPacks[] = {
     { "OpenTDU Localization", "opentdu_data/localization" },
 };
 
-ModManager::ModManager() : bPendingChanges( false ) {}
+std::string GetModPackPartFilename( const uint32_t partIndex,
+                                    const char *pExtension ) {
+    std::string filename = kPackFileStem;
+    if ( partIndex != 0u ) {
+        filename += std::to_string( partIndex );
+    }
+    return filename + pExtension;
+}
+
+static constexpr uint32_t kMiB = 1u << 20;
+
+ModManager::ModManager()
+    : allocatedBankCapacity(),
+      bPendingChanges( false ),
+      bBankCapacityKnown( false ),
+      bBigBNKAllocated( false ) {}
+
+ModPackRequirements
+ModManager::getBankRequirements( std::string *pOutPackIds ) const {
+    ModPackRequirements requirements;
+    for ( const ModPack &pack : packs ) {
+        if ( !pack.bEnabled || pack.bIncomplete ||
+             !pack.Requirements.needsBigBNK() ) {
+            continue;
+        }
+
+        requirements.bDefaultBigBNK |= pack.Requirements.bDefaultBigBNK;
+        for ( size_t i = 0; i < requirements.BankCapacityMiB.size(); i++ ) {
+            requirements.BankCapacityMiB[i] =
+                std::max( requirements.BankCapacityMiB[i],
+                          pack.Requirements.BankCapacityMiB[i] );
+        }
+
+        if ( pOutPackIds != nullptr ) {
+            *pOutPackIds += pOutPackIds->empty() ? "'" : ", '";
+            *pOutPackIds += pack.Id + "'";
+        }
+    }
+    return requirements;
+}
+
+void ModManager::setAllocatedBankCapacity(
+    const std::array<uint32_t, ModPackRequirements::kNumBankTypes> &capacity,
+    const bool bBigBNK ) {
+    allocatedBankCapacity = capacity;
+    bBankCapacityKnown = true;
+    bBigBNKAllocated = bBigBNK;
+}
+
+void ModManager::refuseUnloadableBankPacks() {
+    if ( !bBankCapacityKnown ) {
+        return;
+    }
+
+    for ( ModPack &pack : packs ) {
+        if ( !pack.bEnabled || pack.bConflicting ||
+             !pack.Requirements.needsBigBNK() ) {
+            continue;
+        }
+
+        bool bFits = !pack.Requirements.bDefaultBigBNK || bBigBNKAllocated;
+        for ( size_t i = 0; i < allocatedBankCapacity.size(); i++ ) {
+            bFits &= uint64_t( pack.Requirements.BankCapacityMiB[i] ) * kMiB <=
+                     allocatedBankCapacity[i];
+        }
+        if ( bFits ) {
+            continue;
+        }
+
+        pack.bConflicting = true;
+        pack.Status = "restart the game to load it: it needs larger car "
+                      "banks";
+        OTDU_LOG_WARN( "Mod '%s' needs larger car banks than this session "
+                       "allocated; it will load after a restart\n",
+                       pack.Id.c_str() );
+    }
+}
 
 ModManager::~ModManager() {}
 
@@ -57,6 +132,7 @@ void ModManager::setEnabled( const char *pId, const bool bEnabled ) {
     bPendingChanges = true;
 
     detectConflicts();
+    refuseUnloadableBankPacks();
 }
 
 void ModManager::loadEnabledState() {
@@ -157,11 +233,8 @@ static bool CollectPackPaths( const ModPack &pack,
     return true;
 }
 
-static bool CollectPackEntries( const ModPack &pack,
+static bool CollectPartEntries( const std::filesystem::path &mapPath,
                                 std::vector<uint32_t> &outCRCs ) {
-    std::filesystem::path mapPath( pack.Path );
-    mapPath /= kPackMapFilename;
-
     std::ifstream stream( mapPath, std::ifstream::in | std::ifstream::binary );
     if ( !stream.is_open() ) {
         return false;
@@ -195,6 +268,21 @@ static bool CollectPackEntries( const ModPack &pack,
     return true;
 }
 
+// Records of every part, in part order (files.txt lists them the same way)
+static bool CollectPackEntries( const ModPack &pack,
+                                std::vector<uint32_t> &outCRCs ) {
+    const std::filesystem::path packPath( pack.Path );
+    for ( uint32_t part = 0; part < pack.NumParts; part++ ) {
+        if ( !CollectPartEntries( packPath /
+                                      GetModPackPartFilename( part, ".map" ),
+                                  outCRCs ) ) {
+            return false;
+        }
+    }
+
+    return pack.NumParts != 0;
+}
+
 void ModManager::detectConflicts() {
     std::vector<std::pair<uint32_t, size_t>> claims;
     std::vector<std::pair<uint32_t, std::string>> knownPaths;
@@ -212,7 +300,7 @@ void ModManager::detectConflicts() {
 
         std::vector<uint32_t> crcs;
         if ( !CollectPackEntries( pack, crcs ) ) {
-            pack.Status = "its CarPack.map could not be read";
+            pack.Status = "its .map file(s) could not be read";
             pack.bConflicting = true;
             continue;
         }
@@ -313,13 +401,15 @@ static void DetectPackContent( ModPack &pack ) {
     const std::filesystem::path packPath( pack.Path );
 
     pack.Description.Value = pack.Id;
-    ModInstaller::ReadPackDescription( pack.Path, pack.Description,
-                                       pack.Origin );
+    ModInstaller::ReadPackDescription( pack.Path, pack.Description, pack.Origin,
+                                       pack.Requirements );
 
-    const bool bHasMap = std::filesystem::is_regular_file(
-        packPath / kPackMapFilename, errorCode );
-    const bool bHasBig = std::filesystem::is_regular_file(
-        packPath / kPackBigFilename, errorCode );
+    const std::string mapFilename = GetModPackPartFilename( 0, ".map" );
+    const std::string bigFilename = GetModPackPartFilename( 0, ".big" );
+    const bool bHasMap =
+        std::filesystem::is_regular_file( packPath / mapFilename, errorCode );
+    const bool bHasBig =
+        std::filesystem::is_regular_file( packPath / bigFilename, errorCode );
 
     if ( !bHasMap && !bHasBig &&
          std::filesystem::is_regular_file( packPath / kContentDescFilename,
@@ -331,7 +421,29 @@ static void DetectPackContent( ModPack &pack ) {
     if ( !bHasMap || !bHasBig ) {
         pack.bIncomplete = true;
         pack.IncompleteReason = "it has no ";
-        pack.IncompleteReason += bHasMap ? kPackBigFilename : kPackMapFilename;
+        pack.IncompleteReason += bHasMap ? bigFilename : mapFilename;
+        return;
+    }
+
+    for ( pack.NumParts = 1;; pack.NumParts++ ) {
+        const std::string partMap =
+            GetModPackPartFilename( pack.NumParts, ".map" );
+        const std::string partBig =
+            GetModPackPartFilename( pack.NumParts, ".big" );
+        const bool bHasPartMap =
+            std::filesystem::is_regular_file( packPath / partMap, errorCode );
+        const bool bHasPartBig =
+            std::filesystem::is_regular_file( packPath / partBig, errorCode );
+        if ( !bHasPartMap && !bHasPartBig ) {
+            break;
+        }
+
+        if ( !bHasPartMap || !bHasPartBig ) {
+            pack.bIncomplete = true;
+            pack.IncompleteReason = "it has no ";
+            pack.IncompleteReason += bHasPartMap ? partBig : partMap;
+            return;
+        }
     }
 }
 
@@ -413,6 +525,7 @@ void ModManager::refresh() {
     loadEnabledState();
 
     detectConflicts();
+    refuseUnloadableBankPacks();
 
     for ( ModPack &pack : packs ) {
         pack.bMounted = false;
