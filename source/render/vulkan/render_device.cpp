@@ -7,6 +7,7 @@
 #include <unordered_set>
 #include "render_device.h"
 #include "core/arg_parser.h"
+#include "render/frame_hitch_tracker.h"
 #include "filesystem/gs_file.h"
 #include "render/2db.h"
 #include "render/render_target.h"
@@ -81,6 +82,43 @@ void LogBufferPlacement( VmaAllocator allocator,
         ( flags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT ) ? "device " : "",
         ( flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT ) ? "host " : "",
         ( flags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT ) ? "cached" : "" );
+}
+
+static void LogMemoryHeaps( VkPhysicalDevice physicalDevice ) {
+    VkPhysicalDeviceMemoryProperties memoryProperties = {};
+    vkGetPhysicalDeviceMemoryProperties( physicalDevice, &memoryProperties );
+
+    for ( uint32_t heap = 0; heap < memoryProperties.memoryHeapCount; heap++ ) {
+        std::string types;
+        for ( uint32_t type = 0; type < memoryProperties.memoryTypeCount;
+              type++ ) {
+            if ( memoryProperties.memoryTypes[type].heapIndex != heap ) {
+                continue;
+            }
+            const VkMemoryPropertyFlags flags =
+                memoryProperties.memoryTypes[type].propertyFlags;
+            types += " [";
+            types += std::to_string( type );
+            if ( flags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT ) {
+                types += " device";
+            }
+            if ( flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT ) {
+                types += " host";
+            }
+            if ( flags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT ) {
+                types += " cached";
+            }
+            types += "]";
+        }
+
+        const VkMemoryHeap &memoryHeap = memoryProperties.memoryHeaps[heap];
+        OTDU_LOG_INFO( "Memory heap %u: %llu MB%s, types:%s\n", heap,
+                       (unsigned long long)( memoryHeap.size >> 20 ),
+                       ( memoryHeap.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT )
+                           ? " (device)"
+                           : "",
+                       types.c_str() );
+    }
 }
 
 // Per frame slot (VkDrawIndexedIndirectCommand)
@@ -1145,6 +1183,7 @@ RenderDevice::createRenderTarget( const uint32_t width,
 }
 
 GPUBuffer *RenderDevice::createBuffer( const struct GPUBufferDesc *desc ) {
+    AddHitchCount( gFrameHitchStats.NumBuffersCreated );
     VkBufferCreateInfo bufferInfo = {};
     bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     bufferInfo.pNext = nullptr;
@@ -1568,6 +1607,9 @@ void RenderDevice::releaseRetireList( RetireList &list ) {
 
 RenderDevice::StagingBuffer
 RenderDevice::acquireStagingBuffer( const VkDeviceSize size ) {
+    AddHitchCount( gFrameHitchStats.NumUploads );
+    AddHitchBytes( gFrameHitchStats.UploadBytes, size );
+
     VkDeviceSize pooledSize = kStagingMinSize;
     while ( pooledSize < size ) {
         pooledSize <<= 1ull;
@@ -4275,18 +4317,17 @@ bool RenderDevice::selectPhysicalDevice() {
     deviceProperties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
     vkGetPhysicalDeviceProperties2( physicalDevice, &deviceProperties );
 
-    OTDU_LOG_DEBUG( "Selected GPU: %s\n",
-                    deviceProperties.properties.deviceName );
-    OTDU_LOG_DEBUG(
-        "Driver: %d.%d.%d\n",
-        VK_VERSION_MAJOR( deviceProperties.properties.driverVersion ),
-        VK_VERSION_MINOR( deviceProperties.properties.driverVersion ),
-        VK_VERSION_PATCH( deviceProperties.properties.driverVersion ) );
-    OTDU_LOG_DEBUG(
-        "Vulkan API: %d.%d.%d\n",
-        VK_VERSION_MAJOR( deviceProperties.properties.apiVersion ),
-        VK_VERSION_MINOR( deviceProperties.properties.apiVersion ),
-        VK_VERSION_PATCH( deviceProperties.properties.apiVersion ) );
+    OTDU_LOG_INFO( "Selected GPU: %s (vendor 0x%04x, device 0x%04x, driver "
+                   "0x%08x)\n",
+                   deviceProperties.properties.deviceName,
+                   deviceProperties.properties.vendorID,
+                   deviceProperties.properties.deviceID,
+                   deviceProperties.properties.driverVersion );
+    LogMemoryHeaps( physicalDevice );
+    OTDU_LOG_INFO( "Vulkan API: %d.%d.%d\n",
+                   VK_VERSION_MAJOR( deviceProperties.properties.apiVersion ),
+                   VK_VERSION_MINOR( deviceProperties.properties.apiVersion ),
+                   VK_VERSION_PATCH( deviceProperties.properties.apiVersion ) );
     OTDU_LOG_INFO( "Device capabilities: extended dynamic state %d, depth "
                    "clamp %d, non solid fill %d, anisotropy %d (max %.0f), "
                    "maintenance4 %d\n",
@@ -4433,6 +4474,27 @@ void RenderDevice::createDebugCallback() {
 #endif
 }
 
+static VKAPI_ATTR VkResult VKAPI_CALL
+TimedAllocateMemory( VkDevice device,
+                     const VkMemoryAllocateInfo *pAllocateInfo,
+                     const VkAllocationCallbacks *pAllocator,
+                     VkDeviceMemory *pMemory ) {
+    AddHitchCount( gFrameHitchStats.NumMemoryAllocations );
+    AddHitchBytes( gFrameHitchStats.MemoryAllocationBytes,
+                   pAllocateInfo->allocationSize );
+    ScopedHitchTimer hitchTimer( gFrameHitchStats.MemoryAllocationUs );
+    return vkAllocateMemory( device, pAllocateInfo, pAllocator, pMemory );
+}
+
+static VKAPI_ATTR void VKAPI_CALL
+TimedFreeMemory( VkDevice device,
+                 VkDeviceMemory memory,
+                 const VkAllocationCallbacks *pAllocator ) {
+    AddHitchCount( gFrameHitchStats.NumMemoryFrees );
+    ScopedHitchTimer hitchTimer( gFrameHitchStats.MemoryFreeUs );
+    vkFreeMemory( device, memory, pAllocator );
+}
+
 void RenderDevice::createVMAAllocator() {
     // Initialize the VMA allocator
     VmaAllocatorCreateInfo infos = {};
@@ -4453,6 +4515,8 @@ void RenderDevice::createVMAAllocator() {
     memset( &functions, 0, sizeof( VmaVulkanFunctions ) );
     functions.vkGetInstanceProcAddr = vkGetInstanceProcAddr;
     functions.vkGetDeviceProcAddr = vkGetDeviceProcAddr;
+    functions.vkAllocateMemory = TimedAllocateMemory;
+    functions.vkFreeMemory = TimedFreeMemory;
     infos.pVulkanFunctions = &functions;
 
     vmaCreateAllocator( &infos, &allocator );
@@ -4539,6 +4603,24 @@ void RenderDevice::createPipelineCache() {
 }
 
 void RenderDevice::savePipelineCache() {
+    waitForPipelineCacheSave();
+    writePipelineCache( psoFactory.getNumCachedPSOs() );
+}
+
+void RenderDevice::savePipelineCacheAsync() {
+    waitForPipelineCacheSave();
+    const size_t numPSOs = psoFactory.getNumCachedPSOs();
+    pipelineCacheSaveThread =
+        std::thread( [this, numPSOs]() { writePipelineCache( numPSOs ); } );
+}
+
+void RenderDevice::waitForPipelineCacheSave() {
+    if ( pipelineCacheSaveThread.joinable() ) {
+        pipelineCacheSaveThread.join();
+    }
+}
+
+void RenderDevice::writePipelineCache( const size_t numPSOs ) {
     if ( psoCache == VK_NULL_HANDLE || psoCachePath.empty() ) {
         return;
     }
@@ -4591,8 +4673,7 @@ void RenderDevice::savePipelineCache() {
     const std::chrono::duration<double, std::milli> saveDuration =
         std::chrono::steady_clock::now() - saveStart;
     OTDU_LOG_INFO( "Saved pipeline cache (%zu bytes, %zu PSOs, %.2f ms)\n",
-                   dataSize, psoFactory.getNumCachedPSOs(),
-                   saveDuration.count() );
+                   dataSize, numPSOs, saveDuration.count() );
 }
 
 void RenderDevice::savePipelineCacheWhenIdle() {
@@ -4610,7 +4691,8 @@ void RenderDevice::savePipelineCacheWhenIdle() {
     if ( numPSOs != numPSOsAtLastCacheSave &&
          now - lastPSOCreationTime >= kPSOIdleDelay ) {
         numPSOsAtLastCacheSave = numPSOs;
-        savePipelineCache();
+        ScopedHitchTimer hitchTimer( gFrameHitchStats.PipelineCacheSaveUs );
+        savePipelineCacheAsync();
         savePSOLibrary();
     }
 }
@@ -5280,8 +5362,11 @@ void RenderDevice::submitThreadMain() {
 void RenderDevice::queueSubmission( FrameSubmission &&submission ) {
     std::unique_lock<std::mutex> lock( submitMutex );
 
-    submitCondition.wait( lock,
-                          [this]() { return queuedSubmissions.empty(); } );
+    {
+        ScopedHitchTimer hitchTimer( gFrameHitchStats.SubmitWaitUs );
+        submitCondition.wait( lock,
+                              [this]() { return queuedSubmissions.empty(); } );
+    }
     lastQueuedSerial = submission.Serial;
     queuedSubmissions.push_back( std::move( submission ) );
     lock.unlock();
@@ -5319,8 +5404,12 @@ void RenderDevice::processSubmission( FrameSubmission &submission ) {
     submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
     submitInfo.commandBufferCount = submission.NumCommandBuffers;
     submitInfo.pCommandBuffers = submission.CommandBuffers;
-    VkResult result =
-        vkQueueSubmit( queues[0].queue, 1, &submitInfo, VK_NULL_HANDLE );
+    VkResult result = VK_SUCCESS;
+    {
+        ScopedHitchTimer hitchTimer( gFrameHitchStats.QueueSubmitUs );
+        result =
+            vkQueueSubmit( queues[0].queue, 1, &submitInfo, VK_NULL_HANDLE );
+    }
     if ( result != VK_SUCCESS ) {
         bDeviceLost.store( true, std::memory_order_release );
         OnDeviceLost( "vkQueueSubmit", result );
@@ -5329,6 +5418,7 @@ void RenderDevice::processSubmission( FrameSubmission &submission ) {
     const uint32_t slot = submission.Slot;
     uint32_t imageIndex = ~0u;
     if ( swapchain != VK_NULL_HANDLE ) {
+        ScopedHitchTimer hitchTimer( gFrameHitchStats.AcquireUs );
         result = vkAcquireNextImageKHR( device, swapchain, UINT64_MAX,
                                         nextImageSemaphore[slot],
                                         VK_NULL_HANDLE, &imageIndex );
@@ -5371,8 +5461,11 @@ void RenderDevice::processSubmission( FrameSubmission &submission ) {
     submitInfo.signalSemaphoreCount = bImageAcquired ? 1u : 0u;
     submitInfo.pSignalSemaphores =
         bImageAcquired ? &presentSemaphores[imageIndex] : nullptr;
-    result =
-        vkQueueSubmit( queues[0].queue, 1, &submitInfo, inFlightFence[slot] );
+    {
+        ScopedHitchTimer hitchTimer( gFrameHitchStats.QueueSubmitUs );
+        result = vkQueueSubmit( queues[0].queue, 1, &submitInfo,
+                                inFlightFence[slot] );
+    }
     if ( result != VK_SUCCESS ) {
         bDeviceLost.store( true, std::memory_order_release );
         OnDeviceLost( "vkQueueSubmit", result );
@@ -5390,7 +5483,10 @@ void RenderDevice::processSubmission( FrameSubmission &submission ) {
     presentInfo.pSwapchains = &swapchain;
     presentInfo.pImageIndices = &imageIndex;
 
-    result = vkQueuePresentKHR( queues[0].queue, &presentInfo );
+    {
+        ScopedHitchTimer hitchTimer( gFrameHitchStats.PresentUs );
+        result = vkQueuePresentKHR( queues[0].queue, &presentInfo );
+    }
     if ( result == VK_ERROR_DEVICE_LOST ) {
         bDeviceLost.store( true, std::memory_order_release );
         OnDeviceLost( "vkQueuePresentKHR", result );
@@ -5407,11 +5503,17 @@ void RenderDevice::retireOldestSubmission(
     const uint32_t slot = submission.Slot;
 
     lock.unlock();
-    WaitForFenceOrDie( device, inFlightFence[slot] );
-    vkResetFences( device, 1, &inFlightFence[slot] );
-    vkResetCommandPool( device, framePools[slot], 0 );
-    vkResetCommandPool( device, presentPools[slot], 0 );
-    releaseRetireList( submission.Retire );
+    {
+        ScopedHitchTimer hitchTimer( gFrameHitchStats.FenceWaitUs );
+        WaitForFenceOrDie( device, inFlightFence[slot] );
+    }
+    {
+        ScopedHitchTimer hitchTimer( gFrameHitchStats.RetireUs );
+        vkResetFences( device, 1, &inFlightFence[slot] );
+        vkResetCommandPool( device, framePools[slot], 0 );
+        vkResetCommandPool( device, presentPools[slot], 0 );
+        releaseRetireList( submission.Retire );
+    }
     lock.lock();
 
     retiredSerial = submission.Serial;
@@ -5427,6 +5529,7 @@ void RenderDevice::waitForRetiredSubmission( const uint64_t serial ) {
 
     retireRequestSerial = Max( retireRequestSerial, serial );
     submitCondition.notify_all();
+    ScopedHitchTimer hitchTimer( gFrameHitchStats.SubmitWaitUs );
     submitCondition.wait(
         lock, [this, serial]() { return retiredSerial >= serial; } );
 }

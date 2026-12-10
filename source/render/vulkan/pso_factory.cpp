@@ -3,6 +3,7 @@
 
 #if OTDU_VULKAN
 #include "city.h"
+#include "render/frame_hitch_tracker.h"
 #include "render/shaders/shader_binary_cache.h"
 #include "render_device.h"
 
@@ -606,8 +607,13 @@ CachedPSO &PSOFactory::getOrBuildPSO( VkDevice device,
     // in the background processing PSO compilation requests...
     VkPipeline pso = VK_NULL_HANDLE;
 
-    VkResult psoCreationResult = vkCreateGraphicsPipelines(
-        device, psoCache, 1, &psoInfos, nullptr, &pso );
+    VkResult psoCreationResult = VK_SUCCESS;
+    {
+        ScopedHitchTimer hitchTimer( gFrameHitchStats.PSOBuildUs );
+        psoCreationResult = vkCreateGraphicsPipelines(
+            device, psoCache, 1, &psoInfos, nullptr, &pso );
+    }
+    AddHitchCount( gFrameHitchStats.NumPSOBuilds );
     if ( psoCreationResult != VK_SUCCESS || pso == VK_NULL_HANDLE ) {
         OTDU_LOG_ERROR(
             "Failed to create graphics PSO %016llx (VS: %016llx, "

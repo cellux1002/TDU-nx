@@ -1,0 +1,109 @@
+#include "shared.h"
+#include "frame_hitch_tracker.h"
+
+#include "core/arg_parser.h"
+
+FrameHitchStats gFrameHitchStats;
+
+static int32_t gHitchThresholdMs = 50;
+static CmdLineArg CmdLineArgHitchThreshold( "hitch_ms", []( const char *pArg ) {
+    gHitchThresholdMs = atoi( pArg );
+} );
+
+static constexpr std::chrono::milliseconds kHitchLogInterval( 1000 );
+
+static double TakeMs( std::atomic<uint64_t> &counter ) {
+    return static_cast<double>(
+               counter.exchange( 0ull, std::memory_order_relaxed ) ) /
+           1000.0;
+}
+
+static uint32_t TakeCount( std::atomic<uint32_t> &counter ) {
+    return counter.exchange( 0u, std::memory_order_relaxed );
+}
+
+static double TakeMB( std::atomic<uint64_t> &counter ) {
+    return static_cast<double>(
+               counter.exchange( 0ull, std::memory_order_relaxed ) ) /
+           ( 1024.0 * 1024.0 );
+}
+
+static void ResetHitchStats() {
+#ifdef OTDU_DEVBUILD
+    FrameHitchStats &stats = gFrameHitchStats;
+    TakeCount( stats.NumPSOBuilds );
+    TakeMs( stats.PSOBuildUs );
+    TakeCount( stats.NumMemoryAllocations );
+    TakeMB( stats.MemoryAllocationBytes );
+    TakeMs( stats.MemoryAllocationUs );
+    TakeCount( stats.NumMemoryFrees );
+    TakeMs( stats.MemoryFreeUs );
+    TakeCount( stats.NumBuffersCreated );
+    TakeCount( stats.NumUploads );
+    TakeMB( stats.UploadBytes );
+    TakeMs( stats.SubmitWaitUs );
+    TakeMs( stats.QueueSubmitUs );
+    TakeMs( stats.AcquireUs );
+    TakeMs( stats.PresentUs );
+    TakeMs( stats.FenceWaitUs );
+    TakeMs( stats.RetireUs );
+    TakeMs( stats.PipelineCacheSaveUs );
+#endif
+}
+
+void FrameHitchTrackerOnFrameEnd() {
+#ifdef OTDU_DEVBUILD
+    using Clock = std::chrono::steady_clock;
+    static Clock::time_point lastFrameEnd = Clock::now();
+    static Clock::time_point lastLogTime;
+    static uint32_t numSuppressedHitches = 0u;
+
+    const Clock::time_point now = Clock::now();
+    const double frameMs =
+        std::chrono::duration<double, std::milli>( now - lastFrameEnd ).count();
+    lastFrameEnd = now;
+
+    if ( gHitchThresholdMs <= 0 || frameMs < gHitchThresholdMs ) {
+        ResetHitchStats();
+        return;
+    }
+
+    if ( now - lastLogTime < kHitchLogInterval ) {
+        numSuppressedHitches++;
+        ResetHitchStats();
+        return;
+    }
+    lastLogTime = now;
+
+    FrameHitchStats &stats = gFrameHitchStats;
+    const uint32_t numPSOBuilds = TakeCount( stats.NumPSOBuilds );
+    const double psoBuildMs = TakeMs( stats.PSOBuildUs );
+    const uint32_t numAllocations = TakeCount( stats.NumMemoryAllocations );
+    const double allocationMB = TakeMB( stats.MemoryAllocationBytes );
+    const double allocationMs = TakeMs( stats.MemoryAllocationUs );
+    const uint32_t numFrees = TakeCount( stats.NumMemoryFrees );
+    const double freeMs = TakeMs( stats.MemoryFreeUs );
+    const uint32_t numBuffers = TakeCount( stats.NumBuffersCreated );
+    const uint32_t numUploads = TakeCount( stats.NumUploads );
+    const double uploadMB = TakeMB( stats.UploadBytes );
+    const double submitWaitMs = TakeMs( stats.SubmitWaitUs );
+    const double queueSubmitMs = TakeMs( stats.QueueSubmitUs );
+    const double acquireMs = TakeMs( stats.AcquireUs );
+    const double presentMs = TakeMs( stats.PresentUs );
+    const double fenceWaitMs = TakeMs( stats.FenceWaitUs );
+    const double retireMs = TakeMs( stats.RetireUs );
+    const double cacheSaveMs = TakeMs( stats.PipelineCacheSaveUs );
+
+    OTDU_LOG_INFO(
+        "Hitch: frame %.1f ms (+%u suppressed) | main waited on submit %.1f ms "
+        "| PSO builds %u (%.1f ms) | memory alloc %u (%.1f MB, %.1f ms) free "
+        "%u (%.1f ms) | buffers created %u | uploads %u (%.1f MB) | submit "
+        "thread: queue submit %.1f, acquire %.1f, present %.1f, fence wait "
+        "%.1f, retire %.1f ms | pipeline cache save %.1f ms\n",
+        frameMs, numSuppressedHitches, submitWaitMs, numPSOBuilds, psoBuildMs,
+        numAllocations, allocationMB, allocationMs, numFrees, freeMs,
+        numBuffers, numUploads, uploadMB, queueSubmitMs, acquireMs, presentMs,
+        fenceWaitMs, retireMs, cacheSaveMs );
+    numSuppressedHitches = 0u;
+#endif
+}

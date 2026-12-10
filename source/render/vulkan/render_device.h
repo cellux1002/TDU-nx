@@ -761,6 +761,7 @@ private:
     size_t numPSOsAtLastCacheSave = 0;
     size_t psoCacheSizeOnDisk = 0;
     size_t numPSOsAtLastCheck = 0;
+    std::thread pipelineCacheSaveThread;
     std::chrono::steady_clock::time_point lastPSOCreationTime;
 
     PSOLibrary psoLibrary;
@@ -892,6 +893,9 @@ private:
     void createVMAAllocator();
     void createPipelineCache();
     void savePipelineCache();
+    void savePipelineCacheAsync();
+    void waitForPipelineCacheSave();
+    void writePipelineCache( const size_t numPSOs );
     void savePipelineCacheWhenIdle();
     void bindStencilDynamicState();
     void bindExtendedDynamicState();

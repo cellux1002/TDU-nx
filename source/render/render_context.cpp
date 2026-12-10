@@ -9,6 +9,7 @@
 #include "3dg.h"
 #include "draw_list.h"
 #include "ed_render.h"
+#include "frame_hitch_tracker.h"
 #include "geometry_buffer.h"
 #include "heightmap_renderer.h"
 #include "gs_render.h"
@@ -2810,6 +2811,7 @@ void RenderContext::bindTexture( Texture *pTexture, uint32_t bindIndex ) {
 void RenderContext::prepareForNextFrame() {
     frameIndex++;
     gEdRender.pRenderDevice->bumpInternalFrameIndex();
+    FrameHitchTrackerOnFrameEnd();
 }
 
 void ShaderHashTable::insert( uint64_t param_2, Shader *param_3 ) {
