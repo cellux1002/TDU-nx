@@ -1,7 +1,12 @@
 #include "shared.h"
-#include "frame_hitch_tracker.h"
+#include "core/frame_hitch_tracker.h"
 
 #include "core/arg_parser.h"
+
+#include <algorithm>
+#include <cstring>
+#include <thread>
+#include <vector>
 
 FrameHitchStats gFrameHitchStats;
 
@@ -11,6 +16,7 @@ static CmdLineArg CmdLineArgHitchThreshold( "hitch_ms", []( const char *pArg ) {
 } );
 
 static constexpr std::chrono::milliseconds kHitchLogInterval( 1000 );
+static constexpr double kSlowFrameMs = 33.4;
 
 static double TakeMs( std::atomic<uint64_t> &counter ) {
     return static_cast<double>(
@@ -51,6 +57,73 @@ static void ResetHitchStats() {
 #endif
 }
 
+struct FrameStatsWindow {
+    std::vector<double> FrameTimesMs;
+    uint32_t NumPhysicsSteps = 0u;
+    double PhysicsStepMs = 0.0;
+    double PhysicsStepMaxMs = 0.0;
+    std::chrono::steady_clock::time_point Start;
+};
+
+static void LogFrameStats( FrameStatsWindow &window,
+                           const std::chrono::steady_clock::time_point now ) {
+#ifdef OTDU_DEVBUILD
+    std::vector<double> &frameTimes = window.FrameTimesMs;
+    const double windowS =
+        std::chrono::duration<double>( now - window.Start ).count();
+    if ( frameTimes.empty() || windowS <= 0.0 ) {
+        return;
+    }
+
+    double totalMs = 0.0;
+    uint32_t numSlowFrames = 0u;
+    for ( const double frameMs : frameTimes ) {
+        totalMs += frameMs;
+        numSlowFrames += ( frameMs > kSlowFrameMs ) ? 1u : 0u;
+    }
+
+    auto percentile = [&]( const double ratio ) {
+        const size_t index =
+            std::min( frameTimes.size() - 1,
+                      static_cast<size_t>(
+                          ratio * static_cast<double>( frameTimes.size() ) ) );
+        std::nth_element( frameTimes.begin(), frameTimes.begin() + index,
+                          frameTimes.end() );
+        return frameTimes[index];
+    };
+
+    const size_t numFrames = frameTimes.size();
+    const double avgMs = totalMs / static_cast<double>( numFrames );
+    const double p50Ms = percentile( 0.50 );
+    const double p95Ms = percentile( 0.95 );
+    const double p99Ms = percentile( 0.99 );
+    const double maxMs =
+        *std::max_element( frameTimes.begin(), frameTimes.end() );
+    const double avgStepMs =
+        window.NumPhysicsSteps > 0u
+            ? window.PhysicsStepMs /
+                  static_cast<double>( window.NumPhysicsSteps )
+            : 0.0;
+
+    OTDU_LOG_INFO(
+        "Frame stats (%.1f s): %u frames, avg %.1f ms (%.1f fps), "
+        "p50 %.1f, p95 %.1f, p99 %.1f, max %.1f ms, %u over %.1f "
+        "ms | physics steps %u (%.1f/s), avg %.2f ms, max %.2f ms, "
+        "busy %.0f%%\n",
+        windowS, static_cast<uint32_t>( numFrames ), avgMs,
+        static_cast<double>( numFrames ) / windowS, p50Ms, p95Ms, p99Ms, maxMs,
+        numSlowFrames, kSlowFrameMs, window.NumPhysicsSteps,
+        static_cast<double>( window.NumPhysicsSteps ) / windowS, avgStepMs,
+        window.PhysicsStepMaxMs, window.PhysicsStepMs / ( windowS * 10.0 ) );
+
+    frameTimes.clear();
+    window.NumPhysicsSteps = 0u;
+    window.PhysicsStepMs = 0.0;
+    window.PhysicsStepMaxMs = 0.0;
+    window.Start = now;
+#endif
+}
+
 void FrameHitchTrackerOnFrameEnd() {
 #ifdef OTDU_DEVBUILD
     using Clock = std::chrono::steady_clock;
@@ -62,6 +135,11 @@ void FrameHitchTrackerOnFrameEnd() {
     const double frameMs =
         std::chrono::duration<double, std::milli>( now - lastFrameEnd ).count();
     lastFrameEnd = now;
+
+    FrameHitchStats &stats = gFrameHitchStats;
+    const uint32_t numPhysicsSteps = TakeCount( stats.NumPhysicsSteps );
+    const double physicsStepMs = TakeMs( stats.PhysicsStepUs );
+    const double physicsStepMaxMs = TakeMs( stats.PhysicsStepMaxUs );
 
     if ( gHitchThresholdMs <= 0 || frameMs < gHitchThresholdMs ) {
         ResetHitchStats();
@@ -75,7 +153,6 @@ void FrameHitchTrackerOnFrameEnd() {
     }
     lastLogTime = now;
 
-    FrameHitchStats &stats = gFrameHitchStats;
     const uint32_t numPSOBuilds = TakeCount( stats.NumPSOBuilds );
     const double psoBuildMs = TakeMs( stats.PSOBuildUs );
     const uint32_t numAllocations = TakeCount( stats.NumMemoryAllocations );
@@ -99,11 +176,13 @@ void FrameHitchTrackerOnFrameEnd() {
         "| PSO builds %u (%.1f ms) | memory alloc %u (%.1f MB, %.1f ms) free "
         "%u (%.1f ms) | buffers created %u | uploads %u (%.1f MB) | submit "
         "thread: queue submit %.1f, acquire %.1f, present %.1f, fence wait "
-        "%.1f, retire %.1f ms | pipeline cache save %.1f ms\n",
+        "%.1f, retire %.1f ms | pipeline cache save %.1f ms | physics steps "
+        "%u (%.1f ms, max %.1f ms)\n",
         frameMs, numSuppressedHitches, submitWaitMs, numPSOBuilds, psoBuildMs,
         numAllocations, allocationMB, allocationMs, numFrees, freeMs,
         numBuffers, numUploads, uploadMB, queueSubmitMs, acquireMs, presentMs,
-        fenceWaitMs, retireMs, cacheSaveMs );
+        fenceWaitMs, retireMs, cacheSaveMs, numPhysicsSteps, physicsStepMs,
+        physicsStepMaxMs );
     numSuppressedHitches = 0u;
 #endif
 }

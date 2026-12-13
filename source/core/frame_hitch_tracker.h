@@ -32,21 +32,38 @@ struct FrameHitchStats {
 
     // PSO cache writeback to disk
     std::atomic<uint64_t> PipelineCacheSaveUs{ 0ull };
+
+    // Physics steps (physics thread, or main thread when the thread is off)
+    std::atomic<uint32_t> NumPhysicsSteps{ 0u };
+    std::atomic<uint64_t> PhysicsStepUs{ 0ull };
+    std::atomic<uint64_t> PhysicsStepMaxUs{ 0ull };
 };
 
 extern FrameHitchStats gFrameHitchStats;
 
 class ScopedHitchTimer {
 public:
-    explicit ScopedHitchTimer( std::atomic<uint64_t> &counter )
-        : counter( counter ), start( std::chrono::steady_clock::now() ) {}
+    explicit ScopedHitchTimer( std::atomic<uint64_t> &counter,
+                               std::atomic<uint64_t> *pMaxCounter = nullptr )
+        : counter( counter ),
+          pMaxCounter( pMaxCounter ),
+          start( std::chrono::steady_clock::now() ) {}
 
     ~ScopedHitchTimer() {
-        const auto elapsed =
+        const uint64_t elapsedUs = static_cast<uint64_t>(
             std::chrono::duration_cast<std::chrono::microseconds>(
-                std::chrono::steady_clock::now() - start );
-        counter.fetch_add( static_cast<uint64_t>( elapsed.count() ),
-                           std::memory_order_relaxed );
+                std::chrono::steady_clock::now() - start )
+                .count() );
+        counter.fetch_add( elapsedUs, std::memory_order_relaxed );
+
+        if ( pMaxCounter != nullptr ) {
+            uint64_t currentMax =
+                pMaxCounter->load( std::memory_order_relaxed );
+            while ( elapsedUs > currentMax &&
+                    !pMaxCounter->compare_exchange_weak(
+                        currentMax, elapsedUs, std::memory_order_relaxed ) ) {
+            }
+        }
     }
 
     ScopedHitchTimer( const ScopedHitchTimer & ) = delete;
@@ -54,6 +71,7 @@ public:
 
 private:
     std::atomic<uint64_t> &counter;
+    std::atomic<uint64_t> *pMaxCounter;
     std::chrono::steady_clock::time_point start;
 };
 

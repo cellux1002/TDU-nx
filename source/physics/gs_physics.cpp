@@ -37,6 +37,8 @@
 #include "render/gs_render.h"
 #include "render/2dm.h"
 #include "render/render_context.h"
+#include "core/frame_hitch_tracker.h"
+#include "core/cpu_report.h"
 #include "world/gs_world.h"
 #include "world/gs_world_streaming.h"
 #include "world/streaming_manager.h"
@@ -1001,6 +1003,29 @@ static CmdLineArg
     CmdLineArgNoPhysicsInterpolation( "nophysinterp", []( const char *pArg ) {
         gbPhysicsRenderInterpolation = false;
     } );
+
+// TODO: REMOVE ME:
+// https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited/issues/613
+// investigation
+static int32_t gJoltWorkerThreads = -1;
+static CmdLineArg CmdLineArgJoltThreads( "jolt_threads",
+                                         []( const char *pArg ) {
+                                             gJoltWorkerThreads =
+                                                 std::max( atoi( pArg ), 0 );
+                                         } );
+
+static eThreadPriority gPhysicsThreadOSPriority = TP_Critical;
+static CmdLineArg CmdLineArgPhysicsThreadPriority(
+    "physthread_priority", []( const char *pArg ) {
+        if ( StringCmpI( pArg, "normal" ) == 0 ) {
+            gPhysicsThreadOSPriority = TP_Normal;
+        } else if ( StringCmpI( pArg, "highest" ) == 0 ) {
+            gPhysicsThreadOSPriority = TP_Highest;
+        } else {
+            gPhysicsThreadOSPriority = TP_Critical;
+        }
+    } );
+
 static PhysicsClock_t::time_point gPhysicsInterpolationStepTimes[2] = {};
 static bool gbPhysicsInterpolationStepped = false;
 
@@ -1433,7 +1458,7 @@ bool GSPhysics::initialize( TestDriveGameInstance *param_2 ) {
         simulationThread.initialize(
             (TestDriveThread::StartRoutine_t)&FUN_0081f0b0, this, 0x40000, 0 );
 
-        simulationThread.setPriority( TP_Critical );
+        simulationThread.setPriority( gPhysicsThreadOSPriority );
         FUN_006072c0();
     }
 
@@ -7051,6 +7076,10 @@ void GSPhysics::physicsStep( float dt, float accTime ) {
     lockMutex();
 
     // OTDU_ADDITION
+    AddHitchCount( gFrameHitchStats.NumPhysicsSteps );
+    ScopedHitchTimer hitchTimer( gFrameHitchStats.PhysicsStepUs,
+                                 &gFrameHitchStats.PhysicsStepMaxUs );
+
     gPhysicsInterpolationStepTimes[0] = gPhysicsInterpolationStepTimes[1];
     gPhysicsInterpolationStepTimes[1] = PhysicsClock_t::now();
     gbPhysicsInterpolationStepped = false;
@@ -7511,9 +7540,25 @@ void GSPhysics::initializeJolt() {
     pObjectLayerPairFilter = new TDUObjectLayerPairFilter();
 
     pTempAllocator = new JPH::TempAllocatorImpl( 32 * 1024 * 1024 );
+#ifdef OTDU_DEVBUILD
+    const int32_t numJoltWorkers =
+        gJoltWorkerThreads >= 0
+            ? gJoltWorkerThreads
+            : std::max(
+                  static_cast<int32_t>( std::thread::hardware_concurrency() ) -
+                      1,
+                  0 );
+    LogCPUString();
+    static constexpr const char *kThreadPriorityNames[] = { "highest", "normal",
+                                                            "low", "critical" };
+    OTDU_LOG_INFO( "Physics: %d Jolt worker thread(s), physics thread "
+                   "priority %s\n",
+                   numJoltWorkers,
+                   kThreadPriorityNames[gPhysicsThreadOSPriority] );
+#endif
+
     pJobSystem = new JPH::JobSystemThreadPool(
-        JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers,
-        static_cast<int>( std::thread::hardware_concurrency() ) - 1 );
+        JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, numJoltWorkers );
 
     JPH::Factory::sInstance = new JPH::Factory();
     JPH::RegisterTypes();

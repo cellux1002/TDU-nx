@@ -9,7 +9,7 @@
 #include "3dg.h"
 #include "draw_list.h"
 #include "ed_render.h"
-#include "frame_hitch_tracker.h"
+#include "core/frame_hitch_tracker.h"
 #include "geometry_buffer.h"
 #include "heightmap_renderer.h"
 #include "gs_render.h"

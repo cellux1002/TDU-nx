@@ -7,7 +7,7 @@
 #include <unordered_set>
 #include "render_device.h"
 #include "core/arg_parser.h"
-#include "render/frame_hitch_tracker.h"
+#include "core/frame_hitch_tracker.h"
 #include "filesystem/gs_file.h"
 #include "render/2db.h"
 #include "render/render_target.h"
