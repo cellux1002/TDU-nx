@@ -379,7 +379,7 @@ void edNetGamespyManager::sendBuddyRequest( const uint32_t targetProfileID ) {
     request.writeInteger( int32_t( targetProfileID ) );
     gpCP2PGameService->getActionClient().callAction(
         gpCP2PGameService->getProxy().getCoreAddress(), request,
-        [targetProfileID]( const edNetActionClient::Reply &reply ) {
+        [=]( const edNetActionClient::Reply &reply ) {
             if ( reply.Result != edNetActionClient::CR_Success ||
                  reply.pReply == nullptr ||
                  reply.pReply->getStreamCRC() !=
@@ -403,7 +403,7 @@ void edNetGamespyManager::answerBuddyRequest( const bool bAccept ) {
     const uint32_t fromProfileID = friendRequestProfileID;
     gpCP2PGameService->getActionClient().callAction(
         gpCP2PGameService->getProxy().getCoreAddress(), request,
-        [fromProfileID, bAccept]( const edNetActionClient::Reply &reply ) {
+        [=]( const edNetActionClient::Reply &reply ) {
             const bool bReplied =
                 reply.Result == edNetActionClient::CR_Success &&
                 reply.pReply != nullptr &&

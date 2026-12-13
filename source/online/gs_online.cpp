@@ -53,6 +53,14 @@ char gORBAddress[128];
 
 static bool gbORBAddressOverridden = false;
 
+static constexpr uint32_t kIdentityNetBufferMode = 5u;
+static constexpr uint32_t kEbaySellNetBufferMode = 3u;
+static constexpr uint32_t kEbayNetBufferMode = 0u;
+static constexpr uint64_t kEbayCarSoldHashcode = 0x5eb0a4;
+static constexpr uint32_t kEbayCarSoldPopupDurationMs = 10000u;
+static constexpr uint64_t kEbayExpiredMailHashcode = 0x5bf184;
+static constexpr uint64_t kEbayExpiredMailTitleHashcode = 0x33c55f2;
+
 #ifdef OTDU_DEVBUILD
 // -p2p_connect <nick>:<password>: once free ride runs, performs the online
 // part of the GMLogin states 6-10 (identity, proxy + discovery, game server
@@ -85,14 +93,6 @@ static CmdLineArg CmdLineArgP2PConnect( "p2p_connect", []( const char *pArg ) {
         ( separator == std::string::npos ) ? "" : arg.substr( separator + 1 );
     gDebugConnectState = DCS_Pending;
 } );
-
-static constexpr uint32_t kIdentityNetBufferMode = 5u;
-static constexpr uint32_t kEbaySellNetBufferMode = 3u;
-static constexpr uint32_t kEbayNetBufferMode = 0u;
-static constexpr uint64_t kEbayCarSoldHashcode = 0x5eb0a4;
-static constexpr uint32_t kEbayCarSoldPopupDurationMs = 10000u;
-static constexpr uint64_t kEbayExpiredMailHashcode = 0x5bf184;
-static constexpr uint64_t kEbayExpiredMailTitleHashcode = 0x33c55f2;
 
 static void TickDebugConnect() {
     switch ( gDebugConnectState ) {

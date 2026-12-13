@@ -2863,6 +2863,19 @@ void GSPhysics::updateGMeterToggle() {
     }
 }
 
+static Material *GetDebugNoDepthMaterial() {
+    static StaticRender2DM debug2DM( false, 0x0d7b9f2a4c61e305ull );
+    static bool bPrepared = false;
+    if ( !bPrepared ) {
+        gpRenderContext->prepareMaterial( debug2DM.pMaterial );
+        bPrepared = true;
+    }
+    debug2DM.pMaterial->OT = DAT_00fe6d50.pMaterial->OT;
+    debug2DM.pMaterial->DepthTest = eDepthTest::DT_NoneZTest;
+    debug2DM.pMaterial->DepthWrite = 2; // no depth write
+    return debug2DM.pMaterial;
+}
+
 #if OTDU_DEVBUILD
 inline ColorRGBA PackDebugColor( uint8_t r, uint8_t g, uint8_t b ) {
     return ColorRGBA( b, g, r, 0xff );
@@ -3044,19 +3057,6 @@ void GSPhysics::drawCollisionShapes() {
 }
 
 constexpr uint32_t kMaxVehicleDebugLineVerts = 65536u;
-
-static Material *GetDebugNoDepthMaterial() {
-    static StaticRender2DM debug2DM( false, 0x0d7b9f2a4c61e305ull );
-    static bool bPrepared = false;
-    if ( !bPrepared ) {
-        gpRenderContext->prepareMaterial( debug2DM.pMaterial );
-        bPrepared = true;
-    }
-    debug2DM.pMaterial->OT = DAT_00fe6d50.pMaterial->OT;
-    debug2DM.pMaterial->DepthTest = eDepthTest::DT_NoneZTest;
-    debug2DM.pMaterial->DepthWrite = 2; // no depth write
-    return debug2DM.pMaterial;
-}
 
 void GSPhysics::drawVehicleShapes() {
     if ( pPhysicsSystem == nullptr || gpRender == nullptr ) {
@@ -7540,7 +7540,6 @@ void GSPhysics::initializeJolt() {
     pObjectLayerPairFilter = new TDUObjectLayerPairFilter();
 
     pTempAllocator = new JPH::TempAllocatorImpl( 32 * 1024 * 1024 );
-#ifdef OTDU_DEVBUILD
     const int32_t numJoltWorkers =
         gJoltWorkerThreads >= 0
             ? gJoltWorkerThreads
@@ -7548,6 +7547,7 @@ void GSPhysics::initializeJolt() {
                   static_cast<int32_t>( std::thread::hardware_concurrency() ) -
                       1,
                   0 );
+#ifdef OTDU_DEVBUILD
     LogCPUString();
     static constexpr const char *kThreadPriorityNames[] = { "highest", "normal",
                                                             "low", "critical" };
