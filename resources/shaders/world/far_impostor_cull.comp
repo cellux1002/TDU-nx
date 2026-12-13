@@ -13,11 +13,13 @@ layout( std430, set = 0, binding = 1 ) readonly buffer Jobs {
     uvec4 jobs[]; // (first instance, instance count, segment = type * 2 + pass,
                   //  first thread), sorted by segment
 };
+struct TypeParams {
+    vec4 fade;          // (cut-off, fade start, size delta, stretch UV)
+    vec2 sphere;        // Bounding sphere (center y, radius)
+    uvec2 firstSprites; // First sprite of the (opaque, fade) segment
+};
 layout( std430, set = 0, binding = 2 ) readonly buffer Types {
-    vec4 typeParams[];  // Per type: (cut-off, fade start, size delta, stretch UV),
-                        //           (bounding sphere center y, radius,
-                        //            first sprite of the opaque segment (uint bits),
-                        //            first sprite of the fade segment (uint bits))
+    TypeParams typeParams[];
 };
 layout( std430, set = 0, binding = 3 ) writeonly buffer Sprites {
     vec4 sprites[]; // Per sprite: (center, u min), (right, v top), (up, grey + 2 * alpha byte)
@@ -196,11 +198,11 @@ void main() {
         segment = job.z;
         uint type = segment >> 1u;
         bool bFadePass = ( segment & 1u ) != 0u;
-        vec4 type0 = typeParams[type * 2u];
-        vec4 type1 = typeParams[type * 2u + 1u];
+        vec4 type0 = typeParams[type].fade;
+        vec2 sphere = typeParams[type].sphere;
 
         // The segment threads start at its first sprite slot
-        uvec2 segmentBases = floatBitsToUint( type1.zw );
+        uvec2 segmentBases = typeParams[type].firstSprites;
         segmentBase = bFadePass ? segmentBases.y : segmentBases.x;
         uint groupStart = gl_WorkGroupID.x * 64u;
         runStart = max( segmentBase, groupStart ) - groupStart;
@@ -224,7 +226,7 @@ void main() {
             // ComputeImpostorBillboardVisible: projected size of the bounding
             // sphere
             vec3 toSphere =
-                origin + vec3( 0.0, type1.x * scale, 0.0 ) - params.camera.xyz;
+                origin + vec3( 0.0, sphere.x * scale, 0.0 ) - params.camera.xyz;
             float projectedSize = dot( toSphere, toSphere ) * sizeFactor;
             fade = spriteFade( projectedSize, type0.y, type0.x );
             bEmit = projectedSize < type0.x && fade > 0.0 &&
@@ -249,17 +251,17 @@ void main() {
             }
 
             // MngImpostor::pushSprite (FUN_0070e2e0)
-            float halfSize = ( type1.y + type0.z ) * scale;
+            float halfSize = ( sphere.y + type0.z ) * scale;
             if ( spriteIndex == 15 ) {
                 center = origin +
-                         vec3( 0.0, type1.x * scale + halfSize * 0.5, 0.0 );
+                         vec3( 0.0, sphere.x * scale + halfSize * 0.5, 0.0 );
                 right = vec3( cos( angle ), 0.0, -sin( angle ) ) * halfSize;
                 up = vec3( sin( angle ), 0.0, cos( angle ) ) * halfSize;
                 vTop = 1.0;
             } else {
                 float invStretchX = type0.w > 1.0 ? 1.0 / type0.w : 1.0;
                 float invStretchY = type0.w < -1.0 ? 1.0 / -type0.w : 1.0;
-                center = origin + vec3( 0.0, type1.x * scale, 0.0 );
+                center = origin + vec3( 0.0, sphere.x * scale, 0.0 );
                 right = params.right.xyz * ( halfSize * invStretchX );
                 up = params.up.xyz * ( halfSize * invStretchY );
                 vTop = 0.0;

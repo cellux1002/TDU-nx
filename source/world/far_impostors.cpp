@@ -57,12 +57,6 @@ static constexpr uint32_t kGPUSpriteSize = 3 * sizeof( Eigen::Vector4f );
 static constexpr uint64_t kCullComputeShaderHashcode = 0xf4a1e0f1c0000001ull;
 static constexpr uint32_t kCullGroupSize = 64; // local_size_x
 
-inline float UintBitsToFloat( const uint32_t value ) {
-    float result;
-    memcpy( &result, &value, sizeof( float ) );
-    return result;
-}
-
 // Push constants of far_impostor_cull.comp
 struct CullParameters {
     Eigen::Vector4f Origin;
@@ -146,6 +140,8 @@ FarImpostorField::FarImpostorField()
       frameTerrain(),
       beginSceneCallback( 0 ),
       bComputePending( false ),
+      bComputeRecorded( false ),
+      bDeviceLocalBuffersCleared( false ),
       pTargetLevel( nullptr ),
       targetLevelName(),
       bLoadAttempted( false ) {}
@@ -647,8 +643,9 @@ bool FarImpostorField::createComputeResources() {
 
         GPUBufferDesc typeDesc;
         typeDesc.BufferType = GPUBufferDesc::Type::BT_VertexBuffer;
-        typeDesc.Size = numSegments * sizeof( Eigen::Vector4f );
-        typeDesc.Stride = sizeof( Eigen::Vector4f );
+        typeDesc.Size =
+            static_cast<uint32_t>( types.size() * sizeof( GPUTypeParams ) );
+        typeDesc.Stride = sizeof( GPUTypeParams );
         typeDesc.bStorage = true;
         pTypeParamBuffers[i] = pDevice->createBuffer( &typeDesc );
         if ( pJobBuffers[i] == nullptr || pTypeParamBuffers[i] == nullptr ) {
@@ -656,6 +653,8 @@ bool FarImpostorField::createComputeResources() {
         }
     }
 
+    static_assert( sizeof( GPUTypeParams ) == 32,
+                   "must match TypeParams (std430) in far_impostor_cull.comp" );
     static_assert( sizeof( GPUTerrainMap ) == 368,
                    "must match TerrainMap (std430) in far_impostor_cull.comp" );
     GPUBufferDesc heightDesc;
@@ -691,7 +690,9 @@ bool FarImpostorField::createComputeResources() {
     segmentFirstSprites.assign( numSegments, 0u );
     recordedSlot = 0u;
     recordedFirstSprites.assign( numSegments, 0u );
-    typeParams.assign( numSegments, Eigen::Vector4f::Zero() );
+    typeParams.assign( types.size(), GPUTypeParams() );
+    bComputeRecorded = false;
+    bDeviceLocalBuffersCleared = false;
     gpuJobs.reserve( kMaxGPUJobs );
     sortedGPUJobs.reserve( kMaxGPUJobs );
     segmentJobCursors.assign( numSegments, 0u );
@@ -739,6 +740,8 @@ void FarImpostorField::releaseComputeResources() {
     segmentFirstSprites.clear();
     recordedFirstSprites.clear();
     bComputePending = false;
+    bComputeRecorded = false;
+    bDeviceLocalBuffersCleared = false;
 }
 
 void FarImpostorField::prepareComputeFrame( const float distanceScaleSq ) {
@@ -757,13 +760,15 @@ void FarImpostorField::prepareComputeFrame( const float distanceScaleSq ) {
         const TypeInfo &type = types[t];
         const float sphereRadius =
             type.pObject != nullptr ? type.pObject->BoundingSphere.w() : 0.0f;
-        typeParams[t * 2] =
-            Eigen::Vector4f( type.FarDist * distanceScaleSq, type.FadeStart,
-                             type.SizeDelta, type.StretchUV );
-        typeParams[t * 2 + 1] = Eigen::Vector4f(
-            type.SphereCenter.y(), sphereRadius,
-            UintBitsToFloat( segmentFirstSprites[t * 2] ),
-            UintBitsToFloat( segmentFirstSprites[t * 2 + 1] ) );
+        GPUTypeParams &params = typeParams[t];
+        params.CutOff = type.FarDist * distanceScaleSq;
+        params.FadeStart = type.FadeStart;
+        params.SizeDelta = type.SizeDelta;
+        params.StretchUV = type.StretchUV;
+        params.SphereCenterY = type.SphereCenter.y();
+        params.SphereRadius = sphereRadius;
+        params.FirstSprites[0] = segmentFirstSprites[t * 2];
+        params.FirstSprites[1] = segmentFirstSprites[t * 2 + 1];
     }
     sortJobsBySegment();
     bComputePending = !gpuJobs.empty();
@@ -794,6 +799,23 @@ void FarImpostorField::sortJobsBySegment() {
     gpuJobs.swap( sortedGPUJobs );
 }
 
+void FarImpostorField::clearDeviceLocalBuffers() {
+    if ( bDeviceLocalBuffersCleared ) {
+        return;
+    }
+    bDeviceLocalBuffersCleared = true;
+
+    RenderDevice *pDevice = gEdRender.pRenderDevice;
+    for ( uint32_t i = 0; i < PendingFrameCount; i++ ) {
+        pDevice->clearBuffer( pSpriteBuffers[i] );
+        pDevice->clearBuffer( pArgumentBuffers[i] );
+    }
+    pDevice->clearBuffer( pHeightBuffer );
+    pDevice->insertMemoryBarrier(
+        VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+        VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT );
+}
+
 void FarImpostorField::recordCompute() {
     if ( !bComputePending ) {
         return;
@@ -818,7 +840,7 @@ void FarImpostorField::recordCompute() {
     pDevice->unlockBuffer( pTerrainBuffers[slot] );
     memcpy( pJobs, gpuJobs.data(), gpuJobs.size() * sizeof( GPUJob ) );
     memcpy( pTypes, typeParams.data(),
-            typeParams.size() * sizeof( Eigen::Vector4f ) );
+            typeParams.size() * sizeof( GPUTypeParams ) );
     pDevice->unlockBuffer( pJobBuffers[slot] );
     pDevice->unlockBuffer( pTypeParamBuffers[slot] );
 
@@ -830,6 +852,7 @@ void FarImpostorField::recordCompute() {
         VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
         VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT |
             VK_ACCESS_SHADER_WRITE_BIT );
+    clearDeviceLocalBuffers();
     uploadTerrainHeights();
     pDevice->updateBuffer(
         pArgumentBuffers[slot], 0, segmentArguments.data(),
@@ -857,6 +880,7 @@ void FarImpostorField::recordCompute() {
         ( numJobInstances + kCullGroupSize - 1u ) / kCullGroupSize, 1, 1 );
     recordedSlot = slot;
     recordedFirstSprites = segmentFirstSprites;
+    bComputeRecorded = true;
 
     GPUTexture *pMainTarget = nullptr;
     const RenderPass &nearPass =
@@ -1201,7 +1225,8 @@ void FarImpostorField::emitGPUDraws() {
 
 void FarImpostorField::GPUDraw::draw( Primitive * ) {
     FarImpostorField &field = *pField;
-    if ( !field.types[TypeIndex].bDrawn[bFadePass ? 1 : 0] ) {
+    if ( !field.bComputeRecorded ||
+         !field.types[TypeIndex].bDrawn[bFadePass ? 1 : 0] ) {
         return;
     }
     gStateCache.bindVertexLayout( field.pExpandedVertexLayout );

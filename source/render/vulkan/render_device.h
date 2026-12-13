@@ -384,6 +384,7 @@ public:
                        uint32_t offset,
                        const void *pData,
                        uint32_t size );
+    void clearBuffer( GPUBuffer *pBuffer );
     void insertMemoryBarrier( VkPipelineStageFlags srcStages,
                               VkAccessFlags srcAccess,
                               VkPipelineStageFlags dstStages,

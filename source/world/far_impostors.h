@@ -100,6 +100,7 @@ private:
     void prepareComputeFrame( float distanceScaleSq );
     void sortJobsBySegment();
     void recordCompute();
+    void clearDeviceLocalBuffers();
     void submitGPUCells( const SectorInfo &info,
                          Frustum &frustum,
                          const Matrix4x4f_t &worldToCam,
@@ -143,6 +144,15 @@ private:
         uint32_t Segment;
         uint32_t FirstThread;
     };
+    struct GPUTypeParams {
+        float CutOff;
+        float FadeStart;
+        float SizeDelta;
+        float StretchUV;
+        float SphereCenterY;
+        float SphereRadius;
+        uint32_t FirstSprites[2]; // Opaque, fade
+    };
     GPUComputePipeline *pCullPipeline;
     GPUBuffer *pSpriteBuffers[PendingFrameCount];
     GPUBuffer *pArgumentBuffers[PendingFrameCount];
@@ -159,7 +169,7 @@ private:
     // dispatch
     uint32_t recordedSlot;
     std::vector<uint32_t> recordedFirstSprites;
-    std::vector<Eigen::Vector4f> typeParams;
+    std::vector<GPUTypeParams> typeParams;
     uint32_t numJobInstances;
 
     // Every loaded area (retail 2x2 + the draw distance ring) + the level.
@@ -203,6 +213,8 @@ private:
     TerrainSlotKey frameTerrain[kNumTerrainSlots];
     uint32_t beginSceneCallback;
     bool bComputePending;
+    bool bComputeRecorded; // The recorded slot holds valid draw arguments
+    bool bDeviceLocalBuffersCleared;
 
     // Level given to initialize(): the field is loaded or unloaded by tick()
     // when the Draw Distance setting goes above or back to Low

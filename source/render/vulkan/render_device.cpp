@@ -2758,6 +2758,18 @@ void RenderDevice::updateBuffer( GPUBuffer *pBuffer,
                        pData );
 }
 
+void RenderDevice::clearBuffer( GPUBuffer *pBuffer ) {
+    if ( !bRecordingCommands ) {
+        return;
+    }
+    endActiveRenderPass();
+    VkBuffer buffer = VK_NULL_HANDLE;
+    VkDeviceSize bufferOffset = 0ull;
+    resolveBuffer( pBuffer, buffer, bufferOffset );
+    vkCmdFillBuffer( getCommandBuffer(), buffer, bufferOffset,
+                     pBuffer->ByteSize, 0u );
+}
+
 void RenderDevice::insertMemoryBarrier( VkPipelineStageFlags srcStages,
                                         VkAccessFlags srcAccess,
                                         VkPipelineStageFlags dstStages,
