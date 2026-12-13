@@ -24,21 +24,18 @@ Regular updates/screenshots can be found in this [thread](https://github.com/ope
 * macOS 11 or newer (Apple Silicon)
 
 ### Download
-Latest stable binary can be found here: [https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited/releases/tag/v0.1](https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited/releases/tag/v0.1).
+Latest stable binary can be found here: [https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited/releases/tag/v0.2](https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited/releases/tag/v0.2).
 
 Nightly binaries are also available here: [https://github.com/opentestdriveunlimited/opentestdriveunlimited/releases](https://github.com/opentestdriveunlimited/opentestdriveunlimited/releases). 
 
 ### Installation
 Extract the archive to your TestDriveUnlimited folder.
 
-### TDU Platinum installation (optional)
-TDU Platinum can be installed as a standalone mod (main benefits: automatically handles -bigbnk, does not overwrite your original installation). Using `opentdu_modinstaller`, select the extracted TDU Platinum archive and follow the instructions on screen. Once installed, the mod can be disabled in the mod manager (from the main menu, Options > OpenTDU > Mods).
+#### TDU Platinum installation (optional)
+TDU Platinum can be installed as a standalone mod (main benefits: automatically handles `-bigbnk`, does not overwrite your original installation). Using `opentdu_modinstaller`, select the extracted TDU Platinum archive and follow the instructions on screen. Once installed, the mod can be enabled or disabled in the mod manager (from the main menu, Options > OpenTDU > Mods).
 
-### Xbox360 DLC installation
-Using `opentdu_modinstaller`, select your XboxLive DLC backup (STFS binary) and follow the instructions on screen. Once installed, the mod can be disabled in the mod manager (from the main menu, Options > OpenTDU > Mods).
-
-### TDU Platinum support
-Pass `-bigbnk` to your OpenTDU executable to allocate larger fixed-size slots in the vehicle display pool at startup. To override the defaults, pass all four sizes as one comma-separated argument in whole MiB, from 1 to 64 each. For example, `-bigbnk 16,26,3,5` sets the body, interior, rim, and traffic slots in that order. Use the 64-bit build for the larger pool.
+#### Xbox360 DLC installation
+Using `opentdu_modinstaller`, select your XboxLive DLC backup (STFS binary) and follow the instructions on screen. Once installed, the mod can be enabled or disabled in the mod manager (from the main menu, Options > OpenTDU > Mods).
 
 ### Save/log/crashlog location
 | Platform | User data folder |
