@@ -178,6 +178,10 @@ namespace TestDrive {
     inline int gRunLockFile = -1;
 
     inline bool IsAlreadyRunning() {
+#if defined( OTDU_SWITCH )
+        // Horizon enforces single-instance at the OS level; no flock available.
+        return false;
+#else
         int pid_file = open( "/tmp/opentdu.pid", O_CREAT | O_RDWR, 0666 );
         gRunLockFile = pid_file;
         int rc = flock( pid_file, LOCK_EX | LOCK_NB );
@@ -186,20 +190,26 @@ namespace TestDrive {
         }
 
         return false;
+#endif
     }
 
     // OTDU_ADDITION (restart): the relaunched process must take the lock (a
     // spawned child would otherwise inherit the locked descriptor)
     inline void ReleaseRunLock() {
+#if defined( OTDU_SWITCH )
+        (void)gRunLockFile;
+#else
         if ( gRunLockFile != -1 ) {
             flock( gRunLockFile, LOCK_UN );
             close( gRunLockFile );
             gRunLockFile = -1;
         }
+#endif
     }
 
     inline bool RelaunchProcess( const char **pArgs, const int32_t argCount ) {
-#if defined( OTDU_IOS )
+#if defined( OTDU_IOS ) || defined( OTDU_SWITCH )
+        // iOS bundles and Horizon: no /proc/self/exe, no posix_spawn.
         return false;
 #else
         char executablePath[PATH_MAX] = {};
@@ -250,9 +260,14 @@ namespace TestDrive {
     }
 
     inline bool RetrieveUsername( std::string &username ) {
+#if defined( OTDU_SWITCH )
+        username = "player";
+        return true;
+#else
         username.resize( 0x100 );
         int32_t result = getlogin_r( username.data(), username.size() );
         return result == 0;
+#endif
     }
 #endif
 } // namespace TestDrive

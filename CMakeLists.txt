@@ -51,6 +51,10 @@ if ( OTDU_SWITCH )
     set( OTDU_CRASH_REPORTER OFF CACHE BOOL "" FORCE )
     set( OTDU_BUILD_DATA OFF CACHE BOOL "" FORCE )
     set( OTDU_NVK_SDK "/home/bot/otdu-nx/nvk-sdk" CACHE PATH "Loaderless NVK SDK prefix (contains lib/libvulkan.a)" )
+    # newlib hides POSIX decls (posix_memalign, strcasecmp, ...) unless this is set.
+    add_compile_definitions( _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE )
+    # Vulkan headers come from SDL's bundled khronos headers (no Vulkan SDK on Horizon).
+    include_directories( "${OTDU_THIRDPARTY_FOLDER}/SDL/src/video/khronos" )
 endif()
 
 if ( MSVC )
@@ -159,6 +163,10 @@ if ( ${OTDU_USE_JOLT} )
     if ( NOT OTDU_SERVER_ONLY )
         add_subdirectory( "${OTDU_THIRDPARTY_FOLDER}/JoltPhysics/Build" EXCLUDE_FROM_ALL )
         target_compile_definitions( Jolt PUBLIC "$<$<CONFIG:Debug>:JPH_DEBUG_RENDERER>" )
+        if ( OTDU_SWITCH )
+            # Horizon: use Jolt's console path (Jolt/Core/PlatformBlue.h).
+            target_compile_definitions( Jolt PUBLIC JPH_PLATFORM_BLUE )
+        endif()
     endif()
 endif()
 
@@ -204,7 +212,9 @@ elseif ( OTDU_IOS )
 elseif ( APPLE )
     add_definitions( -DOTDU_UNIX -DOTDU_MACOS )
 elseif ( OTDU_SWITCH )
-    add_definitions( -DOTDU_SWITCH )
+    # Horizon is POSIX (pthread/fopen/time/locale via newlib), so take the unix path
+    # for the core/platform code and add OTDU_SWITCH for the switch-specific bits.
+    add_definitions( -DOTDU_SWITCH -DOTDU_UNIX )
 else()
     add_definitions( -DOTDU_UNIX )
 endif()

@@ -2,6 +2,18 @@
 
 #if OTDU_USE_LIBBINKDEC
 #include "BinkDecoder.h"
+#else
+// Stub for builds without libbinkdec (e.g. Switch): only the fields the movie
+// code reads are needed; Bink playback itself is compiled out.
+struct BinkFrameBuffersInfos {
+    int32_t  NumFrames        = 0;
+    uint32_t LumaFrameWidth   = 0;
+    uint32_t LumaFrameHeight  = 0;
+    uint32_t ChromaFrameWidth = 0;
+    uint32_t ChromaFrameHeight = 0;
+    uint32_t FrameIndex       = 0;
+    uint32_t NumPlanes        = 0;
+};
 #endif
 
 #include "bink_audio_stream.h"

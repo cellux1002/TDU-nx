@@ -5,7 +5,7 @@
 #include <SDL3/SDL_main.h>
 #endif
 
-#ifdef OTDU_UNIX
+#if defined( OTDU_UNIX ) && !defined( OTDU_SWITCH )
 #if defined( OTDU_IOS )
 // Game fs root is the app Documents folder (the bundle itself is read-only)
 static void ChangeWorkingDirToDocuments() {

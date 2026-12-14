@@ -2,6 +2,10 @@
 
 #include "pch.h"
 
+#ifdef OTDU_SWITCH
+#include <strings.h> /* strcasecmp / strncasecmp on newlib */
+#endif
+
 extern const char **gpCmdLineArgs;
 extern int32_t gCmdLineArgCount;
 
@@ -74,7 +78,7 @@ inline std::string IntegerToHexString( const size_t w,
 
 inline void ThreadYield() { std::this_thread::yield(); }
 
-#ifndef OTDU_MSVC
+#if !defined( OTDU_MSVC ) && !defined( OTDU_SWITCH )
 static char *strlwr( char *s ) {
     char *tmp = s;
 
