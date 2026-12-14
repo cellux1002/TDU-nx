@@ -100,7 +100,7 @@ std::filesystem::path ResolvePathInsensitive(const std::filesystem::path& target
 
     for (const auto& component : targetPath.relative_path()) {
         std::string targetComponentStr = component.string();
-        if (targetComponentStr.empty()) {
+        if ( targetComponentStr.empty() ) {
             continue; // Trailing separator
         }
 
