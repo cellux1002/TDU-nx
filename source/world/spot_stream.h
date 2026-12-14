@@ -34,6 +34,7 @@ public:
     void unload();
     bool loadFromSource( const char *pSourceName );
     void destroy();
+    void discardLoad();
 
     void setupGroundMaterials();
     void launchHouseGateCine( struct SpotMap *pWorld );
@@ -66,6 +67,7 @@ public:
     void unload();
 
     void updateCenter( const Eigen::Vector4f &position );
+    void instanciateLoadedSpot();
     // OTDU_ADDITION: the address lies in a loaded spot bank. Night lit windows
     // skip spot materials: spots keep baked light maps in the building gloss
     // slot.
@@ -109,5 +111,5 @@ private:
     void unloadStale( const Candidate *pNearby, int32_t numNearby );
     bool loadIntoCell( const Candidate &nearby, SpotCell &cell );
 
-    void waitForPendingLoads();
+    void discardPendingLoads( const Sector *pSector );
 };

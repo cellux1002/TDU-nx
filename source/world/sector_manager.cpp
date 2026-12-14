@@ -30,6 +30,7 @@
 #include "switch_dbg.h"
 
 #include <algorithm>
+#include <chrono>
 #include <thread>
 
 // ".PMI" prop-instance decode constants (the original packs each transform
@@ -1040,6 +1041,60 @@ static void BuildImpostorGrid( SectorGeometry &geometry,
 #endif
 }
 
+class SectorInstanciationTimer {
+public:
+    enum eStage {
+        SIS_Render = 0,
+        SIS_Impostors,
+        SIS_Network,
+        SIS_WorldCollision,
+        SIS_RoadCollision,
+        SIS_RoadGround,
+        SIS_Heightfield,
+        SIS_Count
+    };
+
+    SectorInstanciationTimer() : lastTime( Clock_t::now() ) {}
+
+    void endStage( const eStage stage ) {
+#ifdef OTDU_DEVBUILD
+        const Clock_t::time_point now = Clock_t::now();
+        stagesMs[stage] +=
+            std::chrono::duration<float, std::milli>( now - lastTime ).count();
+        lastTime = now;
+#endif
+    }
+
+    void report( const Sector &sector ) const {
+#ifdef OTDU_DEVBUILD
+        static constexpr float kMinReportedMs = 10.0f;
+        float totalMs = 0.0f;
+        for ( const float stageMs : stagesMs ) {
+            totalMs += stageMs;
+        }
+        if ( totalMs < kMinReportedMs ) {
+            return;
+        }
+        OTDU_LOG_INFO( "Sector %d-%d-%d-%d instanciated in %.1f ms (render "
+                       "%.1f, impostors %.1f, network %.1f, world collision "
+                       "%.1f, road collision %.1f, road ground %.1f, "
+                       "heightfield %.1f)\n",
+                       sector.installedArea.posX, sector.installedArea.posY,
+                       sector.installedSector.posX, sector.installedSector.posY,
+                       totalMs, stagesMs[SIS_Render], stagesMs[SIS_Impostors],
+                       stagesMs[SIS_Network], stagesMs[SIS_WorldCollision],
+                       stagesMs[SIS_RoadCollision], stagesMs[SIS_RoadGround],
+                       stagesMs[SIS_Heightfield] );
+#endif
+    }
+
+private:
+    using Clock_t = std::chrono::steady_clock;
+
+    Clock_t::time_point lastTime;
+    float stagesMs[SIS_Count] = {};
+};
+
 void SectorBank::loadContent() {
     gpTestDriveInstance->pushResourceToStream( this );
 }
@@ -1048,6 +1103,8 @@ void SectorBank::instanciate() {
     // FUN_009a6d50
     if ( pOwner != nullptr ) {
         ScopedHitchTrace traceInstanciate( "bank.instanciate", 5.0 );
+        SectorInstanciationTimer timer;
+
         SectorGeometry &geometry = pOwner->geometry;
         geometry.num2DB = 0;
 
@@ -1207,6 +1264,8 @@ void SectorBank::instanciate() {
             geometry.rebaseHeightmapInstance( streamOrigin );
         }
 
+        timer.endStage( SectorInstanciationTimer::SIS_Render );
+
         // Instanciate the sector's prop instances from its PMI resources
         uint32_t pmiSize = 0;
         void *pPMI = getFirstEntry( static_cast<eAssetGroup>( 5 ),
@@ -1275,6 +1334,8 @@ void SectorBank::instanciate() {
             }
         }
         }
+
+        timer.endStage( SectorInstanciationTimer::SIS_Impostors );
 
         uint32_t roadSize = 0;
         void *pRoadType4 =
@@ -1377,6 +1438,7 @@ void SectorBank::instanciate() {
         // Mark the sector as loaded (the original sets this from the async
         // geometry callback); computeGroundColor gates on state == 1.
         pOwner->state = 1;
+        timer.endStage( SectorInstanciationTimer::SIS_Network );
 
         if ( gpPhysics != nullptr ) {
             ScopedHitchTrace tracePhysics( "bank.physics", 5.0 );
@@ -1408,16 +1470,15 @@ void SectorBank::instanciate() {
                     geometry.pHeightmapInstance, &pHeights, &stride, &quadSize,
                     &pTileErrors, &numTileX, &numTileZ );
             }
+            timer.endStage( SectorInstanciationTimer::SIS_RoadGround );
 
 #if defined( OTDU_SWITCH )
             // OTDU_ADDITION: instanciate() runs on the background
             // InstanciationWorker thread. Its Jolt work (collision bodies,
             // road ground mesh, heightfield) used to take the physics mutex
-            // from that thread and stall the main-thread physics step
-            // (phys.lockwait 14-30 ms, and the following physics step then
-            // catches up in one 10-30 ms Update). Post it to the physics
-            // service instead; it runs on the main thread inside the next
-            // physicsStep where the mutex is already owned.
+            // from that thread and stall the main-thread physics step. Post
+            // it to the physics service instead; it runs on the main thread
+            // inside the next physicsStep where the mutex is already owned.
             Sector *pSector = pOwner;
             void *pCollisionShk = pSHK;
             uint32_t collisionShkSize = shkSize;
@@ -1433,13 +1494,8 @@ void SectorBank::instanciate() {
                 pOwner->installedArea.posX, pOwner->installedArea.posY,
                 pOwner->installedSector.posX, pOwner->installedSector.posY );
 
-            // OTDU_ADDITION: we are on the InstanciationWorker thread with the
-            // terrain heightfield descriptor in hand. Prebuild the Jolt
-            // HeightFieldShape (the ~43 ms pure-CPU cost) here so the main
-            // thread only creates the static body from the cached shape during
-            // the next physics step. Cells with authored tile holes are left to
-            // the synchronous addHeightfield fallback (their trim queries the
-            // physics world).
+            // Prebuild the Jolt HeightFieldShape off the main thread (a
+            // ~43 ms pure-CPU cost); the main thread only creates the body.
             if ( bHasHeightfield ) {
                 gpPhysics->buildHeightfieldShape(
                     cellKey, pHeights, stride, quadSize, heightOriginX,
@@ -1453,14 +1509,10 @@ void SectorBank::instanciate() {
                  pTileErrors, numTileX, numTileZ, areaX, areaZ,
                  bHasHeightfield, cellKey]() {
                     // The worker already returned (markAsInstanciated below)
-                    // so the sector may have been reset meanwhile (state 0):
-                    // drop the work if it no longer belongs to the grid.
+                    // so the sector may have been reset meanwhile (state 0).
                     if ( pSector == nullptr || pSector->state != 1 ) {
                         return;
                     }
-                    // Prebuilt by the background prebuild (see
-                    // GSPhysics::requestSectorPhysicsPrebuild): only create
-                    // the Jolt bodies.
                     if ( pCollisionShk != nullptr &&
                          !gpPhysics->tryAddPrebuiltSectorCollision(
                              cellKey, pSector, areaX, areaZ,
@@ -1488,8 +1540,6 @@ void SectorBank::instanciate() {
                     }
                     if ( bHasHeightfield ) {
                         ScopedHitchTrace traceHf( "bank.physics.hf", 2.0 );
-                        // Prebuilt on the InstanciationWorker thread (above):
-                        // consume the cached shape, else build synchronously.
                         if ( !gpPhysics->tryTakeHeightfieldShape(
                                  cellKey, pHeightKey, heightOriginX,
                                  heightOriginZ ) ) {
@@ -1500,8 +1550,26 @@ void SectorBank::instanciate() {
                         }
                     }
                 } );
+#else
+            if ( pSHK != nullptr ) {
+                // .shk = world objects (buildings/walls/posts).
+                gpPhysics->addSectorCollision( pOwner, pSHK, shkSize, areaX,
+                                               areaZ, /*bRoadBlob*/ false );
+            }
+            timer.endStage( SectorInstanciationTimer::SIS_WorldCollision );
+
+            // -R.shk = road collision
+            if ( pRoadSHK != nullptr ) {
+                gpPhysics->addSectorCollision( pOwner, pRoadSHK, roadSize,
+                                               areaX, areaZ,
+                                               /*bRoadBlob*/ true );
+            }
+            timer.endStage( SectorInstanciationTimer::SIS_RoadCollision );
+
+            timer.endStage( SectorInstanciationTimer::SIS_Heightfield );
 #endif
         }
+        timer.report( *pOwner );
     }
 
     markAsInstanciated();

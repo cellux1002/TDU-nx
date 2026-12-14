@@ -320,5 +320,5 @@ void BankVehicle::setOriginal( BankVehicle *pOther,
     pOriginal = pOther;
     pOriginalMemory = pOtherMemor;
     originalMemorySize = otherSize;
-    resourceState = eState::BVS_Ready;
+    pOther->resourceState = eState::BVS_Ready;
 }

@@ -6,6 +6,7 @@
 #include "core/assert.h"
 #include "core/crash_reporter.h"
 #include "core/event.h"
+#include "core/frame_hitch_tracker.h"
 #include "core/locale.h"
 #include "core/logger.h"
 #include "core/mutex.h"
@@ -422,7 +423,13 @@ InstanciationWorker( void *in_param_1 ) {
             if ( param_1->pCurrentFile == nullptr ) {
                 break;
             }
-            param_1->pCurrentFile->instanciate();
+            {
+                ScopedHitchTimer hitchTimer(
+                    gFrameHitchStats.InstanciationUs,
+                    &gFrameHitchStats.InstanciationMaxUs );
+                param_1->pCurrentFile->instanciate();
+            }
+            AddHitchCount( gFrameHitchStats.NumInstanciations );
             param_1->bDone = true;
         }
         if ( param_1->pNextFile != nullptr ) {
@@ -1281,6 +1288,7 @@ static inline void WaitForInstanciation() {
 #endif
 
 void TestDriveGameInstance::flushPendingFileInstanciation( bool param_2 ) {
+    ScopedHitchTimer hitchTimer( gFrameHitchStats.InstanciationWaitUs );
     ScopedMutexLock mutexLock( &stackFileMutex );
 
     size_t uVar2 = pendingStreamedResources.size();

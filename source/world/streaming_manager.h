@@ -170,6 +170,8 @@ private:
                                 bool bForce = false );
     bool updateAreaStreaming( const Eigen::Vector4f &streamPosition,
                               bool bForce = false );
+    bool isAnyAreaLoading() const;
+    void flushPendingAreas();
     Sector *findSectorByFootprint( const GridPos2D &areaCell,
                                    const GridPos2D &sectorCell );
     eCardinalDirection findShiftDirection( const Sector &targetSector );

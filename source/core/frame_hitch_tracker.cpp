@@ -9,6 +9,7 @@
 #include <vector>
 
 FrameHitchStats gFrameHitchStats;
+thread_local bool gbHitchMainThread = false;
 
 // OTDU_ADDITION: per-frame trace marks (see HitchTrace in the header).
 namespace {
@@ -100,6 +101,18 @@ static void ResetHitchStats() {
     TakeMs( stats.PipelineCacheSaveUs );
     // Flush phases: the Hitch report wants the last (hitch) frame only, the
     // periodic phase logger drains these itself every 2 s.
+    TakeMs( stats.PhysicsStepLockWaitUs );
+    TakeMs( stats.MainPhysicsLockWaitUs );
+    TakeMs( stats.InstanciationWaitUs );
+    TakeCount( stats.NumInstanciations );
+    TakeMs( stats.InstanciationUs );
+    TakeMs( stats.InstanciationMaxUs );
+    TakeCount( stats.NumBlockingReads );
+    TakeMs( stats.BlockingReadUs );
+    TakeCount( stats.NumAsyncReads );
+    TakeMs( stats.AsyncReadUs );
+    TakeMs( stats.AsyncReadMaxUs );
+    TakeMs( stats.FileFlushUs );
 #endif
 }
 
@@ -177,6 +190,7 @@ void FrameHitchTrackerOnFrameEnd() {
     static Clock::time_point lastLogTime;
     static Clock::time_point lastLogTimeStart = Clock::now();
     static uint32_t numSuppressedHitches = 0u;
+    gbHitchMainThread = true;
 
     const Clock::time_point now = Clock::now();
     const double frameMs =
@@ -228,6 +242,18 @@ void FrameHitchTrackerOnFrameEnd() {
     const double fenceWaitMs = TakeMs( stats.FenceWaitUs );
     const double retireMs = TakeMs( stats.RetireUs );
     const double cacheSaveMs = TakeMs( stats.PipelineCacheSaveUs );
+    const double stepLockWaitMs = TakeMs( stats.PhysicsStepLockWaitUs );
+    const double mainLockWaitMs = TakeMs( stats.MainPhysicsLockWaitUs );
+    const double instWaitMs = TakeMs( stats.InstanciationWaitUs );
+    const uint32_t numInst = TakeCount( stats.NumInstanciations );
+    const double instMs = TakeMs( stats.InstanciationUs );
+    const double instMaxMs = TakeMs( stats.InstanciationMaxUs );
+    const uint32_t numBlockingReads = TakeCount( stats.NumBlockingReads );
+    const double blockingReadMs = TakeMs( stats.BlockingReadUs );
+    const uint32_t numAsyncReads = TakeCount( stats.NumAsyncReads );
+    const double asyncReadMs = TakeMs( stats.AsyncReadUs );
+    const double asyncReadMaxMs = TakeMs( stats.AsyncReadMaxUs );
+    const double fileFlushMs = TakeMs( stats.FileFlushUs );
 
     const double lastFlushBeginMs =
         static_cast<double>(
@@ -256,14 +282,20 @@ void FrameHitchTrackerOnFrameEnd() {
         "%u (%.1f ms) | buffers created %u | uploads %u (%.1f MB) | submit "
         "thread: queue submit %.1f, acquire %.1f, present %.1f, fence wait "
         "%.1f, retire %.1f ms | pipeline cache save %.1f ms | physics steps "
-        "%u (%.1f ms, max %.1f ms) | flush begin %.1f, record %.1f, end %.1f, "
-        "present %.1f, prepare %.1f ms\n",
+        "%u (%.1f ms, max %.1f ms, lock wait %.1f ms) | main waited on "
+        "instanciation %.1f ms, on physics lock %.1f ms | instanciated %u "
+        "(%.1f ms, max %.1f ms) | blocking file reads %u (%.1f ms), async %u "
+        "(%.1f ms, max %.1f ms), file flush %.1f ms | flush begin %.1f, "
+        "record %.1f, end %.1f, present %.1f, prepare %.1f ms\n",
         frameMs, numSuppressedHitches, submitWaitMs, numPSOBuilds, psoBuildMs,
         numAllocations, allocationMB, allocationMs, numFrees, freeMs,
         numBuffers, numUploads, uploadMB, queueSubmitMs, acquireMs, presentMs,
         fenceWaitMs, retireMs, cacheSaveMs, numPhysicsSteps, physicsStepMs,
-        physicsStepMaxMs, lastFlushBeginMs, lastFlushRecordMs,
-        lastFlushEndMs, lastFlushPresentMs, lastFlushPrepareMs );
+        physicsStepMaxMs, stepLockWaitMs, instWaitMs, mainLockWaitMs, numInst,
+        instMs, instMaxMs, numBlockingReads, blockingReadMs, numAsyncReads,
+        asyncReadMs, asyncReadMaxMs, fileFlushMs, lastFlushBeginMs,
+        lastFlushRecordMs, lastFlushEndMs, lastFlushPresentMs,
+        lastFlushPrepareMs );
     OTDU_LOG_INFO( "HitchAccum: %u frames since last log, avg %.1f ms/frame\n",
                    numAccumFrames, accumAvgMs );
     lastLogTimeStart = now;

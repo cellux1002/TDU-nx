@@ -37,6 +37,29 @@ struct FrameHitchStats {
     std::atomic<uint32_t> NumPhysicsSteps{ 0u };
     std::atomic<uint64_t> PhysicsStepUs{ 0ull };
     std::atomic<uint64_t> PhysicsStepMaxUs{ 0ull };
+    std::atomic<uint64_t> PhysicsStepLockWaitUs{ 0ull };
+
+    // Main thread blocked on the physics mutex
+    std::atomic<uint64_t> MainPhysicsLockWaitUs{ 0ull };
+
+    // Main thread blocked on the file instanciation worker
+    std::atomic<uint64_t> InstanciationWaitUs{ 0ull };
+
+    // File instanciation worker (counted when the resource is done)
+    std::atomic<uint32_t> NumInstanciations{ 0u };
+    std::atomic<uint64_t> InstanciationUs{ 0ull };
+    std::atomic<uint64_t> InstanciationMaxUs{ 0ull };
+
+    // Files read while the caller waits, and by the file worker (counted when
+    // the read is done)
+    std::atomic<uint32_t> NumBlockingReads{ 0u };
+    std::atomic<uint64_t> BlockingReadUs{ 0ull };
+    std::atomic<uint32_t> NumAsyncReads{ 0u };
+    std::atomic<uint64_t> AsyncReadUs{ 0ull };
+    std::atomic<uint64_t> AsyncReadMaxUs{ 0ull };
+
+    // Main thread waiting for every pending file to be read and instanciated
+    std::atomic<uint64_t> FileFlushUs{ 0ull };
 
     // OTDU_ADDITION: main-thread phase breakdown (Switch diagnostics).
     // tick: services / game mode / managers; flush: begin / record / end /
@@ -100,6 +123,9 @@ inline void AddHitchBytes( std::atomic<uint64_t> &counter,
     counter.fetch_add( value, std::memory_order_relaxed );
 #endif
 }
+
+// Set on the thread ending the frames (the main thread).
+extern thread_local bool gbHitchMainThread;
 
 void FrameHitchTrackerOnFrameEnd();
 

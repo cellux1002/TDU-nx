@@ -7324,107 +7324,79 @@ void GSPhysics::removeSceneryInstances( const void *pSectorKey ) {
     PhysicsLock lock;
     ScopedHitchTrace traceScenery( "phys.removescenery", 2.0 );
 
-    // OTDU_ADDITION: batch the Jolt removal/destroy (one call per body is
-    // slow on the Switch).
-    std::vector<JPH::BodyID> removeIds;
-#if defined( OTDU_SWITCH )
-    const uint64_t traceStartNs = static_cast<uint64_t>(
-        std::chrono::duration_cast<std::chrono::nanoseconds>(
-            std::chrono::steady_clock::now().time_since_epoch() )
-            .count() );
-    uint64_t traceConstraintsNs = 0;
-#endif
-    // Compact in one pass: erasing per element on the vector is O(n^2) with
-    // ~20k entries in the list (was tens of ms per sector reset).
-    size_t keepCount = 0;
-    for ( size_t i = 0; i < sceneryInstanceBodies.size(); i++ ) {
-        if ( sceneryInstanceBodies[i].first == pSectorKey ) {
-            RigidBody_t pRigidBody = sceneryInstanceBodies[i].second;
-            if ( pRigidBody != nullptr ) {
-#if defined( OTDU_SWITCH )
-                const uint64_t t0 = static_cast<uint64_t>(
-                    std::chrono::duration_cast<std::chrono::nanoseconds>(
-                        std::chrono::steady_clock::now().time_since_epoch() )
-                        .count() );
-#endif
-                removePropConstraintsFor( pRigidBody );
-                JPH::Body *pBody = static_cast<JPH::Body *>( pRigidBody );
-                const JPH::BodyID id = pBody->GetID();
-                RemoveKinematicTarget( id );
-#if defined( OTDU_SWITCH )
-                traceConstraintsNs += static_cast<uint64_t>(
-                                          std::chrono::duration_cast<
-                                              std::chrono::nanoseconds>(
-                                              std::chrono::steady_clock::now()
-                                                  .time_since_epoch() )
-                                              .count() ) -
-                                      t0;
-#endif
-                removeIds.push_back( id );
+    std::vector<JPH::BodyID> bodyIDs;
+    auto firstRemoved = std::remove_if(
+        sceneryInstanceBodies.begin(), sceneryInstanceBodies.end(),
+        [&]( const std::pair<const void *, RigidBody_t> &entry ) {
+            if ( entry.first != pSectorKey ) {
+                return false;
             }
-        } else {
-            if ( keepCount != i ) {
-                sceneryInstanceBodies[keepCount] = sceneryInstanceBodies[i];
+            if ( entry.second != nullptr ) {
+                bodyIDs.push_back(
+                    static_cast<JPH::Body *>( entry.second )->GetID() );
             }
-            keepCount++;
-        }
-    }
-    sceneryInstanceBodies.resize( keepCount );
+            return true;
+        } );
+    sceneryInstanceBodies.erase( firstRemoved, sceneryInstanceBodies.end() );
 
-    uint64_t traceRemoveNs = 0;
-    if ( !removeIds.empty() ) {
+    if ( !bodyIDs.empty() ) {
+        std::sort( bodyIDs.begin(), bodyIDs.end() );
+        auto isRemoved = [&bodyIDs]( const JPH::BodyID id ) {
+            return std::binary_search( bodyIDs.begin(), bodyIDs.end(), id );
+        };
+
+        gPropConstraints.erase(
+            std::remove_if( gPropConstraints.begin(), gPropConstraints.end(),
+                            [&]( const PropConstraintRecord &record ) {
+                                if ( !isRemoved( record.BodyA ) &&
+                                     !isRemoved( record.BodyB ) ) {
+                                    return false;
+                                }
+                                if ( record.pConstraint != nullptr ) {
+                                    pPhysicsSystem->RemoveConstraint(
+                                        record.pConstraint );
+                                }
+                                return true;
+                            } ),
+            gPropConstraints.end() );
+        gKinematicTargets.erase(
+            std::remove_if( gKinematicTargets.begin(), gKinematicTargets.end(),
+                            [&]( const KinematicTarget &target ) {
+                                return isRemoved( target.ID );
+                            } ),
+            gKinematicTargets.end() );
+
         JPH::BodyInterface &bodyInterface = pPhysicsSystem->GetBodyInterface();
+        std::vector<JPH::BodyID> addedIDs;
+        addedIDs.reserve( bodyIDs.size() );
+        for ( const JPH::BodyID id : bodyIDs ) {
+            if ( bodyInterface.IsAdded( id ) ) {
+                addedIDs.push_back( id );
+            }
+        }
+        if ( !addedIDs.empty() ) {
+            bodyInterface.RemoveBodies( addedIDs.data(),
+                                        static_cast<int>( addedIDs.size() ) );
+        }
 #if defined( OTDU_SWITCH )
-        const uint64_t trimT0 = static_cast<uint64_t>(
-            std::chrono::duration_cast<std::chrono::nanoseconds>(
-                std::chrono::steady_clock::now().time_since_epoch() )
-                .count() );
-#endif
-        bodyInterface.RemoveBodies( removeIds.data(),
-                                    static_cast<int>( removeIds.size() ) );
-#if defined( OTDU_SWITCH )
-        const uint64_t trimT1 = static_cast<uint64_t>(
-            std::chrono::duration_cast<std::chrono::nanoseconds>(
-                std::chrono::steady_clock::now().time_since_epoch() )
-                .count() );
-        traceRemoveNs = trimT1 - trimT0;
-#endif
         // OTDU_ADDITION: defer the DestroyBodies to processPendingBodyDestroys
-        // (a chunk per frame) — destroying 2000+ bodies at once costs 30-90 ms.
-        pendingBodyDestroys.insert( pendingBodyDestroys.end(),
-                                    removeIds.begin(), removeIds.end() );
-    }
-#if defined( OTDU_SWITCH )
-    {
-        const uint64_t endNs = static_cast<uint64_t>(
-            std::chrono::duration_cast<std::chrono::nanoseconds>(
-                std::chrono::steady_clock::now().time_since_epoch() )
-                .count() );
-        if ( traceConstraintsNs >= 2000000ull ) {
-            HitchTrace( "phys.removescenery.constraints",
-                        uint32_t( traceConstraintsNs / 100000 ) );
-        }
-        if ( endNs - traceStartNs >= 2000000ull ) {
-            SwDbg( "removeSceneryInstances: %d bodies, total %.1f ms "
-                   "(constraints %.1f ms, remove %.1f ms, destroy %.1f ms)\n",
-                   (int)removeIds.size(),
-                   ( endNs - traceStartNs ) / 1000000.0,
-                   traceConstraintsNs / 1000000.0,
-                   traceRemoveNs / 1000000.0,
-                   ( endNs - traceStartNs - traceConstraintsNs -
-                     traceRemoveNs ) / 1000000.0 );
-        }
-    }
+        // (a chunk per frame) — destroying 2000+ bodies at once costs 30-90 ms
+        // on the Switch.
+        pendingBodyDestroys.insert( pendingBodyDestroys.end(), bodyIDs.begin(),
+                                    bodyIDs.end() );
+#else
+        bodyInterface.DestroyBodies( bodyIDs.data(),
+                                     static_cast<int>( bodyIDs.size() ) );
 #endif
-
-    for ( auto it = pendingSceneryInstances.begin();
-          it != pendingSceneryInstances.end(); ) {
-        if ( it->pSectorKey == pSectorKey ) {
-            it = pendingSceneryInstances.erase( it );
-        } else {
-            ++it;
-        }
     }
+
+    pendingSceneryInstances.erase(
+        std::remove_if( pendingSceneryInstances.begin(),
+                        pendingSceneryInstances.end(),
+                        [pSectorKey]( const PendingSceneryInstance &instance ) {
+                            return instance.pSectorKey == pSectorKey;
+                        } ),
+        pendingSceneryInstances.end() );
 }
 
 void GSPhysics::queueSceneryCollisionFactory( const void *pBlob,
@@ -8078,6 +8050,7 @@ void GSPhysics::physicsStep( float dt, float accTime ) {
 
     {
         const auto lockWaitStart = std::chrono::steady_clock::now();
+        ScopedHitchTimer lockTimer( gFrameHitchStats.PhysicsStepLockWaitUs );
         lockMutex();
         const double lockWaitMs = std::chrono::duration<double, std::milli>(
                                       std::chrono::steady_clock::now() -
@@ -8087,7 +8060,6 @@ void GSPhysics::physicsStep( float dt, float accTime ) {
             HitchTrace( "phys.lockwait", uint32_t( lockWaitMs * 10.0 ) );
         }
     }
-
 
     // OTDU_ADDITION
     AddHitchCount( gFrameHitchStats.NumPhysicsSteps );
