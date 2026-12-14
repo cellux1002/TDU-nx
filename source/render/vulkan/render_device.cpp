@@ -804,7 +804,13 @@ void RenderDevice::initialize() {
 #if defined( OTDU_MACOS ) && defined( OTDU_USE_SDL )
     SetupBundledVulkanDriver();
 #endif
+#if defined( OTDU_SWITCH )
+    // Horizon has no Vulkan loader (libvulkan.so); NVK is linked statically and
+    // exports vkGetInstanceProcAddr. Tell volk to resolve through it directly.
+    OTDU_ASSERT_FATAL( volkInitializeCustom( vkGetInstanceProcAddr ) == VK_SUCCESS );
+#else
     OTDU_ASSERT_FATAL( volkInitialize() == VK_SUCCESS );
+#endif
     OTDU_ASSERT_FATAL( createVulkanInstance() );
     createDebugCallback();
     OTDU_ASSERT_FATAL( selectPhysicalDevice() );

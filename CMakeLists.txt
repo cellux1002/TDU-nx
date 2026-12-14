@@ -45,6 +45,13 @@ set( OTDU_USE_JOLT ON CACHE BOOL "Use Jolt for physics" )
 set( OTDU_TARGET_WIN7 OFF CACHE BOOL "Target legacy Windows 7 (Win32/x64) API level" )
 set( OTDU_BUILD_DATA ON CACHE BOOL "Compile the shader cache and pack the built-in mods (platform agnostic)" )
 set( OTDU_SERVER_ONLY OFF CACHE BOOL "Only build the online server" )
+set( OTDU_SWITCH OFF CACHE BOOL "Build for Nintendo Switch (Horizon, devkitA64)" )
+
+if ( OTDU_SWITCH )
+    set( OTDU_CRASH_REPORTER OFF CACHE BOOL "" FORCE )
+    set( OTDU_BUILD_DATA OFF CACHE BOOL "" FORCE )
+    set( OTDU_NVK_SDK "/home/bot/otdu-nx/nvk-sdk" CACHE PATH "Loaderless NVK SDK prefix (contains lib/libvulkan.a)" )
+endif()
 
 if ( MSVC )
     # Disable constexpr mutex ctor to allow backcompatibility with older versions of MSVC C++ redist
@@ -95,8 +102,13 @@ if ( ${OTDU_USE_SDL} )
     set(SDL_RENDER_VULKAN OFF)
     set(SDL_RENDER_D3D11 OFF)
     set(SDL_RENDER_D3D12 OFF)
-    set(SDL_OPENGL OFF)
-    set(SDL_OPENGLES OFF)
+    if ( NOT OTDU_SWITCH )
+        set(SDL_OPENGL OFF)
+        set(SDL_OPENGLES OFF)
+    endif()
+    if ( OTDU_SWITCH )
+        set(SDL_VULKAN ON)
+    endif()
     set(SDL_METAL OFF)
     set(SDL_SHARED OFF)
     set(SDL_STATIC ON)
@@ -191,6 +203,8 @@ elseif ( OTDU_IOS )
     add_definitions( -DOTDU_UNIX -DOTDU_MACOS -DOTDU_IOS )
 elseif ( APPLE )
     add_definitions( -DOTDU_UNIX -DOTDU_MACOS )
+elseif ( OTDU_SWITCH )
+    add_definitions( -DOTDU_SWITCH )
 else()
     add_definitions( -DOTDU_UNIX )
 endif()
@@ -691,6 +705,7 @@ file( GLOB OTDU_SRC "${OTDU_SRC_FOLDER}/tdu_instance.cpp"
                     "${OTDU_SRC_FOLDER}/render/postfx/effects/postfx_envmap_scene.cpp"
                     "${OTDU_SRC_FOLDER}/win32/entry_point.cpp"
                     "${OTDU_SRC_FOLDER}/unix/entry_point.cpp"
+                    "${OTDU_SRC_FOLDER}/switch/entry_point.cpp"
                     "${OTDU_SRC_FOLDER}/filesystem/gs_file.cpp"
                     "${OTDU_SRC_FOLDER}/filesystem/bank.cpp"
                     "${OTDU_SRC_FOLDER}/filesystem/binary.cpp"
@@ -1586,6 +1601,8 @@ if ( WIN32 )
                                   optimized "${OTDU_THIRDPARTY_FOLDER}/zlib/lib/Release/zs.lib" )
 elseif ( OTDU_IOS )
     target_link_libraries(opentdu "${OTDU_THIRDPARTY_FOLDER}/zlib/lib/${OTDU_IOS_SDK}/libz.a")
+elseif ( OTDU_SWITCH )
+    target_link_libraries(opentdu z zstd)
 elseif ( UNIX )
     target_link_libraries(opentdu "${OTDU_THIRDPARTY_FOLDER}/zlib/lib/libz.a")
 else()
@@ -1626,6 +1643,12 @@ if (${OTDU_GFX_API} STREQUAL "OTDU_VULKAN")
         set( Vulkan_INCLUDE_DIRS "${Vulkan_INCLUDE_DIR}" )
         target_include_directories( opentdu PUBLIC ${Vulkan_INCLUDE_DIRS} )
         target_link_libraries( opentdu "${OTDU_MOLTENVK_FRAMEWORK}" )
+    elseif ( OTDU_SWITCH )
+        # Loaderless NVK: link the static driver directly, with its deps. The
+        # Vulkan headers come from SDL's bundled khronos headers.
+        target_include_directories( opentdu PUBLIC "${OTDU_THIRDPARTY_FOLDER}/SDL/src/video/khronos" )
+        link_directories( "${OTDU_NVK_SDK}/lib" )
+        target_link_libraries( opentdu vulkan expat z zstd m stdc++ pthread rt dl util )
     else()
         find_package(Vulkan REQUIRED)
 

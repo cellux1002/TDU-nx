@@ -1,5 +1,7 @@
 project/*
 build/*
+build-*/
+build_*/
 project_darwin/*
 */CMakeFiles/*
 *.cmake
