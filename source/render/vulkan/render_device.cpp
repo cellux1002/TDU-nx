@@ -800,14 +800,24 @@ static void SetupBundledVulkanDriver() {
 }
 #endif
 
+#if defined( OTDU_SWITCH )
+// Horizon has no Vulkan loader (libvulkan.so); NVK is linked statically and
+// exports only vk_icdGetInstanceProcAddr. (file scope, C linkage)
+extern "C" PFN_vkVoidFunction vk_icdGetInstanceProcAddr( VkInstance instance, const char *pName );
+#endif
+
 void RenderDevice::initialize() {
 #if defined( OTDU_MACOS ) && defined( OTDU_USE_SDL )
     SetupBundledVulkanDriver();
 #endif
 #if defined( OTDU_SWITCH )
-    // Horizon has no Vulkan loader (libvulkan.so); NVK is linked statically and
-    // exports vkGetInstanceProcAddr. Tell volk to resolve through it directly.
-    OTDU_ASSERT_FATAL( volkInitializeCustom( vkGetInstanceProcAddr ) == VK_SUCCESS );
+    // Resolve vkGetInstanceProcAddr through the ICD entry point and hand it to
+    // volk (loaderless init; volkInitializeCustom returns void, unlike
+    // volkInitialize).
+    PFN_vkGetInstanceProcAddr gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(
+        vk_icdGetInstanceProcAddr( nullptr, "vkGetInstanceProcAddr" ) );
+    OTDU_ASSERT_FATAL( gipa != nullptr );
+    volkInitializeCustom( gipa );
 #else
     OTDU_ASSERT_FATAL( volkInitialize() == VK_SUCCESS );
 #endif
@@ -5336,7 +5346,7 @@ void RenderDevice::stopSubmitThread() {
 void RenderDevice::submitThreadMain() {
 #if defined( OTDU_MACOS )
     pthread_setname_np( "OpenTDU Submit" );
-#elif defined( OTDU_UNIX )
+#elif defined( OTDU_UNIX ) && !defined( OTDU_SWITCH )
     pthread_setname_np( pthread_self(), "OpenTDU Submit" );
 #endif
 

@@ -50,11 +50,20 @@ set( OTDU_SWITCH OFF CACHE BOOL "Build for Nintendo Switch (Horizon, devkitA64)"
 if ( OTDU_SWITCH )
     set( OTDU_CRASH_REPORTER OFF CACHE BOOL "" FORCE )
     set( OTDU_BUILD_DATA OFF CACHE BOOL "" FORCE )
+    # Build libbinkdec from source (see Bink Decoder section below).
+    set( OTDU_USE_LIBBINKDEC ON CACHE BOOL "" FORCE )
     set( OTDU_NVK_SDK "/home/bot/otdu-nx/nvk-sdk" CACHE PATH "Loaderless NVK SDK prefix (contains lib/libvulkan.a)" )
     # newlib hides POSIX decls (posix_memalign, strcasecmp, ...) unless this is set.
     add_compile_definitions( _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE )
+    # Horizon has no serial ports; asio's serial_port code pulls <termios.h>
+    # (whose sys/termios.h newlib doesn't ship for aarch64-none-elf).
+    add_compile_definitions( ASIO_DISABLE_SERIAL_PORT )
+    # newlib hides Linux-only errnos (ESHUTDOWN etc.) behind this; asio needs them.
+    add_compile_definitions( __LINUX_ERRNO_EXTENSIONS__ )
     # Vulkan headers come from SDL's bundled khronos headers (no Vulkan SDK on Horizon).
     include_directories( "${OTDU_THIRDPARTY_FOLDER}/SDL/src/video/khronos" )
+    # Our <sys/uio.h> shim and other switch compat headers.
+    include_directories( "${OTDU_SRC_FOLDER}/switch" )
 endif()
 
 if ( MSVC )
@@ -716,6 +725,7 @@ file( GLOB OTDU_SRC "${OTDU_SRC_FOLDER}/tdu_instance.cpp"
                     "${OTDU_SRC_FOLDER}/win32/entry_point.cpp"
                     "${OTDU_SRC_FOLDER}/unix/entry_point.cpp"
                     "${OTDU_SRC_FOLDER}/switch/entry_point.cpp"
+                    "${OTDU_SRC_FOLDER}/switch/posix_compat.cpp"
                     "${OTDU_SRC_FOLDER}/filesystem/gs_file.cpp"
                     "${OTDU_SRC_FOLDER}/filesystem/bank.cpp"
                     "${OTDU_SRC_FOLDER}/filesystem/binary.cpp"
@@ -1627,6 +1637,13 @@ if ( ${OTDU_USE_LIBBINKDEC} )
                                        optimized "${OTDU_THIRDPARTY_FOLDER}/libbinkdec/lib/Release/binkdecs.lib" )
     elseif( OTDU_IOS )
         target_link_libraries( opentdu "${OTDU_THIRDPARTY_FOLDER}/libbinkdec/lib/${OTDU_IOS_SDK}/libbinkdec.a" )
+    elseif( OTDU_SWITCH )
+        # No prebuilt switch .a: build libbinkdec from source (portable C/C++, no
+        # x86 asm) and link the static target.
+        set( BUILD_SHARED OFF CACHE BOOL "" FORCE )
+        set( CREATE_INSTALL OFF CACHE BOOL "" FORCE )
+        add_subdirectory( "${OTDU_THIRDPARTY_FOLDER}/libbinkdec" binkdec_build EXCLUDE_FROM_ALL )
+        target_link_libraries( opentdu binkdec_static )
     elseif( UNIX )
         target_link_libraries( opentdu "${OTDU_THIRDPARTY_FOLDER}/libbinkdec/lib/libbinkdec.a" )
     endif ( WIN32 )
@@ -1657,7 +1674,12 @@ if (${OTDU_GFX_API} STREQUAL "OTDU_VULKAN")
         # Loaderless NVK: link the static driver directly, with its deps. The
         # Vulkan headers come from SDL's bundled khronos headers.
         target_include_directories( opentdu PUBLIC "${OTDU_THIRDPARTY_FOLDER}/SDL/src/video/khronos" )
-        link_directories( "${OTDU_NVK_SDK}/lib" )
+        target_link_directories( opentdu PRIVATE "${OTDU_NVK_SDK}/lib" )
+        # libvulkan.a (NVK) and portlibs libEGL/libglapi are both full Mesa builds and
+        # share ~700 util/mesa internals (u_format, _mesa_hash_table, glsl helpers).
+        # EGL is only pulled in by SDL3's GL path, which this Vulkan-only build never
+        # calls, so first-definition-wins (NVK's Mesa 26.3.1) is safe.
+        target_link_options( opentdu PRIVATE "-Wl,--allow-multiple-definition" )
         target_link_libraries( opentdu vulkan expat z zstd m stdc++ pthread rt dl util )
     else()
         find_package(Vulkan REQUIRED)
