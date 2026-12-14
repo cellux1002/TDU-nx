@@ -3500,13 +3500,21 @@ void RenderDevice::setDepthWrite( bool param_1 ) {
     markExtendedDynamicStateDirty();
 }
 
-bool RenderDevice::uploadTexture( Texture *pTexture ) {
-    uint32_t textureSize = Render2DB::CalcRenderTargetSize( pTexture );
+static uint32_t CalcMipCopySize( const uint32_t width,
+                                 const uint32_t height,
+                                 const eViewFormat format ) {
+    if ( !IsBlockCompressedFormat( format ) ) {
+        return Render2DB::CalcMipSize( width, height, format );
+    }
+    return Render2DB::CalcMipSize( Align( width, 4u ), Align( height, 4u ),
+                                   format );
+}
 
-    // Staging buffer for all mips/slices
-    const StagingBuffer staging = acquireStagingBuffer( textureSize );
+bool RenderDevice::uploadTexture( Texture *pTexture ) {
+    static constexpr size_t kMipOffsetAlignment = 16;
 
     const bool bIs3DTexture = ( ( pTexture->Flags >> 0xb ) & 1 ) != 0;
+    const eViewFormat format = pTexture->Format;
 
     VkBufferImageCopy copyRegion = {};
     copyRegion.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
@@ -3514,43 +3522,58 @@ bool RenderDevice::uploadTexture( Texture *pTexture ) {
     copyRegion.imageExtent.depth = 1;
 
     uploadCopyRegions.clear();
+    size_t stagingSize = 0;
     if ( bIs3DTexture ) {
         copyRegion.imageExtent.width = pTexture->Width;
         copyRegion.imageExtent.height = pTexture->Height;
         copyRegion.imageExtent.depth = pTexture->Depth;
         uploadCopyRegions.push_back( copyRegion );
-    }
+        stagingSize = Render2DB::CalcRenderTargetSize( pTexture );
+    } else {
+        for ( int32_t slice = 0; slice < pTexture->Depth; slice++ ) {
+            for ( int32_t mip = 0; mip < pTexture->NumMipmap; mip++ ) {
+                const uint32_t width = Max( pTexture->Width >> mip, 1 );
+                const uint32_t height = Max( pTexture->Height >> mip, 1 );
 
-    eViewFormat eVar2 = pTexture->Format;
-    uint32_t local_1c = 0;
-    uint32_t local_18 = 0;
-    size_t offset = 0;
-    for ( int32_t j = 0; j < pTexture->Depth; j++ ) {
-        local_1c = pTexture->Width;
-        local_18 = pTexture->Height;
-
-        for ( int32_t i = 0; i < pTexture->NumMipmap; i++ ) {
-            uint32_t mipSize =
-                Render2DB::CalcMipSize( local_1c, local_18, eVar2 );
-
-            void *pTexels = Render2DB::GetTexelsPointer( pTexture, i, j );
-            memcpy( staging.pMapped + offset, pTexels, mipSize );
-
-            if ( !bIs3DTexture ) {
-                copyRegion.imageSubresource.baseArrayLayer = j;
-                copyRegion.imageSubresource.mipLevel = i;
-                copyRegion.imageExtent.width = local_1c;
-                copyRegion.imageExtent.height = local_18;
-                copyRegion.bufferOffset = offset;
+                stagingSize = Align( stagingSize, kMipOffsetAlignment );
+                copyRegion.imageSubresource.baseArrayLayer = slice;
+                copyRegion.imageSubresource.mipLevel = mip;
+                copyRegion.imageExtent.width = width;
+                copyRegion.imageExtent.height = height;
+                copyRegion.bufferOffset = stagingSize;
                 uploadCopyRegions.push_back( copyRegion );
+                stagingSize += CalcMipCopySize( width, height, format );
             }
-            offset += mipSize;
-
-            local_1c = local_1c >> 1;
-            local_18 = local_18 >> 1;
         }
     }
-    vmaFlushAllocation( allocator, staging.Allocation, 0, offset );
+
+    // Staging buffer for all mips/slices
+    const StagingBuffer staging = acquireStagingBuffer( stagingSize );
+
+    if ( bIs3DTexture ) {
+        memcpy( staging.pMapped, Render2DB::GetTexelsPointer( pTexture, 0 ),
+                stagingSize );
+    } else {
+        const uint8_t *pTexelsEnd =
+            reinterpret_cast<const uint8_t *>( pTexture + 1 ) +
+            Render2DB::CalcRenderTargetSize( pTexture );
+        for ( const VkBufferImageCopy &region : uploadCopyRegions ) {
+            const uint8_t *pTexels =
+                static_cast<const uint8_t *>( Render2DB::GetTexelsPointer(
+                    pTexture, region.imageSubresource.mipLevel,
+                    region.imageSubresource.baseArrayLayer ) );
+            const size_t copySize = CalcMipCopySize(
+                region.imageExtent.width, region.imageExtent.height, format );
+            // The smallest block compressed mips are stored truncated
+            const size_t availableSize =
+                Min( copySize, static_cast<size_t>( pTexelsEnd - pTexels ) );
+
+            uint8_t *pDst = staging.pMapped + region.bufferOffset;
+            memcpy( pDst, pTexels, availableSize );
+            memset( pDst + availableSize, 0, copySize - availableSize );
+        }
+    }
+    vmaFlushAllocation( allocator, staging.Allocation, 0, stagingSize );
 
     // FIXME: Implement proper async texture upload (so that we do not have to
     // insert upload inside main pending cmdbuffer).
