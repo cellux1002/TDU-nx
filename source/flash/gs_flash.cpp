@@ -1,4 +1,5 @@
 #include "shared.h"
+#include "switch_dbg.h"
 #include "gs_flash.h"
 
 #include "system/mng_opentdu_options.h"
@@ -200,9 +201,13 @@ void GSFlash::tick( float totalTime, float deltaTime ) {
                         void *puVar9 = fontResources.getFileInBank( 0 );
                         {
                             ScopedMutexLock lock = gpFlash->scopedLock();
-                            pMVar2->MovieBank.getFlashPlayer()
-                                ->getBoundFlashResource()
-                                ->setFontResource( puVar9, pSVar10 );
+                            FlashPlayer *pTickPlayer =
+                                pMVar2->MovieBank.getFlashPlayer();
+                            if ( pTickPlayer != nullptr &&
+                                 pTickPlayer->getBoundFlashResource() != nullptr ) {
+                                pTickPlayer->getBoundFlashResource()->setFontResource(
+                                    puVar9, pSVar10 );
+                            }
                         }
                     }
                 }
@@ -217,6 +222,11 @@ void GSFlash::tick( float totalTime, float deltaTime ) {
                 uint32_t uVar6 = pActiveMoviePlayer->Flags;
 
                 FlashPlayer *peVar5 = pMVar2->MovieBank.getFlashPlayer();
+                if ( peVar5 == nullptr ||
+                     peVar5->getBoundFlashResource() == nullptr ) {
+                    SwDbg( "GSFlash::tick: loaded bank with no flash player\n" );
+                    continue;
+                }
                 peVar5->getBoundFlashResource()->setUnknownBool3( uVar6 == 0 );
 
                 if ( gEdFlash.Input.bMouseButton0Down != '\0' ) {
@@ -1164,6 +1174,10 @@ LAB_0099c365:
     void *puVar4 = fontResources.getFileInBank( 0 );
 
     // FUN_00440990 (inlined)
+    if ( peVar1 == nullptr || peVar1->getBoundFlashResource() == nullptr ) {
+        SwDbg( "GSFlash::initMoviePlayer: no flash player for font resource\n" );
+        return;
+    }
     {
         ScopedMutexLock lock( &mutex );
         peVar1->getBoundFlashResource()->setFontResource( puVar4, pSVar5 );
@@ -1180,9 +1194,18 @@ void GSFlash::setViewport( MoviePlayer &param_1 ) {
 
     {
         ScopedMutexLock lock( &mutex );
-        param_1.MovieBank.getFlashPlayer()
-            ->getBoundFlashResource()
-            ->setViewport( local_10 );
+        FlashPlayer *pPlayer = param_1.MovieBank.getFlashPlayer();
+        FlashResource *pResource =
+            ( pPlayer != nullptr ) ? pPlayer->getBoundFlashResource() : nullptr;
+        if ( pResource != nullptr ) {
+            pResource->setViewport( local_10 );
+        } else {
+            // onConfigurationChanged()/FUN_0099a740() call this for every
+            // in-use bank — including ones whose async load has not produced
+            // a FlashPlayer yet. The original assumed it always exists.
+            SwDbg( "GSFlash::setViewport: no player (state=%d)\n",
+                   (int)param_1.MovieBank.getState() );
+        }
     }
 }
 

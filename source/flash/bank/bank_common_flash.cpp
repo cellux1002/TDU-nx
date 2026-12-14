@@ -1,4 +1,5 @@
 #include "shared.h"
+#include "switch_dbg.h"
 #include "bank_common_flash.h"
 
 #include "filesystem/gs_file.h"
@@ -133,13 +134,31 @@ BankCommonFlash::initialize( const bool param_1 ) {
                 numTextures++;
             } else if ( eStack_64c.SubType == 1 ) {
                 std::string pcVar10 = eStack_64c.Filename;
+                // OTDU_SWITCH: the original assumed '\\' and '.' always exist.
+                // On a material name without a backslash strrchr() returns
+                // NULL -> pcVar9+1 == 0x1 -> strncpy reads from 0x1 (far=0x1
+                // data abort). Derive the name safely from the last separator.
                 const char *pcVar9 = strrchr( pcVar10.c_str(), '\\' );
-                const char *pcVar8 = strrchr( pcVar10.c_str(), '.' );
-                int32_t _Count = static_cast<int32_t>(
-                    (uintptr_t)pcVar8 - (uintptr_t)( pcVar9 + 1 ) );
-
+                if ( pcVar9 == nullptr ) {
+                    SwDbg( "BankCommonFlash: material filename w/o backslash: [%s]\n",
+                           pcVar10.c_str() );
+                }
+                const char *pNameStart =
+                    ( pcVar9 != nullptr ) ? pcVar9 + 1 : pcVar10.c_str();
+                const char *pcVar8 = strrchr( pNameStart, '.' );
+                const char *pNameEnd =
+                    ( pcVar8 != nullptr ) ? pcVar8 : pNameStart + strlen( pNameStart );
                 char acStack_230[560];
-                strncpy( acStack_230, pcVar9 + 1, _Count );
+                int32_t _Count =
+                    static_cast<int32_t>( pNameEnd - pNameStart );
+                if ( _Count < 0 ) {
+                    _Count = 0;
+                }
+                if ( _Count > static_cast<int32_t>( sizeof( acStack_230 ) ) - 1 ) {
+                    _Count = static_cast<int32_t>( sizeof( acStack_230 ) ) - 1;
+                }
+
+                strncpy( acStack_230, pNameStart, (size_t)_Count );
                 acStack_230[_Count] = '\0';
 
                 CalculateFlashMaterialHashcode( pMaterials[numMaterials].Bytes,
@@ -165,7 +184,11 @@ BankCommonFlash::initialize( const bool param_1 ) {
 
         Material *peVar11 = p2DMs[iVar2].p2DM->getMaterialAtIndex( 0 );
         pMaterials[iVar2].pMaterial = peVar11;
-        pMaterials[iVar2].pMaterial->OT = 0x2a;
+        if ( peVar11 != nullptr ) {
+            peVar11->OT = 0x2a;
+        } else {
+            SwDbg( "BankCommonFlash: 2DM #%d has no material at index 0\n", (int)iVar2 );
+        }
     }
 
     bLoaded = true;

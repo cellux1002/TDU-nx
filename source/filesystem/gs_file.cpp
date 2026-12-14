@@ -1,4 +1,5 @@
 #include "shared.h"
+#include "switch_dbg.h"
 #include "gs_file.h"
 
 #include <filesystem>
@@ -394,6 +395,10 @@ bool GSFile::RetrieveUserDataFolder( std::wstring &outFolder ) {
 
     outFolder = pSavegameFolderPath;
     outFolder += L"\\Test Drive Unlimited\\";
+#elif defined( OTDU_SWITCH )
+    // Horizon has no $HOME; keep user data (saves, cache, generated assets)
+    // next to the game data on the SD card.
+    outFolder = L"sdmc:/switch/opentdu/Test Drive Unlimited/";
 #elif defined( OTDU_UNIX )
     const char *pHomeDirectory = getenv( "HOME" );
     if ( pHomeDirectory == nullptr || *pHomeDirectory == '\0' ) {
@@ -966,6 +971,8 @@ bool GSFile::isUsingFilemap() const {
 
 bool GSFile::fileExists( const char *pFilename ) {
     // FUN_009a4fe0
+    SwDbg( "GSFile::fileExists [%s] bFilemapActive=%d\n", pFilename,
+           (int)bFilemapActive );
     if ( bFilemapActive ) {
         FileMapEntry *local_628 = nullptr;
         FileMap *local_624 = nullptr;
@@ -984,6 +991,8 @@ bool GSFile::fileExists( const char *pFilename ) {
 
     FileIterator local_620;
     bool bVar2 = local_620.findFirstMatch( pFilename );
+    SwDbg( "GSFile::fileExists [%s] -> findFirstMatch=%d\n", pFilename,
+           (int)bVar2 );
     return bVar2;
 }
 

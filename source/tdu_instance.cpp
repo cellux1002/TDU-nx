@@ -1,4 +1,5 @@
 #include "shared.h"
+#include "switch_dbg.h"
 #include "tdu_instance.h"
 
 #include "core/arg_parser.h"
@@ -566,6 +567,9 @@ void TestDriveGameInstance::terminate() {
 
 void TestDriveGameInstance::mainLoop() {
     // FUN_0097cde0
+#ifdef OTDU_SWITCH
+    { extern int g_nxlinkFd; if ( g_nxlinkFd >= 0 ) write( g_nxlinkFd, "MARK: mainLoop entered\n", 22 ); }
+#endif
     bool bInitialized = initialize();
     if ( !bInitialized ) {
         TestDrive::DisplayMessageBox(
@@ -792,6 +796,15 @@ void TestDriveGameInstance::setGameMode( eGameMode newGameMode ) {
 
 bool TestDriveGameInstance::initialize() {
     // FUN_0097c8f0
+#ifdef OTDU_SWITCH
+    { extern int g_nxlinkFd;
+      if ( g_nxlinkFd >= 0 ) {
+        char mark[128];
+        int n = snprintf( mark, sizeof(mark), "MARK: initialize entered (bSilent=%d bVerbose=%d)\n",
+                          (int)GlobalLogger::bSilent, (int)GlobalLogger::bVerbose );
+        write( g_nxlinkFd, mark, (size_t)n );
+      } }
+#endif
     OTDU_LOG_INFO( "Initializing OpenTDU version '%s'...\n",
                    TestDrive::GetVersion() );
 
@@ -1133,7 +1146,9 @@ bool TestDriveGameInstance::registerService( TGS *pSystem ) {
     }
     pSystem->setStaticallyAllocated( bStaticallyAllocated );
 
+    SwDbg( "-> initializing service '%s'...\n", pSystem->getName() );
     if ( !pSystem->initialize( this ) ) {
+        SwDbg( "   FAILED (initialize returned false): '%s'\n", pSystem->getName() );
         if ( !pSystem->isStaticallyAllocated() ) {
             delete pSystem;
         }

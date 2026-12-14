@@ -64,6 +64,10 @@ if ( OTDU_SWITCH )
     include_directories( "${OTDU_THIRDPARTY_FOLDER}/SDL/src/video/khronos" )
     # Our <sys/uio.h> shim and other switch compat headers.
     include_directories( "${OTDU_SRC_FOLDER}/switch" )
+    # Tee every engine log line to stdout so the nxlink console streams it live.
+    # Only logger.cpp needs it — avoids a full-rebuild compile-definition change.
+    set_source_files_properties( "${OTDU_SRC_FOLDER}/core/logger.cpp"
+        PROPERTIES COMPILE_DEFINITIONS OTDU_LOG_STDOUT )
 endif()
 
 if ( MSVC )
@@ -1679,7 +1683,8 @@ if (${OTDU_GFX_API} STREQUAL "OTDU_VULKAN")
         # share ~700 util/mesa internals (u_format, _mesa_hash_table, glsl helpers).
         # EGL is only pulled in by SDL3's GL path, which this Vulkan-only build never
         # calls, so first-definition-wins (NVK's Mesa 26.3.1) is safe.
-        target_link_options( opentdu PRIVATE "-Wl,--allow-multiple-definition" )
+        target_link_options( opentdu PRIVATE "-Wl,--allow-multiple-definition"
+                            "-Wl,--wrap=abort" "-Wl,--wrap=__assert_func" )
         target_link_libraries( opentdu vulkan expat z zstd m stdc++ pthread rt dl util )
     else()
         find_package(Vulkan REQUIRED)

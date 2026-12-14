@@ -32,6 +32,11 @@ void HeadTrackingReceiver::setEndpoint( const char *pAddress,
 }
 
 bool HeadTrackingReceiver::open() {
+#ifdef OTDU_SWITCH
+    // TrackIR-style UDP pose receiver (127.0.0.1:4242 via asio) — not usable
+    // on Horizon; asio socket setup hangs here. Head tracking stays off.
+    return false;
+#endif
     close();
 
     asio::error_code error;

@@ -1,4 +1,5 @@
 #include "shared.h"
+#include "switch_dbg.h"
 #include "virtual_file_system.h"
 #include "file_path_register.h"
 
@@ -94,16 +95,22 @@ inline bool IsCharEqualInsensitive(const std::string& a, const std::string& b) {
 }
 
 std::filesystem::path ResolvePathInsensitive(const std::filesystem::path& targetPath) {
+    SwDbg( "RPI: [%s]\n", targetPath.string().c_str() );
     std::filesystem::path currentResolved = targetPath.root_path();
+    SwDbg( "RPI: root=[%s]\n", currentResolved.string().c_str() );
 
     for (const auto& component : targetPath.relative_path()) {
         std::string targetComponentStr = component.string();
+        SwDbg( "RPI: comp=[%s] cur=[%s]\n", targetComponentStr.c_str(),
+               currentResolved.string().c_str() );
 
         if (!std::filesystem::exists(currentResolved) || !std::filesystem::is_directory(currentResolved)) {
+            SwDbg( "RPI: cur not a dir\n" );
             return std::filesystem::path{};
         }
 
         // Scan the directory for a case-insensitive match
+        SwDbg( "RPI: scanning dir\n" );
         std::vector<std::string> matches;
         for (const auto& entry : std::filesystem::directory_iterator(currentResolved)) {
             std::string entryName = entry.path().filename().string();
@@ -111,6 +118,7 @@ std::filesystem::path ResolvePathInsensitive(const std::filesystem::path& target
                 matches.push_back(entryName);
             }
         }
+        SwDbg( "RPI: scan done matches=%zu\n", matches.size() );
 
         if (matches.empty()) {
             return std::filesystem::path{};
@@ -254,14 +262,18 @@ bool VirtualFileSystem::findFile( FileIterator *pIterator,
     std::string completeResourcePath = pIterator->SearchDirectory;
     completeResourcePath += "/";
     completeResourcePath += pIterator->SearchPattern;
+    SwDbg( "VFS::findFile complete=[%s]\n", completeResourcePath.c_str() );
     if ( FileExists( pIterator, completeResourcePath ) ) {
+        SwDbg( "VFS::findFile direct exists -> true\n" );
         return true;
     }
 
 #ifdef OTDU_UNIX
     // TDU1 filename casing is very inconsistent (codebase, banks and assets). 
     // To avoid patchins assets we do another insensitive lookup on Linux.
+    SwDbg( "VFS::findFile calling RPI\n" );
     auto insensitiveFilepath = ResolvePathInsensitive(completeResourcePath);
+    SwDbg( "VFS::findFile RPI -> [%s]\n", insensitiveFilepath.string().c_str() );
     if (!insensitiveFilepath.empty()) {
         OTDU_LOG_WARN( "Filepath '%s' casing is incorrect! Found closest match '%s'\n", 
             completeResourcePath.c_str(),insensitiveFilepath.string().c_str() );

@@ -111,6 +111,28 @@ static void
 WriteImpl( const bool bWriteToDisk, const char *pFormat, va_list argList ) {
     thread_local char pBuffer[MaxLogSize];
 
+#ifdef OTDU_SWITCH
+    // Unconditional live tee to the nxlink socket — immune to bSilent, stdout
+    // hijacking and buffering. Re-format with a COPY of the va_list.
+    {
+        extern int g_nxlinkFd;
+        if ( g_nxlinkFd >= 0 ) {
+            va_list argCopy;
+            va_copy( argCopy, argList );
+            char nxBuf[MaxLogSize];
+            int nxN = vsnprintf( nxBuf, sizeof( nxBuf ), pFormat, argCopy );
+            va_end( argCopy );
+            // vsnprintf returns the WOULD-BE length — clamp to the buffer!
+            if ( nxN > 0 ) {
+                size_t nxLen = (size_t)nxN < sizeof( nxBuf )
+                                   ? (size_t)nxN
+                                   : sizeof( nxBuf ) - 1;
+                write( g_nxlinkFd, nxBuf, nxLen );
+            }
+        }
+    }
+#endif
+
     if (GlobalLogger::bSilent) {
         return;
     }

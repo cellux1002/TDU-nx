@@ -20,7 +20,7 @@ public:
 #define OTDU_STRINGIFY( x )
 #endif
 
-#ifdef OTDU_DEVBUILD
+#if defined( OTDU_DEVBUILD ) || defined( OTDU_SWITCH )
 // Path relative to the last "source" folder
 constexpr const char *OtduStripSourcePath( const char *pPath ) {
     const char *pResult = pPath;

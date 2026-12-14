@@ -1,4 +1,5 @@
 #include "shared.h"
+#include "switch_dbg.h"
 #include "gs_device.h"
 
 #include "ed_dev.h"
@@ -167,6 +168,7 @@ GSDevice::~GSDevice() { gpDevice = nullptr; }
 
 bool GSDevice::initialize( TestDriveGameInstance *param_1 ) {
     // FUN_00980af0
+    SwDbg( "GSDevice::init: enter\n" );
     pGameInstance = param_1;
     bPaused = false;
 
@@ -181,6 +183,7 @@ bool GSDevice::initialize( TestDriveGameInstance *param_1 ) {
     gEdDev.initialize();
     gEdDev.pReplayBufferPtr = gEdDev.pReplayBuffer;
 
+    SwDbg( "GSDevice::init: gEdDev.initialize done, loop thresholds\n" );
     for ( uint32_t iVar13 = 0; iVar13 < gEdDev.MaxNumJoystick; iVar13++ ) {
         Device *peVar3 = gEdDev.getDevice( eDeviceType::DT_Other, iVar13 );
         if ( peVar3 != nullptr ) {
@@ -207,12 +210,17 @@ bool GSDevice::initialize( TestDriveGameInstance *param_1 ) {
     headTrackingYaw = 0.0f;
     headTrackingPitch = 0.0f;
     headTrackingIdleTime = 0.0f;
+    SwDbg( "GSDevice::init: headTracking open...\n" );
     bUseNaturalPointHeadTracking = headTrackingReceiver.open();
+    SwDbg( "GSDevice::init: headTracking=%d, mouseState.initialize\n",
+           (int)bUseNaturalPointHeadTracking );
 
     mouseState.initialize();
+    SwDbg( "GSDevice::init: InputTemplates::Load...\n" );
 
     // OTDU_ADDITION: per-device input templates
     InputTemplates::Load();
+    SwDbg( "GSDevice::init: InputTemplates loaded, joystick loop\n" );
     for ( uint32_t i = 0; i < gEdDev.MaxNumJoystick; i++ ) {
         DeviceJoystick *pJoystick = gEdDev.getConnectedJoystick( i );
         if ( pJoystick != nullptr ) {

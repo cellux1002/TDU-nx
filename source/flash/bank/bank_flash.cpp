@@ -464,8 +464,13 @@ BankFlash::eBankFlashInit BankFlash::FUN_009a0d60( BankInstance *param_1,
                         uintptr_t _Count =
                             (uintptr_t)pcVar14 - (uintptr_t)( pcVar13 + 1 );
                         char acStack_29c[8];
+                        if ( _Count > sizeof( acStack_29c ) - 1 ) {
+                            _Count = sizeof( acStack_29c ) - 1;
+                        }
                         strncpy( acStack_29c, pcVar13 + 1, _Count );
-                        char cVar1 = pcVar13[-3];
+                        char cVar1 = ( size_t( pcVar13 - pcVar12.c_str() ) >= 3 )
+                                         ? pcVar13[-3]
+                                         : 'F';
                         acStack_29c[_Count] = '\0';
                         if ( ( cVar1 == 'F' ) || ( cVar1 == 'f' ) ) {
                             iVar17 = atoi( acStack_29c );
@@ -555,6 +560,9 @@ BankFlash::eBankFlashInit BankFlash::FUN_009a0910( BankInstance *param_2 ) {
                         size_t _Count =
                             (uintptr_t)pcVar14 - (uintptr_t)( pcVar13 + 1 );
                         char acStack_29c[32];
+                        if ( _Count > sizeof( acStack_29c ) - 1 ) {
+                            _Count = sizeof( acStack_29c ) - 1;
+                        }
                         strncpy( acStack_29c, pcVar13 + 1, _Count );
                         acStack_29c[_Count] = 0;
                         pSounds[iVar6].CharID = atoi( acStack_29c );

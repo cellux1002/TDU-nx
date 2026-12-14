@@ -340,7 +340,8 @@ void GameMode::drawLoadingScreen() {
                 peVar15 = nullptr;
             }
 
-            {
+            if ( peVar15 != nullptr &&
+                 peVar15->getBoundFlashResource() != nullptr ) {
                 ScopedMutexLock lock = gpFlash->scopedLock();
 
                 FlashResource *pFVar10 = gpActiveFlashResource;

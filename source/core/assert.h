@@ -78,5 +78,15 @@ extern bool gBreakOnAssertFailure; // DAT_00f47931
     }                                                                          \
     OnFatalError();
 #else
+#if defined( OTDU_SWITCH )
+// Production builds compile asserts to a silent abort(); on the Switch port we
+// need the message on the nxlink console to see WHY the process died.
+#define OTDU_FATAL_ERROR( fmt, ... )                                           \
+    do {                                                                       \
+        OTDU_LOG_ERROR( "Fatal: " fmt, ##__VA_ARGS__ );                        \
+        OnFatalError();                                                        \
+    } while ( false );
+#else
 #define OTDU_FATAL_ERROR( fmt, ... ) OnFatalError();
+#endif
 #endif

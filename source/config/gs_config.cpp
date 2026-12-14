@@ -1,4 +1,5 @@
 #include "shared.h"
+#include "switch_dbg.h"
 #include "gs_config.h"
 
 #include "physics/physics_config.h"
@@ -52,14 +53,21 @@ static constexpr const char *kGamePCIniSections[] = {
     "Grass", "Physics",        "Devices", "Ocean" };
 
 static std::string ResolveIniPath( const char *pPath ) {
-    if ( gpFile->fileExists( pPath ) ) {
+    SwDbg( "ResolveIniPath: [%s]\n", pPath );
+    const bool bDirect = gpFile->fileExists( pPath );
+    SwDbg( "ResolveIniPath: fileExists([%s]) = %d\n", pPath, (int)bDirect );
+    if ( bDirect ) {
         return pPath;
     }
 
     std::string generatedPath = GSFile::kOpenTDUFSUnit;
     generatedPath += ":/";
     generatedPath += pPath;
-    return gpFile->fileExists( generatedPath.c_str() ) ? generatedPath : pPath;
+    SwDbg( "ResolveIniPath: try [%s]\n", generatedPath.c_str() );
+    const bool bGen = gpFile->fileExists( generatedPath.c_str() );
+    SwDbg( "ResolveIniPath: fileExists([%s]) = %d\n", generatedPath.c_str(),
+           (int)bGen );
+    return bGen ? generatedPath : pPath;
 }
 
 static void ResetDeviceAction( DeviceAction &action ) {
@@ -163,9 +171,12 @@ bool GSConfig::initialize( TestDriveGameInstance *param_2 ) {
     pGameInstance = param_2;
 
     registerCommands();
+    SwDbg( "GSConfig::init: registerCommands done\n" );
 
     ParseArgValueFromCmdLine( "system", systemPCIniPath.data(), OTDU_MAX_PATH );
+    SwDbg( "GSConfig::init: systemPCIniPath=[%s]\n", systemPCIniPath.c_str() );
     parseIniFile( systemPCIniPath.c_str() );
+    SwDbg( "GSConfig::init: parseIniFile(SystemPC) done\n" );
 
     switch ( GetLocaleFromSystem() ) {
     case L_Japanese:
@@ -241,24 +252,32 @@ void GSConfig::setScreenRatio( const bool bIsUsing169Ratio ) {
 void GSConfig::parseIniFiles() {
     // FUN_0098e960
     parseAudioIni();
+    SwDbg( "parseIniFiles: audio done\n" );
 
     ParseArgValueFromCmdLine( "game", gamePCIniPath.data(), OTDU_MAX_PATH );
     parseIniFile( gamePCIniPath.c_str(), "Router" );
+    SwDbg( "parseIniFiles: router done\n" );
 
     gpFile->initCarPacks( false );
+    SwDbg( "parseIniFiles: carPacks done\n" );
 
     for ( const char *pSection : kGamePCIniSections ) {
+        SwDbg( "parseIniFiles: section '%s'\n", pSection );
         parseIniFile( gamePCIniPath.c_str(), pSection );
     }
+    SwDbg( "parseIniFiles: sections done\n" );
 
     ParseArgValueFromCmdLine( "physics", physicsIniPath.data(), OTDU_MAX_PATH );
+    SwDbg( "parseIniFiles: physics...\n" );
     if ( parseIniFile( physicsIniPath.c_str(), "Car" ) ) {
         BeginBikePhysicsConfig();
         parseIniFile( physicsIniPath.c_str(), "Bike" );
     }
+    SwDbg( "parseIniFiles: physics done\n" );
 
     parseDeviceIni( 1 );
     EndBikePhysicsConfig();
+    SwDbg( "parseIniFiles: device done\n" );
 
     std::string addDeviceIniPath( OTDU_MAX_PATH, '\0' );
     ParseArgValueFromCmdLine( "adddevice", addDeviceIniPath.data(),
@@ -361,6 +380,8 @@ void GSConfig::parseSyncToVBL( const char *pArg ) {
 }
 
 bool GSConfig::parseIniFile( const char *pPath, const char *pSection ) {
+    SwDbg( "parseIniFile('%s', '%s') begin\n", pPath,
+           pSection ? pSection : "(null)" );
     const std::string diskPath = ResolveIniPath( pPath ); // OTDU_ADDITION
 
     char *pIniContent = nullptr;
@@ -546,6 +567,8 @@ bool GSConfig::parseIniFile( const char *pPath, const char *pSection ) {
         };
     }
 
+    SwDbg( "parseIniFile('%s', '%s') end\n", pPath,
+           pSection ? pSection : "(null)" );
     if ( bExternalMemoryAlloc ) {
         TestDrive::Free( pIniContent );
     }

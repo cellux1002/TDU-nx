@@ -125,7 +125,7 @@ bool MngMovie::loadMovie( const char *param_1 ) {
     pVFS->getDefaultPath( vfsAbsPath );
 
     std::string resRootPath = gpConfig->getResRootPath();
-    if ( resRootPath.back() == '/' ) {
+    if ( !resRootPath.empty() && resRootPath.back() == '/' ) {
         resRootPath.pop_back();
     }
 

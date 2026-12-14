@@ -11,6 +11,21 @@
 #include <sys/types.h>
 #include <sys/iosupport.h>
 #include <sys/reent.h>
+// libnx service headers have no extern "C" guards of their own (switch.h opens
+// the guard around them); include them inside it or the calls get C++ mangled.
+#ifdef __cplusplus
+extern "C" {
+#endif
+#include <switch/arm/thread_context.h>
+#include <switch/services/fatal.h>
+#include <switch/services/fs.h>
+#ifdef __cplusplus
+}
+#endif
+#include <stdio.h>
+
+// For the crash handler's anchor log (&main).
+int main(int argc, char *argv[]);
 
 extern "C" {
 
@@ -110,17 +125,78 @@ int execvp( const char *file, char *const argv[] ) {
     return -1;
 }
 
-// newlib for devkitA64 omits the user-facing chdir() even though the devoptab
-// chdir_r hook exists (libnx's fsdev registers one for the sdmc: device). Wire
-// chdir() to that hook so chdir("sdmc:/...") sets the fsdev default path, making
-// subsequent relative fopen()/std::filesystem paths resolve on the SD card.
-int chdir( const char *path ) {
-    const devoptab_t *devops = GetDeviceOpTab( path );
-    if ( devops && devops->chdir_r ) {
-        return devops->chdir_r( _REENT, path );
+// NOTE: chdir() is provided by newlib's libsysbase.a (sets the default device
+// and path, exactly what we need). Do NOT reimplement it over devops->chdir_r:
+// libnx's fsdev_chdir dereferences _REENT->deviceData, which is only set after
+// an open() — calling it at startup (via __libnx_init_cwd) crashes on null+0x118.
+
+// Crash handler: libnx defines this as weak; overriding it lets us write the
+// faulting PC/LR/FAR to the SD card (raw fs, best effort) before the fatal
+// screen, so crashes are localizable without Atmosphère's context reports.
+extern int g_nxlinkFd;
+void __libnx_exception_handler( ThreadExceptionDump *ctx ) {
+    fsInitialize(); // best effort (no-op/error if already up)
+    FsFileSystem sdfs;
+    if ( R_SUCCEEDED( fsOpenSdCardFileSystem( &sdfs ) ) ) {
+        fsFsCreateDirectory( &sdfs, "/switch" );
+        fsFsCreateDirectory( &sdfs, "/switch/opentdu" );
+        fsFsCreateFile( &sdfs, "/switch/opentdu/crash.log", 0, 0 ); // ignore result
+        FsFile f;
+        if ( R_SUCCEEDED( fsFsOpenFile( &sdfs, "/switch/opentdu/crash.log",
+                                        FsOpenMode_Write | FsOpenMode_Append, &f ) ) ) {
+            char buf[512];
+            int n = snprintf( buf, sizeof( buf ),
+                              "CRASH: desc=0x%X pc=0x%llX lr=0x%llX sp=0x%llX far=0x%llX esr=0x%X\n"
+                              "x0=0x%llX x1=0x%llX x2=0x%llX x3=0x%llX\n"
+                              "handler=0x%llX main=0x%llX\n",
+                              ctx->error_desc,
+                              (unsigned long long)ctx->pc.x,
+                              (unsigned long long)ctx->lr.x,
+                              (unsigned long long)ctx->sp.x,
+                              (unsigned long long)ctx->far.x,
+                              ctx->esr,
+                              (unsigned long long)ctx->cpu_gprs[0].x,
+                              (unsigned long long)ctx->cpu_gprs[1].x,
+                              (unsigned long long)ctx->cpu_gprs[2].x,
+                              (unsigned long long)ctx->cpu_gprs[3].x,
+                              (unsigned long long)(uintptr_t)&__libnx_exception_handler,
+                              (unsigned long long)(uintptr_t)&main );
+            // NOTE: never printf()/write() to the nxlink socket in here — the
+            // bsd service dispatch can svcBreak when re-entered from the
+            // exception context (sessionmgrAttachClient -> mutexLock), which
+            // loses the original crash. Raw fs only.
+            if ( n > 0 ) fsFileWrite( &f, 0, buf, (u64)n, FsWriteOption_Flush );
+            fsFileClose( &f );
+        }
+        fsFsClose( &sdfs );
     }
-    errno = ENOSYS;
-    return -1;
+    fatalThrow( ctx->error_desc );
+}
+
+// Linker-wrapped abort/assert (see -Wl,--wrap=... in CMakeLists): "silent"
+// aborts from libc/Mesa/etc. print the culprit on the nxlink stream.
+void __real_abort( void ) __attribute__( ( noreturn ) );
+void __wrap_abort( void ) {
+    if ( g_nxlinkFd >= 0 ) {
+        const char msg[] = "ABORT: abort() called (see log above)\n";
+        write( g_nxlinkFd, msg, sizeof( msg ) - 1 );
+    }
+    __real_abort();
+}
+
+void __real___assert_func( const char *file, int line, const char *func,
+                           const char *expr );
+void __wrap___assert_func( const char *file, int line, const char *func,
+                           const char *expr ) {
+    char buf[512];
+    int n = snprintf( buf, sizeof( buf ), "ASSERT FAILED: %s:%d (%s): %s\n",
+                      file ? file : "?", line, func ? func : "?",
+                      expr ? expr : "?" );
+    if ( g_nxlinkFd >= 0 && n > 0 ) {
+        size_t len = (size_t)n < sizeof( buf ) ? (size_t)n : sizeof( buf ) - 1;
+        write( g_nxlinkFd, buf, len );
+    }
+    __real___assert_func( file, line, func, expr );
 }
 
 } // extern "C"

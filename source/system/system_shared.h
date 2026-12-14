@@ -245,6 +245,9 @@ namespace TestDrive {
         size_t len = sizeof( mem );
         sysctlbyname( "hw.memsize", &mem, &len, NULL, 0 );
         return mem;
+#elif defined( OTDU_SWITCH )
+        // newlib has no _SC_PHYS_PAGES; the Switch has a fixed 4 GB LPDDR4.
+        return 4ull * 1024 * 1024 * 1024;
 #else
         long pages = sysconf( _SC_PHYS_PAGES );
         long page_size = sysconf( _SC_PAGE_SIZE );

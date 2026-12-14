@@ -1,4 +1,5 @@
 #include "shared.h"
+#include "switch_dbg.h"
 #include "ed_dev.h"
 
 #include "input/devices/joystick.h"
@@ -148,10 +149,13 @@ int32_t edDev::createDevices() {
     // Replaces DInput8 instance creation check (AFAIK SDL does not expose a way
     // to check if the input subsystem is available so that's the best thing we
     // can do).
+    SwDbg( "edDev::createDevices: SDL_Has* checks...\n" );
     if ( !SDL_HasMouse() && !SDL_HasKeyboard() && !SDL_HasJoystick() &&
          !SDL_HasGamepad() ) {
+        SwDbg( "edDev::createDevices: no sdl input -> 0\n" );
         return 0;
     }
+    SwDbg( "edDev::createDevices: sdl input ok\n" );
 
     NumDevices = 0;
     Device **pDevicesIt = ppDevices;
@@ -187,8 +191,11 @@ int32_t edDev::createDevices() {
 
         // FUN_00435160 (inlined)
         int32_t numJoysticksConnected = 0;
+        SwDbg( "edDev::createDevices: SDL_GetJoysticks...\n" );
         SDL_JoystickID *pConnectedJoysticks =
             SDL_GetJoysticks( &numJoysticksConnected );
+        SwDbg( "edDev::createDevices: SDL_GetJoysticks -> %d\n",
+               numJoysticksConnected );
         if ( numJoysticksConnected != 0 ) {
             OTDU_ASSERT( pConnectedJoysticks );
 

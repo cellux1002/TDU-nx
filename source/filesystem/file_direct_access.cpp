@@ -10,6 +10,18 @@
 
 #include "zlib.h"
 
+// Switch: avoid the libstdc++ codecvt-based wstring->path conversion (it
+// throws std::range_error inside std::filesystem and the unwind has crashed
+// on this toolchain). The engine's own WideToUtf8 is deterministic and
+// never throws (invalid code points become U+FFFD).
+static std::filesystem::path FolderPathFromWide( const std::wstring &w ) {
+#ifdef OTDU_SWITCH
+    return std::filesystem::path( WideToUtf8( w.c_str() ) );
+#else
+    return std::filesystem::path( w );
+#endif
+}
+
 static constexpr uint32_t kZlibChunkSize = 65535;
 struct CompressedFileIntermediates {
     TestDriveMutex Mutex;
@@ -161,7 +173,7 @@ bool FileDirectAccess::enumerateContext( const uint64_t profileHashcode,
     FolderName += L"/";
 
     std::error_code errorCode;
-    if ( !std::filesystem::is_directory( FolderName, errorCode ) ) {
+    if ( !std::filesystem::is_directory( FolderPathFromWide( FolderName ), errorCode ) ) {
         OTDU_LOG_WARN(
             "Directory '%s' does not exist; skipping context enumeration...\n",
             WideToUtf8( FolderName.c_str() ).c_str() );
@@ -175,7 +187,7 @@ bool FileDirectAccess::enumerateContext( const uint64_t profileHashcode,
 
     uint32_t numItems = 0u;
     for ( const auto &entry :
-          std::filesystem::directory_iterator( FolderName, errorCode ) ) {
+          std::filesystem::directory_iterator( FolderPathFromWide( FolderName ), errorCode ) ) {
         if ( !entry.is_directory() ) {
             continue;
         }
@@ -295,7 +307,7 @@ bool FileDirectAccess::findFirstFile( const char *pPattern,
 
     std::error_code errorCode;
     for ( const auto &entry :
-          std::filesystem::directory_iterator( FolderName, errorCode ) ) {
+          std::filesystem::directory_iterator( FolderPathFromWide( FolderName ), errorCode ) ) {
         if ( entry.is_directory() ) {
             continue;
         }
@@ -337,7 +349,7 @@ bool FileDirectAccess::deleteFileInContext( const char *pFilename ) {
 
     std::error_code errorCode;
     const bool bRemoved = std::filesystem::remove(
-        std::filesystem::path( FolderName ) / pFilename, errorCode );
+        FolderPathFromWide( FolderName ) / pFilename, errorCode );
     if ( !bRemoved || errorCode ) {
         OTDU_LOG_WARN( "Failed to delete '%s%s': %s\n",
                        WideToUtf8( FolderName.c_str() ).c_str(), pFilename,
@@ -531,7 +543,7 @@ bool FileDirectAccess::openFile( const char *pFilename,
 #endif
 
     std::filesystem::path fullPath =
-        bIsOpen ? std::filesystem::path( FolderName ) : std::filesystem::path();
+        bIsOpen ? FolderPathFromWide( FolderName ) : std::filesystem::path();
     fullPath += std::filesystem::path( filename );
 
     AbsoluteFilename = GSFile::ToNarrowHostPath( fullPath );
@@ -562,12 +574,33 @@ bool FileDirectAccess::fileExists( const char *pFilename ) {
     }
 #endif
 
+#ifdef OTDU_SWITCH
+    try {
+#endif
     std::filesystem::path fullPath =
-        bIsOpen ? std::filesystem::path( FolderName ) : std::filesystem::path();
+        bIsOpen ? FolderPathFromWide( FolderName ) : std::filesystem::path();
     fullPath += std::filesystem::path( pFilename );
 
     std::error_code errorCode;
     return std::filesystem::exists( fullPath, errorCode );
+#ifdef OTDU_SWITCH
+    } catch ( const std::exception &e ) {
+        extern int g_nxlinkFd;
+        char dbg[512];
+        snprintf( dbg, sizeof( dbg ),
+                  "fileExists EXCEPTION: %s | bIsOpen=%d FolderName.len=%zu pFilename=[%s]\n",
+                  e.what(), (int)bIsOpen, FolderName.size(),
+                  pFilename ? pFilename : "(null)" );
+        dbg[sizeof(dbg)-1] = 0;
+        if ( g_nxlinkFd >= 0 ) write( g_nxlinkFd, dbg, strlen(dbg) );
+        for ( size_t i = 0; i < FolderName.size() && i < 32; i++ ) {
+            char wbuf[64];
+            int wn = snprintf( wbuf, sizeof(wbuf), "  wchar[%zu]=0x%X\n", i, (unsigned)FolderName[i] );
+            if ( g_nxlinkFd >= 0 && wn > 0 ) write( g_nxlinkFd, wbuf, (size_t)wn );
+        }
+        return false; // degrade gracefully instead of crashing during unwind
+    }
+#endif
 }
 
 uint32_t FileDirectAccess::getFileSize() {
