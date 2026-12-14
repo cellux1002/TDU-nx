@@ -26,6 +26,7 @@
 #include "physics/gs_physics.h"
 
 #include <algorithm>
+#include <chrono>
 
 // ".PMI" prop-instance decode constants (the original packs each transform
 // component as a 16-bit short scaled by these factors).
@@ -923,6 +924,60 @@ static void BuildImpostorGrid( SectorGeometry &geometry,
     grid.bBuilt = true;
 }
 
+class SectorInstanciationTimer {
+public:
+    enum eStage {
+        SIS_Render = 0,
+        SIS_Impostors,
+        SIS_Network,
+        SIS_WorldCollision,
+        SIS_RoadCollision,
+        SIS_RoadGround,
+        SIS_Heightfield,
+        SIS_Count
+    };
+
+    SectorInstanciationTimer() : lastTime( Clock_t::now() ) {}
+
+    void endStage( const eStage stage ) {
+#ifdef OTDU_DEVBUILD
+        const Clock_t::time_point now = Clock_t::now();
+        stagesMs[stage] +=
+            std::chrono::duration<float, std::milli>( now - lastTime ).count();
+        lastTime = now;
+#endif
+    }
+
+    void report( const Sector &sector ) const {
+#ifdef OTDU_DEVBUILD
+        static constexpr float kMinReportedMs = 10.0f;
+        float totalMs = 0.0f;
+        for ( const float stageMs : stagesMs ) {
+            totalMs += stageMs;
+        }
+        if ( totalMs < kMinReportedMs ) {
+            return;
+        }
+        OTDU_LOG_INFO( "Sector %d-%d-%d-%d instanciated in %.1f ms (render "
+                       "%.1f, impostors %.1f, network %.1f, world collision "
+                       "%.1f, road collision %.1f, road ground %.1f, "
+                       "heightfield %.1f)\n",
+                       sector.installedArea.posX, sector.installedArea.posY,
+                       sector.installedSector.posX, sector.installedSector.posY,
+                       totalMs, stagesMs[SIS_Render], stagesMs[SIS_Impostors],
+                       stagesMs[SIS_Network], stagesMs[SIS_WorldCollision],
+                       stagesMs[SIS_RoadCollision], stagesMs[SIS_RoadGround],
+                       stagesMs[SIS_Heightfield] );
+#endif
+    }
+
+private:
+    using Clock_t = std::chrono::steady_clock;
+
+    Clock_t::time_point lastTime;
+    float stagesMs[SIS_Count] = {};
+};
+
 void SectorBank::loadContent() {
     gpTestDriveInstance->pushResourceToStream( this );
 }
@@ -930,6 +985,8 @@ void SectorBank::loadContent() {
 void SectorBank::instanciate() {
     // FUN_009a6d50
     if ( pOwner != nullptr ) {
+        SectorInstanciationTimer timer;
+
         SectorGeometry &geometry = pOwner->geometry;
         geometry.num2DB = 0;
 
@@ -1084,6 +1141,8 @@ void SectorBank::instanciate() {
             geometry.rebaseHeightmapInstance( streamOrigin );
         }
 
+        timer.endStage( SectorInstanciationTimer::SIS_Render );
+
         // Instanciate the sector's prop instances from its PMI resources
         uint32_t pmiSize = 0;
         void *pPMI = getFirstEntry( static_cast<eAssetGroup>( 5 ),
@@ -1136,6 +1195,8 @@ void SectorBank::instanciate() {
 
             geometry.patchObjectsGroupMaterials( worldCorner, streamPos );
         }
+
+        timer.endStage( SectorInstanciationTimer::SIS_Impostors );
 
         uint32_t roadSize = 0;
         void *pRoadType4 =
@@ -1232,6 +1293,7 @@ void SectorBank::instanciate() {
         // Mark the sector as loaded (the original sets this from the async
         // geometry callback); computeGroundColor gates on state == 1.
         pOwner->state = 1;
+        timer.endStage( SectorInstanciationTimer::SIS_Network );
 
         if ( gpPhysics != nullptr ) {
             uint32_t shkSize = 0;
@@ -1250,12 +1312,16 @@ void SectorBank::instanciate() {
                 gpPhysics->addSectorCollision( pOwner, pSHK, shkSize, areaX,
                                                areaZ, /*bRoadBlob*/ false );
             }
+            timer.endStage( SectorInstanciationTimer::SIS_WorldCollision );
+
             // -R.shk = road collision
             if ( pRoadSHK != nullptr ) {
                 gpPhysics->addSectorCollision( pOwner, pRoadSHK, roadSize,
                                                areaX, areaZ,
                                                /*bRoadBlob*/ true );
             }
+
+            timer.endStage( SectorInstanciationTimer::SIS_RoadCollision );
 
             // .rd (5,5) = SR20 road-corridor physics ground.
             uint32_t rdSize = 0;
@@ -1264,6 +1330,7 @@ void SectorBank::instanciate() {
             if ( pRD != nullptr ) {
                 gpPhysics->addSectorRoadGround( pOwner, pRD, rdSize );
             }
+            timer.endStage( SectorInstanciationTimer::SIS_RoadGround );
 
             if ( geometry.pHeightmapInstance != nullptr ) {
                 const float *pHeights = nullptr;
@@ -1282,7 +1349,9 @@ void SectorBank::instanciate() {
                         numTileZ );
                 }
             }
+            timer.endStage( SectorInstanciationTimer::SIS_Heightfield );
         }
+        timer.report( *pOwner );
     }
 
     markAsInstanciated();

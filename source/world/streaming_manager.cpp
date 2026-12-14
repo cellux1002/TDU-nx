@@ -2631,7 +2631,7 @@ Area *StreamingManager::findAreaEntry( const GridPos2D &areaCell ) {
 
 Area *StreamingManager::findAnyAreaEntry( const GridPos2D &areaCell ) {
     Area *pArea = findAreaEntry( areaCell );
-    if ( pArea != nullptr ) {
+    if ( pArea != nullptr && pArea->state == 1 ) {
         return pArea;
     }
     for ( std::unique_ptr<Area> &pExtra : areaGrid.extraAreas ) {
@@ -2640,10 +2640,16 @@ Area *StreamingManager::findAnyAreaEntry( const GridPos2D &areaCell ) {
             return pExtra.get();
         }
     }
-    return nullptr;
+    return pArea;
 }
 
 void StreamingManager::releaseExtraAreas() {
+    for ( const std::unique_ptr<Area> &pArea : areaGrid.extraAreas ) {
+        if ( pArea->state == 2 ) {
+            gpFile->flushPendingAsync();
+            break;
+        }
+    }
     for ( std::unique_ptr<Area> &pArea : areaGrid.extraAreas ) {
         pArea->reset();
     }
@@ -2661,38 +2667,45 @@ void StreamingManager::updateExtraAreas() {
     }
 
     const GridPos2D centre = pCurrent->coords;
-    auto isWanted = [&]( const GridPos2D &cell ) {
+    auto isInRange = [&]( const GridPos2D &cell ) {
         if ( cell.posX < 0 || cell.posX >= (int32_t)areaGrid.numAreas ||
              cell.posY < 0 || cell.posY >= (int32_t)areaGrid.numSubAreas ) {
             return false;
         }
-        if ( std::abs( cell.posX - centre.posX ) > radius ||
-             std::abs( cell.posY - centre.posY ) > radius ) {
-            return false;
-        }
-        // Cells streamed by the retail 2x2 block are never duplicated.
-        return findAreaEntry( cell ) == nullptr;
+        return std::abs( cell.posX - centre.posX ) <= radius &&
+               std::abs( cell.posY - centre.posY ) <= radius;
     };
 
     Area *pFree = nullptr;
+    bool bExtraAreaLoading = false;
     for ( std::unique_ptr<Area> &pArea : areaGrid.extraAreas ) {
-        if ( pArea->coords.posX != -1 && !isWanted( pArea->coords ) ) {
-            pArea->reset();
+        if ( pArea->state == 2 ) {
+            bExtraAreaLoading = true;
+            continue;
+        }
+        if ( pArea->coords.posX != -1 ) {
+            const Area *pCoreArea = findAreaEntry( pArea->coords );
+            if ( !isInRange( pArea->coords ) ||
+                 ( pCoreArea != nullptr && pCoreArea->state != 2 ) ) {
+                pArea->reset();
+            }
         }
         if ( pFree == nullptr && pArea->coords.posX == -1 ) {
             pFree = pArea.get();
         }
     }
 
-    // One synchronous area install per frame (the bank is read and
-    // instanciated on this thread), nearest cell first.
+    if ( bExtraAreaLoading || isAnyAreaLoading() ) {
+        return;
+    }
     GridPos2D bestCell = { -1, -1 };
     int32_t bestDistance = INT32_MAX;
     for ( int32_t dy = -radius; dy <= radius; dy++ ) {
         for ( int32_t dx = -radius; dx <= radius; dx++ ) {
             const GridPos2D cell = { centre.posX + dx, centre.posY + dy };
             const int32_t distance = dx * dx + dy * dy;
-            if ( distance >= bestDistance || !isWanted( cell ) ) {
+            if ( distance >= bestDistance || !isInRange( cell ) ||
+                 findAreaEntry( cell ) != nullptr ) {
                 continue;
             }
             bool bInstalled = false;
@@ -2823,6 +2836,8 @@ void StreamingManager::centerUpdate( Eigen::Vector4f *pStreamPosition ) {
         bField3 = false;
         return;
     }
+
+    spotStream.instanciateLoadedSpot();
 
     bool bSpotLoading = false;
     for ( const SpotCell &cell : spotStream.cells ) {
@@ -2959,6 +2974,13 @@ bool StreamingManager::updateAreaStreaming(
         return false;
     }
 
+    if ( bForce ) {
+        flushPendingAreas();
+    }
+    if ( isAnyAreaLoading() ) {
+        return true;
+    }
+
     GridPos2D sectorCell;
     GridPos2D areaCell;
     const bool bOnGrid =
@@ -2989,7 +3011,7 @@ bool StreamingManager::updateAreaStreaming(
             if ( !gAreaConfigDebounceArmed ) {
                 gAreaConfigDebounceArmed = true;
             }
-            gpFile->flushPendingAsync();
+            flushPendingAreas();
             reshuffleAreaConfig( ComputeAreaConfig( sectorCell ) );
             return true;
         }
@@ -3003,7 +3025,7 @@ bool StreamingManager::updateAreaStreaming(
                 return false;
             }
         }
-        gpFile->flushPendingAsync();
+        flushPendingAreas();
 
         for ( Area &area : areaGrid.areas ) {
             const bool bCovers = bOnGrid && area.coords.posX == areaCell.posX &&
@@ -3057,6 +3079,22 @@ void StreamingManager::resetSectorGrid() {
     sectorManager.bField5 = false;
 }
 
+bool StreamingManager::isAnyAreaLoading() const {
+    for ( const Area &area : areaGrid.areas ) {
+        if ( area.state == 2 ) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void StreamingManager::flushPendingAreas() {
+    // FUN_00708ae0
+    if ( isAnyAreaLoading() ) {
+        gpFile->flushPendingAsync();
+    }
+}
+
 void StreamingManager::resetAreaGrid() {
     // FUN_00708b10
     releaseExtraAreas();
@@ -3064,13 +3102,7 @@ void StreamingManager::resetAreaGrid() {
         return;
     }
 
-    // Flush pending I/O if an area is mid-load.
-    for ( const Area &area : areaGrid.areas ) {
-        if ( area.state == 2 ) {
-            gpFile->flushPendingAsync();
-            break;
-        }
-    }
+    flushPendingAreas();
 
     for ( Area &area : areaGrid.areas ) {
         area.reset();
@@ -3308,7 +3340,7 @@ void StreamingManager::loadAreaBank( Area &area,
     area.state = 2; // loading; instanciate sets it to 1 on success
 
     bool bInstalled = area.bank.loadBankWithMemory(
-        gpFile, bankPath.c_str(), area.pStreamingPool, 0x180000, false );
+        gpFile, bankPath.c_str(), area.pStreamingPool, 0x180000, true );
     if ( !bInstalled ) {
         area.state = 0;
     }

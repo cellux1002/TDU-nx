@@ -1,6 +1,7 @@
 #pragma once
 
 #include "game/gs_base.h"
+#include "core/frame_hitch_tracker.h"
 #include "core/mutex.h"
 #include "core/thread.h"
 
@@ -143,7 +144,16 @@ public:
     const char *getName() const override { return "Service : Physics"; }
 
     inline void lockMutex() {
-        mutex.lock();
+#ifdef OTDU_DEVBUILD
+        if ( gbHitchMainThread ) {
+            ScopedHitchTimer lockTimer(
+                gFrameHitchStats.MainPhysicsLockWaitUs );
+            mutex.lock();
+        } else
+#endif
+        {
+            mutex.lock();
+        }
         isLocked = 1;
     }
 

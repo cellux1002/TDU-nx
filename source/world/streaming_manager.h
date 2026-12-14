@@ -152,6 +152,8 @@ private:
                               bool bForce = false );
     void resetSectorGrid();
     void resetAreaGrid();
+    bool isAnyAreaLoading() const;
+    void flushPendingAreas();
     Sector *findSectorByFootprint( const GridPos2D &areaCell,
                                    const GridPos2D &sectorCell );
     eCardinalDirection findShiftDirection( const Sector &targetSector );

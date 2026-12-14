@@ -260,7 +260,7 @@ bool Spot::loadFromSource( const char *pSourceName ) {
 
     if ( !isLoaded() ) {
         bool bInstalled = loadBankWithMemory( gpFile, bankPath.c_str(),
-                                              pSpotPool, kSpotPoolSize, false );
+                                              pSpotPool, kSpotPoolSize, true );
         if ( !bInstalled ) {
             status = SS_None;
             return false;
@@ -293,6 +293,12 @@ void Spot::destroy() {
     status = SS_None;
 }
 
+void Spot::discardLoad() {
+    unload();
+    pSpotSector = nullptr;
+    pSector = nullptr;
+}
+
 void SpotStream::arm() {
     // FUN_006fc0f0
     if ( !bInitialized ) {
@@ -320,7 +326,38 @@ void SpotStream::tick() {
     bNoPendingUpdate = true;
 }
 
-void SpotStream::waitForPendingLoads() { gpFile->flushPendingAsync(); }
+void SpotStream::instanciateLoadedSpot() {
+    for ( SpotCell &cell : cells ) {
+        if ( cell.spot.status != SS_Loading ) {
+            continue;
+        }
+        if ( cell.spot.isLoaded() ) {
+            cell.spot.instanciate();
+            return;
+        }
+        if ( !gpFile->hasPendingAsyncRequests() ) {
+            OTDU_LOG_WARN( "Failed to read a spot bank\n" );
+            cell.spot.status = SS_None;
+        }
+    }
+}
+
+void SpotStream::discardPendingLoads( const Sector *pSector ) {
+    auto isDiscarded = [pSector]( const SpotCell &cell ) {
+        return cell.spot.status == SS_Loading &&
+               ( pSector == nullptr || cell.pSector == pSector );
+    };
+    if ( std::none_of( std::begin( cells ), std::end( cells ), isDiscarded ) ) {
+        return;
+    }
+
+    gpFile->flushPendingAsync();
+    for ( SpotCell &cell : cells ) {
+        if ( isDiscarded( cell ) ) {
+            cell.spot.discardLoad();
+        }
+    }
+}
 
 void SpotStream::unload() {
     // FUN_006fc8b0
@@ -328,20 +365,7 @@ void SpotStream::unload() {
         return;
     }
 
-    // Wait until no cell is mid-load, then tear them all down.
-    for ( ;; ) {
-        bool bAnyLoading = false;
-        for ( SpotCell &cell : cells ) {
-            if ( cell.spot.status == SS_Loading ) {
-                bAnyLoading = true;
-                break;
-            }
-        }
-        if ( !bAnyLoading ) {
-            break;
-        }
-        waitForPendingLoads();
-    }
+    discardPendingLoads( nullptr );
 
     for ( SpotCell &cell : cells ) {
         cell.spot.destroy();
@@ -543,7 +567,6 @@ bool SpotStream::loadIntoCell( const Candidate &nearby, SpotCell &cell ) {
         cell.spot.pSector = pOwningSector;
         cell.spot.pSpotSector = nearby.pSpot;
 
-        cell.spot.instanciate();
         return true;
     }
     return false;
@@ -609,19 +632,7 @@ void SpotStream::unloadSpotsForSector( Sector *pSector ) {
         return;
     }
 
-    for ( ;; ) {
-        bool bAnyLoading = false;
-        for ( SpotCell &cell : cells ) {
-            if ( cell.spot.status == SS_Loading && cell.pSector == pSector ) {
-                bAnyLoading = true;
-                break;
-            }
-        }
-        if ( !bAnyLoading ) {
-            break;
-        }
-        waitForPendingLoads();
-    }
+    discardPendingLoads( pSector );
 
     for ( SpotCell &cell : cells ) {
         if ( cell.pSector == pSector ) {

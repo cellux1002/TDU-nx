@@ -9,6 +9,7 @@
 #include <vector>
 
 FrameHitchStats gFrameHitchStats;
+thread_local bool gbHitchMainThread = false;
 
 static int32_t gHitchThresholdMs = 50;
 static CmdLineArg CmdLineArgHitchThreshold( "hitch_ms", []( const char *pArg ) {
@@ -54,6 +55,18 @@ static void ResetHitchStats() {
     TakeMs( stats.FenceWaitUs );
     TakeMs( stats.RetireUs );
     TakeMs( stats.PipelineCacheSaveUs );
+    TakeMs( stats.PhysicsStepLockWaitUs );
+    TakeMs( stats.MainPhysicsLockWaitUs );
+    TakeMs( stats.InstanciationWaitUs );
+    TakeCount( stats.NumInstanciations );
+    TakeMs( stats.InstanciationUs );
+    TakeMs( stats.InstanciationMaxUs );
+    TakeCount( stats.NumBlockingReads );
+    TakeMs( stats.BlockingReadUs );
+    TakeCount( stats.NumAsyncReads );
+    TakeMs( stats.AsyncReadUs );
+    TakeMs( stats.AsyncReadMaxUs );
+    TakeMs( stats.FileFlushUs );
 #endif
 }
 
@@ -130,6 +143,7 @@ void FrameHitchTrackerOnFrameEnd() {
     static Clock::time_point lastFrameEnd = Clock::now();
     static Clock::time_point lastLogTime;
     static uint32_t numSuppressedHitches = 0u;
+    gbHitchMainThread = true;
 
     const Clock::time_point now = Clock::now();
     const double frameMs =
@@ -170,6 +184,18 @@ void FrameHitchTrackerOnFrameEnd() {
     const double fenceWaitMs = TakeMs( stats.FenceWaitUs );
     const double retireMs = TakeMs( stats.RetireUs );
     const double cacheSaveMs = TakeMs( stats.PipelineCacheSaveUs );
+    const double stepLockWaitMs = TakeMs( stats.PhysicsStepLockWaitUs );
+    const double mainLockWaitMs = TakeMs( stats.MainPhysicsLockWaitUs );
+    const double instWaitMs = TakeMs( stats.InstanciationWaitUs );
+    const uint32_t numInst = TakeCount( stats.NumInstanciations );
+    const double instMs = TakeMs( stats.InstanciationUs );
+    const double instMaxMs = TakeMs( stats.InstanciationMaxUs );
+    const uint32_t numBlockingReads = TakeCount( stats.NumBlockingReads );
+    const double blockingReadMs = TakeMs( stats.BlockingReadUs );
+    const uint32_t numAsyncReads = TakeCount( stats.NumAsyncReads );
+    const double asyncReadMs = TakeMs( stats.AsyncReadUs );
+    const double asyncReadMaxMs = TakeMs( stats.AsyncReadMaxUs );
+    const double fileFlushMs = TakeMs( stats.FileFlushUs );
 
     OTDU_LOG_INFO(
         "Hitch: frame %.1f ms (+%u suppressed) | main waited on submit %.1f ms "
@@ -177,12 +203,17 @@ void FrameHitchTrackerOnFrameEnd() {
         "%u (%.1f ms) | buffers created %u | uploads %u (%.1f MB) | submit "
         "thread: queue submit %.1f, acquire %.1f, present %.1f, fence wait "
         "%.1f, retire %.1f ms | pipeline cache save %.1f ms | physics steps "
-        "%u (%.1f ms, max %.1f ms)\n",
+        "%u (%.1f ms, max %.1f ms, lock wait %.1f ms) | main waited on "
+        "instanciation %.1f ms, on physics lock %.1f ms | instanciated %u "
+        "(%.1f ms, max %.1f ms) | blocking file reads %u (%.1f ms), async %u "
+        "(%.1f ms, max %.1f ms), file flush %.1f ms\n",
         frameMs, numSuppressedHitches, submitWaitMs, numPSOBuilds, psoBuildMs,
         numAllocations, allocationMB, allocationMs, numFrees, freeMs,
         numBuffers, numUploads, uploadMB, queueSubmitMs, acquireMs, presentMs,
         fenceWaitMs, retireMs, cacheSaveMs, numPhysicsSteps, physicsStepMs,
-        physicsStepMaxMs );
+        physicsStepMaxMs, stepLockWaitMs, instWaitMs, mainLockWaitMs, numInst,
+        instMs, instMaxMs, numBlockingReads, blockingReadMs, numAsyncReads,
+        asyncReadMs, asyncReadMaxMs, fileFlushMs );
     numSuppressedHitches = 0u;
 #endif
 }

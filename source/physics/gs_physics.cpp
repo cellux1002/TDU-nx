@@ -6460,24 +6460,71 @@ void GSPhysics::removeSceneryInstances( const void *pSectorKey ) {
 
     PhysicsLock lock;
 
-    for ( auto it = sceneryInstanceBodies.begin();
-          it != sceneryInstanceBodies.end(); ) {
-        if ( it->first == pSectorKey ) {
-            destroyRigidBody( it->second );
-            it = sceneryInstanceBodies.erase( it );
-        } else {
-            ++it;
+    std::vector<JPH::BodyID> bodyIDs;
+    auto firstRemoved = std::remove_if(
+        sceneryInstanceBodies.begin(), sceneryInstanceBodies.end(),
+        [&]( const std::pair<const void *, RigidBody_t> &entry ) {
+            if ( entry.first != pSectorKey ) {
+                return false;
+            }
+            if ( entry.second != nullptr ) {
+                bodyIDs.push_back(
+                    static_cast<JPH::Body *>( entry.second )->GetID() );
+            }
+            return true;
+        } );
+    sceneryInstanceBodies.erase( firstRemoved, sceneryInstanceBodies.end() );
+
+    if ( !bodyIDs.empty() ) {
+        std::sort( bodyIDs.begin(), bodyIDs.end() );
+        auto isRemoved = [&bodyIDs]( const JPH::BodyID id ) {
+            return std::binary_search( bodyIDs.begin(), bodyIDs.end(), id );
+        };
+
+        gPropConstraints.erase(
+            std::remove_if( gPropConstraints.begin(), gPropConstraints.end(),
+                            [&]( const PropConstraintRecord &record ) {
+                                if ( !isRemoved( record.BodyA ) &&
+                                     !isRemoved( record.BodyB ) ) {
+                                    return false;
+                                }
+                                if ( record.pConstraint != nullptr ) {
+                                    pPhysicsSystem->RemoveConstraint(
+                                        record.pConstraint );
+                                }
+                                return true;
+                            } ),
+            gPropConstraints.end() );
+        gKinematicTargets.erase(
+            std::remove_if( gKinematicTargets.begin(), gKinematicTargets.end(),
+                            [&]( const KinematicTarget &target ) {
+                                return isRemoved( target.ID );
+                            } ),
+            gKinematicTargets.end() );
+
+        JPH::BodyInterface &bodyInterface = pPhysicsSystem->GetBodyInterface();
+        std::vector<JPH::BodyID> addedIDs;
+        addedIDs.reserve( bodyIDs.size() );
+        for ( const JPH::BodyID id : bodyIDs ) {
+            if ( bodyInterface.IsAdded( id ) ) {
+                addedIDs.push_back( id );
+            }
         }
+        if ( !addedIDs.empty() ) {
+            bodyInterface.RemoveBodies( addedIDs.data(),
+                                        static_cast<int>( addedIDs.size() ) );
+        }
+        bodyInterface.DestroyBodies( bodyIDs.data(),
+                                     static_cast<int>( bodyIDs.size() ) );
     }
 
-    for ( auto it = pendingSceneryInstances.begin();
-          it != pendingSceneryInstances.end(); ) {
-        if ( it->pSectorKey == pSectorKey ) {
-            it = pendingSceneryInstances.erase( it );
-        } else {
-            ++it;
-        }
-    }
+    pendingSceneryInstances.erase(
+        std::remove_if( pendingSceneryInstances.begin(),
+                        pendingSceneryInstances.end(),
+                        [pSectorKey]( const PendingSceneryInstance &instance ) {
+                            return instance.pSectorKey == pSectorKey;
+                        } ),
+        pendingSceneryInstances.end() );
 }
 
 void GSPhysics::queueSceneryCollisionFactory( const void *pBlob,
@@ -7073,7 +7120,10 @@ void GSPhysics::physicsStep( float dt, float accTime ) {
     // FUN_0081dfd0
     static bool sbWasStreamedUnder = false; // DAT_00fab81c
 
-    lockMutex();
+    {
+        ScopedHitchTimer lockTimer( gFrameHitchStats.PhysicsStepLockWaitUs );
+        lockMutex();
+    }
 
     // OTDU_ADDITION
     AddHitchCount( gFrameHitchStats.NumPhysicsSteps );

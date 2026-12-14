@@ -1877,7 +1877,7 @@ void HudGaugesBank::load( const char *pFilename,
         state = GBS_Loading;
         bool bStreamStarted =
             loadBankWithMemory( gpFile, bankPath.c_str(), pFileBuffer,
-                                kGaugesBufferSize, /* bAsync */ false );
+                                kGaugesBufferSize, /* bAsync */ true );
         if ( !bStreamStarted ) {
             state = GBS_Idle;
         }
@@ -1927,13 +1927,16 @@ void HudGaugesBank::loadContent() {
     }
 
     state = GBS_Ready;
-    if ( gpMngHud != nullptr ) {
+    if ( gpMngHud != nullptr && gpMngHud->gaugesState == 4 ) {
         gpMngHud->gaugesState = 5;
     }
 }
 
 void HudGaugesBank::release() {
     // FUN_006e44f0
+    if ( state == GBS_Loading && !gpFile->cancelAsyncRequest( this ) ) {
+        gpFile->flushPendingAsync();
+    }
     teardownRenderObjects();
     unload();
     state = GBS_Idle;
@@ -2210,9 +2213,7 @@ void MngHud::tick( float deltaTime, float totalTime ) {
         dropGaugeFaceCallbacks();
         gaugesState = 3;
     } else if ( gaugesState == 3 ) {
-        if ( gaugesBank.isReady() ) {
-            gaugesBank.release();
-        }
+        gaugesBank.release();
         if ( pGaugesPlayer != nullptr &&
              pGaugesPlayer->spriteExists( "/HUD/compteur_ext/" ) ) {
             DBEntryCarPhysicsData *pCarEntry =

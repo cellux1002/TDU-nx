@@ -85,7 +85,7 @@ bool BankVehicle::loadToPooledMemory( bool param_2,
     resourceState = eState::BVS_Loading;
 
     bool bVar4 = loadBankWithMemory( gpFile, local_200.c_str(), pMemory,
-                                     memorySize, false );
+                                     memorySize, param_2 );
     if ( bVar4 ) {
         return bVar3;
     }
@@ -317,5 +317,5 @@ void BankVehicle::setOriginal( BankVehicle *pOther,
     pOriginal = pOther;
     pOriginalMemory = pOtherMemor;
     originalMemorySize = otherSize;
-    resourceState = eState::BVS_Ready;
+    pOther->resourceState = eState::BVS_Ready;
 }

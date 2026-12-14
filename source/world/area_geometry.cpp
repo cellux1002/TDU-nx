@@ -8,6 +8,7 @@
 #include "gs_mng_resources.h"
 #include "sector_manager.h"
 #include "gs_world_streaming.h"
+#include "tdu_instance.h"
 
 // Area bank entry group (ParsedBankEntry::Type): the terrain render set is
 // group 4, same as sectors.
@@ -290,7 +291,9 @@ static bool BuildAreaObjectsRenderSet( Bank &bank,
     return set.bValid;
 }
 
-void AreaBank::loadContent() { instanciate(); }
+void AreaBank::loadContent() {
+    gpTestDriveInstance->pushResourceToStream( this );
+}
 
 void AreaBank::instanciate() {
     // FUN_009a6d50

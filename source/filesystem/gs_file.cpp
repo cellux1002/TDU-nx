@@ -8,6 +8,7 @@
 #include <chrono>
 
 #include "config/gs_config.h"
+#include "core/frame_hitch_tracker.h"
 #include "core/mutex.h"
 #include "core/locale.h"
 #include "file_direct_access.h"
@@ -78,6 +79,9 @@ static TestDriveThread::ThreadReturnType_t ThreadRoutine( void *in_param_1 ) {
 
         bool bVar4 = false;
         {
+            ScopedHitchTimer hitchTimer( gFrameHitchStats.AsyncReadUs,
+                                         &gFrameHitchStats.AsyncReadMaxUs );
+            AddHitchCount( gFrameHitchStats.NumAsyncReads );
             ScopedMutexLock unknownLock( &gUnknownMutex );
 
             if ( param_1->pAsyncData->bCompressed ) {
@@ -616,6 +620,8 @@ bool GSFile::loadFileRaw( const char *pFilename,
     }
 
     {
+        ScopedHitchTimer hitchTimer( gFrameHitchStats.BlockingReadUs );
+        AddHitchCount( gFrameHitchStats.NumBlockingReads );
         ScopedMutexLock unknownMutexLock( &gUnknownMutex );
         if ( bVar1 ) {
             if ( bCompressed ) {
@@ -945,6 +951,7 @@ bool GSFile::cancelAsyncRequest( void *pUserData ) {
 }
 
 void GSFile::flushPendingAsync() {
+    ScopedHitchTimer hitchTimer( gFrameHitchStats.FileFlushUs );
     while ( hasPendingAsyncRequests() ) {
         syncAsyncWorkerThread();
     }
