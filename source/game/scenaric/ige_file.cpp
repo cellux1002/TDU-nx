@@ -13,6 +13,7 @@
 #include "entity/entity_check_point.h"
 #include "event_parameters.h"
 #include "filesystem/gs_file.h"
+#include "filesystem/virtual_file_system.h"
 #include "flash/modal_message_box.h"
 #include "game/game_cheats.h"
 #include "game/gm_world.h"
@@ -260,8 +261,8 @@ static void FillIGEFileEntry( IGEFileEntry &entry,
 static void ListDesignerIGEFiles( IGEFileRequest *pRequest ) {
     // FUN_00802770 (designer branch)
     std::error_code error;
-    const std::filesystem::path folder =
-        std::filesystem::path( gpConfig->getResRootPath() ) / "IGE";
+    const std::filesystem::path folder = ResolveHostPathCasing(
+        std::filesystem::path( gpConfig->getResRootPath() ) / "IGE" );
     for ( const std::filesystem::directory_entry &file :
           std::filesystem::directory_iterator( folder, error ) ) {
         if ( pRequest->NumFiles >= IGEFileRequest::kMaxNumFiles ) {

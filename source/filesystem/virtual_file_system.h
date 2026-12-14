@@ -47,3 +47,6 @@ extern VirtualFileSystemRegister gVirtualFileSystemRegister;
 std::filesystem::path
 ResolvePathInsensitive( const std::filesystem::path &targetPath );
 #endif
+
+std::filesystem::path
+ResolveHostPathCasing( const std::filesystem::path &targetPath );

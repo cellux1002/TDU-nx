@@ -94,10 +94,15 @@ inline bool IsCharEqualInsensitive(const std::string& a, const std::string& b) {
 }
 
 std::filesystem::path ResolvePathInsensitive(const std::filesystem::path& targetPath) {
-    std::filesystem::path currentResolved = targetPath.root_path();
+    std::filesystem::path currentResolved = targetPath.is_absolute()
+                                                ? targetPath.root_path()
+                                                : std::filesystem::path( "." );
 
     for (const auto& component : targetPath.relative_path()) {
         std::string targetComponentStr = component.string();
+        if (targetComponentStr.empty()) {
+            continue; // Trailing separator
+        }
 
         if (!std::filesystem::exists(currentResolved) || !std::filesystem::is_directory(currentResolved)) {
             return std::filesystem::path{};
@@ -147,6 +152,21 @@ std::filesystem::path ResolvePathInsensitive(const std::filesystem::path& target
     return currentResolved;
 }
 #endif
+
+std::filesystem::path
+ResolveHostPathCasing( const std::filesystem::path &targetPath ) {
+#ifdef OTDU_UNIX
+    std::error_code errorCode;
+    if ( !std::filesystem::exists( targetPath, errorCode ) ) {
+        const std::filesystem::path resolvedPath =
+            ResolvePathInsensitive( targetPath );
+        if ( !resolvedPath.empty() ) {
+            return resolvedPath;
+        }
+    }
+#endif
+    return targetPath;
+}
 
 inline bool FileExists( FileIterator *pIterator, const std::string& completeResourcePath ) {
      if ( std::filesystem::exists( completeResourcePath ) ) {

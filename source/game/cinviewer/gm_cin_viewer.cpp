@@ -7,6 +7,7 @@
 
 #include "config/gs_config.h"
 #include "filesystem/gs_file.h"
+#include "filesystem/virtual_file_system.h"
 #include "flash/entities/flash_entity.h"
 #include "flash/gs_flash.h"
 #include "flash/implementation/flash_player.h"
@@ -117,7 +118,9 @@ void GMCinViewer::scanContentBanks( const char *pSubDir ) {
     dir += pSubDir;
 
     std::error_code ec;
-    for ( std::filesystem::directory_iterator it( dir, ec ), end;
+    for ( std::filesystem::directory_iterator
+              it( ResolveHostPathCasing( dir ), ec ),
+          end;
           !ec && it != end; it.increment( ec ) ) {
         const std::filesystem::path &path = it->path();
         if ( path.extension() == ".bnk" ) {
