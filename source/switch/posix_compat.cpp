@@ -9,6 +9,8 @@
 #include <signal.h>
 #include <sys/signal.h>
 #include <sys/types.h>
+#include <sys/iosupport.h>
+#include <sys/reent.h>
 
 extern "C" {
 
@@ -104,6 +106,19 @@ pid_t waitpid( pid_t pid, int *stat_loc, int options ) {
 int execvp( const char *file, char *const argv[] ) {
     (void)file;
     (void)argv;
+    errno = ENOSYS;
+    return -1;
+}
+
+// newlib for devkitA64 omits the user-facing chdir() even though the devoptab
+// chdir_r hook exists (libnx's fsdev registers one for the sdmc: device). Wire
+// chdir() to that hook so chdir("sdmc:/...") sets the fsdev default path, making
+// subsequent relative fopen()/std::filesystem paths resolve on the SD card.
+int chdir( const char *path ) {
+    const devoptab_t *devops = GetDeviceOpTab( path );
+    if ( devops && devops->chdir_r ) {
+        return devops->chdir_r( _REENT, path );
+    }
     errno = ENOSYS;
     return -1;
 }
