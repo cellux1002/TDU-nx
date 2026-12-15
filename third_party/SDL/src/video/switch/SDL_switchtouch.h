@@ -28,6 +28,7 @@
 extern void SWITCH_InitTouch(void);
 extern void SWITCH_QuitTouch(void);
 extern void SWITCH_PollTouch(Uint64 timestamp);
+extern void SWITCH_ReleaseTouch(Uint64 timestamp);
 
 #endif /* _SDL_switchtouch_h */
 

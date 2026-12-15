@@ -13,6 +13,46 @@
 #include "flash/implementation/flash_tags.h"
 #include "switch_dbg.h"
 
+#ifdef OTDU_SWITCH
+// 2DB textures carry the 8-char asset name as their identifier hash
+// (TestDriveConcatToString8 of "fla_NNNN" -> "FLA_NNNN"). Some banks have no
+// directory names, so the material ID (the Flash dictionary index of its
+// BitsLossless tag) can be recovered from the hash itself.
+static int32_t DecodeFlashTextureIdFromHash( const uint64_t hashcode ) {
+    char name[9];
+    memcpy( name, &hashcode, 8 );
+    name[8] = '\0';
+    if ( strncmp( name, "FLA_", 4 ) != 0 ) {
+        return 0;
+    }
+    int32_t value = 0;
+    int32_t digits = 0;
+    for ( int i = 4; i < 8; i++ ) {
+        if ( name[i] == '\0' ) {
+            break;
+        }
+        if ( name[i] < '0' || name[i] > '9' ) {
+            return 0;
+        }
+        value = value * 10 + ( name[i] - '0' );
+        digits++;
+    }
+    return digits > 0 ? value : 0;
+}
+
+static bool IsSaneFlashTextureName( const std::string &name ) {
+    if ( name.empty() || name.size() > 16 ) {
+        return false;
+    }
+    for ( unsigned char c : name ) {
+        if ( c < 0x20 || c >= 0x7f ) {
+            return false;
+        }
+    }
+    return true;
+}
+#endif
+
 BankFlash::BankFlash()
     : Bank(),
       StreamedResource(),
@@ -305,17 +345,23 @@ BankFlash::eBankFlashInit BankFlash::load() {
                         bool bVar8 = true;
                         int32_t numUnhandledTags = 0;
 #ifdef OTDU_SWITCH
-                        // EXPERIMENT: the leftover BitsLossless tags belong to
-                        // materials whose 2DB entries have no name (empty
-                        // Filename) -> their ID stays 0. Pair them by order
-                        // (dict idx ascending <-> texture order).
-                        std::vector<FlashMaterial *> pendingMaterials;
+                        // The leftover BitsLossless tags belong to materials
+                        // whose 2DB entries have no name (empty Filename) ->
+                        // their ID stays 0. Pair them with those materials:
+                        // the tag's BB[0]/BB[1] are the bitmap's width/height,
+                        // so prefer a texture of the same size (or at least
+                        // the same aspect ratio); fall back to dict/texture
+                        // order when nothing matches.
+                        struct PendingPair {
+                            FlashMaterial *pMat;
+                            bool bUsed;
+                        };
+                        std::vector<PendingPair> pendingPairs;
                         for ( FlashMaterial &mat : pMaterials ) {
                             if ( mat.ID == 0 ) {
-                                pendingMaterials.push_back( &mat );
+                                pendingPairs.push_back( { &mat, false } );
                             }
                         }
-                        size_t numOrderPaired = 0;
 #endif
                         auto &dictionary = pFlashPlayer->getBoundFlashResource()
                                                ->getDictionary();
@@ -328,20 +374,88 @@ BankFlash::eBankFlashInit BankFlash::load() {
                                         ppFVar7->getVtable();
 #ifdef OTDU_SWITCH
                                     if ( lpVtbl->GetType() == 0x14 &&
-                                         numOrderPaired <
-                                             pendingMaterials.size() ) {
-                                        FlashMaterial *pPending =
-                                            pendingMaterials[numOrderPaired++];
-                                        SwDbg( "ORDER-PAIR dictIdx=%d <- "
-                                               "mat#%zu\n",
-                                               iVar11, numOrderPaired - 1 );
-                                        pFlashPlayer
-                                            ->getBoundFlashResource()
-                                            ->setTagPtr0( ppFVar7, pPending );
-                                        dictionary.enqueueAtIndex( iVar11,
-                                                                   nullptr );
-                                        iVar11 = iVar11 + 1;
-                                        continue;
+                                         !pendingPairs.empty() ) {
+                                        FlashTagDefineBitsLosslessData
+                                            *pTagData =
+                                                (FlashTagDefineBitsLosslessData
+                                                     *)ppFVar7;
+                                        const uint32_t tagW = pTagData->BB[0];
+                                        const uint32_t tagH = pTagData->BB[1];
+                                        size_t chosen = SIZE_MAX;
+                                        const char *pHow = "ORDER";
+                                        for ( size_t pi = 0;
+                                              pi < pendingPairs.size();
+                                              pi++ ) {
+                                            if ( pendingPairs[pi].bUsed ) {
+                                                continue;
+                                            }
+                                            Texture *pTex =
+                                                pendingPairs[pi]
+                                                    .pMat->pTexture;
+                                            if ( pTex != nullptr &&
+                                                 pTex->Width == tagW &&
+                                                 pTex->Height == tagH ) {
+                                                chosen = pi;
+                                                pHow = "DIM";
+                                                break;
+                                            }
+                                        }
+                                        if ( chosen == SIZE_MAX ) {
+                                            for ( size_t pi = 0;
+                                                  pi < pendingPairs.size();
+                                                  pi++ ) {
+                                                if ( pendingPairs[pi].bUsed ) {
+                                                    continue;
+                                                }
+                                                Texture *pTex =
+                                                    pendingPairs[pi]
+                                                        .pMat->pTexture;
+                                                if ( pTex != nullptr &&
+                                                     tagW != 0 && tagH != 0 &&
+                                                     pTex->Width != 0 &&
+                                                     pTex->Height != 0 &&
+                                                     uint64_t( tagW ) *
+                                                             pTex->Height ==
+                                                         uint64_t( tagH ) *
+                                                             pTex->Width ) {
+                                                    chosen = pi;
+                                                    pHow = "ASPECT";
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                        if ( chosen == SIZE_MAX ) {
+                                            for ( size_t pi = 0;
+                                                  pi < pendingPairs.size();
+                                                  pi++ ) {
+                                                if ( !pendingPairs[pi].bUsed ) {
+                                                    chosen = pi;
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                        if ( chosen != SIZE_MAX ) {
+                                            FlashMaterial *pPending =
+                                                pendingPairs[chosen].pMat;
+                                            pendingPairs[chosen].bUsed = true;
+                                            Texture *pTex =
+                                                pPending->pTexture;
+                                            SwDbg( "PAIR[%s] dictIdx=%d "
+                                                   "tag=%ux%u mat#%zu "
+                                                   "tex=%ux%u\n",
+                                                   pHow, iVar11, tagW, tagH,
+                                                   chosen,
+                                                   pTex ? pTex->Width : 0,
+                                                   pTex ? pTex->Height : 0 );
+                                            pFlashPlayer
+                                                ->getBoundFlashResource()
+                                                ->setTagPtr0( ppFVar7,
+                                                              pPending );
+                                            dictionary.enqueueAtIndex(
+                                                iVar11, nullptr );
+                                            iVar11 = iVar11 + 1;
+                                            continue;
+                                        }
                                     }
 #endif
 #ifdef OTDU_SWITCH
@@ -556,6 +670,11 @@ BankFlash::eBankFlashInit BankFlash::FUN_009a0d60( BankInstance *param_1,
                     }
 
                     iVar17 = iVar4;
+#ifdef OTDU_SWITCH
+                    if ( !IsSaneFlashTextureName( pcVar12 ) ) {
+                        pcVar13 = nullptr;
+                    }
+#endif
                     if ( ( pcVar13 != nullptr ) && ( pcVar14 != nullptr ) ) {
                         uintptr_t _Count =
                             (uintptr_t)pcVar14 - (uintptr_t)( pcVar13 + 1 );
@@ -605,6 +724,39 @@ BankFlash::eBankFlashInit BankFlash::FUN_009a0d60( BankInstance *param_1,
                         pMaterials[i].pTexture = peVar14;
                         pMaterials[i].pMaterial = peVar20;
                         pMaterials[i].ID = _Memory[i];
+#ifdef OTDU_SWITCH
+                        {
+                            int32_t hashId = DecodeFlashTextureIdFromHash(
+                                ppeVar15->Hashcode );
+                            char hashChars[9];
+                            memcpy( hashChars, &ppeVar15->Hashcode, 8 );
+                            hashChars[8] = '\0';
+                            for ( int hc = 0; hc < 8; hc++ ) {
+                                if ( hashChars[hc] < 0x20 ||
+                                     hashChars[hc] >= 0x7f ) {
+                                    hashChars[hc] = '?';
+                                }
+                            }
+                            if ( hashId > 0 ) {
+                                if ( pMaterials[i].ID != 0 &&
+                                     pMaterials[i].ID != hashId ) {
+                                    SwDbg( "flashMatch[%u] name id=%d "
+                                           "overridden by hash id=%d\n",
+                                           i, (int)pMaterials[i].ID,
+                                           (int)hashId );
+                                }
+                                pMaterials[i].ID = hashId;
+                            }
+                            if ( pMaterials[i].ID == 0 ||
+                                 hashId > 0 ) {
+                                SwDbg( "flashMatch[%u] hash=[%s] nameId=%d "
+                                       "hashId=%d -> ID=%d\n",
+                                       i, hashChars,
+                                       (int)_Memory[i], (int)hashId,
+                                       (int)pMaterials[i].ID );
+                            }
+                        }
+#endif
                         numMatchedTextures++;
                         break;
                     }

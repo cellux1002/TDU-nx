@@ -54,7 +54,7 @@ bool GSKeyboardPC::initialize( TestDriveGameInstance * ) {
         new ( TestDrive::Alloc( 0x400 ) ) KeyInput[0x400 / sizeof( int32_t )];
 
     gEdSys.bindCharInputCallback( FUN_008a4bb0 );
-#if defined( OTDU_USE_SDL )
+#if defined( OTDU_USE_SDL ) && !defined( OTDU_SWITCH )
     SDL_StartTextInput( (SDL_Window *)gEdSys.getWindow() );
 #endif
 
@@ -64,7 +64,7 @@ bool GSKeyboardPC::initialize( TestDriveGameInstance * ) {
 void GSKeyboardPC::terminate() {
     // FUN_008a4b70
     gEdSys.bindCharInputCallback( nullptr );
-#if defined( OTDU_USE_SDL )
+#if defined( OTDU_USE_SDL ) && !defined( OTDU_SWITCH )
     SDL_StopTextInput( (SDL_Window *)gEdSys.getWindow() );
 #endif
 

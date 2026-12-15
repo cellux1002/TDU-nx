@@ -382,6 +382,8 @@ static void SWITCH_PumpEvents(SDL_VideoDevice *_this)
         SWITCH_PollTouch(timestamp);
         SWITCH_PollKeyboard(timestamp);
         SWITCH_PollMouse(timestamp);
+    } else {
+        SWITCH_ReleaseTouch(timestamp);
     }
     SWITCH_PollSwkb(timestamp);
 

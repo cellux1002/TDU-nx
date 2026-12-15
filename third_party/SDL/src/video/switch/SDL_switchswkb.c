@@ -21,12 +21,25 @@ void SWITCH_InitSwkb(void)
 
 void SWITCH_PollSwkb(Uint64 timestamp)
 {
-    if (kbdInited) {
-        if (kbdShown) {
-            swkbdInlineUpdate(&kbd, NULL);
-        } else if (current_window != NULL && SDL_TextInputActive(current_window)) {
+    if (!kbdInited) {
+        return;
+    }
+
+    if (kbdShown) {
+        swkbdInlineUpdate(&kbd, NULL);
+    }
+
+    if (!kbdShown) {
+        /* The applet finished (enter/cancel or a caller's StopTextInput):
+           deactivate SDL text input so the touch/pad polling in
+           SWITCH_PumpEvents resumes, then tear the applet down so the next
+           StartTextInput launches a fresh one. */
+        if (current_window != NULL && SDL_TextInputActive(current_window)) {
             SDL_StopTextInput(current_window);
         }
+        swkbdInlineClose(&kbd);
+        kbdInited = false;
+        current_window = NULL;
     }
 }
 
@@ -36,6 +49,8 @@ void SWITCH_QuitSwkb(void)
         swkbdInlineClose(&kbd);
         kbdInited = false;
     }
+    kbdShown = false;
+    current_window = NULL;
 }
 
 bool SWITCH_HasScreenKeyboardSupport(SDL_VideoDevice *_this)
@@ -62,26 +77,30 @@ static void SWITCH_CancelCb(void)
     if (current_window != NULL) {
         SDL_StopTextInput(current_window);
     }
+    kbdShown = false;
 }
 
 bool SWITCH_StartTextInput(SDL_VideoDevice *_this, SDL_Window *window, SDL_PropertiesID props)
 {
     Result rc;
 
-    if (!kbdInited) {
-        rc = swkbdInlineCreate(&kbd);
+    if (kbdInited) {
+        swkbdInlineClose(&kbd);
+        kbdInited = false;
+    }
+
+    rc = swkbdInlineCreate(&kbd);
+    if (R_SUCCEEDED(rc)) {
+        rc = swkbdInlineLaunchForLibraryApplet(&kbd, SwkbdInlineMode_AppletDisplay, 0);
         if (R_SUCCEEDED(rc)) {
-            rc = swkbdInlineLaunchForLibraryApplet(&kbd, SwkbdInlineMode_AppletDisplay, 0);
-            if (R_SUCCEEDED(rc)) {
-                current_window = window;
-                swkbdInlineSetDecidedEnterCallback(&kbd, SWITCH_EnterCb);
-                swkbdInlineSetDecidedCancelCallback(&kbd, SWITCH_CancelCb);
-                swkbdInlineMakeAppearArg(&kbdAppearArg, SwkbdType_Normal);
-                swkbdInlineAppearArgSetOkButtonText(&kbdAppearArg, "Submit");
-                kbdAppearArg.dicFlag = 1;
-                kbdAppearArg.returnButtonFlag = 1;
-                kbdInited = true;
-            }
+            current_window = window;
+            swkbdInlineSetDecidedEnterCallback(&kbd, SWITCH_EnterCb);
+            swkbdInlineSetDecidedCancelCallback(&kbd, SWITCH_CancelCb);
+            swkbdInlineMakeAppearArg(&kbdAppearArg, SwkbdType_Normal);
+            swkbdInlineAppearArgSetOkButtonText(&kbdAppearArg, "Submit");
+            kbdAppearArg.dicFlag = 1;
+            kbdAppearArg.returnButtonFlag = 1;
+            kbdInited = true;
         }
     }
 
@@ -98,7 +117,7 @@ bool SWITCH_StartTextInput(SDL_VideoDevice *_this, SDL_Window *window, SDL_Prope
 
 bool SWITCH_StopTextInput(SDL_VideoDevice *_this, SDL_Window *window)
 {
-    if (kbdInited) {
+    if (kbdInited && kbdShown) {
         swkbdInlineDisappear(&kbd);
     }
 

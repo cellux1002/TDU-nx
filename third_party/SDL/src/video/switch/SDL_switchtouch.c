@@ -46,6 +46,28 @@ void SWITCH_QuitTouch(void)
     SDL_DelTouch(touch_id);
 }
 
+/* Called while text input is active (touch polling is skipped): emit a
+   finger-up for any finger still reported as down so SDL's synthetic mouse
+   state (finger_touching / mouse button) does not stay stuck. */
+void SWITCH_ReleaseTouch(Uint64 timestamp)
+{
+    const float rel_w = 1280.0f, rel_h = 720.0f;
+    SDL_Window *window = SDL_GetKeyboardFocus();
+    s32 i;
+
+    if (window != NULL && touchState.count > 0) {
+        for (i = 0; i < touchState.count; i++) {
+            SDL_SendTouch(timestamp, touch_id,
+                          (SDL_FingerID)touchState.touches[i].finger_id + 1,
+                          window, SDL_EVENT_FINGER_UP,
+                          (float)touchState.touches[i].x / rel_w,
+                          (float)touchState.touches[i].y / rel_h, 1);
+        }
+    }
+    SDL_memset(&touchState, 0, sizeof(HidTouchScreenState));
+    SDL_memset(&touchStateOld, 0, sizeof(HidTouchScreenState));
+}
+
 void SWITCH_PollTouch(Uint64 timestamp)
 {
     const float rel_w = 1280.0f, rel_h = 720.0f;
