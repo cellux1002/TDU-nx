@@ -1,6 +1,7 @@
 #pragma once
 
 #include "file_handle.h"
+#include "host_path.h"
 
 class VirtualFileSystem {
 public:
@@ -42,11 +43,3 @@ private:
 };
 
 extern VirtualFileSystemRegister gVirtualFileSystemRegister;
-
-#ifdef OTDU_UNIX
-std::filesystem::path
-ResolvePathInsensitive( const std::filesystem::path &targetPath );
-#endif
-
-std::filesystem::path
-ResolveHostPathCasing( const std::filesystem::path &targetPath );

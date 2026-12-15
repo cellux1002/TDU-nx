@@ -17,6 +17,7 @@ file( GLOB OTDU_EMI_SRC "${OTDU_BASE_FOLDER}/tools/mod_importer/main.cpp"
                         "${OTDU_SRC_FOLDER}/core/mutex.cpp"
                         "${OTDU_SRC_FOLDER}/filesystem/file_map.cpp"
                         "${OTDU_SRC_FOLDER}/filesystem/bank_writer.cpp"
+                        "${OTDU_SRC_FOLDER}/filesystem/host_path.cpp"
                         "${OTDU_SRC_FOLDER}/flash/vmf/vmf_document.cpp")
 
 add_executable( opentdu_modImporter ${OTDU_EMI_SRC} )

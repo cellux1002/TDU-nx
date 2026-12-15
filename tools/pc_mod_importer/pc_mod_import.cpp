@@ -2,9 +2,11 @@
 #include "pc_mod_import.h"
 
 #include "core/logger.h"
+#include "filesystem/host_path.h"
 
 #include "../mod_packer/mod_pack_writer.h"
 #include "../xbox_importer/xbox_database.h"
+#include "../xbox_importer/xbox_import.h"
 
 #include <cctype>
 #include <cstdarg>
@@ -150,19 +152,6 @@ static std::filesystem::path FindChildI( const std::filesystem::path &folder,
           std::filesystem::directory_iterator( folder, errorCode ) ) {
         if ( ToLower( entry.path().filename().u8string() ) == lowerName ) {
             return entry.path();
-        }
-    }
-    return {};
-}
-
-static std::filesystem::path
-FindGameResourceRoot( const std::filesystem::path &gamePath ) {
-    std::error_code errorCode;
-    for ( const std::filesystem::path &candidate :
-          { gamePath / "EURO" / "BNK", gamePath / "BNK", gamePath } ) {
-        if ( std::filesystem::is_regular_file( candidate / "Bnk1.map",
-                                               errorCode ) ) {
-            return candidate;
         }
     }
     return {};
@@ -489,7 +478,8 @@ static bool BuildDatabase( const std::vector<ModFile> &files,
     }
 
     PathIndex baseDatabase;
-    IndexTree( baseRoot / "DataBase", baseDatabase, nullptr );
+    IndexTree( ResolveHostPathCasing( baseRoot / "DataBase" ), baseDatabase,
+               nullptr );
 
     std::vector<DatabaseTable> modTables, baseTables;
     std::vector<LocalizedStringTables> modStrings, baseStrings;
@@ -867,8 +857,7 @@ bool ImportPCMod( const PCModImportSettings &settings,
                   PCModImportResult &outResult ) {
     outResult = PCModImportResult();
 
-    const std::filesystem::path baseRoot =
-        FindGameResourceRoot( settings.Game );
+    const std::filesystem::path baseRoot = FindResourceRoot( settings.Game );
     if ( baseRoot.empty() ) {
         return Fail( outResult, "Cannot find EURO/BNK/Bnk1.map under '" +
                                     settings.Game.u8string() + "'" );
