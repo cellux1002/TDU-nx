@@ -157,18 +157,25 @@ std::filesystem::path ResolvePathInsensitive(const std::filesystem::path& target
 #endif
 
 inline bool FileExists( FileIterator *pIterator, const std::string& completeResourcePath ) {
-     if ( std::filesystem::exists( completeResourcePath ) ) {
+    // Use the non-throwing overloads: a path with characters the FS rejects
+    // (e.g. '?' in a car gauge name that resolves to "??") makes the throwing
+    // status/exists overloads raise std::filesystem::filesystem_error.
+    std::error_code ec;
+    if ( std::filesystem::exists( completeResourcePath, ec ) && !ec ) {
         OTDU_LOG_DEBUG( "File '%s' exists!\n", completeResourcePath.c_str() );
 
         std::filesystem::file_status status =
-            std::filesystem::status( completeResourcePath );
+            std::filesystem::status( completeResourcePath, ec );
+        if ( ec ) {
+            return false;
+        }
         pIterator->ItInfos.bIsFolder = std::filesystem::is_directory( status );
         pIterator->ItInfos.Filename = completeResourcePath;
         pIterator->ItInfos.Size =
             pIterator->ItInfos.bIsFolder
                 ? 0
                 : static_cast<uint32_t>(
-                      std::filesystem::file_size( completeResourcePath ) );
+                      std::filesystem::file_size( completeResourcePath, ec ) );
 
         // TODO: AFAIK those are useless so we can skip all this crap for now...
         // pIterator->ItInfos.CreationDate =
