@@ -73,8 +73,11 @@ of Test Drive Unlimited.
 - The image is `devkitpro/devkita64:latest` (multi-arch: linux/arm64 — runs
   natively on Apple Silicon) + `cmake ninja-build python3`.
 - Same image/scripts work on Windows (Docker Desktop) too.
-- `scripts/push.sh` publishes TCP port 28771 for the `nxlink -s` log
-  stream; the container reaches the Switch through the default Docker
-  network (no host networking needed). `--no-stdio` pushes without logs.
+- `scripts/push.sh` starts a tiny TCP relay on the Mac (python3) at
+  `:28280` → Switch:28280 and points the container's nxlink at
+  `host.docker.internal`, because Docker Desktop's default network cannot
+  reach the LAN (its host-networking option needs a Docker account).
+  Port 28771 is published for the `nxlink -s` log stream; `--no-stdio`
+  pushes without logs.
 - `scripts/build.sh` → `scripts/in-container-build.sh` holds the exact cmake
   configure line.

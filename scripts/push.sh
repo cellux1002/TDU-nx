@@ -5,9 +5,14 @@
 #
 #   scripts/push.sh [switch-ip] [--no-stdio]     (default 192.168.0.28)
 #
-# No host networking needed: the container runs in the default Docker network,
-# reaches the Switch on the LAN (outbound), and the stdio port 28771 is
-# published back to the Mac for the Switch's reverse connection (nxlink -s).
+# Docker Desktop's default network cannot reach the LAN (and its "host
+# networking" option needs a Docker account sign-in), so push.sh starts a
+# small TCP relay on the Mac (python3, stdlib):
+#
+#   container --host.docker.internal:28280--> relay -> Switch:28280
+#
+# The Switch sees the Mac's IP as the nxlink host and connects back to
+# Mac:28771 (published into the container) for the live log (nxlink -s).
 # If the stdio stream does not connect, try:  scripts/push.sh --no-stdio
 set -euo pipefail
 
@@ -24,14 +29,20 @@ for arg in "$@"; do
   esac
 done
 
+# TCP relay on the Mac: 0.0.0.0:28280 -> <switch>:28280
+python3 "$ROOT/scripts/lan-relay.py" 28280 "$SWITCH_IP" 28280 &
+RELAY_PID=$!
+trap 'kill $RELAY_PID 2>/dev/null || true' EXIT
+sleep 0.3
+
 if [ "$STDIO" = 1 ]; then
   "$DOCKER" run --rm -p 28771:28771 \
       -v "$ROOT":/src -w /src/build/bin \
       "$IMAGE" \
-      nxlink -a "$SWITCH_IP" -s tdu-nx.nro
+      nxlink -a host.docker.internal -s tdu-nx.nro
 else
   "$DOCKER" run --rm \
       -v "$ROOT":/src -w /src/build/bin \
       "$IMAGE" \
-      nxlink -a "$SWITCH_IP" tdu-nx.nro
+      nxlink -a host.docker.internal tdu-nx.nro
 fi
