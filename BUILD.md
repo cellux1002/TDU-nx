@@ -9,9 +9,8 @@ left behind.
 ## One-time setup
 
 1. **Docker Desktop** — <https://www.docker.com/products/docker-desktop/>
-   Start it once, then enable **Settings → Resources → Network →
-   Enable host networking** (needed for `scripts/push.sh` to reach the
-   Switch on the LAN). Apply & restart.
+   Install and start it once. No account/sign-in and no special network
+   settings are needed for building or pushing.
 
 2. **Clone the repo**
 
@@ -73,7 +72,9 @@ of Test Drive Unlimited.
 
 - The image is `devkitpro/devkita64:latest` (multi-arch: linux/arm64 — runs
   natively on Apple Silicon) + `cmake ninja-build python3`.
-- Same image/scripts work on Windows (Docker Desktop) for builds; the
-  push from Windows needs host networking support there as well.
+- Same image/scripts work on Windows (Docker Desktop) too.
+- `scripts/push.sh` publishes TCP port 28771 for the `nxlink -s` log
+  stream; the container reaches the Switch through the default Docker
+  network (no host networking needed). `--no-stdio` pushes without logs.
 - `scripts/build.sh` → `scripts/in-container-build.sh` holds the exact cmake
   configure line.
