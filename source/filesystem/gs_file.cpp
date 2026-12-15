@@ -398,7 +398,7 @@ bool GSFile::RetrieveUserDataFolder( std::wstring &outFolder ) {
 #elif defined( OTDU_SWITCH )
     // Horizon has no $HOME; keep user data (saves, cache, generated assets)
     // next to the game data on the SD card.
-    outFolder = L"sdmc:/switch/opentdu/Test Drive Unlimited/";
+    outFolder = L"sdmc:/switch/tdu-nx/Test Drive Unlimited/";
 #elif defined( OTDU_UNIX )
     const char *pHomeDirectory = getenv( "HOME" );
     if ( pHomeDirectory == nullptr || *pHomeDirectory == '\0' ) {

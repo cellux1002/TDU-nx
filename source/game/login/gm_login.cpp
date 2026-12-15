@@ -241,7 +241,7 @@ void GMLogin::reset() {
     pLoginFlashPlayer->setVariableValue( "/:IsEsrbIcon", 0u );
     const char *pcVar7 = gpDatabase->getStringByHashcode( 0, 0x3c227c2 );
     pLoginFlashPlayer->setVariableValue( "/:m_TextLegal_01", pcVar7 );
-    pLoginFlashPlayer->setVariableValue( "/:Version", "OpenTDU" );
+    pLoginFlashPlayer->setVariableValue( "/:Version", "TDU-nx" );
 #if 0
     pLoginFlashPlayer->setVariableValue( "/:CopyrightText", kAtariCopyright );
 #else

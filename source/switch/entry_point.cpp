@@ -83,10 +83,10 @@ int main(int argc, char *argv[]) {
     Result rc_fs = fsInitialize();
     if (R_SUCCEEDED(fsOpenSdCardFileSystem(&g_sdfs))) {
         fsFsCreateDirectory(&g_sdfs, "/switch");
-        fsFsCreateDirectory(&g_sdfs, "/switch/opentdu");
-        Result rc_mk = fsFsCreateFile(&g_sdfs, "/switch/opentdu/boot.log", 0, 0);
+        fsFsCreateDirectory(&g_sdfs, "/switch/tdu-nx");
+        Result rc_mk = fsFsCreateFile(&g_sdfs, "/switch/tdu-nx/boot.log", 0, 0);
         if (R_SUCCEEDED(rc_mk) || rc_mk == 0x402) {
-            if (R_SUCCEEDED(fsFsOpenFile(&g_sdfs, "/switch/opentdu/boot.log",
+            if (R_SUCCEEDED(fsFsOpenFile(&g_sdfs, "/switch/tdu-nx/boot.log",
                                          FsOpenMode_Write | FsOpenMode_Append, &g_log))) {
                 fsFileSetSize(&g_log, 0);
                 g_logOff = 0;
@@ -94,7 +94,7 @@ int main(int argc, char *argv[]) {
             }
         }
     }
-    bootlog("OpenTDU Switch boot\n");
+    bootlog("TDU-nx Switch boot\n");
     bootlogHex("fsInitialize", (unsigned)rc_fs);
 
     // Diagnostic: applet type (0=Application/title-takeover, 2=LibraryApplet/album)
@@ -128,7 +128,7 @@ int main(int argc, char *argv[]) {
     // every fsdevMountDevice -1 to LibnxError_OutOfMemory. The chdir below
     // validates that the device is actually usable either way.
     {
-        int cd = chdir("sdmc:/switch/opentdu");
+        int cd = chdir("sdmc:/switch/tdu-nx");
         char buf[64];
         snprintf(buf, sizeof(buf), "chdir: %d\n", cd);
         bootlog(buf);

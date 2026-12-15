@@ -186,10 +186,10 @@ void __libnx_exception_handler( ThreadExceptionDump *ctx ) {
     FsFileSystem sdfs;
     if ( R_SUCCEEDED( fsOpenSdCardFileSystem( &sdfs ) ) ) {
         fsFsCreateDirectory( &sdfs, "/switch" );
-        fsFsCreateDirectory( &sdfs, "/switch/opentdu" );
-        fsFsCreateFile( &sdfs, "/switch/opentdu/crash.log", 0, 0 ); // ignore result
+        fsFsCreateDirectory( &sdfs, "/switch/tdu-nx" );
+        fsFsCreateFile( &sdfs, "/switch/tdu-nx/crash.log", 0, 0 ); // ignore result
         FsFile f;
-        if ( R_SUCCEEDED( fsFsOpenFile( &sdfs, "/switch/opentdu/crash.log",
+        if ( R_SUCCEEDED( fsFsOpenFile( &sdfs, "/switch/tdu-nx/crash.log",
                                         FsOpenMode_Write | FsOpenMode_Append, &f ) ) ) {
             char buf[512];
             int n = snprintf( buf, sizeof( buf ),

@@ -486,7 +486,7 @@ int32_t TestDrive::InitAndRun( const char **pCmdLineArgs,
 
 #define OTDU_VERSION "v0.2"
 #define OTDU_VERSION_ID OTDU_VERSION "." OTDU_BUILD_NUMBER " " OTDU_COMMIT_HASH
-const char *TestDrive::GetVersion() { return "OpenTDU " OTDU_VERSION_ID; }
+const char *TestDrive::GetVersion() { return "TDU-nx " OTDU_VERSION_ID; }
 const char *TestDrive::GetVersionID() { return OTDU_VERSION_ID; }
 
 bool TestDrive::IsBetaVersion() { return false; }
