@@ -873,6 +873,15 @@ void FUN_0044b090( FlashTagDefineBitsLosslessData *param_1 ) {
     if ( gpActiveFlashResource->getDrawMode() != 2 ) {
         FlashMaterial *iVar1 =
             (FlashMaterial *)gpActiveFlashResource->getTagPtr0( param_1 );
+        if ( iVar1 == nullptr ) {
+            // OTDU_SWITCH: a BitsLossless tag whose material never got bound
+            // (left in the bank's "unhandled" list at load). Drawing would
+            // deref nullptr at iVar1->pMaterial; skip the bitmap instead.
+            if ( gpActiveFlashResource->shouldSyncDraw() ) {
+                gpFlash->lockMutex();
+            }
+            return;
+        }
         FlashRenderer::State *pFVar2 = gpActiveFlashResource->getState();
         bool bVar3 = gFlashGlobalMaterials.executeCallback(
             iVar1, pFVar2->pDrawList, gpActiveFlashResource->getState() );

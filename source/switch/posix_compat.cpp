@@ -3,6 +3,9 @@
 #include <sys/uio.h>
 #include <sys/socket.h>
 #include <net/if.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <unistd.h>
 #include <stddef.h>
 #include <string.h>
 #include <errno.h>
@@ -93,10 +96,54 @@ int pthread_sigmask( int how, const sigset_t *set, sigset_t *oldset ) {
     return 0;
 }
 
+// libnx has no pipe(): asio's select_reactor (pipe_select_interrupter) calls
+// pipe() while building an io_context and throws when it fails. Emulate the
+// wake-up pipe with two connected loopback UDP sockets: a byte written to one
+// end is readable on the other one, and select()/read() behave like a pipe.
 int pipe( int fildes[2] ) {
-    (void)fildes;
-    errno = ENOSYS;
-    return -1;
+    if ( fildes == nullptr ) {
+        errno = EFAULT;
+        return -1;
+    }
+    int readEnd = socket( AF_INET, SOCK_DGRAM, 0 );
+    if ( readEnd < 0 ) {
+        errno = EMFILE;
+        return -1;
+    }
+    int writeEnd = socket( AF_INET, SOCK_DGRAM, 0 );
+    if ( writeEnd < 0 ) {
+        close( readEnd );
+        errno = EMFILE;
+        return -1;
+    }
+
+    struct sockaddr_in address;
+    memset( &address, 0, sizeof( address ) );
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl( INADDR_LOOPBACK );
+    address.sin_port = 0;
+
+    struct sockaddr_in readAddress;
+    struct sockaddr_in writeAddress;
+    memset( &readAddress, 0, sizeof( readAddress ) );
+    memset( &writeAddress, 0, sizeof( writeAddress ) );
+    socklen_t readLen = sizeof( readAddress );
+    socklen_t writeLen = sizeof( writeAddress );
+
+    if ( bind( readEnd, (struct sockaddr *)&address, sizeof( address ) ) != 0 ||
+         bind( writeEnd, (struct sockaddr *)&address, sizeof( address ) ) != 0 ||
+         getsockname( readEnd, (struct sockaddr *)&readAddress, &readLen ) != 0 ||
+         getsockname( writeEnd, (struct sockaddr *)&writeAddress, &writeLen ) != 0 ||
+         connect( readEnd, (struct sockaddr *)&writeAddress, sizeof( writeAddress ) ) != 0 ||
+         connect( writeEnd, (struct sockaddr *)&readAddress, sizeof( readAddress ) ) != 0 ) {
+        close( readEnd );
+        close( writeEnd );
+        return -1;
+    }
+
+    fildes[0] = readEnd;
+    fildes[1] = writeEnd;
+    return 0;
 }
 
 long sysconf( int name ) {

@@ -6,6 +6,7 @@
 #include "flash/flash_global_materials.h"
 #include "flash/gs_flash.h"
 #include "flash_tags.h"
+#include "switch_dbg.h"
 
 #include "input/gs_device.h"
 #include "input/ed_dev.h"
@@ -635,6 +636,17 @@ bool FlashResource::initialize( void *pFilestream, const char *pFilename ) {
                 numTriangles = 0;
                 field2112_0x9d0 = 0;
                 pXIXT = pEnd + 8;
+#ifdef OTDU_SWITCH
+                {
+                    const uint32_t *pX = (const uint32_t *)pXIXT;
+                    SwDbg( "FlashResource: XIXT hdr %08x %08x; first entry "
+                           "dictIdx=%d id=%d (frames=%d)\n",
+                           pX[0], pX[1],
+                           *(const int32_t *)( pXIXT + 8 ),
+                           *(const int32_t *)( pXIXT + 12 ),
+                           numFramesToParse );
+                }
+#endif
                 deltaTime = 0.0f;
 
                 memset( field2113_0x9d4, 0, sizeof( char ) * 128 );

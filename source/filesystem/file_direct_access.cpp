@@ -393,6 +393,25 @@ bool FileDirectAccess::loadContentIntoMemory( const char *pFilename,
         return true;
     }
 
+    // Never ask for more than the file holds. loadBootFile() rounds the size
+    // up to a 0x800 boundary ((size + 0x7ff) & ~0x7ff), so the last read of a
+    // file can request a few bytes past EOF. The PC toolchain returns the
+    // partial count for that, but newlib/libstdc++ on Switch reports gcount()
+    // == 0 for an over-EOF read, which made the loader treat a good file as
+    // failed and crash later on the missing data.
+    if ( offset < 0 ) {
+        offset = 0;
+    }
+    const int64_t bytesAvailable =
+        static_cast<int64_t>( fileSize ) - static_cast<int64_t>( offset );
+    if ( bytesAvailable <= 0 ) {
+        close();
+        return true;
+    }
+    if ( static_cast<int64_t>( sizeToRead ) > bytesAvailable ) {
+        sizeToRead = static_cast<int32_t>( bytesAvailable );
+    }
+
     Stream.seekg( offset );
     char *pOutContent = (char *)*ppOutContent;
     //    pOutContent += 4;
@@ -405,10 +424,11 @@ bool FileDirectAccess::loadContentIntoMemory( const char *pFilename,
         static_cast<int64_t>( sizeToRead ) );
     if ( static_cast<int64_t>( numBytesRead ) < numBytesAvailable ) {
         OTDU_LOG_ERROR( "Short read on '%s': got %lld bytes, expected %lld "
-                        "(requested %d, file is %lld bytes)\n",
+                        "(requested %d, file is %lld bytes, state=0x%x)\n",
                         pFilename, static_cast<int64_t>( numBytesRead ),
                         numBytesAvailable, sizeToRead,
-                        static_cast<int64_t>( fileSize ) );
+                        static_cast<int64_t>( fileSize ),
+                        (unsigned)Stream.rdstate() );
     } else {
         OTDU_LOG_DEBUG( "Read %lld/%d bytes from '%s' (file is %lld bytes)\n",
                         static_cast<int64_t>( numBytesRead ), sizeToRead,

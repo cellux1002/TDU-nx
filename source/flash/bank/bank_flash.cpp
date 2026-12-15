@@ -11,6 +11,7 @@
 #include "flash/implementation/flash_player.h"
 #include "flash/implementation/flash_resource.h"
 #include "flash/implementation/flash_tags.h"
+#include "switch_dbg.h"
 
 BankFlash::BankFlash()
     : Bank(),
@@ -302,6 +303,7 @@ BankFlash::eBankFlashInit BankFlash::load() {
 
                         int32_t iVar11 = 0;
                         bool bVar8 = true;
+                        int32_t numUnhandledTags = 0;
                         auto &dictionary = pFlashPlayer->getBoundFlashResource()
                                                ->getDictionary();
                         if ( 0 < dictionary.getSize() ) {
@@ -315,6 +317,7 @@ BankFlash::eBankFlashInit BankFlash::load() {
                                                    "(TODO: is it expected?)\n",
                                                    lpVtbl->GetType() );
                                     bVar8 = false;
+                                    numUnhandledTags++;
                                     dictionary.enqueueAtIndex( iVar11,
                                                                nullptr );
                                 }
@@ -322,7 +325,25 @@ BankFlash::eBankFlashInit BankFlash::load() {
                             } while ( iVar11 < dictionary.getSize() );
 
                             if ( !bVar8 ) {
+#ifdef OTDU_SWITCH
+                                // The original code destroys the player here
+                                // and still returns BFI_Loaded, leaving a
+                                // "loaded but dead" movie: getFlashPlayer()
+                                // returns nullptr and GMLogin::reset() derefs
+                                // it. GENERAL.bnk leaves 462 BitsLossless tags
+                                // unbound on Switch; keep the player alive.
+                                SwDbg( "BankFlash: %d unhandled tag(s) cleared, "
+                                       "player kept (materials=%zu)\n",
+                                       numUnhandledTags, pMaterials.size() );
+                                for ( size_t mi = 0;
+                                      mi < pMaterials.size() && mi < 8;
+                                      mi++ ) {
+                                    SwDbg( "  mat[%zu] ID=%d\n", mi,
+                                           (int)pMaterials[mi].ID );
+                                }
+#else
                                 destroy();
+#endif
                             }
                         }
 
@@ -455,9 +476,20 @@ BankFlash::eBankFlashInit BankFlash::FUN_009a0d60( BankInstance *param_1,
                     const std::string &pcVar12 = stack0xfffffd84.Filename;
                     OTDU_LOG_DEBUG( "Registering flash .2db '%s'...\n",
                                     pcVar12.c_str() );
+                    SwDbg( "flash2db[%u] name=[%s]\n", numTextures,
+                           pcVar12.c_str() );
 
-                    const char *pcVar13 = strrchr( pcVar12.c_str(), '_' );
+                    const char *pcVar13 = strchr( pcVar12.c_str(), '_' );
                     const char *pcVar14 = strrchr( pcVar12.c_str(), '.' );
+                    if ( pcVar13 != nullptr &&
+                         ( pcVar14 == nullptr || pcVar14 < pcVar13 ) ) {
+                        // OTDU_SWITCH: names like "fla_0133" carry no
+                        // extension, so there is no '.'; the number after
+                        // the '_' runs to the end of the string. Without
+                        // this every material ID stayed 0 and no
+                        // BitsLossless tag got bound.
+                        pcVar14 = pcVar12.c_str() + pcVar12.size();
+                    }
 
                     iVar17 = iVar4;
                     if ( ( pcVar13 != nullptr ) && ( pcVar14 != nullptr ) ) {
@@ -479,6 +511,9 @@ BankFlash::eBankFlashInit BankFlash::FUN_009a0d60( BankInstance *param_1,
                             iVar17 = -iVar17;
                         }
                         _Memory[numTextures] = iVar17;
+                        SwDbg( "flash2db[%u] name=[%s] mem=%d\n",
+                               numTextures, pcVar12.c_str(),
+                               (int)iVar17 );
                         iVar17 = iVar4;
                     }
                     numTextures = numTextures + 1;
@@ -492,6 +527,7 @@ BankFlash::eBankFlashInit BankFlash::FUN_009a0d60( BankInstance *param_1,
 
         fileCollection.register2DM( flash2DM.p2DM );
         iVar4 = 0;
+        uint32_t numMatchedTextures = 0;
         for ( size_t j = 0; j < pMaterials.size(); j++ ) {
             Material *peVar20 =
                 flash2DM.p2DM->getMaterialAtIndex( static_cast<uint32_t>( j ) );
@@ -505,11 +541,14 @@ BankFlash::eBankFlashInit BankFlash::FUN_009a0d60( BankInstance *param_1,
                         pMaterials[i].pTexture = peVar14;
                         pMaterials[i].pMaterial = peVar20;
                         pMaterials[i].ID = _Memory[i];
+                        numMatchedTextures++;
                         break;
                     }
                 }
             }
         }
+        SwDbg( "FUN_009a0d60: materials=%zu textures=%u matched=%u\n",
+               pMaterials.size(), numTextures, numMatchedTextures );
 
         if ( _Memory != nullptr ) {
             TestDrive::Free( _Memory );
@@ -551,8 +590,12 @@ BankFlash::eBankFlashInit BankFlash::FUN_009a0910( BankInstance *param_2 ) {
                     pSounds[iVar6].pSound = local_24c.pData;
 
                     const std::string &pcVar12 = local_24c.Filename;
-                    const char *pcVar13 = strrchr( pcVar12.c_str(), '_' );
+                    const char *pcVar13 = strchr( pcVar12.c_str(), '_' );
                     const char *pcVar14 = strrchr( pcVar12.c_str(), '.' );
+                    if ( pcVar13 != nullptr &&
+                         ( pcVar14 == nullptr || pcVar14 < pcVar13 ) ) {
+                        pcVar14 = pcVar12.c_str() + pcVar12.size();
+                    }
 
                     if ( pcVar13 == nullptr || pcVar14 == nullptr ) {
                         pSounds[iVar6].CharID = 0xffffffff;
