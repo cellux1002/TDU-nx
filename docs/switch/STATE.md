@@ -1,0 +1,158 @@
+# OpenTDU → Switch 1 port — session state (handoff file)
+
+Read this first, then `upstream/docs/switch/PORT-PLAN.md`. Written so any agent/model can resume without the chat history.
+
+## Machine
+
+- Build box: WSL Ubuntu 26.04 on DESKTOP-4NC809I, user `bot`, 6 cores / 5 GB RAM (build with `-j2`).
+- Root in this WSL is obtained with `cd /mnt/c && /mnt/c/Windows/System32/wsl.exe -u root -d Ubuntu -e /bin/bash <script>`
+  (sudo needs a password; the wsl.exe route works and was already used to install apt packages and devkitPro).
+- devkitPro at `/opt/devkitpro` (devkitA64, libnx, portlibs). `export DEVKITPRO=/opt/devkitpro`.
+- There is **no Docker** here. Everything is built natively/non-container.
+
+## Layout
+
+- `TDU-nx/` — the repo (branch **`switch`**; was `otdu-nx/upstream` until the TDU-nx rename).
+- `mesa-switch/` — `danfromtico/mesa-switch` (Mesa 26.3.1 + Horizon/NVK), built in `builddir-native` + `builddir-switch`.
+- `sdl-switch/` — `p-sam/SDL` branch `switch-sdl-3.4.12-audout` (SDL3 with libnx video/audio/HID). Base for M2.
+- `nvk-sdk/` — staging prefix the spike links against (`lib/libvulkan.a`, `include/vulkan/*.h`). Not created yet.
+- `m0/` — console round-trip NRO (`m0.nro`), built and given to the user.
+- `vk-spike/` — M1 Vulkan spike source (`source/main.c`) + Makefile pointed at `nvk-sdk/`. Not built yet.
+- Scripts: `build_nvk.sh` (whole NVK pipeline, idempotent), `build_spirvtools_root.sh <tag>`,
+  `mesa_prep_root.sh` (wrappers/headers/stub libs), `stage_nvk_sdk.sh` (staging + symbol check).
+- Build log: `nvk-build.log`.
+
+## Where the build stands
+
+1. devkitPro + libnx installed; `m0.nro` builds (AArch64, `_start` at 0x0) and runs on the user's console.
+2. **m0 problem:** the user's run printed `could not mount sdmc`. New build of `m0.nro` prints
+   `fsInitialize` and `fsdevMountSdmc` result codes separately and tolerates `0x2ee202`; the user was asked for those
+   two codes plus heap/applet type/hardware/firmware. **Waiting on that.**
+3. NVK build: **done, but the first cross build had a Rust-target bug.** Without `MESA_SWITCH_RUST_TARGET=aarch64-unknown-linux-gnu`
+   the Rust parts (`libnil.a`/`libnak_rs.a`/`libnvk_rs.a`) compiled as x86-64, so the merged `libvulkan.a` contained
+   host objects and linking vk-spike failed with `Relocations in generic ELF (EM: 62)`. `build_nvk.sh` now sets that
+   env var, adds `rustup target add aarch64-unknown-linux-gnu`, and always wipes+rebuilds `builddir-switch`. Rebuild
+   was launched (`nvk-build.log`). After it: `./stage_nvk_sdk.sh`, then `cd vk-spike && make`.
+
+## Status
+
+**M0 done, M1 PASSED.** `vk-spike.nro` ran on the user's console (title takeover): Vulkan instance, `VK_NN_vi_surface`, swapchain and a 240-frame clear-colour loop all succeeded — `NVIDIA Tegra X1 (GM20B)`, API 1.4.363, FIFO+IMMEDIATE, 3 swapchain images, B8G8R8A8 only, `VK_EXT_texture_compression_astc_hdr` absent (harmless), **60 fps locked**. g_fail = 0. The driver is staged at `nvk-sdk/lib/libvulkan.a` (merged, aarch64); `vk-spike` links against it with
+`-lvulkan -lexpat -lz -lzstd -lm -lstdc++ -lpthread -lrt -ldl -lutil -lnx`.
+
+**Next: M2 done, M3 in progress.** SDL3 (`sdl-switch/`, p-sam `switch-sdl-3.4.12-audout` branch) now cross-compiles for devkitA64 **with Vulkan surface support added** — `build-switch/libSDL3.a` (19 MB) builds with `SDL_VULKAN=ON`. The patch adds `src/video/switch/SDL_switchvulkan.{c,h}` (loaderless `vk_icdGetInstanceProcAddr` → `vkCreateViSurfaceNN` on `nwindowGetDefault()`, registers the 5 Vulkan hooks, and makes `SWITCH_CreateWindow` skip EGL for `SDL_WINDOW_VULKAN`), plus CMake: `NINTENDO_SWITCH` added to the `SDL_VULKAN` `dep_option` and `SDL_VIDEO_VULKAN` set in the switch block.
+
+**M3 DONE — the engine cross-compiles AND links into a Switch NRO.** `build/bin/OpenTDU.nro` (30 MB, stripped from a 491 MB debug ELF; `build/bin/OpenTDU.elf`). Entry point 0x0, standard devkitA64 `_start` stub (same as the working m0/vk-spike NROs), build ID matches the ELF. Commit `4060213`.
+
+**M3 compile/link fixes (commits `97b631e` + `4060213`):**
+1. **Jolt** — `JPH_PLATFORM_BLUE` in `third_party/JoltPhysics/Jolt/Core/PlatformBlue.h` (libnx mutex/rwlock/condvar/svcGetSystemTick, wrapped in `extern "C"` — libnx kernel headers rely on switch.h's guard), `#include <alloca.h>`. (Submodule working tree, gitlink dirty.)
+2. **Switch takes `OTDU_UNIX`** POSIX path (`-DOTDU_SWITCH -DOTDU_UNIX`); `unix/entry_point.cpp` excluded via `OTDU_UNIX && !OTDU_SWITCH`.
+3. **newlib feature macros** — `_POSIX_C_SOURCE=200809L _DEFAULT_SOURCE __LINUX_ERRNO_EXTENSIONS__` + `ASIO_DISABLE_SERIAL_PORT`.
+4. **Compat headers in `source/switch/`** (added to include path): `sys/uio.h`, `sys/un.h`, `signal.h`, `net/if.h`, `netinet/in.h`, `dlfcn.h`, `byteswap.h`. `posix_compat.cpp` implements readv/writev (via recvmsg/sendmsg), if_indextoname/if_nametoindex stubs, dlopen/dlsym/dlclose stubs, and pthread_sigmask/pipe/sysconf/pause/waitpid/execvp stubs.
+5. **libbinkdec built from source** (portable C/C++, no x86 asm) — `add_subdirectory` + link `binkdec_static`; real Bink FMV, not a stub.
+6. **cityhash `config.h`** written (aarch64, little-endian, HAVE_BUILTIN_EXPECT).
+7. **Loaderless volk** — `render_device.cpp` resolves `vkGetInstanceProcAddr` via `vk_icdGetInstanceProcAddr(NULL, "vkGetInstanceProcAddr")` and calls `volkInitializeCustom()` (returns void, not VkResult). `pthread_setname_np` guarded out.
+8. **Link fixes** — `target_link_directories(opentdu PRIVATE nvk-sdk/lib)` (the old `link_directories` ran after `add_executable` so it was ignored); `-Wl,--allow-multiple-definition` because NVK's merged `libvulkan.a` and portlibs `libEGL.a`/`libglapi.a` are both full Mesa (734 shared util/mesa/glsl symbols — EGL's GL path is never called, so first-definition-wins is safe).
+
+**M4a DONE (commit `a032174`).** Switch entry point now: `fsInitialize` + `fsdevMountSdmc` (devoptab mount → fopen/std::filesystem work), `chdir(sdmc:/switch/opentdu)` (implemented `chdir()` over newlib's devoptab `chdir_r` hook — newlib for devkitA64 omits it), and an on-screen console boot banner (hex result codes + `InitAndRun` exit code). NRO rebuilt: `build/bin/OpenTDU.nro` (31,588,408 bytes). Verified: ELF 14:35, contains the new strings, BUILD_RC=0.
+
+**Shader cache BUILT (M4c, platform-agnostic SPIR-V).** Desktop configure in `build-data/` + `opentdu_rebuilt_shaders` target → `build/bin/opentdu_data/shader_cache.bin` (57,405,528 bytes, 18,290 shaders / 2,811 modules). Needs `glslang-tools` (installed 16.2.0). Sent to user alongside the NRO.
+
+**M4b (user action, in flight):** user copies TDU Gold 1.66A install to `sdmc:/switch/opentdu/`, drops `shader_cache.bin` into `sdmc:/switch/opentdu/opentdu_data/`, runs in title takeover, returns a console photo and/or `opentdu.log`. Layout:
+```
+sdmc:/switch/OpenTDU.nro
+sdmc:/switch/opentdu/{TestDriveUnlimited.exe, Euro/, ...}   (whole TDU install)
+sdmc:/switch/opentdu/opentdu_data/shader_cache.bin
+```
+Note: `$HOME` is unset on Horizon, so `RetrieveUserDataFolder` returns false → `opentdu.log` + saves resolve to the CWD (`sdmc:/switch/opentdu/`).
+
+1. Confirm `libvulkan.a` exists: `ls mesa-switch/builddir-switch/src/nouveau/vulkan/libvulkan.a`; then `./stage_nvk_sdk.sh`
+   and read the symbol report (does `libvulkan.a` carry the whole driver, or must other archives be merged?).
+2. Build the spike: `cd vk-spike && make -j4`; send `vk-spike.nro` to the user; they run it in **title takeover** and
+   return `sdmc:/switch/opentdu/vk-spike.log`. This answers the project's central question.
+3. M2: fork SDL3 from `sdl-switch`, add a Vulkan surface path (`vkCreateViSurfaceNN` on `nwindowGetDefault()`), because
+   upstream SDL3 has no Switch video driver; then patch OpenTDU's `volkInitialize()` (dlopen-based) to
+   `volkInitializeCustom(vkGetInstanceProcAddr)` — Horizon has no loader and no `libvulkan.so`.
+4. M3: `switch` branch of CMake + `source/switch/entry_point.cpp` + asset-root prefix in
+   `source/filesystem/file_direct_access.cpp`.
+
+## Facts already verified (do not re-derive)
+
+- Window layer = `source/system/ed_sys.cpp` only (411 lines, SDL3). Vulkan reached through
+  `SDL_Vulkan_GetInstanceExtensions` (`render_device.cpp:4180`) and `SDL_Vulkan_CreateSurface` (`:4912`) → renderer
+  needs no changes if SDL3 can make a VI surface.
+- Present modes preferred MAILBOX → IMMEDIATE → FIFO (`render_device.cpp:5021`); Horizon supports FIFO + IMMEDIATE,
+  one queue, three swapchain images.
+- Engine requires Vulkan ≥1.2 (`:657`), requests apiVersion 1.3 (`:4195`).
+- NVK's conformance gate is `#ifndef __SWITCH__` (`nvk_physical_device.c:1593`) → no
+  `NVK_I_WANT_A_BROKEN_VULKAN_DRIVER` needed on hardware.
+- Only `vk_icdGetInstanceProcAddr` is exported by the driver: resolve `vkGetInstanceProcAddr` through it.
+- `source/x86_pointer_emulation.cpp` is platform-neutral (emulates the game's 32-bit pointers on any 64-bit target).
+- Release v0.2 ships `opentdu_data/pso_library.bin` → the renderer already persists a pipeline cache; point it at SD.
+
+## 2026-12-14 progress (Switch port boots to the intro video!)
+
+- Engine init gets all the way through: BaseServices → FirstRunSetup → GSFlash init → **GMVideoBumper**
+  (Atari.bik + EDEN/TDU intro plays FULLSCREEN HD, slow ~few FPS) → initializeGameServices up to
+  `Service : Scenaric` (crashes there, pending crash.log analysis).
+- Fixed today: OTDU_LOG_* enabled on OTDU_SWITCH; GetAvailableVirtualMemory 4GiB; RetrieveUserDataFolder
+  Switch branch (sdmc:/switch/opentdu/Test Drive Unlimited/); sdmc:/ paths treated absolute in
+  FileIterator::findFirstMatch; FileDirectAccess::FolderPathFromWide (no codecvt); GSConfig parse paths;
+  head tracking disabled on Switch; import of crash logging via SwDbg markers.
+- Crash handler: do NOT printf/socket-write in __libnx_exception_handler (bsd sessionmgr mutex →
+  svcBreak “User Break”, loses the original crash). Writes only sdmc:/switch/opentdu/crash.log.
+  Anchors: handler=&__libnx_exception_handler, main → base = main_runtime − 0x14860 (changes per build).
+- Fixed null/UB crashes: BankCommonFlash::initialize material filename without '\' (strrchr NULL+1 →
+  far=0x1, strncpy); getMaterialAtIndex(0) null; bank_flash strncpy clamps; GSFlash::setViewport
+  (onConfigurationChanged→FUN_0099a740 for in-use-but-not-loaded bank, player null); GSFlash::tick
+  (Unknown3 font resource, Loaded branch peVar5); GameMode::drawLoadingScreen peVar15.
+- Known quirks: GENERAL.bnk (HiRes) has “Unhandled tag ID 20” → bank_flash load() destroys player but
+  still returns Loaded → “loaded bank with no flash player” (guarded, continues). “Unknown flash movie
+  LOG_IN” warning. Movie audio ring overflow warn (444 frames). Transfer to Switch is flaky/slow
+  (nxlink over ssh -L via Mac; retransmits; retry with B→Y).
+- Debug helpers: SwDbg/SwMem in source/switch/switch_dbg.h (direct nxlink fd write + [MEM] every ~2 s);
+  watchdog 30 min (exit(0) to hbmenu); nxlink push via push-nro.sh 192.168.0.28 --no-build --stdio --wait-sec 1200.
+- Next: crash at Service : Scenaric (scenarics/Packs/*.bnk load); then perf (few FPS during video).
+- Versioning rule: keep 0.x / milestone tags (M1..M5...) — 1.0.0 only when the game at least roughly works.
+- Audio works on the intro videos (bink audio). Atari.bik plays ~60 FPS; the EDEN/TDU bumper is choppy but audio is normal.
+
+## 2026-12-15 (early morning) — M6: login screen (CD-key) + attract video
+
+- Init completes: 52/52 services; game mode switches to LOGIN; CD-key screen shows,
+  attract cinematic plays at 60 fps, Switch OS keyboard opens on the text field.
+- Fixes: pipe() via loopback UDP socketpair (asio), file read clamp (newlib over-EOF gcount=0),
+  flash: keep player on unhandled tags, BitsLossless draw null-guard, material ID parse
+  (names are `fla_0133` without extension; chained names -> use strchr('_') + end-of-string),
+  diagnostics for XIXT header / material IDs / 2db names.
+- Open: CONFIGPC/OPENTDU texture names decode to garbage for most entries (only 5/79 IDs
+  ok: 334,392,512,683,811); GENERAL 52/73 bound. Flash text renders as black bars
+  (font atlas/material path); UI colors green/yellow/red instead of proper textures.
+- Commit: 7f8b243 M6.
+
+## 2026-12-15 — M7: flash UI textures bind; TDU login screen (CD-key dialog) renders
+
+- Root cause of broken UI: 2DB texture entries with EMPTY Filename (len 22+ entries in
+  GENERAL, most of CONFIGPC, all 11 of LOG_IN) -> material ID stays 0 -> BitsLossless tag
+  unbound. Fix: pair leftover 0x14 tags with ID==0 materials by order (dict idx ascending
+  <-> texture order) in BankFlash::load (OTDU_SWITCH). All 169 pairs bound -> screen correct.
+- Remaining cosmetic: small "F" icon top-left; dialog frame bright green (couple of pairs
+  may be swapped, or OPENTDU-generated movie quirk).
+- Commits: a4688fd (M7) on top of 7f8b243 (M6).
+
+
+## 2026-12-15 — M8 + TDU-nx rename
+
+- M8 (b60b17e): SDL_HINT_TOUCH_MOUSE_EVENTS=1 (Switch driver forced 0) -> touch drives
+  flash cursor/click; swkbd re-arm on text focus (kTextFocus) and on click on a field
+  (FUN_0044a4c0 -> SwitchFlashTextInputArm -> SDL_StartTextInput if inactive).
+  Known issue: after closing swkbd, touch stops responding (state not reset after the
+  inline applet) — to investigate.
+- TDU-nx rename: window title, login /:Version, GetVersion(), boot banner; SD paths
+  sdmc:/switch/opentdu -> sdmc:/switch/tdu-nx; ELF name tdu-nx.elf; NRO tdu-nx.nro.
+- Repo standalone: SDL/JoltPhysics/cityhash vendored (no private submodule forks);
+  Docker build (docker/Dockerfile = devkitpro/devkita64 + cmake/ninja), scripts/build.sh,
+  scripts/push.sh (nxlink --net=host), .vscode/tasks.json, BUILD.md, README.md;
+  OTDU_NVK_SDK default = <repo>/nvk-sdk.
+- Working dir moved: /home/bot/TDU-nx (repo root), nvk-sdk inside. Old work area
+  (/home/bot/otdu-nx: mesa-switch, sdl-switch, push-nro.sh for WSL pushes) stays.
+- Next: new GitHub repo TDU-nx (user), Mac setup (Docker Desktop + host networking),
+  fix touch-after-swkbd, F cursor sprite / green highlight textures (ORDER-PAIR swaps).
