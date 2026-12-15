@@ -1133,7 +1133,13 @@ void FUN_00442db0( int32_t param_1, uint8_t *param_2, uint8_t *param_3 ) {
 ColorRGBA FUN_00442940( CXForm *param_1, ColorRGBA param_2 ) {
     // FUN_00442940
     for ( int32_t i = 0; i < 4; i++ ) {
-        int32_t local = ( (int32_t)( (int32_t)(int16_t)param_1->MulTerm[i] *
+        // The multiply term is an UNSIGNED 8.8 fixed-point value (0..255.996);
+        // the original stored it in an int16 field, but values >= 0x8000 are a
+        // legitimate large brightness (e.g. a "blow out to white" highlight),
+        // not a negative. Read it unsigned so a bright multiply saturates the
+        // channel instead of wrapping negative and tinting it (which turned the
+        // white menu highlight green).
+        int32_t local = ( (int32_t)( ( (uint32_t)(uint16_t)param_1->MulTerm[i] ) *
                                      (uint32_t)param_2[i] ) >>
                           8 ) +
                         (int32_t)(int16_t)param_1->AddTerm[i];
