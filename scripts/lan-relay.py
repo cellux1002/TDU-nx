@@ -47,6 +47,7 @@ def main():
         print("relay: conn from %s" % (caddr,), flush=True)
         try:
             target = socket.create_connection((thost, tport), timeout=5)
+            target.settimeout(None)  # timeout only for connect — recv must block
         except OSError as e:
             print("relay: connect failed: %s" % e, flush=True)
             client.close()
