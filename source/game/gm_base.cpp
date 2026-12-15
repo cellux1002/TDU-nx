@@ -1,5 +1,7 @@
 #include "shared.h"
 #include "gm_base.h"
+#include "switch_dbg.h"
+#include "core/time.h"
 
 #include "gs_timer.h"
 #include "render/draw_list.h"
@@ -128,25 +130,75 @@ void GameMode::mainLoop( TestDriveGameInstance *param_1 ) {
     gEdRender.flushDrawCommands( false );
 
     if ( !bLoadedAsync ) {
+#if defined( OTDU_SWITCH )
+        const uint64_t initStartNs = GetTimeMonotonic();
+        SwDbg( "GMMainLoop: init begin mode=%s managers=%zu\n",
+               kGameModeNames[currentGameMode], registeredManagers.size() );
+#endif
         // TODO: Not sure what's the point
         // (I suspect it's either platform specific or scrapped late)
         bool bVar1 = initializeAsync();
         while ( bVar1 ) {
             bVar1 = initializeAsync();
         }
+#if defined( OTDU_SWITCH )
+        SwDbg( "GMMainLoop: initializeAsync %llu ms\n",
+               (unsigned long long)( ( GetTimeMonotonic() - initStartNs ) /
+                                     1000000 ) );
+#endif
 
         for ( Manager *pManager : registeredManagers ) {
+#if defined( OTDU_SWITCH )
+            const uint64_t mgrStartNs = GetTimeMonotonic();
+#endif
             bool bVar2 = pManager->initializeAsync( param_1 );
             while ( bVar2 ) {
                 bVar2 = pManager->initializeAsync( param_1 );
             }
+#if defined( OTDU_SWITCH )
+            {
+                const uint64_t mgrNs = GetTimeMonotonic() - mgrStartNs;
+                if ( mgrNs >= 200000000ull ) {
+                    SwDbg( "GMMainLoop: manager init '%s' %llu ms\n",
+                           pManager->getName(),
+                           (unsigned long long)( mgrNs / 1000000 ) );
+                }
+            }
+#endif
         }
 
+#if defined( OTDU_SWITCH )
+        {
+            const uint64_t t = GetTimeMonotonic();
+            this->reset();
+            SwDbg( "GMMainLoop: reset %llu ms\n",
+                   (unsigned long long)( ( GetTimeMonotonic() - t ) / 1000000 ) );
+        }
+#else
         this->reset();
+#endif
 
         for ( Manager *pManager : registeredManagers ) {
+#if defined( OTDU_SWITCH )
+            const uint64_t mgrStartNs = GetTimeMonotonic();
+#endif
             pManager->reset();
+#if defined( OTDU_SWITCH )
+            {
+                const uint64_t mgrNs = GetTimeMonotonic() - mgrStartNs;
+                if ( mgrNs >= 200000000ull ) {
+                    SwDbg( "GMMainLoop: manager reset '%s' %llu ms\n",
+                           pManager->getName(),
+                           (unsigned long long)( mgrNs / 1000000 ) );
+                }
+            }
+#endif
         }
+#if defined( OTDU_SWITCH )
+        SwDbg( "GMMainLoop: init done in %llu ms\n",
+               (unsigned long long)( ( GetTimeMonotonic() - initStartNs ) /
+                                     1000000 ) );
+#endif
 
         gpTestDriveInstance->flushPendingFileInstanciation( false );
         if ( ( transitionFlags & 1 ) != 0 ) {

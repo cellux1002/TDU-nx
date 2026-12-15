@@ -44,10 +44,18 @@
  */
 
 #include "BinkDecoder.h"
+#if defined( __SWITCH__ )
+#include "core/time.h"
+#include <stdio.h>
+#endif
 #include "LogError.h"
 #include "FFmpeg_includes.h"
 
 std::vector<class BinkDecoder*> classInstances;
+#if defined( __SWITCH__ )
+uint64_t gBinkDecodeAudioNs = 0;
+uint64_t gBinkDecodeVideoNs = 0;
+#endif
 
 BinkHandle Bink_Open( const char* fileName )
 {
@@ -415,7 +423,13 @@ void BinkDecoder::GetNextFrame( YUVbuffer yuv )
 		{
 			uint32_t nSamples = file.ReadUint32LE();
 
+#if defined( __SWITCH__ )
+			const uint64_t t0 = GetTimeMonotonic();
 			AudioPacket( trackIndex, audioPacketSize - 4 );
+			gBinkDecodeAudioNs += GetTimeMonotonic() - t0;
+#else
+			AudioPacket( trackIndex, audioPacketSize - 4 );
+#endif
 		}
 		else
 		{
@@ -424,7 +438,15 @@ void BinkDecoder::GetNextFrame( YUVbuffer yuv )
 	}
 
 	// get video packet
+#if defined( __SWITCH__ )
+	{
+		const uint64_t t0 = GetTimeMonotonic();
+		VideoPacket( frameSize );
+		gBinkDecodeVideoNs += GetTimeMonotonic() - t0;
+	}
+#else
 	VideoPacket( frameSize );
+#endif
 
 	// set planes data
 	for( uint32_t i = 0; i < planes.size(); i++ )

@@ -218,8 +218,11 @@ eMoviePlaybackState BinkMovie::getNextFrame( eMoviePlaybackState param_2 ) {
             sReportFrames += numDecodedThisTick;
             sReportDecodeNs += decodeNs;
             if ( decodeStartNs - sReportStartNs >= 2000000000ull ) {
+                extern uint64_t gBinkDecodeAudioNs;
+                extern uint64_t gBinkDecodeVideoNs;
                 SwDbg( "bink: %d frame(s) in %llu ms, decode %llu ms "
-                       "(%.1f ms/frame), idx=%d next=%d\n",
+                       "(%.1f ms/frame: video %llu, audio %llu), "
+                       "idx=%d next=%d\n",
                        sReportFrames,
                        (unsigned long long)( ( decodeStartNs -
                                                sReportStartNs ) / 1000000 ),
@@ -228,10 +231,14 @@ eMoviePlaybackState BinkMovie::getNextFrame( eMoviePlaybackState param_2 ) {
                            ? (double)sReportDecodeNs / 1000000.0 /
                                  (double)sReportFrames
                            : 0.0,
+                       (unsigned long long)( gBinkDecodeVideoNs / 1000000 ),
+                       (unsigned long long)( gBinkDecodeAudioNs / 1000000 ),
                        frameIndex, nextFrameIndex );
                 sReportStartNs = decodeStartNs;
                 sReportFrames = 0;
                 sReportDecodeNs = 0;
+                gBinkDecodeVideoNs = 0;
+                gBinkDecodeAudioNs = 0;
             }
         }
 #endif
