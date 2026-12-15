@@ -14,7 +14,7 @@ cmake -S . -B build-switch -G Ninja \
 ninja -C build-switch opentdu
 
 cd build/bin
-nacptool --create "TDU-nx" "TDU-nx" "0.2.0" tdu-nx.nacp
+nacptool --create "TDU-nx" "cellux1002" "0.2.0" tdu-nx.nacp
 elf2nro tdu-nx.elf tdu-nx.nro --nacp=tdu-nx.nacp
 
 echo "==> build/bin/tdu-nx.nro"
