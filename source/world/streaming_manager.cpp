@@ -3080,6 +3080,37 @@ void StreamingManager::resetAreaGrid() {
     areaGrid.bActiveAreasSet = false;
 }
 
+#if defined( OTDU_SWITCH )
+void StreamingManager::forceRecenter( const Eigen::Vector4f &worldPos ) {
+    if ( gpFile != nullptr ) {
+        gpFile->flushPendingAsync();
+    }
+
+    if ( sectorManager.bField5 ) {
+        for ( Sector &sector : sectorManager.sectors ) {
+            sector.reset();
+        }
+        sectorManager.bField5 = false;
+    }
+    sectorManager.pCurrentSector = nullptr;
+
+    releaseExtraAreas();
+    for ( Area &area : areaGrid.areas ) {
+        area.reset();
+    }
+    areaGrid.pCurrentArea = nullptr;
+    areaGrid.bActiveAreasSet = false;
+
+    // Make sure the streaming tick actually processes the jump.
+    bStreamingActive = true;
+    sectorManager.bStreamSector = true;
+    areaGrid.bStreamArea = true;
+    position = worldPos;
+
+    requestDebugJump( worldPos );
+}
+#endif
+
 Sector *StreamingManager::findSectorByFootprint( const GridPos2D &areaCell,
                                                  const GridPos2D &sectorCell ) {
     // FUN_007049a0

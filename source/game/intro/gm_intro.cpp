@@ -365,6 +365,12 @@ void GMIntro::reset() {
 
     pFlashPlayer = gpFlash->getFlashPlayer( "INTRO" );
 
+    // The login attract left the streaming grid centred on its own position
+    // with sectors mid-load; force a streaming re-init once the intro
+    // cinematic sets its own streaming position (see GMIntro::tick). Until
+    // then updateSectorStreaming keeps early-returning on the stale state==2
+    // sectors and the intro cinematic never starts.
+
     RenderScene *pPostCockpit =
         gpRender->getRenderPassAtIndex( eRenderPass::RP_PostCockpit ).pScene;
     if ( pPostCockpit != nullptr ) {
@@ -1436,6 +1442,17 @@ void GMIntro::launchCinematic( const Matrix4x4f_t *pFrame,
 
     Eigen::Vector4f streamingPosition = frame.row( 3 ).transpose();
     gpWorld->setStreamingPosition( &streamingPosition );
+
+#if defined( OTDU_SWITCH )
+    // The login attract leaves the sector grid centred on the login position,
+    // with sectors mid-load (state 2). updateSectorStreaming early-returns on
+    // any state==2 sector, so the grid never moves to the intro position and
+    // the intro cinematic never starts. Force the grid to re-stream around
+    // the new position.
+    if ( gpWorld->getStreamingManager() != nullptr ) {
+        gpWorld->getStreamingManager()->forceRecenter( streamingPosition );
+    }
+#endif
 
     Matrix4x4f_t offset = frame;
     offset.row( 3 ) -= GetWorldStreamingShift().transpose();

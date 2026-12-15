@@ -96,6 +96,15 @@ public:
     void onWorldOriginStepped( const Eigen::Vector4f &newOrigin );
     void requestDebugJump( const Eigen::Vector4f &worldPos );
 
+    // OTDU_ADDITION: force the sector/area grids to re-stream around a new
+    // position even when sectors are still mid-load (state 2). Used when a
+    // game mode hands over to another one at a far-away position (GMIntro).
+    void resetSectorGrid();
+    void resetAreaGrid();
+#if defined( OTDU_SWITCH )
+    void forceRecenter( const Eigen::Vector4f &worldPos );
+#endif
+
     void gatherSectorEnvImpostors( Sector &sector,
                                    RenderScene *pScene,
                                    float farPlaneCoeff );
@@ -150,8 +159,6 @@ private:
                                 bool bForce = false );
     bool updateAreaStreaming( const Eigen::Vector4f &streamPosition,
                               bool bForce = false );
-    void resetSectorGrid();
-    void resetAreaGrid();
     Sector *findSectorByFootprint( const GridPos2D &areaCell,
                                    const GridPos2D &sectorCell );
     eCardinalDirection findShiftDirection( const Sector &targetSector );
