@@ -1,5 +1,6 @@
 #include "shared.h"
 #include "p2p_car.h"
+#include "p2p_replication_stats.h"
 
 #include "ai/ai_oriented_box.h"
 #include "ai/ai_pool.h"
@@ -24,6 +25,8 @@
 #include "physics/gs_physics.h"
 #include "player_data/gs_playerdata.h"
 
+#include <algorithm>
+
 static constexpr int32_t kBikeClotheSet = 1;
 static constexpr uint32_t kDefaultCarNameHashcode = 0x35ed5fa;
 static constexpr float kGhostPhantomDuration = 2.0f;
@@ -34,6 +37,7 @@ static constexpr float kLatencySpeedClamp = 25.0f;       // DAT_f41834
 static constexpr float kLatencySpeedFade = 0.04f;        // DAT_f41980
 static constexpr float kLatencyRttScale = -500.0f;       // DAT_f420ac
 static constexpr float kLinearCorrectionMinError = 0.3f; // DAT_f416bc
+static constexpr uint32_t kMaxTransitLeadMs = 1000u;     // OTDU_ADDITION
 static constexpr uint32_t kHonkIntervalMs = 150u;
 static constexpr uint32_t kLightsResendIntervalMs = 2000u; // OTDU_ADDITION
 static constexpr int32_t kCorrectionPatternLength = 10;
@@ -268,6 +272,28 @@ void P2PCarStateBlock::read( edStore &in ) {
     WheelingHistory[2] = raw;
     Wheeling = raw * kWheelingNew + WheelingHistory[0] * kWheelingPrev2 +
                WheelingHistory[1] * kWheelingPrev;
+}
+
+float P2PTransitTracker::addSample( const int32_t sampleMs,
+                                    const uint32_t nowMs ) {
+    if ( !bValid ) {
+        CurrentMinMs = sampleMs;
+        PreviousMinMs = sampleMs;
+        BucketStartMs = nowMs;
+        AverageLateMs = 0.0f;
+        bValid = true;
+    }
+    if ( nowMs - BucketStartMs >= kBucketLengthMs ) {
+        PreviousMinMs = CurrentMinMs;
+        CurrentMinMs = sampleMs;
+        BucketStartMs = nowMs;
+    }
+    CurrentMinMs = std::min( CurrentMinMs, sampleMs );
+    const float lateMs =
+        float( sampleMs - std::min( CurrentMinMs, PreviousMinMs ) );
+    const float relativeLateMs = lateMs - AverageLateMs;
+    AverageLateMs += relativeLateMs * kAverageWeight;
+    return relativeLateMs;
 }
 
 void P2PMailbox::store( const edStore &message, const uint32_t nowMs ) {
@@ -1526,6 +1552,9 @@ static void RetimePhysics( edStore &message, const int32_t argumentIndex ) {
                         "timestamp=%u next to=%u for (%s)\n",
                         stamp, replication.LastReceivedStamp,
                         pPeer->getName() );
+        if ( P2PReplicationStats::IsEnabled() ) {
+            P2PReplicationStats::OnRetimeStale( playerIndex );
+        }
         return;
     }
     const uint32_t deltaStamp = ( replication.LastReceivedStamp == 0u )
@@ -1547,12 +1576,25 @@ static void RetimePhysics( edStore &message, const int32_t argumentIndex ) {
 
     const float speed =
         std::min( std::max( velocity.norm(), 0.0f ), kLatencySpeedClamp );
-    const float roundTripSeconds =
-        service.getPeerRoundTripDeviation( playerIndex );
-    const int32_t latencyMs = int32_t( ( 1.0f - speed * kLatencySpeedFade ) *
-                                       roundTripSeconds * kLatencyRttScale );
-    const uint32_t estimatedMs =
-        replication.LastRetimeReceivedMs - uint32_t( latencyMs ) + deltaStamp;
+    uint32_t estimatedMs = 0u;
+    if ( replication.bRelayed ) {
+        // OTDU_ADDITION
+        const float relativeLateMs = replication.Transit.addSample(
+            int32_t( service.getNetTimeMs() - stamp ), nowMs );
+        const float transitMs =
+            service.getPeerRoundTripMean( playerIndex ) * 500.0f +
+            relativeLateMs;
+        estimatedMs =
+            nowMs + uint32_t( std::clamp( transitMs, 0.0f,
+                                          float( kMaxTransitLeadMs ) ) );
+    } else {
+        const int32_t latencyMs =
+            int32_t( ( 1.0f - speed * kLatencySpeedFade ) *
+                     service.getPeerRoundTripVariance( playerIndex ) *
+                     kLatencyRttScale );
+        estimatedMs = replication.LastRetimeReceivedMs - uint32_t( latencyMs ) +
+                      deltaStamp;
+    }
     replication.LastReceivedStamp = stamp;
     replication.LastRetimeReceivedMs = nowMs;
 
@@ -1582,29 +1624,46 @@ static void RetimePhysics( edStore &message, const int32_t argumentIndex ) {
         target = record.History.sample( nowMs );
     }
 
+    const bool bStats = P2PReplicationStats::IsEnabled();
+    const int32_t correctionMode =
+        gNetworkTimings[gActiveNetworkTimings].CorrectionActive;
+    const bool bHardSet = ( flags & CSF_CorrectionActive ) == 0 ||
+                          correctionMode < 1 || correctionMode > 3;
+    const float correctionError =
+        bStats ? ( target - GetRow( pVehicle->getChassisWorldMatrix(), 3 ) )
+                     .head<3>()
+                     .norm()
+               : 0.0f;
+
     if ( ( flags & CSF_CorrectionActive ) == 0 ) {
         HardSetRemoteCar( *pVehicle, received );
-        return;
+    } else {
+        const float correctionDT = service.getQoSConfig().CorrectionDT;
+        switch ( correctionMode ) {
+        case 1:
+            RetimeLinear( *pVehicle, record, received, target, velocity,
+                          angular, correctionDT );
+            break;
+        case 2:
+            RetimeHermitePosition(
+                *pVehicle, record, received, target, velocity, angular,
+                service.getPeerRoundTripMean( playerIndex ), correctionDT );
+            break;
+        case 3:
+            RetimeHermite( *pVehicle, record, received, target, velocity,
+                           angular, horizontalVelocity, flags, correctionDT );
+            break;
+        default:
+            HardSetRemoteCar( *pVehicle, received );
+            break;
+        }
     }
 
-    const float correctionDT = service.getQoSConfig().CorrectionDT;
-    switch ( gNetworkTimings[gActiveNetworkTimings].CorrectionActive ) {
-    case 1:
-        RetimeLinear( *pVehicle, record, received, target, velocity, angular,
-                      correctionDT );
-        return;
-    case 2:
-        RetimeHermitePosition(
-            *pVehicle, record, received, target, velocity, angular,
-            service.getPeerRoundTripMean( playerIndex ), correctionDT );
-        return;
-    case 3:
-        RetimeHermite( *pVehicle, record, received, target, velocity, angular,
-                       horizontalVelocity, flags, correctionDT );
-        return;
-    default:
-        HardSetRemoteCar( *pVehicle, received );
-        return;
+    if ( bStats ) {
+        // A failed correction start (too far) leaves Time at -1 and snaps
+        P2PReplicationStats::OnRetimeApplied(
+            playerIndex, lagMs, int32_t( estimatedMs - nowMs ), correctionError,
+            !bHardSet && !record.isBlending(), bHardSet );
     }
 }
 
@@ -1927,8 +1986,14 @@ void P2PCarSender::forwardInput( PhysicsVehicle &vehicle,
             }
             peerReplication.LastMinimalSentMs = nowMs;
             WriteMinimalUpdate( message, argument, flags, world );
-            if ( bucket.tryConsume( message.getWrittenSize(), nowMs ) ) {
+            const bool bMinimalSent =
+                bucket.tryConsume( message.getWrittenSize(), nowMs );
+            if ( bMinimalSent ) {
                 service.queueUnreliableSend( i, message );
+            }
+            if ( P2PReplicationStats::IsEnabled() ) {
+                P2PReplicationStats::OnSendAttempt( i, false, bMinimalSent,
+                                                    nowMs );
             }
             continue;
         }
@@ -1944,9 +2009,14 @@ void P2PCarSender::forwardInput( PhysicsVehicle &vehicle,
         message.writeInteger( int32_t( service.getNetTimeMs() ) );
         message.writeByte( flags );
         state.write( message );
-        if ( bucket.tryConsume( message.getWrittenSize(), nowMs ) ) {
+        const bool bRetimeSent =
+            bucket.tryConsume( message.getWrittenSize(), nowMs );
+        if ( bRetimeSent ) {
             service.queueUnreliableSend( i, message );
             pLocal->getNetStats().SentRetimeCount++;
+        }
+        if ( P2PReplicationStats::IsEnabled() ) {
+            P2PReplicationStats::OnSendAttempt( i, true, bRetimeSent, nowMs );
         }
 
         peerReplication.LastRetimeSentMs[0] = nowMs;

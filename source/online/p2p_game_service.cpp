@@ -1,5 +1,6 @@
 #include "shared.h"
 #include "p2p_game_service.h"
+#include "p2p_replication_stats.h"
 
 #include "core/units.h"
 #include "online/lobby_network_service.h"
@@ -791,6 +792,7 @@ void P2PPlayer::activate( const edNetAddress &peerAddress,
     replication.MinimalMailbox.ArrivalMs = 0u;
     replication.MinimalMailbox.Size = 0u;
     replication.LastReceivedStamp = 0u;
+    replication.Transit.reset();
 }
 
 uint32_t GetLocalUserID() {
@@ -3298,6 +3300,16 @@ void CP2PGameService::refreshRemoteCarBudget() {
     }
 }
 
+void CP2PGameService::refreshRelayedPeers() {
+    // OTDU_ADDITION
+    const bool bRelayAlways = proxy.getRelayMode() == edNetProxy::RM_Always;
+    for ( P2PPlayer &player : players ) {
+        player.getReplication().bRelayed =
+            player.isActive() && !player.isLocal() &&
+            ( bRelayAlways || proxy.isRouted( player.getAddress() ) );
+    }
+}
+
 int32_t CP2PGameService::getFreeRideMaxPlayers() const {
     return ( proxy.getRelayMode() != edNetProxy::RM_Off )
                ? kRelayedFreeRideMaxPlayers
@@ -3787,6 +3799,10 @@ void CP2PGameService::refresh() {
 
     flushQueuedSends();
     tickDebugSession();
+    refreshRelayedPeers();
+    if ( P2PReplicationStats::IsEnabled() ) {
+        P2PReplicationStats::Tick( *this, GetTimeMs() );
+    }
 #ifdef OTDU_DEVBUILD
     if ( gbDebugP2PTrace && now >= gDebugP2PTraceLastMs + 1000ull ) {
         gDebugP2PTraceLastMs = now;
@@ -4029,6 +4045,10 @@ void CP2PGameService::refresh() {
 bool CP2PGameService::onServiceMessage( const edNetAddress &source,
                                         edStore &message ) {
     // FUN_0062d020
+    if ( P2PReplicationStats::IsEnabled() ) {
+        P2PReplicationStats::OnPacket( findIndexByAddress( source ),
+                                       GetTimeMs() );
+    }
     if ( actionClient.onMessage( source, message ) ||
          netBufferClient.onMessage( source, message ) ||
          netBufferBank.onMessage( source, message ) ) {
@@ -4409,6 +4429,17 @@ float CP2PGameService::getPeerRoundTripMean( const int32_t index ) const {
         .getNetStats()
         .getPeerClock( index )
         .RoundTripMean;
+}
+
+float CP2PGameService::getPeerRoundTripVariance( const int32_t index ) const {
+    if ( localPlayerIndex < 0 || localPlayerIndex >= kMaxPlayers || index < 0 ||
+         index >= kMaxPlayers ) {
+        return 0.0f;
+    }
+    return players[localPlayerIndex]
+        .getNetStats()
+        .getPeerClock( index )
+        .RoundTripVariance;
 }
 
 void CP2PGameService::splitQoSBandwidth() {
@@ -4905,6 +4936,11 @@ bool CP2PGameService::onCarStateMessage( edStore &message,
         P2PMailbox &mailbox = ( messageID == edNetRPC::RRetimePhysicVariable() )
                                   ? replication.RetimeMailbox
                                   : replication.MinimalMailbox;
+        if ( P2PReplicationStats::IsEnabled() ) {
+            P2PReplicationStats::OnCarStateArrival(
+                senderIndex, messageID == edNetRPC::RRetimePhysicVariable(),
+                mailbox.ArrivalMs != 0u, GetTimeMs() );
+        }
         mailbox.store( message, GetTimeMs() );
     }
     return true;
