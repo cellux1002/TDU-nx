@@ -12,21 +12,23 @@ import sys
 import threading
 
 
-def pipe(src, dst):
+def pipe(src, dst, label):
+    total = 0
     try:
         while True:
             data = src.recv(65536)
             if not data:
                 break
             dst.sendall(data)
-    except OSError:
-        pass
+            total += len(data)
+    except OSError as e:
+        print("relay: %s error: %s (after %d bytes)" % (label, e, total), flush=True)
     finally:
-        for s in (src, dst):
-            try:
-                s.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
+        print("relay: %s ended, %d bytes" % (label, total), flush=True)
+        try:
+            dst.shutdown(socket.SHUT_WR)  # propagate EOF one-way only
+        except OSError:
+            pass
 
 
 def main():
@@ -41,15 +43,16 @@ def main():
     print("relay: 0.0.0.0:%d -> %s:%d" % (lport, thost, tport), flush=True)
 
     while True:
-        client, _ = ls.accept()
+        client, caddr = ls.accept()
+        print("relay: conn from %s" % (caddr,), flush=True)
         try:
             target = socket.create_connection((thost, tport), timeout=5)
         except OSError as e:
             print("relay: connect failed: %s" % e, flush=True)
             client.close()
             continue
-        threading.Thread(target=pipe, args=(client, target), daemon=True).start()
-        threading.Thread(target=pipe, args=(target, client), daemon=True).start()
+        threading.Thread(target=pipe, args=(client, target, "c->s"), daemon=True).start()
+        threading.Thread(target=pipe, args=(target, client, "s->c"), daemon=True).start()
 
 
 if __name__ == "__main__":
