@@ -4,6 +4,7 @@
 
 #include "render/render_api.h"
 #include "volk.h"
+#include <unordered_map>
 
 static constexpr uint32_t kSamplerHeapCapacity = 48;
 
