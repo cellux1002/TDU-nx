@@ -27,29 +27,33 @@ namespace BinkCommon
 BitReader::BitReader( BinkCommon::FileStream& file, uint32_t size )
     : totalSize( size ),
       currentOffset( 0 ),
+      bytePos( 0 ),
       bytesRead( 0 ),
-      file( &file ),
+      data( nullptr ),
+      dataSize( 0 ),
       cache( 0 ),
-      nCachedBits( 0 ),
-      bOverrun( false )
+      nCachedBits( 0 )
 {
+	data = new uint8_t[size];
+	if( data != nullptr )
+	{
+		const int32_t got = file.ReadBytes( data, size );
+		dataSize = ( got > 0 ) ? static_cast<uint32_t>( got ) : 0u;
+	}
 	Refill();
 }
 
 BitReader::~BitReader()
 {
+	delete[] data;
+	data = nullptr;
 }
 
 void BitReader::Refill()
 {
-	// Pull whole bytes into the cache above the cached bits. Valid for any
+	// Append whole bytes from `data` above the cached bits. Valid for any
 	// nCachedBits because the cached bits live in the low positions (next bit
-	// at bit 0), so a new byte appended at bit nCachedBits preserves order.
-	if( bOverrun || bytesRead >= totalSize )
-	{
-		return;
-	}
-
+	// at bit 0).
 	uint32_t space = 64 - nCachedBits;
 	uint32_t addBytes = space / 8;
 	if( addBytes == 0 )
@@ -60,7 +64,7 @@ void BitReader::Refill()
 	{
 		addBytes = 8;
 	}
-	uint32_t avail = totalSize - bytesRead;
+	uint32_t avail = ( bytePos < dataSize ) ? ( dataSize - bytePos ) : 0;
 	if( addBytes > avail )
 	{
 		addBytes = avail;
@@ -70,36 +74,14 @@ void BitReader::Refill()
 		return;
 	}
 
-	uint8_t tmp[8];
-	int32_t got = file->ReadBytes( tmp, addBytes );
-	if( got <= 0 )
+	const uint8_t *p = data + bytePos;
+	for( uint32_t i = 0; i < addBytes; i++ )
 	{
-		bOverrun = true;
-		return;
-	}
-	bytesRead += static_cast<uint32_t>( got );
-
-	for( int32_t i = 0; i < got; i++ )
-	{
-		cache |= static_cast<uint64_t>( tmp[i] ) << nCachedBits;
+		cache |= static_cast<uint64_t>( p[i] ) << nCachedBits;
 		nCachedBits += 8;
 	}
-}
-
-uint32_t BitReader::GetSize()
-{
-	return totalSize * 8;
-}
-
-uint32_t BitReader::GetPosition()
-{
-	// Number of bits consumed so far.
-	return currentOffset;
-}
-
-uint32_t BitReader::GetBit()
-{
-	return GetBits( 1 );
+	bytePos += addBytes;
+	bytesRead += addBytes;
 }
 
 uint32_t BitReader::PeekBits( uint32_t n )
@@ -109,7 +91,7 @@ uint32_t BitReader::PeekBits( uint32_t n )
 		return 0;
 	}
 
-	while( nCachedBits < n && !bOverrun && bytesRead < totalSize )
+	while( nCachedBits < n && bytePos < dataSize )
 	{
 		const uint32_t before = nCachedBits;
 		Refill();
@@ -117,11 +99,6 @@ uint32_t BitReader::PeekBits( uint32_t n )
 		{
 			break;
 		}
-	}
-
-	if( nCachedBits == 0 )
-	{
-		return 0;
 	}
 
 	const uint32_t take = ( n < nCachedBits ) ? n : nCachedBits;
@@ -141,18 +118,17 @@ uint32_t BitReader::GetBits( uint32_t n )
 
 	while( bitsTodo > 0 )
 	{
+		if( nCachedBits < bitsTodo )
+		{
+			if( nCachedBits < 32 )
+			{
+				Refill();
+			}
+		}
 		if( nCachedBits == 0 )
 		{
-			if( bOverrun || bytesRead >= totalSize )
-			{
-				// Out of data: return zeros rather than overrun the buffer.
-				return ret;
-			}
-			Refill();
-			if( nCachedBits == 0 )
-			{
-				return ret;
-			}
+			// Out of data: return what we have (zeros fill the rest).
+			return ret;
 		}
 
 		uint32_t take = ( bitsTodo < nCachedBits ) ? bitsTodo : nCachedBits;
@@ -166,11 +142,6 @@ uint32_t BitReader::GetBits( uint32_t n )
 	}
 
 	return ret;
-}
-
-void BitReader::SkipBits( uint32_t n )
-{
-	GetBits( n );
 }
 
 } // close namespace BinkCommon

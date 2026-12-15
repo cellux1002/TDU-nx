@@ -26,33 +26,37 @@
 namespace BinkCommon
 {
 
+// Reads a whole packet into memory once (a single ReadBytes call), then
+// serves bits from a 64-bit register cache. Keeps the original LSB-first bit
+// ordering.
 class BitReader
 {
 public:
 	BitReader( BinkCommon::FileStream& file, uint32_t size );
 	~BitReader();
 
-	uint32_t GetBit();
+	uint32_t GetBit() { return GetBits( 1 ); }
 	uint32_t GetBits( uint32_t n );
-	void SkipBits( uint32_t n );
+	void SkipBits( uint32_t n ) { GetBits( n ); }
 
 	// Return the next `n` bits (LSB first) without consuming them.
 	uint32_t PeekBits( uint32_t n );
 
-	uint32_t GetSize();
-	uint32_t GetPosition();
+	uint32_t GetSize() { return totalSize * 8; }
+	uint32_t GetPosition() { return currentOffset; }
 
 private:
 	uint32_t totalSize;
-	uint32_t currentOffset;   // bits consumed from the cache (absolute position)
-	uint32_t bytesRead;       // bytes loaded so far
+	uint32_t currentOffset; // bits consumed so far
+	uint32_t bytePos;       // next byte to load from `data`
+	uint32_t bytesRead;     // bytes loaded into the cache
 
-	BinkCommon::FileStream* file;
+	uint8_t *data;          // owned copy of the packet
+	uint32_t dataSize;
 
-	uint64_t cache;           // cached bits, LSB is next bit to be read
-	uint32_t nCachedBits;     // number of valid bits in cache
+	uint64_t cache;         // cached bits, LSB is next bit to be read
+	uint32_t nCachedBits;   // number of valid bits in cache
 
-	bool bOverrun;
 	void Refill();
 };
 

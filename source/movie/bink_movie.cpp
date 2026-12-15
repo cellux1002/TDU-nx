@@ -3,6 +3,7 @@
 
 #include "core/time.h"
 #include "gs_timer.h"
+#include "switch_dbg.h"
 
 #if OTDU_USE_LIBBINKDEC
 #include "LogError.h"
@@ -192,12 +193,48 @@ eMoviePlaybackState BinkMovie::getNextFrame( eMoviePlaybackState param_2 ) {
                      ( gpTimer->SystemTotalTime - startTime ) * framerate ),
                  numFrames - 1 );
 
+#if defined( OTDU_SWITCH )
+        const uint64_t decodeStartNs = GetTimeMonotonic();
+        int32_t numDecodedThisTick = 0;
+#endif
         while ( frameIndex < nextFrameIndex ) {
             frameIndex = Bink_GetNextFrame( binkHandle, planes );
             // Bink_GetNextFrame already decoded this frame's audio packet into
             // the track buffer; copy it out before the next one overwrites it.
             audio.pumpDecodedFrame( binkHandle );
+#if defined( OTDU_SWITCH )
+            numDecodedThisTick++;
+#endif
         }
+#if defined( OTDU_SWITCH )
+        if ( numDecodedThisTick > 0 ) {
+            const uint64_t decodeNs = GetTimeMonotonic() - decodeStartNs;
+            static uint64_t sReportStartNs = 0;
+            static int32_t sReportFrames = 0;
+            static uint64_t sReportDecodeNs = 0;
+            if ( sReportStartNs == 0 ) {
+                sReportStartNs = decodeStartNs;
+            }
+            sReportFrames += numDecodedThisTick;
+            sReportDecodeNs += decodeNs;
+            if ( decodeStartNs - sReportStartNs >= 2000000000ull ) {
+                SwDbg( "bink: %d frame(s) in %llu ms, decode %llu ms "
+                       "(%.1f ms/frame), idx=%d next=%d\n",
+                       sReportFrames,
+                       (unsigned long long)( ( decodeStartNs -
+                                               sReportStartNs ) / 1000000 ),
+                       (unsigned long long)( sReportDecodeNs / 1000000 ),
+                       sReportFrames > 0
+                           ? (double)sReportDecodeNs / 1000000.0 /
+                                 (double)sReportFrames
+                           : 0.0,
+                       frameIndex, nextFrameIndex );
+                sReportStartNs = decodeStartNs;
+                sReportFrames = 0;
+                sReportDecodeNs = 0;
+            }
+        }
+#endif
 
         // libbinkdec decodes frame N into the app buffer set N % 2; this
         // mirrors BINKFRAMEBUFFERS::FrameNum (set holding the newest frame).
