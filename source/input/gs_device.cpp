@@ -228,6 +228,13 @@ bool GSDevice::initialize( TestDriveGameInstance *param_1 ) {
         }
     }
 
+    // OTDU_ADDITION: joysticks connected at init don't raise a hotplug event,
+    // so a template applied before they were registered (e.g. a boot-straight-
+    // into-game-mode run that never loads a profile) left the actions unbound.
+    // Request a rebind now that the devices are known; GSDevice::tick() will
+    // reapply the bindings to the actions.
+    InputTemplates::RequestRebind();
+
     return true;
 }
 
