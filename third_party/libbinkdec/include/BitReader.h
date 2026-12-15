@@ -31,24 +31,29 @@ class BitReader
 public:
 	BitReader( BinkCommon::FileStream& file, uint32_t size );
 	~BitReader();
+
 	uint32_t GetBit();
 	uint32_t GetBits( uint32_t n );
 	void SkipBits( uint32_t n );
+
+	// Return the next `n` bits (LSB first) without consuming them.
+	uint32_t PeekBits( uint32_t n );
 
 	uint32_t GetSize();
 	uint32_t GetPosition();
 
 private:
 	uint32_t totalSize;
-	uint32_t currentOffset;
-	uint32_t bytesRead;
+	uint32_t currentOffset;   // bits consumed from the cache (absolute position)
+	uint32_t bytesRead;       // bytes loaded so far
 
 	BinkCommon::FileStream* file;
 
-	uint8_t cache;
-	uint32_t nCachedBits;
+	uint64_t cache;           // cached bits, LSB is next bit to be read
+	uint32_t nCachedBits;     // number of valid bits in cache
 
-	void FillCache();
+	bool bOverrun;
+	void Refill();
 };
 
 } // close namespace BinkCommon

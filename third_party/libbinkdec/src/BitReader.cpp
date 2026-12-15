@@ -18,39 +18,71 @@
  */
 
 #include <assert.h>
+#include <string.h>
 #include "BitReader.h"
 
 namespace BinkCommon
 {
 
 BitReader::BitReader( BinkCommon::FileStream& file, uint32_t size )
+    : totalSize( size ),
+      currentOffset( 0 ),
+      bytesRead( 0 ),
+      file( &file ),
+      cache( 0 ),
+      nCachedBits( 0 ),
+      bOverrun( false )
 {
-	this->file = &file;
-	this->totalSize = size;
-	this->nCachedBits = 0;
-	this->currentOffset = 0;
-	this->bytesRead = 0;
-
-	FillCache();
+	Refill();
 }
 
 BitReader::~BitReader()
 {
-//	file->Skip(totalSize - (currentOffset/8));
 }
 
-void BitReader::FillCache()
+void BitReader::Refill()
 {
-	if( bytesRead < totalSize )
+	// Pull whole bytes into the cache above the cached bits. Valid for any
+	// nCachedBits because the cached bits live in the low positions (next bit
+	// at bit 0), so a new byte appended at bit nCachedBits preserves order.
+	if( bOverrun || bytesRead >= totalSize )
 	{
-		this->cache = this->file->ReadByte();
-		nCachedBits = 8;
-		bytesRead++;
+		return;
 	}
-	else
+
+	uint32_t space = 64 - nCachedBits;
+	uint32_t addBytes = space / 8;
+	if( addBytes == 0 )
 	{
-		// TODO: handle this case?
-		assert( 0 );
+		return;
+	}
+	if( addBytes > 8 )
+	{
+		addBytes = 8;
+	}
+	uint32_t avail = totalSize - bytesRead;
+	if( addBytes > avail )
+	{
+		addBytes = avail;
+	}
+	if( addBytes == 0 )
+	{
+		return;
+	}
+
+	uint8_t tmp[8];
+	int32_t got = file->ReadBytes( tmp, addBytes );
+	if( got <= 0 )
+	{
+		bOverrun = true;
+		return;
+	}
+	bytesRead += static_cast<uint32_t>( got );
+
+	for( int32_t i = 0; i < got; i++ )
+	{
+		cache |= static_cast<uint64_t>( tmp[i] ) << nCachedBits;
+		nCachedBits += 8;
 	}
 }
 
@@ -61,43 +93,76 @@ uint32_t BitReader::GetSize()
 
 uint32_t BitReader::GetPosition()
 {
-	return currentOffset + ( 8 - nCachedBits );
+	// Number of bits consumed so far.
+	return currentOffset;
 }
 
 uint32_t BitReader::GetBit()
 {
-	if( nCachedBits == 0 )
+	return GetBits( 1 );
+}
+
+uint32_t BitReader::PeekBits( uint32_t n )
+{
+	if( n == 0 )
 	{
-		FillCache();
-		currentOffset += 8;
+		return 0;
 	}
 
-	uint32_t ret = cache & 1;
+	while( nCachedBits < n && !bOverrun && bytesRead < totalSize )
+	{
+		const uint32_t before = nCachedBits;
+		Refill();
+		if( nCachedBits == before )
+		{
+			break;
+		}
+	}
 
-	cache >>= 1;
-	nCachedBits--;
+	if( nCachedBits == 0 )
+	{
+		return 0;
+	}
 
-	return ret;
+	const uint32_t take = ( n < nCachedBits ) ? n : nCachedBits;
+	const uint64_t mask = ( take >= 64 ) ? ~0ull : ( ( 1ull << take ) - 1ull );
+	return static_cast<uint32_t>( cache & mask );
 }
 
 uint32_t BitReader::GetBits( uint32_t n )
 {
-	uint32_t ret = 0;
-
-	int bitsTodo = n;
-
-	uint32_t theShift = 0;
-
-	while( bitsTodo )
+	if( n == 0 )
 	{
-		uint32_t bit = GetBit();
-		bit <<= theShift;
+		return 0;
+	}
 
-		theShift++;
+	uint32_t ret = 0;
+	uint32_t bitsTodo = n;
 
-		ret |= bit;
+	while( bitsTodo > 0 )
+	{
+		if( nCachedBits == 0 )
+		{
+			if( bOverrun || bytesRead >= totalSize )
+			{
+				// Out of data: return zeros rather than overrun the buffer.
+				return ret;
+			}
+			Refill();
+			if( nCachedBits == 0 )
+			{
+				return ret;
+			}
+		}
 
-		bitsTodo--;
+		uint32_t take = ( bitsTodo < nCachedBits ) ? bitsTodo : nCachedBits;
+		uint64_t mask = ( take >= 64 ) ? ~0ull : ( ( 1ull << take ) - 1ull );
+		ret |= static_cast<uint32_t>( ( cache & mask ) << ( n - bitsTodo ) );
+
+		cache >>= take;
+		nCachedBits -= take;
+		currentOffset += take;
+		bitsTodo -= take;
 	}
 
 	return ret;

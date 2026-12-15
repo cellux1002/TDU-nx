@@ -1,5 +1,5 @@
 /*
- * libbinkdec - Bink video decoder
+ * libbinkdec - decode Bink video and audio
  * Copyright (C) 2011 Barry Duncan
  *
  * This library is free software; you can redistribute it and/or
@@ -33,7 +33,19 @@ struct VLC
 	uint8_t code;
 };
 
-typedef std::vector<std::vector<VLC> > VLCtable;
+// Fast Huffman decode: 16-bit lookup (symbol + code length) with the
+// original length-array as fallback for codes longer than 16 bits.
+struct VLCTable
+{
+	// LUT indexed by the next 16 bits (LSB first = code bits in order).
+	// Each entry stores the symbol in the high byte and the code length in
+	// the low byte; 0 length = not found (fall back to slow path).
+	std::vector<uint16_t> lut; // 65536 entries
+	std::vector<std::vector<VLC> > lengthArrays;
+	uint32_t maxLength = 0;
+};
+
+typedef VLCTable VLCtable;
 
 uint8_t  VLC_GetCodeBits( BinkCommon::BitReader& bits, VLCtable& table );
 void     VLC_InitTable( VLCtable& table, uint32_t maxLength, uint32_t size, const uint8_t* lengths, const uint8_t* bits );
