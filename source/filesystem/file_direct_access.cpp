@@ -40,7 +40,7 @@ struct CompressedFileIntermediates {
         if ( 0xffff < param_3 ) {
             return -1;
         }
-        OutputSize = -1;
+        OutputSize = kZlibChunkSize;
         int32_t iVar1 = uncompress( pOutput, &OutputSize, param_2, param_3 );
         return ( iVar1 == Z_OK ) ? OutputSize : -1;
     }
@@ -388,31 +388,14 @@ bool FileDirectAccess::loadContentIntoMemory( const char *pFilename,
     auto fileSize = Stream.tellg();
     Stream.seekg( 0, std::ios::beg );
 
-    if ( offset > (int32_t)fileSize ) {
-        close();
-        return true;
+    const uint32_t readOffset = static_cast<uint32_t>( offset );
+    if ( readOffset > 0 ) {
+        Stream.seekg( static_cast<std::streamoff>( readOffset ) );
+        if ( !Stream.good() ) {
+            close();
+            return false;
+        }
     }
-
-    // Never ask for more than the file holds. loadBootFile() rounds the size
-    // up to a 0x800 boundary ((size + 0x7ff) & ~0x7ff), so the last read of a
-    // file can request a few bytes past EOF. The PC toolchain returns the
-    // partial count for that, but newlib/libstdc++ on Switch reports gcount()
-    // == 0 for an over-EOF read, which made the loader treat a good file as
-    // failed and crash later on the missing data.
-    if ( offset < 0 ) {
-        offset = 0;
-    }
-    const int64_t bytesAvailable =
-        static_cast<int64_t>( fileSize ) - static_cast<int64_t>( offset );
-    if ( bytesAvailable <= 0 ) {
-        close();
-        return true;
-    }
-    if ( static_cast<int64_t>( sizeToRead ) > bytesAvailable ) {
-        sizeToRead = static_cast<int32_t>( bytesAvailable );
-    }
-
-    Stream.seekg( offset );
     char *pOutContent = (char *)*ppOutContent;
     //    pOutContent += 4;
 
@@ -420,7 +403,7 @@ bool FileDirectAccess::loadContentIntoMemory( const char *pFilename,
 
     auto numBytesRead = Stream.gcount();
     const int64_t numBytesAvailable = std::min(
-        static_cast<int64_t>( fileSize ) - static_cast<int64_t>( offset ),
+        static_cast<int64_t>( fileSize ) - static_cast<int64_t>( readOffset ),
         static_cast<int64_t>( sizeToRead ) );
     if ( static_cast<int64_t>( numBytesRead ) < numBytesAvailable ) {
         OTDU_LOG_ERROR( "Short read on '%s': got %lld bytes, expected %lld "
@@ -456,8 +439,11 @@ bool FileDirectAccess::loadzCompressFileInMem( const char *pFilename,
     }
 
     int8_t *puVar10 = (int8_t *)*ppOutContent;
-    if ( offset == 0 ) {
-        Stream.seekg( offset );
+    const uint32_t readOffset = static_cast<uint32_t>( offset );
+    if ( readOffset > 0 ) {
+        Stream.seekg( static_cast<std::streamoff>( readOffset ) );
+    }
+    if ( Stream.good() ) {
 
         uint32_t magic = 0x0;
         Stream.read( (char *)&magic, sizeof( uint32_t ) );
