@@ -1,5 +1,12 @@
 # OpenTDU → Switch 1 port — session state (handoff file)
 
+> **Status (current):** playable in FreeRide on Switch 1 with a controller
+> (20–30 fps). Build with `./scripts/build.sh` (Docker), push with
+> `./scripts/push.sh`, and boot straight into the game with
+> `PUSH_ARGS="-gm 1 -profile <name>" ./scripts/push.sh`. See `README.md` for
+> controls and known limitations, and the newest entries at the bottom of this
+> file for what changed since the original WSL-era notes below.
+
 Read this first, then `upstream/docs/switch/PORT-PLAN.md`. Written so any agent/model can resume without the chat history.
 
 ## Machine

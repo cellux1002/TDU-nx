@@ -56,12 +56,29 @@ The NRO is streamed to the Switch and launched; the live log follows in
 the terminal (`nxlink -s`). If the push says `Invalid response`, the
 Switch is not in netloader — press B → Y again.
 
+### Boot arguments
+
+`PUSH_ARGS` is passed to nxlink `--args`, e.g. to jump straight into
+FreeRide with a profile:
+
+```bash
+PUSH_ARGS="-gm 1 -profile default" ./scripts/push.sh
+```
+
+- `-gm <N>` — OpenTDU game-mode override (`1` = FreeRide, `11` = Living,
+  `24` = Login, `26` = Intro).
+- `-profile <name>` — load this profile from `savegame/ProfileList.dat`
+  instead of going through the login screen.
+
 ## SD card layout (on the Switch)
 
 ```
 sdmc:/switch/tdu-nx.nro                       the build output
 sdmc:/switch/tdu-nx/                          TDU Gold 1.66A install (your files)
 sdmc:/switch/tdu-nx/opentdu_data/shader_cache.bin
+sdmc:/switch/tdu-nx/opentdu_data/controllers/default_gamepad.ini
+sdmc:/switch/tdu-nx/Test Drive Unlimited/savegame/ProfileList.dat
+sdmc:/switch/tdu-nx/Test Drive Unlimited/savegame/<profileName>/
 sdmc:/switch/tdu-nx/boot.log  crash.log
 ```
 
