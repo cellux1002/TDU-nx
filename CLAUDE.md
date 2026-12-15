@@ -92,3 +92,8 @@ The Flash tag vtable system is unusual: during `.vmf` parsing the game replaces 
 ### Render pipeline
 
 Vulkan-only (no other backends). The render device is in `source/render/vulkan/`. Shaders are compiled offline (or by the CI) to SPIRV from the rewritten shader sources; only PSOs are compiled at runtime. Rendering follows a draw-list model: subsystems submit primitives to a `DrawList`, which the render device flushes each frame.
+
+## TDU-nx — Switch build & push
+
+See `AGENTS.md`: build with `./scripts/build.sh`; to push, the Switch must be in
+hbmenu's netloader first (human presses B → Y), then run `./scripts/push.sh`.
