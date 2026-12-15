@@ -5,6 +5,7 @@
 # Nothing else is installed on the host — the toolchain lives in the image.
 #
 #   scripts/build.sh
+#   DOCKER_CPU=2 NINJA_JOBS=2 scripts/build.sh   # quieter build (less heat)
 #
 # Result: build/bin/tdu-nx.nro
 set -euo pipefail
@@ -18,7 +19,16 @@ IMAGE="${IMAGE:-tdu-nx-build}"
 # Build (or reuse) the toolchain image.
 "$DOCKER" build -q -t "$IMAGE" -f docker/Dockerfile .
 
-"$DOCKER" run --rm \
-    -v "$ROOT":/src -w /src \
-    "$IMAGE" \
-    bash /src/scripts/in-container-build.sh
+if [ -n "${DOCKER_CPU:-}" ]; then
+  "$DOCKER" run --rm --cpus "$DOCKER_CPU" \
+      -e NINJA_JOBS="${NINJA_JOBS:-}" \
+      -v "$ROOT":/src -w /src \
+      "$IMAGE" \
+      bash /src/scripts/in-container-build.sh
+else
+  "$DOCKER" run --rm \
+      -e NINJA_JOBS="${NINJA_JOBS:-}" \
+      -v "$ROOT":/src -w /src \
+      "$IMAGE" \
+      bash /src/scripts/in-container-build.sh
+fi

@@ -11,7 +11,7 @@ cmake -S . -B build-switch -G Ninja \
     -DOTDU_GFX_API=OTDU_VULKAN \
     -DOTDU_NVK_SDK=/src/nvk-sdk
 
-ninja -C build-switch opentdu
+ninja -C build-switch -j "${NINJA_JOBS:-$(nproc)}" opentdu
 
 cd build/bin
 nacptool --create "TDU-nx" "cellux1002" "0.2.0" tdu-nx.nacp
