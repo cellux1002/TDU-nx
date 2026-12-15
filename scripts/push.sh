@@ -35,14 +35,19 @@ RELAY_PID=$!
 trap 'kill $RELAY_PID 2>/dev/null || true' EXIT
 sleep 0.3
 
+ARGS_OPT=()
+if [ -n "${PUSH_ARGS:-}" ]; then
+  ARGS_OPT=(--args "$PUSH_ARGS")
+fi
+
 if [ "$STDIO" = 1 ]; then
   "$DOCKER" run --rm -p 28771:28771 \
       -v "$ROOT":/src -w /src/build/bin \
       "$IMAGE" \
-      nxlink -a host.docker.internal -s tdu-nx.nro
+      nxlink -a host.docker.internal -s "${ARGS_OPT[@]}" tdu-nx.nro
 else
   "$DOCKER" run --rm \
       -v "$ROOT":/src -w /src/build/bin \
       "$IMAGE" \
-      nxlink -a host.docker.internal tdu-nx.nro
+      nxlink -a host.docker.internal "${ARGS_OPT[@]}" tdu-nx.nro
 fi
