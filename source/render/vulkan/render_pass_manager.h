@@ -2,6 +2,7 @@
 
 #if OTDU_VULKAN
 
+#include <unordered_map>
 #include "render/render_api.h"
 #include "volk.h"
 

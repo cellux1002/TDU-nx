@@ -1849,7 +1849,7 @@ if( MSVC )
 elseif( ${CMAKE_CXX_COMPILER_ID} STREQUAL "Clang" OR ${CMAKE_CXX_COMPILER_ID} STREQUAL "AppleClang" )
     target_compile_options( opentdu PRIVATE -Wall -Wextra -Werror )
     target_compile_options( opentdu PRIVATE "-fmacro-prefix-map=${OTDU_SRC_FOLDER}/=" )
-    target_compile_options( opentdu PUBLIC -Wno-unused-but-set-variable -Wno-unused-variable -Wno-unused-private-field -Wno-unused-function -Wno-unused-parameter -Wno-deprecated-declarations )
+    target_compile_options( opentdu PUBLIC -Wno-unused-variable -Wno-unused-private-field -Wno-unused-function -Wno-unused-parameter -Wno-deprecated-declarations )
 endif()
 
 if ( ${OTDU_CRASH_REPORTER} )
