@@ -63,6 +63,13 @@ int32_t edSys::initialize() {
         state = 4;
         return state;
     }
+#if defined( OTDU_SWITCH )
+    // The Switch video driver forces SDL_HINT_TOUCH_MOUSE_EVENTS to "0"
+    // (DEFAULT priority, see SDL_switchtouch.c). The flash UI needs a
+    // pointer: enable touch -> mouse synthesis so hovering/clicking flash
+    // buttons and text fields works with the touch screen.
+    SDL_SetHint( SDL_HINT_TOUCH_MOUSE_EVENTS, "1" );
+#endif
     if ( bCreateWindow ) {
         // OTDU_ADDITION: render at native resolution on HiDPI displays
         pWindow = SDL_CreateWindow( "OpenTDU", 1280, 720,

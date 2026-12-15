@@ -211,3 +211,10 @@ private:
 
 extern GSFlash gFlash;
 extern GSFlash *gpFlash;
+
+#if defined( OTDU_SWITCH )
+// SDL's Switch backend closes its software keyboard after every submit and
+// deactivates text input. Re-arm it (re-shows the swkbd) whenever a flash
+// text field is clicked or receives focus.
+void SwitchFlashTextInputArm();
+#endif

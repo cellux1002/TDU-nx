@@ -303,6 +303,14 @@ FUN_0044a4c0( float time, bool bEnabled, FlashResourceUnknown *param_3 ) {
                     static_cast<int32_t>( pBestHit->Index );
             }
         }
+#if defined( OTDU_SWITCH )
+        // Click on a flash text field (or while one is focused): SDL has
+        // deactivated text input after the last keyboard submit, so re-arm
+        // it to show the Switch software keyboard again.
+        if ( param_3->field3_0x108 != nullptr ) {
+            SwitchFlashTextInputArm();
+        }
+#endif
     }
 
     if ( param_3->field3_0x108 != nullptr ) {

@@ -1,6 +1,9 @@
 #include "shared.h"
 #include "switch_dbg.h"
 #include "gs_flash.h"
+#if defined( OTDU_USE_SDL )
+#include <SDL3/SDL.h>
+#endif
 
 #include "system/mng_opentdu_options.h"
 #include "game/lobby/gm_lobby.h"
@@ -42,6 +45,16 @@ static constexpr const char *kFontBanks[kNumFontBanks] = {
 GSFlash gFlash = {};
 GSFlash *gpFlash = nullptr;         // DAT_010e7284
 bool gbFlashServiceCreated = false; // DAT_010e7280
+
+#if defined( OTDU_SWITCH )
+void SwitchFlashTextInputArm() {
+    SDL_Window *pWin = (SDL_Window *)gEdSys.getWindow();
+    if ( pWin != nullptr && !SDL_TextInputActive( pWin ) ) {
+        SwDbg( "swkbd: re-arm (was inactive)\n" );
+        SDL_StartTextInput( pWin );
+    }
+}
+#endif
 
 GSFlash::GSFlash()
     : commonPath( "FRONTEND" ),
@@ -1453,6 +1466,10 @@ bool UnknownEntity::onMessage( FlashMessage *pMessage, FlashPlayer *pPlayer ) {
         gKeyboardPC.KeyStrokeIndex = 0;
         gKeyboardPC.field_0x124 = gKeyboardPC.MaxNumKeyStrokes + -1;
         pPlayer->FUN_00441200( local_20 );
+#if defined( OTDU_SWITCH )
+        SwDbg( "kTextFocus: '%s'\n", local_20 );
+        SwitchFlashTextInputArm();
+#endif
         return true;
     };
 
