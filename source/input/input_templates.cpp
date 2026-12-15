@@ -360,9 +360,23 @@ namespace InputTemplates {
     }
 
     const InputTemplate *GetSelected( const DeviceJoystick &device ) {
-        auto it = gSelection.find( GetDeviceKey( device ) );
+        const std::string deviceKey = GetDeviceKey( device );
+        auto it = gSelection.find( deviceKey );
         if ( it == gSelection.end() ) {
-            return nullptr;
+            // OTDU_ADDITION: no explicit selection (e.g. no profile was loaded
+            // so the per-profile prompt/settings never ran, such as a boot
+            // straight into a game mode with -gm). Fall back to the first
+            // template that matches the device so its bindings still apply.
+            const std::vector<const InputTemplate *> templates =
+                FindMatching( device );
+            if ( templates.empty() ) {
+                return nullptr;
+            }
+            OTDU_LOG_INFO( "Input template '%s' auto-selected for '%s' "
+                           "(no stored selection)\n",
+                           templates.front()->Name.c_str(),
+                           device.getProductName() );
+            return templates.front();
         }
 
         const InputTemplate *pTemplate = FindTemplate( it->second );
