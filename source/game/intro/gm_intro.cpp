@@ -1,5 +1,6 @@
 #include "shared.h"
 #include "gm_intro.h"
+#include "switch_dbg.h"
 
 #include "core/units.h"
 #include "tdu_instance.h"
@@ -50,6 +51,7 @@
 #include "world/gs_aircraft.h"
 #include "world/gs_world.h"
 #include "world/gs_world_streaming.h"
+#include "world/streaming_manager.h"
 #include "world/mng_sun_flare.h"
 #include "world/weather/gs_weather.h"
 
@@ -441,17 +443,59 @@ void GMIntro::tick( float deltaTime, float totalTime ) {
         pendingState = 0;
     }
 
-    if ( pPendingCinematic != nullptr &&
-         gpWorld->isStreamedAround( gpWorld->getStreamingPositionPtr(), true,
-                                    bForceStreamCheck ) &&
-         gpScenaric->getAvatarManager().areAvatarsReady() &&
-         ( transitionFlags & 1u ) == 0 ) {
-        bForceStreamCheck = false;
-        pPendingCinematic->createTDUInterface();
-        if ( pPendingCinematic->areResourcesReady() ) {
-            pPendingCinematic->start( true );
-            pPendingCinematic = nullptr;
+    if ( pPendingCinematic != nullptr ) {
+        const bool bStreamed = gpWorld->isStreamedAround(
+            gpWorld->getStreamingPositionPtr(), true, bForceStreamCheck );
+        const bool bAvatars =
+            gpScenaric->getAvatarManager().areAvatarsReady();
+        const bool bTrans = ( transitionFlags & 1u ) == 0;
+        if ( bStreamed && bAvatars && bTrans ) {
+            bForceStreamCheck = false;
+            pPendingCinematic->createTDUInterface();
+            if ( pPendingCinematic->areResourcesReady() ) {
+                pPendingCinematic->start( true );
+                pPendingCinematic = nullptr;
+            }
         }
+#if defined( OTDU_SWITCH )
+        static uint32_t sIntroDbgTick = 0;
+        if ( ( sIntroDbgTick++ % 120u ) == 0u ) {
+            const Eigen::Vector4f *pPos = gpWorld->getStreamingPositionPtr();
+            StreamingManager *pSM = gpWorld->getStreamingManager();
+            int32_t numState[5] = { 0, 0, 0, 0, 0 };
+            int32_t numSectors = 0;
+            int32_t numAreasReady = 0;
+            int32_t numAreas = 0;
+            if ( pSM != nullptr ) {
+                for ( const Sector &sec : pSM->sectorManager.sectors ) {
+                    int st = sec.state;
+                    if ( st < 0 || st > 4 ) st = 4;
+                    numState[st]++;
+                    numSectors++;
+                }
+                pSM->areaGrid.forEachArea( [&]( Area &a ) {
+                    numAreas++;
+                    if ( a.bank.isLoaded() && a.state == 1 ) numAreasReady++;
+                } );
+            }
+            const Sector *pCur =
+                ( pSM != nullptr && pPos != nullptr )
+                    ? pSM->sectorManager.getSectorAtPosition( *pPos )
+                    : nullptr;
+            SwDbg( "GMIntro dbg state=%d bankMask=%d/%d/%d pend=%d "
+                   "streamed=%d avatars=%d trans=%d pos=(%.0f,%.0f,%.0f) "
+                   "curState=%d secStates=%d,%d,%d,%d,%d "
+                   "areaReady=%d/%d draw=%d\n",
+                   state, bankSlots[1].State, bankSlots[2].State,
+                   bankSlots[3].State, pendingState, (int)bStreamed,
+                   (int)bAvatars, (int)bTrans,
+                   pPos ? pPos->x() : 0.0f, pPos ? pPos->y() : 0.0f,
+                   pPos ? pPos->z() : 0.0f, pCur ? (int)pCur->state : -1,
+                   numState[0], numState[1], numState[2], numState[3],
+                   numState[4], numAreasReady, numAreas, (int)bDraw );
+            (void)numSectors;
+        }
+#endif
     }
 
     if ( bWeatherPending ) {
