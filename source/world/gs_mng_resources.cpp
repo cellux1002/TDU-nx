@@ -42,7 +42,10 @@ GSMngResources::GSMngResources() : GameSystem() {
     gpMngResources = this;
 }
 
-GSMngResources::~GSMngResources() {}
+GSMngResources::~GSMngResources() {
+    // FUN_008a0f70
+    gpMngResources = nullptr;
+}
 
 bool GSMngResources::initialize( TestDriveGameInstance *param_1 ) {
     // FUN_0089fa60
