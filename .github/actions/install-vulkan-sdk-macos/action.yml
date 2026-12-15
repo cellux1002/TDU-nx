@@ -1,0 +1,35 @@
+name: 'Install Vulkan SDK (macOS)'
+description: 'Installs a LunarG Vulkan SDK on macOS (1.4.321+ installer layout, unsupported by humbletim/install-vulkan-sdk@v1.2).'
+inputs:
+  version:
+    description: 'Vulkan SDK version'
+    required: true
+runs:
+  using: "composite"
+  steps:
+    - name: Cache Vulkan SDK installer
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/vulkan_sdk.zip
+        key: macOS-vulkan-sdk-installer-${{ inputs.version }}
+
+    - name: Install Vulkan SDK
+      shell: bash
+      env:
+        SDK_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        cd "$RUNNER_TEMP"
+        if [[ ! -f vulkan_sdk.zip ]]; then
+          curl --fail -sSL -o vulkan_sdk.zip "https://sdk.lunarg.com/sdk/download/${SDK_VERSION}/mac/vulkan_sdk.zip?Human=true"
+        fi
+        rm -rf vulkansdk-installer && mkdir vulkansdk-installer
+        unzip -q vulkan_sdk.zip -d vulkansdk-installer
+        installer="vulkansdk-installer/vulkansdk-macOS-${SDK_VERSION}.app/Contents/MacOS/vulkansdk-macOS-${SDK_VERSION}"
+        sdk_root="$HOME/VulkanSDK/${SDK_VERSION}"
+        sudo "$installer" --root "$sdk_root" --accept-licenses --default-answer --confirm-command install
+        rm -rf vulkansdk-installer
+        test -f "$sdk_root/macOS/lib/libMoltenVK.dylib"
+        echo "VULKAN_SDK=$sdk_root/macOS" >> "$GITHUB_ENV"
+        echo "$sdk_root/macOS/bin" >> "$GITHUB_PATH"
+        "$sdk_root/macOS/bin/glslangValidator" --version
