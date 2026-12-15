@@ -10,6 +10,7 @@
 #include "core/logger.h"
 #include "core/mutex.h"
 #include "core/thread.h"
+#include "core/time.h"
 
 #include "ai/gs_ai.h"
 #include "audio/gs_ambiance.h"
@@ -872,6 +873,30 @@ bool TestDriveGameInstance::initialize() {
     }
     gameInitStep = 0;
 
+#if defined( OTDU_SWITCH )
+    {
+        const uint64_t t0 = GetTimeMonotonic();
+        gpBootDatas->loadDataBanks();
+        gpFile->flushPendingAsync();
+        const uint64_t t1 = GetTimeMonotonic();
+        gpConfig->parseWeatherAndFXInis();
+        const uint64_t t2 = GetTimeMonotonic();
+        bool gameServicesInit = initializeGameServices();
+        const uint64_t t3 = GetTimeMonotonic();
+        if ( !gameServicesInit ) {
+            return false;
+        }
+        resetServices();
+        const uint64_t t4 = GetTimeMonotonic();
+        SwDbg( "Boot: banks %llu ms, weather/fx ini %llu ms, services %llu ms, "
+               "reset %llu ms\n",
+               (unsigned long long)( ( t1 - t0 ) / 1000000 ),
+               (unsigned long long)( ( t2 - t1 ) / 1000000 ),
+               (unsigned long long)( ( t3 - t2 ) / 1000000 ),
+               (unsigned long long)( ( t4 - t3 ) / 1000000 ) );
+        return true;
+    }
+#else
     gpBootDatas->loadDataBanks();
     gpFile->flushPendingAsync();
     gpConfig->parseWeatherAndFXInis();
@@ -884,6 +909,7 @@ bool TestDriveGameInstance::initialize() {
     resetServices();
 
     return true;
+#endif
 }
 
 void TestDriveGameInstance::pauseAndResetServices() {
