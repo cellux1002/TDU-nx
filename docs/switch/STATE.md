@@ -156,3 +156,31 @@ Note: `$HOME` is unset on Horizon, so `RetrieveUserDataFolder` returns false →
   (/home/bot/otdu-nx: mesa-switch, sdl-switch, push-nro.sh for WSL pushes) stays.
 - Next: new GitHub repo TDU-nx (user), Mac setup (Docker Desktop + host networking),
   fix touch-after-swkbd, F cursor sprite / green highlight textures (ORDER-PAIR swaps).
+
+## 2026-12-16 — driving in FreeRide on Switch
+
+- Flash colour fix (fc806ad6): FUN_00442940 read the CXForm multiply term as signed
+  int16; bright "blow-out-to-white" terms (>= 0x8000) wrapped negative, tinting the
+  white menu highlight green. Read unsigned (8.8) -> highlight white. (Known residual:
+  selected-item amber shows too saturated/yellow — MulTerm[2] is 0 in the data; deferred.)
+- Boot straight into the game to bypass the intro hang: OpenTDU CLI `-gm <N>`
+  (1 = FREE RIDE, 11 = LIVING) and `-profile <name>`; push.sh gained PUSH_ARGS env
+  (`PUSH_ARGS="-gm 1 -profile default"` passes nxlink --args).
+  Example: `PUSH_ARGS="-gm 1 -profile default" ./scripts/push.sh`.
+- Arg parser (ca3b4ad6): token-based over all argv entries (nxlink/netloader splits
+  --args into separate argv tokens, so `-gm 1 -profile default` failed before).
+- Input (069eb34d, ca3b4ad6): joystick hotplug RequestRebind was never called for
+  joysticks connected at init -> template never applied when booting without a profile;
+  and GetSelected returned null without a stored selection. Now RequestRebind at the end
+  of GSDevice::init and auto-select the first matching template. `-profile <name>`
+  also loads the per-profile OpenTDU.ini `[Input] Template.*` selection.
+- VFS (a829d626): FileExists used throwing std::filesystem::exists/status/file_size;
+  a car gauge name "??" (Gauges/??.bnk) threw filesystem_error and terminated the app.
+  Use error_code overloads -> false -> HudGaugesBank falls back to Hud01.bnk.
+- Result: `PUSH_ARGS="-gm 1 -profile default" ./scripts/push.sh` boots into FreeRide
+  with the Ford GT / test car, controller drives (RT accelerate, LT brake, left stick
+  steer), ~20-30 fps.
+- Still open: New Game -> GM_Intro hangs (streaming stuck: GMIntro dbg streamed=0
+  curState=-1 after forceRecenter, sectors do load Area-6-7 but tick never completes);
+  the profile "default" car gauge filename is "??" (data/save oddity); flash highlight
+  amber still oversaturated.
