@@ -234,11 +234,12 @@ bool VirtualFileSystem::findFile( FileIterator *pIterator,
         return false;
     }
 
-    for ( const auto &entry :
-          std::filesystem::directory_iterator( searchFolder, errorCode ) ) {
-        const std::string entryName = entry.path().filename().string();
+    std::filesystem::directory_iterator it( searchFolder, errorCode );
+    for ( ; !errorCode && it != std::filesystem::directory_iterator();
+          it.increment( errorCode ) ) {
+        const std::string entryName = it->path().filename().string();
         if ( MatchesWildcard( entryName.c_str(), namePattern.c_str() ) ) {
-            pIterator->Matches.push_back( entry.path().string() );
+            pIterator->Matches.push_back( it->path().string() );
         }
     }
 

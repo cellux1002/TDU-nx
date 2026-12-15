@@ -28,16 +28,17 @@ ResolvePathInsensitive( const std::filesystem::path &targetPath ) {
             continue; // Trailing separator
         }
 
-        if ( !std::filesystem::exists( currentResolved ) ||
-             !std::filesystem::is_directory( currentResolved ) ) {
+        std::error_code errorCode;
+        if ( !std::filesystem::is_directory( currentResolved, errorCode ) ) {
             return std::filesystem::path{};
         }
 
         // Scan the directory for a case-insensitive match
         std::vector<std::string> matches;
-        for ( const auto &entry :
-              std::filesystem::directory_iterator( currentResolved ) ) {
-            std::string entryName = entry.path().filename().string();
+        std::filesystem::directory_iterator it( currentResolved, errorCode );
+        for ( ; !errorCode && it != std::filesystem::directory_iterator();
+              it.increment( errorCode ) ) {
+            std::string entryName = it->path().filename().string();
             if ( IsCharEqualInsensitive( entryName, targetComponentStr ) ) {
                 matches.push_back( entryName );
             }
