@@ -231,15 +231,32 @@ FileMapEntry *FileMap::findEntry( const uint32_t crc ) {
 }
 
 void FileMap::normalizeFilename( const char *pFilename ) {
+    // FUN_009a65c0
+    static constexpr size_t kMaxNormalizedLength = 0x103;
+
     CurrentFile.clear();
 
-    std::string normalizedName = pFilename;
-    std::replace( normalizedName.begin(), normalizedName.end(), '\\', '/' );
+    const size_t length = std::min( strlen( pFilename ), kMaxNormalizedLength );
+    bool bPreviousWasSlash = false;
+    for ( size_t i = 0; i < length; i++ ) {
+        char character = pFilename[i];
+        if ( character == '\\' ) {
+            character = '/';
+        } else {
+            character = static_cast<char>(
+                tolower( static_cast<unsigned char>( character ) ) );
+        }
 
-    std::transform( normalizedName.begin(), normalizedName.end(),
-                    normalizedName.begin(), tolower );
-
-    CurrentFile = normalizedName;
+        if ( character == '/' ) {
+            if ( bPreviousWasSlash ) {
+                continue;
+            }
+            bPreviousWasSlash = true;
+        } else {
+            bPreviousWasSlash = false;
+        }
+        CurrentFile += character;
+    }
 }
 
 uint32_t FileMap::hashFilename( const char *pFilename ) {

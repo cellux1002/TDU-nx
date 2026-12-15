@@ -227,8 +227,7 @@ bool GSFile::loadFile( const char *pFilename,
         }
     }
 
-    // TODO: What's the 0x801 required for?
-
+    // 0x801: reads are rounded up to 2KB sectors, plus a NUL terminator.
     void *pFileAlloc = TestDrive::Alloc( fileSize + 0x801 );
     OTDU_LOG_DEBUG( "Allocated %llu for file '%s'\n", fileSize + 0x801,
                     pFilename );
@@ -282,11 +281,16 @@ bool GSFile::loadBank( const char *pFilename,
 
     if ( param_5 == 0 ) {
         OTDU_ASSERT( pOutContent && *pOutContent == nullptr );
-        *pOutContent = TestDrive::Alloc( fileSize + 0x1a1 );
-        OTDU_LOG_DEBUG( "Allocated %llu for file '%s'\n", fileSize + 0x1a1,
+        *pOutContent = TestDrive::Alloc( fileSize + 0x801 );
+        OTDU_LOG_DEBUG( "Allocated %llu for file '%s'\n", fileSize + 0x801,
                         pFilename );
-    } else if ( fileSize + 0x1a1 > param_5 ) {
-        OTDU_LOG_ERROR( "Failed to load bank: input buffer is too small!\n" );
+        if ( *pOutContent == nullptr ) {
+            return false;
+        }
+    } else if ( param_5 <= fileSize + 0x801 ) {
+        OTDU_LOG_ERROR( "Failed to load bank '%s': input buffer is too small "
+                        "(%u bytes, needs more than %u)!\n",
+                        pFilename, param_5, fileSize + 0x801 );
         return false;
     }
     OTDU_ASSERT( pOutContent && *pOutContent != nullptr );
@@ -324,15 +328,15 @@ bool GSFile::loadBank( const char *pFilename,
     }
 
     // Buffer: the caller supplies an external pool, otherwise allocate.
-    if ( *pOutContent == nullptr ) {
-        *pOutContent = TestDrive::Alloc( fileSize + 0x1a1 );
+    if ( bufferSize == 0 ) {
+        *pOutContent = TestDrive::Alloc( fileSize + 0x801 );
         if ( *pOutContent == nullptr ) {
             return false;
         }
-    } else if ( bufferSize != 0 && bufferSize <= fileSize + 0x1a1 ) {
+    } else if ( bufferSize <= fileSize + 0x801 ) {
         OTDU_LOG_ERROR( "Failed to load bank '%s': input buffer is too small "
-                        "(%u bytes, needs %u)!\n",
-                        pFilename, bufferSize, fileSize + 0x1a1 );
+                        "(%u bytes, needs more than %u)!\n",
+                        pFilename, bufferSize, fileSize + 0x801 );
         return false;
     }
     if ( pOutContentSize != nullptr ) {
@@ -454,10 +458,11 @@ std::wstring GSFile::ToWideHostPath( const std::filesystem::path &path ) {
 }
 
 bool GSFile::retrieveSaveFolder() {
-    savegameFolder = L"\\";
-    if ( !RetrieveUserDataFolder( savegameFolder ) ) {
+    std::wstring userDataFolder;
+    if ( !RetrieveUserDataFolder( userDataFolder ) ) {
         return false;
     }
+    savegameFolder = userDataFolder;
 
     OTDU_LOG_DEBUG( "Active savegame folder: '%s'\n",
                     WideToUtf8( savegameFolder.c_str() ).c_str() );
@@ -515,9 +520,6 @@ bool GSFile::resolveFileInFilemaps( const char *pFilename,
         return true;
     }
 
-    *ppOutEntry = nullptr;
-    *ppOutFilemap = nullptr;
-
     return findFileOutsideFilemap( pFilename, pOutFileSize );
 }
 
@@ -531,10 +533,9 @@ bool GSFile::findMapEntriesForFile( const char *pEntryName,
 
     FileMap *pBestMap = nullptr;
     FileMapEntry *pBestEntry = nullptr;
-    int32_t filemapIndex = -1;
-    for ( FileMap &filemap : filemaps ) {
-        filemapIndex++;
-
+    for ( int32_t filemapIndex = static_cast<int32_t>( filemaps.size() ) - 1;
+          filemapIndex >= 0; filemapIndex-- ) {
+        FileMap &filemap = filemaps[filemapIndex];
         if ( filemap.MapSize == 0 ) {
             continue;
         }
@@ -876,6 +877,7 @@ bool GSFile::loadBootFile( const char *pFilename,
 }
 
 std::wstring GSFile::getSaveLocation( eContextSource source ) {
+    // FUN_00607680
     std::wstring saveLocation = getSaveFolder();
 
     switch ( source ) {
@@ -888,8 +890,10 @@ std::wstring GSFile::getSaveLocation( eContextSource source ) {
     case eContextSource::CS_Savegame:
         saveLocation += L"savegame";
         break;
-    default:
+    case eContextSource::CS_None:
         break;
+    default:
+        return std::wstring();
     }
 
     return saveLocation;
@@ -1583,8 +1587,7 @@ bool GSFile::loadFileFromContext( const char *pContextName,
     if ( pFileAccess->openFile( pFilename, true, false ) ) {
         const uint32_t fileSize = pFileAccess->getFileSize();
 
-        *ppOutContent =
-            ( fileSize != 0u ) ? TestDrive::Alloc( fileSize ) : nullptr;
+        *ppOutContent = TestDrive::Alloc( std::max( fileSize, 1u ) );
         *pOutContentSize = fileSize;
 
         if ( *ppOutContent != nullptr ) {

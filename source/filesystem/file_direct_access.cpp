@@ -28,7 +28,7 @@ struct CompressedFileIntermediates {
         if ( 0xffff < param_3 ) {
             return -1;
         }
-        OutputSize = -1;
+        OutputSize = kZlibChunkSize;
         int32_t iVar1 = uncompress( pOutput, &OutputSize, param_2, param_3 );
         return ( iVar1 == Z_OK ) ? OutputSize : -1;
     }
@@ -376,12 +376,14 @@ bool FileDirectAccess::loadContentIntoMemory( const char *pFilename,
     auto fileSize = Stream.tellg();
     Stream.seekg( 0, std::ios::beg );
 
-    if ( offset > (int32_t)fileSize ) {
-        close();
-        return true;
+    const uint32_t readOffset = static_cast<uint32_t>( offset );
+    if ( readOffset > 0 ) {
+        Stream.seekg( static_cast<std::streamoff>( readOffset ) );
+        if ( !Stream.good() ) {
+            close();
+            return false;
+        }
     }
-
-    Stream.seekg( offset );
     char *pOutContent = (char *)*ppOutContent;
     //    pOutContent += 4;
 
@@ -389,7 +391,7 @@ bool FileDirectAccess::loadContentIntoMemory( const char *pFilename,
 
     auto numBytesRead = Stream.gcount();
     const int64_t numBytesAvailable = std::min(
-        static_cast<int64_t>( fileSize ) - static_cast<int64_t>( offset ),
+        static_cast<int64_t>( fileSize ) - static_cast<int64_t>( readOffset ),
         static_cast<int64_t>( sizeToRead ) );
     if ( static_cast<int64_t>( numBytesRead ) < numBytesAvailable ) {
         OTDU_LOG_ERROR( "Short read on '%s': got %lld bytes, expected %lld "
@@ -424,8 +426,11 @@ bool FileDirectAccess::loadzCompressFileInMem( const char *pFilename,
     }
 
     int8_t *puVar10 = (int8_t *)*ppOutContent;
-    if ( offset == 0 ) {
-        Stream.seekg( offset );
+    const uint32_t readOffset = static_cast<uint32_t>( offset );
+    if ( readOffset > 0 ) {
+        Stream.seekg( static_cast<std::streamoff>( readOffset ) );
+    }
+    if ( Stream.good() ) {
 
         uint32_t magic = 0x0;
         Stream.read( (char *)&magic, sizeof( uint32_t ) );
