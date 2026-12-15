@@ -1,6 +1,8 @@
 #include "shared.h"
 #include "ed_render.h"
 
+#include "core/frame_hitch_tracker.h"
+
 #include "2db.h"
 #include "2dm.h"
 #include "3dd.h"
@@ -443,14 +445,26 @@ int32_t edRender::flushDrawCommands( bool param_1 ) {
         }
     }
 
-    int32_t iVar1 = gpRenderContext->beginFrame();
+    int32_t iVar1 = 0;
+    {
+        ScopedHitchSection hitchSection( "render", "beginFrame" );
+        iVar1 = gpRenderContext->beginFrame();
+    }
     if ( iVar1 == 0 ) {
-        pFrameGraph->submitDrawCommands( param_1 );
+        {
+            ScopedHitchSection hitchSection( "render", "frameGraph" );
+            pFrameGraph->submitDrawCommands( param_1 );
+        }
         if ( gEdRender.pCallbackBeforePresent != nullptr ) {
+            ScopedHitchSection hitchSection( "render", "beforePresent" );
             gEdRender.pCallbackBeforePresent();
         }
-        gpRenderContext->endFrame( param_1 );
+        {
+            ScopedHitchSection hitchSection( "render", "endFrame" );
+            gpRenderContext->endFrame( param_1 );
+        }
         if ( param_1 ) {
+            ScopedHitchSection hitchSection( "render", "present" );
             gpRenderContext->present();
         }
         gpRenderContext->prepareForNextFrame();

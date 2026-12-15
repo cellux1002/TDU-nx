@@ -1826,7 +1826,7 @@ endif()
 
 # System Options
 if ( WIN32 )
-    target_link_libraries( opentdu winmm Pathcch Shlwapi ole32 uuid ws2_32 mswsock )
+    target_link_libraries( opentdu winmm Pathcch Shlwapi ole32 uuid ws2_32 mswsock psapi )
     if ( OTDU_TARGET_WIN7 )
         set_target_properties( opentdu PROPERTIES LINK_FLAGS "/SUBSYSTEM:WINDOWS,6.01" )
     else()

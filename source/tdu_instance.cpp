@@ -1261,6 +1261,8 @@ void TestDriveGameInstance::tickServices( float param_2,
     } else {
         for ( GameSystem *pService : registeredServices ) {
             if ( pService->getIndex() == param_4 && !pService->isPaused() ) {
+                ScopedHitchSection hitchSection(
+                    "tick", GetHitchSectionName( pService ) );
                 pService->tick( param_3, param_2 );
                 // FUN_009b4000() // TODO: Some weird memory check (most likely
                 // debug leftover)
@@ -1276,6 +1278,8 @@ void TestDriveGameInstance::drawServices( float deltaTime ) {
     } else {
         for ( GameSystem *pService : registeredServices ) {
             if ( !pService->isPaused() ) {
+                ScopedHitchSection hitchSection(
+                    "draw", GetHitchSectionName( pService ) );
                 pService->draw( deltaTime );
                 // FUN_009b4000() // TODO: Some weird memory check (most likely
                 // debug leftover)
@@ -1302,7 +1306,10 @@ void TestDriveGameInstance::tickGameMode( float param_1,
     mainLoopInfos.bDone = true;
 
     FUN_009b4650();
-    gpActiveGameMode->tick( deltaTime, totalTime );
+    {
+        ScopedHitchSection hitchSection( "tick", "GameMode" );
+        gpActiveGameMode->tick( deltaTime, totalTime );
+    }
 
     mainLoopInfos.DeltaTime = deltaTime;
     mainLoopInfos.bDone = false;

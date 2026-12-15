@@ -3,6 +3,8 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <cstring>
+#include <typeinfo>
 
 struct FrameHitchStats {
     // PSOs compilation
@@ -114,5 +116,52 @@ inline void AddHitchBytes( std::atomic<uint64_t> &counter,
 
 // Set on the thread ending the frames (the main thread).
 extern thread_local bool gbHitchMainThread;
+
+// Main thread only: named slices of the frame, the slowest of which are logged
+// with each hitch.
+void RecordHitchSection( const char *pCategory,
+                         const char *pName,
+                         const uint64_t elapsedUs );
+
+// Services and managers without a name fall back to their type name
+template <typename T>
+inline const char *GetHitchSectionName( const T *pObject ) {
+    const char *pName = pObject->getName();
+    return ( strcmp( pName, "NoName" ) == 0 ) ? typeid( *pObject ).name()
+                                              : pName;
+}
+
+class ScopedHitchSection {
+public:
+    ScopedHitchSection( const char *pCategory, const char *pName )
+#ifdef OTDU_DEVBUILD
+        : pCategory( pCategory ),
+          pName( pName ),
+          start( std::chrono::steady_clock::now() )
+#endif
+    {
+    }
+
+    ~ScopedHitchSection() {
+#ifdef OTDU_DEVBUILD
+        RecordHitchSection(
+            pCategory, pName,
+            static_cast<uint64_t>(
+                std::chrono::duration_cast<std::chrono::microseconds>(
+                    std::chrono::steady_clock::now() - start )
+                    .count() ) );
+#endif
+    }
+
+    ScopedHitchSection( const ScopedHitchSection & ) = delete;
+    ScopedHitchSection &operator=( const ScopedHitchSection & ) = delete;
+
+#ifdef OTDU_DEVBUILD
+private:
+    const char *pCategory;
+    const char *pName;
+    std::chrono::steady_clock::time_point start;
+#endif
+};
 
 void FrameHitchTrackerOnFrameEnd();

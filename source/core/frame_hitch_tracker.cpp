@@ -8,6 +8,16 @@
 #include <thread>
 #include <vector>
 
+#if OTDU_WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <psapi.h>
+#else
+#include <sys/resource.h>
+#include <time.h>
+#endif
+
 FrameHitchStats gFrameHitchStats;
 thread_local bool gbHitchMainThread = false;
 
@@ -16,7 +26,95 @@ static CmdLineArg CmdLineArgHitchThreshold( "hitch_ms", []( const char *pArg ) {
     gHitchThresholdMs = atoi( pArg );
 } );
 
+static int32_t gFrameStatsIntervalS = 0;
+static CmdLineArg CmdLineArgFrameStats( "frame_stats_s",
+                                        []( const char *pArg ) {
+                                            gFrameStatsIntervalS = atoi( pArg );
+                                        } );
+
 static constexpr std::chrono::milliseconds kHitchLogInterval( 1000 );
+static constexpr size_t kMaxHitchSections = 512;
+static constexpr size_t kNumLoggedHitchSections = 6;
+
+struct HitchSection {
+    const char *pCategory;
+    const char *pName;
+    uint64_t ElapsedUs;
+};
+
+static HitchSection gHitchSections[kMaxHitchSections];
+static size_t gNumHitchSections = 0;
+static uint64_t gNumDroppedHitchSections = 0ull;
+
+void RecordHitchSection( const char *pCategory,
+                         const char *pName,
+                         const uint64_t elapsedUs ) {
+#ifdef OTDU_DEVBUILD
+    if ( !gbHitchMainThread || gHitchThresholdMs <= 0 ) {
+        return;
+    }
+
+    for ( size_t i = 0; i < gNumHitchSections; i++ ) {
+        HitchSection &section = gHitchSections[i];
+        if ( section.pName == pName && section.pCategory == pCategory ) {
+            section.ElapsedUs += elapsedUs;
+            return;
+        }
+    }
+
+    if ( gNumHitchSections == kMaxHitchSections ) {
+        gNumDroppedHitchSections += elapsedUs;
+        return;
+    }
+    gHitchSections[gNumHitchSections++] = { pCategory, pName, elapsedUs };
+#endif
+}
+
+// CPU time consumed by the calling thread
+static uint64_t GetThreadCPUTimeUs() {
+#if OTDU_WIN32
+    FILETIME creationTime, exitTime, kernelTime, userTime;
+    if ( !GetThreadTimes( GetCurrentThread(), &creationTime, &exitTime,
+                          &kernelTime, &userTime ) ) {
+        return 0ull;
+    }
+    auto toUs = []( const FILETIME &time ) {
+        return ( ( static_cast<uint64_t>( time.dwHighDateTime ) << 32 ) |
+                 time.dwLowDateTime ) /
+               10ull;
+    };
+    return toUs( kernelTime ) + toUs( userTime );
+#else
+    timespec time = {};
+    if ( clock_gettime( CLOCK_THREAD_CPUTIME_ID, &time ) != 0 ) {
+        return 0ull;
+    }
+    return static_cast<uint64_t>( time.tv_sec ) * 1000000ull +
+           static_cast<uint64_t>( time.tv_nsec ) / 1000ull;
+#endif
+}
+
+// Windows: every page fault of the process (soft included). Elsewhere: major
+// faults only (read from disk).
+static uint64_t GetProcessPageFaults( double *pWorkingSetMB ) {
+#if OTDU_WIN32
+    PROCESS_MEMORY_COUNTERS counters = {};
+    counters.cb = sizeof( counters );
+    if ( !GetProcessMemoryInfo( GetCurrentProcess(), &counters,
+                                sizeof( counters ) ) ) {
+        *pWorkingSetMB = 0.0;
+        return 0ull;
+    }
+    *pWorkingSetMB =
+        static_cast<double>( counters.WorkingSetSize ) / ( 1024.0 * 1024.0 );
+    return counters.PageFaultCount;
+#else
+    rusage usage = {};
+    getrusage( RUSAGE_SELF, &usage );
+    *pWorkingSetMB = 0.0;
+    return static_cast<uint64_t>( usage.ru_majflt );
+#endif
+}
 static constexpr double kSlowFrameMs = 33.4;
 
 static double TakeMs( std::atomic<uint64_t> &counter ) {
@@ -143,6 +241,10 @@ void FrameHitchTrackerOnFrameEnd() {
     static Clock::time_point lastFrameEnd = Clock::now();
     static Clock::time_point lastLogTime;
     static uint32_t numSuppressedHitches = 0u;
+    static uint64_t lastThreadCPUUs = GetThreadCPUTimeUs();
+    static double workingSetMB = 0.0;
+    static uint64_t lastPageFaults = GetProcessPageFaults( &workingSetMB );
+    static FrameStatsWindow statsWindow = { {}, 0u, 0.0, 0.0, Clock::now() };
     gbHitchMainThread = true;
 
     const Clock::time_point now = Clock::now();
@@ -155,7 +257,38 @@ void FrameHitchTrackerOnFrameEnd() {
     const double physicsStepMs = TakeMs( stats.PhysicsStepUs );
     const double physicsStepMaxMs = TakeMs( stats.PhysicsStepMaxUs );
 
-    if ( gHitchThresholdMs <= 0 || frameMs < gHitchThresholdMs ) {
+    if ( gFrameStatsIntervalS > 0 ) {
+        statsWindow.FrameTimesMs.push_back( frameMs );
+        statsWindow.NumPhysicsSteps += numPhysicsSteps;
+        statsWindow.PhysicsStepMs += physicsStepMs;
+        statsWindow.PhysicsStepMaxMs =
+            std::max( statsWindow.PhysicsStepMaxMs, physicsStepMaxMs );
+        if ( now - statsWindow.Start >=
+             std::chrono::seconds( gFrameStatsIntervalS ) ) {
+            LogFrameStats( statsWindow, now );
+        }
+    }
+
+    if ( gHitchThresholdMs <= 0 ) {
+        ResetHitchStats();
+        return;
+    }
+
+    const uint64_t threadCPUUs = GetThreadCPUTimeUs();
+    const double mainCPUMs =
+        static_cast<double>( threadCPUUs - lastThreadCPUUs ) / 1000.0;
+    lastThreadCPUUs = threadCPUUs;
+
+    const uint64_t pageFaults = GetProcessPageFaults( &workingSetMB );
+    const uint64_t numPageFaults = pageFaults - lastPageFaults;
+    lastPageFaults = pageFaults;
+
+    const size_t numSections = gNumHitchSections;
+    const uint64_t droppedSectionsUs = gNumDroppedHitchSections;
+    gNumHitchSections = 0;
+    gNumDroppedHitchSections = 0ull;
+
+    if ( frameMs < gHitchThresholdMs ) {
         ResetHitchStats();
         return;
     }
@@ -166,6 +299,33 @@ void FrameHitchTrackerOnFrameEnd() {
         return;
     }
     lastLogTime = now;
+
+    uint64_t sectionsUs = droppedSectionsUs;
+    for ( size_t i = 0; i < numSections; i++ ) {
+        sectionsUs += gHitchSections[i].ElapsedUs;
+    }
+    const size_t numLoggedSections =
+        std::min( numSections, kNumLoggedHitchSections );
+    std::partial_sort( gHitchSections, gHitchSections + numLoggedSections,
+                       gHitchSections + numSections,
+                       []( const HitchSection &a, const HitchSection &b ) {
+                           return a.ElapsedUs > b.ElapsedUs;
+                       } );
+
+    char sectionsText[512] = {};
+    size_t textLength = 0;
+    for ( size_t i = 0;
+          i < numLoggedSections && textLength < sizeof( sectionsText ); i++ ) {
+        const HitchSection &section = gHitchSections[i];
+        const int written = snprintf(
+            sectionsText + textLength, sizeof( sectionsText ) - textLength,
+            "%s%s:%s %.1f", ( i == 0 ) ? "" : ", ", section.pCategory,
+            section.pName, static_cast<double>( section.ElapsedUs ) / 1000.0 );
+        if ( written < 0 ) {
+            break;
+        }
+        textLength += static_cast<size_t>( written );
+    }
 
     const uint32_t numPSOBuilds = TakeCount( stats.NumPSOBuilds );
     const double psoBuildMs = TakeMs( stats.PSOBuildUs );
@@ -206,14 +366,17 @@ void FrameHitchTrackerOnFrameEnd() {
         "%u (%.1f ms, max %.1f ms, lock wait %.1f ms) | main waited on "
         "instanciation %.1f ms, on physics lock %.1f ms | instanciated %u "
         "(%.1f ms, max %.1f ms) | blocking file reads %u (%.1f ms), async %u "
-        "(%.1f ms, max %.1f ms), file flush %.1f ms\n",
+        "(%.1f ms, max %.1f ms), file flush %.1f ms | main thread CPU %.1f "
+        "ms, page faults %llu, working set %.0f MB | sections %.1f ms: %s\n",
         frameMs, numSuppressedHitches, submitWaitMs, numPSOBuilds, psoBuildMs,
         numAllocations, allocationMB, allocationMs, numFrees, freeMs,
         numBuffers, numUploads, uploadMB, queueSubmitMs, acquireMs, presentMs,
         fenceWaitMs, retireMs, cacheSaveMs, numPhysicsSteps, physicsStepMs,
         physicsStepMaxMs, stepLockWaitMs, instWaitMs, mainLockWaitMs, numInst,
         instMs, instMaxMs, numBlockingReads, blockingReadMs, numAsyncReads,
-        asyncReadMs, asyncReadMaxMs, fileFlushMs );
+        asyncReadMs, asyncReadMaxMs, fileFlushMs, mainCPUMs,
+        static_cast<unsigned long long>( numPageFaults ), workingSetMB,
+        static_cast<double>( sectionsUs ) / 1000.0, sectionsText );
     numSuppressedHitches = 0u;
 #endif
 }
