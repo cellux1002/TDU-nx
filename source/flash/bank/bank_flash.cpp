@@ -304,6 +304,19 @@ BankFlash::eBankFlashInit BankFlash::load() {
                         int32_t iVar11 = 0;
                         bool bVar8 = true;
                         int32_t numUnhandledTags = 0;
+#ifdef OTDU_SWITCH
+                        // EXPERIMENT: the leftover BitsLossless tags belong to
+                        // materials whose 2DB entries have no name (empty
+                        // Filename) -> their ID stays 0. Pair them by order
+                        // (dict idx ascending <-> texture order).
+                        std::vector<FlashMaterial *> pendingMaterials;
+                        for ( FlashMaterial &mat : pMaterials ) {
+                            if ( mat.ID == 0 ) {
+                                pendingMaterials.push_back( &mat );
+                            }
+                        }
+                        size_t numOrderPaired = 0;
+#endif
                         auto &dictionary = pFlashPlayer->getBoundFlashResource()
                                                ->getDictionary();
                         if ( 0 < dictionary.getSize() ) {
@@ -313,6 +326,39 @@ BankFlash::eBankFlashInit BankFlash::load() {
                                 if ( ppFVar7 != nullptr ) {
                                     FlashTagVTable *lpVtbl =
                                         ppFVar7->getVtable();
+#ifdef OTDU_SWITCH
+                                    if ( lpVtbl->GetType() == 0x14 &&
+                                         numOrderPaired <
+                                             pendingMaterials.size() ) {
+                                        FlashMaterial *pPending =
+                                            pendingMaterials[numOrderPaired++];
+                                        SwDbg( "ORDER-PAIR dictIdx=%d <- "
+                                               "mat#%zu\n",
+                                               iVar11, numOrderPaired - 1 );
+                                        pFlashPlayer
+                                            ->getBoundFlashResource()
+                                            ->setTagPtr0( ppFVar7, pPending );
+                                        dictionary.enqueueAtIndex( iVar11,
+                                                                   nullptr );
+                                        iVar11 = iVar11 + 1;
+                                        continue;
+                                    }
+#endif
+#ifdef OTDU_SWITCH
+                                    {
+                                        int32_t tagCharIndex = -1;
+                                        if ( lpVtbl->GetType() == 0x14 ) {
+                                            tagCharIndex =
+                                                (int32_t)( (FlashTagDefineBitsLosslessData *)
+                                                               ppFVar7 )
+                                                    ->Index;
+                                        }
+                                        SwDbg( "UNHANDLED type=%u dictIdx=%d "
+                                               "tagIndex=%d\n",
+                                               lpVtbl->GetType(), iVar11,
+                                               tagCharIndex );
+                                    }
+#endif
                                     OTDU_LOG_WARN( "Unhandled tag with ID %u "
                                                    "(TODO: is it expected?)\n",
                                                    lpVtbl->GetType() );
@@ -481,6 +527,24 @@ BankFlash::eBankFlashInit BankFlash::FUN_009a0d60( BankInstance *param_1,
 
                     const char *pcVar13 = strchr( pcVar12.c_str(), '_' );
                     const char *pcVar14 = strrchr( pcVar12.c_str(), '.' );
+                    if ( pcVar13 == nullptr ) {
+                        char hexbuf[128];
+                        int hexPos = 0;
+                        hexbuf[0] = 0;
+                        const size_t hexCount = pcVar12.size() < 32
+                                                    ? pcVar12.size()
+                                                    : 32;
+                        for ( size_t h = 0;
+                              h < hexCount && hexPos < 120; h++ ) {
+                            hexPos += snprintf(
+                                hexbuf + hexPos,
+                                sizeof( hexbuf ) - size_t( hexPos ),
+                                "%02x ",
+                                (unsigned char)pcVar12[h] );
+                        }
+                        SwDbg( "flash2db[%u] no '_' hex(len %zu): %s\n",
+                               numTextures, pcVar12.size(), hexbuf );
+                    }
                     if ( pcVar13 != nullptr &&
                          ( pcVar14 == nullptr || pcVar14 < pcVar13 ) ) {
                         // OTDU_SWITCH: names like "fla_0133" carry no
