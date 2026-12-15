@@ -12,3 +12,7 @@ project_darwin/*
 *.dylib
 *.a
 *.lib
+
+# TDU-nx: keep the VS Code tasks, ignore the binary NVK SDK drop-in.
+!.vscode/
+nvk-sdk/
