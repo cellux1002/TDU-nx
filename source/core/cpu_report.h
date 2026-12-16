@@ -1,6 +1,8 @@
 #pragma once
 
-#if defined( _M_X64 ) || defined( _M_IX86 )
+#if defined( OTDU_SWITCH )
+#include <switch.h>
+#elif defined( _M_X64 ) || defined( _M_IX86 )
 #include <intrin.h>
 #define OTDU_HAS_CPUID 1
 #elif defined( __x86_64__ ) || defined( __i386__ )
@@ -8,6 +10,26 @@
 #define OTDU_HAS_CPUID 1
 #elif defined( OTDU_MACOS )
 #include <sys/sysctl.h>
+#endif
+
+#if defined( OTDU_SWITCH )
+// Horizon: std::thread::hardware_concurrency() reports 0 (newlib has no
+// sysconf(_SC_NPROCESSORS_ONLN)), so ask the kernel for the process core mask
+// instead (usually 0x7 = 3 usable cores; core 3 is reserved for the system).
+static inline uint32_t GetNumCpuCores() {
+    u64 coreMask = 0;
+    if ( R_SUCCEEDED( svcGetInfo( &coreMask, InfoType_CoreMask,
+                                  CUR_PROCESS_HANDLE, 0 ) ) &&
+         coreMask != 0 ) {
+        return static_cast<uint32_t>( __builtin_popcountll( coreMask ) );
+    }
+    return 3;
+}
+#else
+static inline uint32_t GetNumCpuCores() {
+    const uint32_t numCores = std::thread::hardware_concurrency();
+    return numCores != 0 ? numCores : 1;
+}
 #endif
 
 static inline void LogCPUString() {
@@ -47,5 +69,5 @@ static inline void LogCPUString() {
     }
 
     OTDU_LOG_INFO( "CPU: %s (%u logical cores)\n", pBrand,
-                   std::thread::hardware_concurrency() );
+                   GetNumCpuCores() );
 }

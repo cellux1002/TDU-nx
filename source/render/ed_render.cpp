@@ -17,6 +17,7 @@
 #include "render/render_device.h"
 #include "render_buckets.h"
 #include "render_context.h"
+#include "core/frame_hitch_tracker.h"
 #include "render_target.h"
 #include "shaders/shader_binary_cache.h"
 #include "shaders/shader_constant_map.h"
@@ -443,17 +444,31 @@ int32_t edRender::flushDrawCommands( bool param_1 ) {
         }
     }
 
-    int32_t iVar1 = gpRenderContext->beginFrame();
+    int32_t iVar1;
+    {
+        ScopedHitchTimer timer( gFrameHitchStats.FlushBeginUs );
+        iVar1 = gpRenderContext->beginFrame();
+    }
     if ( iVar1 == 0 ) {
-        pFrameGraph->submitDrawCommands( param_1 );
+        {
+            ScopedHitchTimer timer( gFrameHitchStats.FlushRecordUs );
+            pFrameGraph->submitDrawCommands( param_1 );
+        }
         if ( gEdRender.pCallbackBeforePresent != nullptr ) {
             gEdRender.pCallbackBeforePresent();
         }
-        gpRenderContext->endFrame( param_1 );
+        {
+            ScopedHitchTimer timer( gFrameHitchStats.FlushEndUs );
+            gpRenderContext->endFrame( param_1 );
+        }
         if ( param_1 ) {
+            ScopedHitchTimer timer( gFrameHitchStats.FlushPresentUs );
             gpRenderContext->present();
         }
-        gpRenderContext->prepareForNextFrame();
+        {
+            ScopedHitchTimer timer( gFrameHitchStats.FlushPrepareUs );
+            gpRenderContext->prepareForNextFrame();
+        }
 
         pRenderDevice->resetCachedStates();
         if ( gEdRender.pCallbackAfterPresent != nullptr ) {

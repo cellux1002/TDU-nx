@@ -88,6 +88,11 @@ public:
     void destroyInstance( CarState *pCarState );
     void tickInstances( const Eigen::Vector3f &listenerPosition );
 
+    // OTDU_ADDITION: start loading a vehicle sound bank ahead of a spawn
+    // (traffic template loaded) so the spawn doesn't block on the SD read.
+    // No-op when the bank is already cached.
+    void preloadBank( int32_t carID );
+
 private:
     using BankCache = std::vector<std::unique_ptr<VehicleSoundBank>>;
 
@@ -106,8 +111,11 @@ private:
     void releaseInstance( VehicleSoundInstance &instance );
     void updateInteriorReverb( VehicleSoundInstance &instance );
     bool buildEngine( VehicleSoundInstance &instance );
+    VehicleSoundBank *findBank( int32_t carID, bool bIsBike );
     VehicleSoundBank *
     acquireBank( int32_t carID, bool bIsBike, const char *pBankName );
+    VehicleSoundBank *
+    queueBankLoad( int32_t carID, bool bIsBike, const char *pBankName );
     void releaseBank( VehicleSoundBank *pBank );
     void sweepBankCaches();
 };

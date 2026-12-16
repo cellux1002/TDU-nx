@@ -2,6 +2,7 @@
 #include "gm_base.h"
 #include "switch_dbg.h"
 #include "core/time.h"
+#include "core/frame_hitch_tracker.h"
 
 #include "gs_timer.h"
 #include "render/draw_list.h"
@@ -33,6 +34,71 @@
 #include "input/gs_device.h"
 #include "physics/vehicle/physics_vehicle.h"
 #include "render/render_device.h"
+
+#if defined( OTDU_SWITCH )
+#include <chrono>
+namespace {
+    // OTDU_ADDITION: per-frame phase timings (Switch diagnostics). Shows where
+    // the single main thread spends its time (game tick vs. draw vs. flush).
+    struct FramePhaseTimes {
+        uint64_t tickUs = 0;
+        uint64_t drawUs = 0;
+        uint64_t flushUs = 0;
+        uint64_t instUs = 0;
+        uint32_t frames = 0;
+        uint64_t windowStartUs = 0;
+    };
+    FramePhaseTimes gFramePhaseTimes;
+
+    inline uint64_t NowSteadyUs() {
+        return static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now().time_since_epoch() )
+                .count() );
+    }
+
+    void LogFramePhaseTimes() {
+        const uint64_t now = NowSteadyUs();
+        FramePhaseTimes &t = gFramePhaseTimes;
+        if ( t.windowStartUs == 0 ) {
+            t.windowStartUs = now;
+            return;
+        }
+        if ( now - t.windowStartUs < 2000000ull ) {
+            return;
+        }
+        const double numFrames =
+            t.frames != 0 ? static_cast<double>( t.frames ) : 1.0;
+        const double windowS =
+            static_cast<double>( now - t.windowStartUs ) / 1e6;
+        auto takeMs = [numFrames]( std::atomic<uint64_t> &counter ) {
+            return static_cast<double>(
+                       counter.exchange( 0ull, std::memory_order_relaxed ) ) /
+                   numFrames / 1000.0;
+        };
+        const double svcMs = takeMs( gFrameHitchStats.TickServicesUs );
+        const double gmMs = takeMs( gFrameHitchStats.TickGameModeUs );
+        const double mgrTickMs = takeMs( gFrameHitchStats.TickManagersUs );
+        const double beginMs = takeMs( gFrameHitchStats.FlushBeginUs );
+        const double recordMs = takeMs( gFrameHitchStats.FlushRecordUs );
+        const double endMs = takeMs( gFrameHitchStats.FlushEndUs );
+        const double presentMs = takeMs( gFrameHitchStats.FlushPresentUs );
+        const double prepMs = takeMs( gFrameHitchStats.FlushPrepareUs );
+        SwDbg( "Frame phases (%.1fs, %u frames, %.1f fps): tick %.1f "
+               "[svc %.1f gm %.1f mgr %.1f], draw %.1f, flush %.1f [begin %.1f "
+               "record %.1f end %.1f present %.1f prep %.1f], inst %.1f ms\n",
+               windowS, t.frames,
+               windowS > 0.0 ? static_cast<double>( t.frames ) / windowS
+                             : 0.0,
+               t.tickUs / numFrames / 1000.0, svcMs, gmMs, mgrTickMs,
+               t.drawUs / numFrames / 1000.0, t.flushUs / numFrames / 1000.0,
+               beginMs, recordMs, endMs, presentMs, prepMs,
+               t.instUs / numFrames / 1000.0 );
+        t = FramePhaseTimes();
+        t.windowStartUs = now;
+    }
+} // namespace
+#endif
 
 GameMode *gpActiveGameMode = nullptr; // DAT_010e72f0
 
@@ -237,9 +303,21 @@ void GameMode::mainLoop( TestDriveGameInstance *param_1 ) {
     }
 
     while ( ( bExitRequested != true || ( bMessageBoxVisible != false ) ) ) {
+#if defined( OTDU_SWITCH )
+        const uint64_t phaseT0 = NowSteadyUs();
+#endif
         stepLogic( 0.0f, gpTimer->GameDeltaTime, gpTimer->GameTotalTime );
+#if defined( OTDU_SWITCH )
+        const uint64_t phaseT1 = NowSteadyUs();
+        gFramePhaseTimes.tickUs += phaseT1 - phaseT0;
+        uint64_t phaseT2 = phaseT1;
+#endif
         if ( !bDraw ) {
             iVar6 = gEdRender.flushDrawCommands( false );
+#if defined( OTDU_SWITCH )
+            phaseT2 = NowSteadyUs();
+            gFramePhaseTimes.flushUs += phaseT2 - phaseT1;
+#endif
             if ( iVar6 == 4 ) {
                 gbRequestedExit = true;
             }
@@ -249,7 +327,15 @@ void GameMode::mainLoop( TestDriveGameInstance *param_1 ) {
         } else {
             submitDrawCommands( gpTimer->GameDeltaTime,
                                 gpTimer->GameTotalTime );
+#if defined( OTDU_SWITCH )
+            const uint64_t phaseDrawEnd = NowSteadyUs();
+            gFramePhaseTimes.drawUs += phaseDrawEnd - phaseT1;
+#endif
             iVar6 = gEdRender.flushDrawCommands( true );
+#if defined( OTDU_SWITCH )
+            phaseT2 = NowSteadyUs();
+            gFramePhaseTimes.flushUs += phaseT2 - phaseDrawEnd;
+#endif
             if ( iVar6 == 4 ) {
                 gbRequestedExit = true;
             }
@@ -257,6 +343,11 @@ void GameMode::mainLoop( TestDriveGameInstance *param_1 ) {
             iVar6 = DAT_016914a4;
             DAT_016914a4 = DAT_016914a0;
         }
+#if defined( OTDU_SWITCH )
+        gFramePhaseTimes.instUs += NowSteadyUs() - phaseT2;
+        gFramePhaseTimes.frames++;
+        LogFramePhaseTimes();
+#endif
 
         DAT_016914a0 = iVar6;
         DAT_01691498[iVar6] = 0;

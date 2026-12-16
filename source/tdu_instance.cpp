@@ -43,6 +43,7 @@
 #include "gs_cd_key.h"
 #include "gs_pub.h"
 #include "gs_timer.h"
+#include "core/frame_hitch_tracker.h"
 #include "input/gs_device.h"
 #include "movie/gs_movie.h"
 #include "online/gs_online.h"
@@ -1325,7 +1326,10 @@ void TestDriveGameInstance::tickGameMode( float param_1,
                                           float totalTime ) {
     // FUN_009b4ac0
     FUN_0097c8b0();
-    tickServices( deltaTime, totalTime, 0xffffffff, DAT_010e723c );
+    {
+        ScopedHitchTimer timer( gFrameHitchStats.TickServicesUs );
+        tickServices( deltaTime, totalTime, 0xffffffff, DAT_010e723c );
+    }
 
     mainLoopInfos.DeltaTime = deltaTime;
     mainLoopInfos.bDone = false;
@@ -1337,7 +1341,10 @@ void TestDriveGameInstance::tickGameMode( float param_1,
     mainLoopInfos.bDone = true;
 
     FUN_009b4650();
-    gpActiveGameMode->tick( deltaTime, totalTime );
+    {
+        ScopedHitchTimer timer( gFrameHitchStats.TickGameModeUs );
+        gpActiveGameMode->tick( deltaTime, totalTime );
+    }
 
     mainLoopInfos.DeltaTime = deltaTime;
     mainLoopInfos.bDone = false;
@@ -1345,8 +1352,11 @@ void TestDriveGameInstance::tickGameMode( float param_1,
     mainLoopInfos.bDirtyServices = false;
     mainLoopInfos.Time = totalTime;
 
-    gpActiveGameMode->tickManagers( deltaTime, totalTime,
-                                    mainLoopInfos.CoreIndex, DAT_010e723d );
+    {
+        ScopedHitchTimer timer( gFrameHitchStats.TickManagersUs );
+        gpActiveGameMode->tickManagers( deltaTime, totalTime,
+                                        mainLoopInfos.CoreIndex, DAT_010e723d );
+    }
     mainLoopInfos.bDone = true;
     FUN_009b4650();
 }

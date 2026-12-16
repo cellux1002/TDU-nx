@@ -7540,6 +7540,10 @@ void GSPhysics::initializeJolt() {
     pObjectLayerPairFilter = new TDUObjectLayerPairFilter();
 
     pTempAllocator = new JPH::TempAllocatorImpl( 32 * 1024 * 1024 );
+    // NOTE: hardware_concurrency() reports 0 on Switch (newlib has no
+    // sysconf), so no Jolt workers are spawned there. Enabling them on Switch
+    // crashes in the LOGIN attract scene (the upstream issue #613 knob
+    // above), so keep the default at 0 and use -jolt_threads N to experiment.
     const int32_t numJoltWorkers =
         gJoltWorkerThreads >= 0
             ? gJoltWorkerThreads

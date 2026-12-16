@@ -3,7 +3,10 @@
 
 #include "core/maths_helper.h"
 #include "audio/implementation/audio_dispatcher_playback.h"
+#include "filesystem/gs_file.h"
+#include "switch_dbg.h"
 
+#include <chrono>
 #include <cstring>
 
 CommonVehicleSounds gCommonVehicleSounds;
@@ -159,6 +162,48 @@ bool VehicleSoundBank::load( const char *pResRootPath, const char *pName ) {
     return document.isValid();
 }
 
+bool VehicleSoundBank::startLoadAsync( const char *pResRootPath,
+                                        const char *pName ) {
+    if ( pName == nullptr ) {
+        return false;
+    }
+    name = pName;
+
+    char bankPath[512];
+    snprintf( bankPath, sizeof( bankPath ), "%sSound/Vehicules/%s%s%s",
+              pResRootPath != nullptr ? pResRootPath : "", pName,
+              kAudioBankSuffix, kAudioBankExtension );
+
+#if defined( OTDU_SWITCH )
+    const auto sbLoadStart = std::chrono::steady_clock::now();
+#endif
+    bLoadPending = true;
+    const bool bQueued =
+        Bank::loadBankWithMemory( gpFile, bankPath, nullptr, 0, true );
+    if ( !bQueued ) {
+        bLoadPending = false;
+        OTDU_LOG_ERROR( "Failed to queue vehicle sound bank '%s'!\n",
+                        bankPath );
+        return false;
+    }
+#if defined( OTDU_SWITCH )
+    SwDbg( "VehicleSound: bank '%s' async load queued (%.1f ms)\n", pName,
+           std::chrono::duration<double, std::milli>(
+               std::chrono::steady_clock::now() - sbLoadStart )
+               .count() );
+#endif
+    return true;
+}
+
+void VehicleSoundBank::loadContent() {
+    bLoadPending = false;
+    parse();
+#if defined( OTDU_SWITCH )
+    SwDbg( "VehicleSound: bank '%s' async load parsed (ready=%d)\n",
+           name.c_str(), (int)document.isValid() );
+#endif
+}
+
 bool VehicleSoundBank::loadFromMemory( const void *pBankMemory,
                                        uint32_t size ) {
     if ( bank.load( static_cast<const uint8_t *>( pBankMemory ), size, true ) !=
@@ -172,6 +217,7 @@ bool VehicleSoundBank::loadFromMemory( const void *pBankMemory,
 
 void VehicleSoundBank::parse() {
     // FUN_007d4310 (inlined)
+    bLoadPending = false;
     const void *pConfig = GetBankEntryData( bank, "CarVSTConfig.xmb" );
     document = edXMBNode( pConfig );
     if ( !document.isValid() ) {

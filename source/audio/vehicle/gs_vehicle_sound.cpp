@@ -1,5 +1,7 @@
 #include "shared.h"
 #include "gs_vehicle_sound.h"
+#include "filesystem/gs_file.h"
+#include "switch_dbg.h"
 
 #include "config/gs_config.h"
 #include "database/gs_database.h"
@@ -10,6 +12,7 @@
 #include "game/vehicle/vehicle_base.h"
 #include "physics/vehicle/physics_vehicle.h"
 
+#include <chrono>
 #include <cstring>
 #include <string>
 
@@ -166,6 +169,13 @@ void GSVehicleSound::terminate() {
         pInstance.reset();
     }
 
+    // OTDU_ADDITION: complete any in-flight async sound bank read before the
+    // banks are destroyed (the GSFile async request holds a callback on the
+    // VehicleSoundBank).
+    if ( gpFile != nullptr ) {
+        gpFile->flushPendingAsync();
+    }
+
     sweepBankCaches();
 
     pVoiceSource.reset();
@@ -186,6 +196,36 @@ GSVehicleSound::findInstance( const CarState *pCarState ) {
     return nullptr;
 }
 
+// OTDU_ADDITION: resolves the vehicle sound bank name + bank type for a car
+// (the logic used to be inlined in createInstance only).
+static bool ResolveVehicleSoundBankName( const int32_t carID,
+                                         bool &bOutBikeBank,
+                                         std::string &outBankName ) {
+    if ( gpDatabase == nullptr ) {
+        return false;
+    }
+    const DBEntryCarPhysicsData *pEntry = gpDatabase->getCarDBEntry( carID );
+    if ( pEntry == nullptr ) {
+        return false;
+    }
+
+    bOutBikeBank = IsBikeBrand( *pEntry );
+    outBankName.clear();
+    if ( bOutBikeBank ) {
+        auto appendIfSet = []( std::string &out, const char *pValue ) {
+            if ( pValue != nullptr && strcmp( pValue, "??" ) != 0 ) {
+                out += pValue;
+            }
+        };
+        appendIfSet( outBankName, pEntry->Model.pAsString );
+        appendIfSet( outBankName, pEntry->Version.pAsString );
+    } else if ( pEntry->CarResourceFilename.pAsString != nullptr &&
+                strcmp( pEntry->CarResourceFilename.pAsString, "??" ) != 0 ) {
+        outBankName = pEntry->CarResourceFilename.pAsString;
+    }
+    return !outBankName.empty();
+}
+
 VehicleSoundInstance *GSVehicleSound::createInstance( CarState *pCarState ) {
     // FUN_007d56e0
     if ( pCarState == nullptr || gpDatabase == nullptr ) {
@@ -195,29 +235,10 @@ VehicleSoundInstance *GSVehicleSound::createInstance( CarState *pCarState ) {
         return pExisting;
     }
 
-    const DBEntryCarPhysicsData *pEntry =
-        gpDatabase->getCarDBEntry( pCarState->getCarID() );
-    if ( pEntry == nullptr ) {
-        return nullptr;
-    }
-
-    const bool bBikeBank = IsBikeBrand( *pEntry );
-
+    bool bBikeBank = false;
     std::string bankName;
-    if ( bBikeBank ) {
-        auto appendIfSet = []( std::string &out, const char *pValue ) {
-            if ( pValue != nullptr && strcmp( pValue, "??" ) != 0 ) {
-                out += pValue;
-            }
-        };
-        appendIfSet( bankName, pEntry->Model.pAsString );
-        appendIfSet( bankName, pEntry->Version.pAsString );
-    } else if ( pEntry->CarResourceFilename.pAsString != nullptr &&
-                strcmp( pEntry->CarResourceFilename.pAsString, "??" ) != 0 ) {
-        bankName = pEntry->CarResourceFilename.pAsString;
-    }
-
-    if ( bankName.empty() ) {
+    if ( !ResolveVehicleSoundBankName( pCarState->getCarID(), bBikeBank,
+                                       bankName ) ) {
         return nullptr;
     }
 
@@ -255,18 +276,23 @@ GSVehicleSound::BankCache &GSVehicleSound::getBankCache( bool bIsBike ) {
     return bIsBike ? bikeBanks : carBanks;
 }
 
-VehicleSoundBank *GSVehicleSound::acquireBank( int32_t carID,
-                                               bool bIsBike,
-                                               const char *pBankName ) {
+VehicleSoundBank *GSVehicleSound::findBank( int32_t carID, bool bIsBike ) {
     BankCache &cache = getBankCache( bIsBike );
-
     for ( std::unique_ptr<VehicleSoundBank> &pEntry : cache ) {
         if ( pEntry != nullptr && pEntry->getCarID() == carID ) {
-            pEntry->addRef();
             return pEntry.get();
         }
     }
+    return nullptr;
+}
 
+// OTDU_ADDITION: starts the (non-blocking) load of a vehicle sound bank.
+// The bank becomes ready when GSFile's async worker completed the read and
+// loadContent() parsed it (see VehicleSoundBank::startLoadAsync).
+VehicleSoundBank *GSVehicleSound::queueBankLoad( int32_t carID,
+                                                 bool bIsBike,
+                                                 const char *pBankName ) {
+    BankCache &cache = getBankCache( bIsBike );
     if ( static_cast<int32_t>( cache.size() ) >= kMaxCachedBanks ) {
         OTDU_LOG_WARN( "Vehicle sound bank cache is full; '%s' dropped\n",
                        pBankName );
@@ -276,19 +302,48 @@ VehicleSoundBank *GSVehicleSound::acquireBank( int32_t carID,
     auto pEntry = std::make_unique<VehicleSoundBank>();
     const char *pRootPath =
         ( gpConfig != nullptr ) ? gpConfig->getResRootPath() : "";
-
-    if ( !pEntry->load( pRootPath, pBankName ) ) {
+    if ( !pEntry->startLoadAsync( pRootPath, pBankName ) ) {
         return nullptr;
     }
 
     pEntry->setCarID( carID );
-    pEntry->addRef();
-
-    OTDU_LOG_INFO( "Loaded vehicle sound bank '%s' (car %d)\n", pBankName,
-                   carID );
-
     cache.push_back( std::move( pEntry ) );
     return cache.back().get();
+}
+
+VehicleSoundBank *GSVehicleSound::acquireBank( int32_t carID,
+                                               bool bIsBike,
+                                               const char *pBankName ) {
+    if ( VehicleSoundBank *pBank = findBank( carID, bIsBike ) ) {
+        pBank->addRef();
+        return pBank;
+    }
+
+    // Not cached: queue the read instead of blocking the spawn on the SD
+    // card. The instance stays silent until VehicleSoundBank::isReady()
+    // (buildEngine() retries every tick).
+    VehicleSoundBank *pBank = queueBankLoad( carID, bIsBike, pBankName );
+    if ( pBank != nullptr ) {
+        pBank->addRef();
+        OTDU_LOG_INFO( "Queued vehicle sound bank '%s' (car %d)\n", pBankName,
+                       carID );
+    }
+    return pBank;
+}
+
+void GSVehicleSound::preloadBank( int32_t carID ) {
+    bool bBikeBank = false;
+    std::string bankName;
+    if ( !ResolveVehicleSoundBankName( carID, bBikeBank, bankName ) ) {
+        return;
+    }
+    if ( findBank( carID, bBikeBank ) != nullptr ) {
+        return;
+    }
+    if ( queueBankLoad( carID, bBikeBank, bankName.c_str() ) != nullptr ) {
+        OTDU_LOG_INFO( "Preloading vehicle sound bank '%s' (car %d)\n",
+                       bankName.c_str(), carID );
+    }
 }
 
 void GSVehicleSound::releaseBank( VehicleSoundBank *pBank ) {
@@ -300,9 +355,18 @@ void GSVehicleSound::releaseBank( VehicleSoundBank *pBank ) {
 void GSVehicleSound::sweepBankCaches() {
     // FUN_00429920 / FUN_00429a30
     for ( BankCache *pCache : { &carBanks, &bikeBanks } ) {
+        // OTDU_ADDITION: don't unload sound banks as soon as the last car
+        // using them is gone — reloading costs a synchronous SD read on the
+        // next spawn (traffic spawn hitch). Only evict when the cache is
+        // (nearly) full.
+        if ( static_cast<int32_t>( pCache->size() ) <
+             kMaxCachedBanks - 4 ) {
+            continue;
+        }
         for ( auto it = pCache->begin(); it != pCache->end(); ) {
             VehicleSoundBank *pEntry = it->get();
-            if ( pEntry == nullptr || pEntry->getRefCount() > 0 ) {
+            if ( pEntry == nullptr || pEntry->getRefCount() > 0 ||
+                 pEntry->isLoadPending() ) {
                 ++it;
                 continue;
             }

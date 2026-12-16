@@ -37,6 +37,18 @@ struct FrameHitchStats {
     std::atomic<uint32_t> NumPhysicsSteps{ 0u };
     std::atomic<uint64_t> PhysicsStepUs{ 0ull };
     std::atomic<uint64_t> PhysicsStepMaxUs{ 0ull };
+
+    // OTDU_ADDITION: main-thread phase breakdown (Switch diagnostics).
+    // tick: services / game mode / managers; flush: begin / record / end /
+    // present / prepare.
+    std::atomic<uint64_t> TickServicesUs{ 0ull };
+    std::atomic<uint64_t> TickGameModeUs{ 0ull };
+    std::atomic<uint64_t> TickManagersUs{ 0ull };
+    std::atomic<uint64_t> FlushBeginUs{ 0ull };
+    std::atomic<uint64_t> FlushRecordUs{ 0ull };
+    std::atomic<uint64_t> FlushEndUs{ 0ull };
+    std::atomic<uint64_t> FlushPresentUs{ 0ull };
+    std::atomic<uint64_t> FlushPrepareUs{ 0ull };
 };
 
 extern FrameHitchStats gFrameHitchStats;

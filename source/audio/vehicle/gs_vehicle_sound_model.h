@@ -200,12 +200,20 @@ public:
     bool load( const char *pResRootPath, const char *pName );
     bool loadFromMemory( const void *pBankMemory, uint32_t bankSize );
 
+    // OTDU_ADDITION: non-blocking load — queues the bank file read on the
+    // GSFile async worker; parse() runs in loadContent() when the read
+    // completes and isReady() becomes true (audio is silent in between).
+    bool startLoadAsync( const char *pResRootPath, const char *pName );
+    bool isLoadPending() const { return bLoadPending; }
+    void loadContent() override;
+
 private:
     void parse();
 
 private:
     edXMBNode document;
     uint32_t bankSize = 0;
+    bool bLoadPending = false;
     std::string name;
     const void *pWaveData[kMaxSamples] = {};
     int32_t waveCount = 0;

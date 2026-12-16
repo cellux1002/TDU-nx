@@ -1,5 +1,7 @@
 #include "shared.h"
+#include <chrono>
 #include "ai_pool.h"
+#include "switch_dbg.h"
 #include "ai/ai_debug_draw.h"
 
 #include "ai/ai_bot_manager.h"
@@ -323,8 +325,14 @@ CarState *AiPool::installVehicle( AiPoolTraffic::Template *pTemplate,
     const DBEntryAftermarketPack *pPack =
         gpDatabase->getAftermarketPack( pResource->PackHashcode );
 
+#if defined( OTDU_SWITCH )
+    const auto instStartTime = std::chrono::steady_clock::now();
+#endif
     VehicleTraffic *pDisplay =
         gpCarDisplay->instantiateTraffic( &carState, &pResource->Exterior );
+#if defined( OTDU_SWITCH )
+    const auto instDisplayEnd = std::chrono::steady_clock::now();
+#endif
 
     PhysicsVehicle *pPhysics = nullptr;
     if ( pResource->bUseGamePhysics != 0 && gpPhysics != nullptr ) {
@@ -357,6 +365,25 @@ CarState *AiPool::installVehicle( AiPoolTraffic::Template *pTemplate,
     if ( pResource->bSoundResource && gpVehicleSound != nullptr ) {
         pSound = gpVehicleSound->createInstance( &carState );
     }
+#if defined( OTDU_SWITCH )
+    {
+        const auto instEnd = std::chrono::steady_clock::now();
+        const double displayMs =
+            std::chrono::duration<double, std::milli>(
+                instDisplayEnd - instStartTime )
+                .count();
+        const double totalMs =
+            std::chrono::duration<double, std::milli>(
+                instEnd - instStartTime )
+                .count();
+        if ( totalMs >= 5.0 ) {
+            SwDbg( "Spawn installVehicle car=%d: total %.1f ms (display "
+                   "%.1f ms, physics+sound %.1f ms)\n",
+                   carState.carID, totalMs, displayMs,
+                   totalMs - displayMs );
+        }
+    }
+#endif
 
     carState.pVehicleBase = pDisplay;
     carState.bIsIndoor = false;

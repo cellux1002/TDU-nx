@@ -16,6 +16,7 @@
 #include "game/vehicle/car_state.h"
 #include "game/vehicle/gs_car_state.h"
 #include "online/p2p_game_service.h"
+#include "audio/vehicle/gs_vehicle_sound.h"
 
 static constexpr float kMinFrequency = 1.0e-4f;        // DAT_00f41760
 static constexpr float kMaxSpawnWidth = 2.1f;          // FLOAT_00f7c3d0
@@ -291,6 +292,12 @@ void AiPoolTraffic::updateLoadingTemplates() {
         PushFront( pOldest, &pFirstTemplateLoaded );
         numLoadingTemplates--;
         numLoadedTemplates++;
+        // OTDU_ADDITION: the template (vehicle model) is in memory now — start
+        // reading its vehicle sound bank asynchronously so the spawn doesn't
+        // block on it (traffic spawn stutter).
+        if ( gpVehicleSound != nullptr && pOldest->IDCar >= 0 ) {
+            gpVehicleSound->preloadBank( pOldest->IDCar );
+        }
     } else if ( pOldest->hasLoadFailed() ) {
         Unlink( pOldest, &pFirstTemplateLoading );
         numLoadingTemplates--;

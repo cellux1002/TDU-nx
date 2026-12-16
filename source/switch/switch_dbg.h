@@ -29,12 +29,20 @@ static inline void SwDbg( const char *fmt, ... ) {
     if ( s_lastMemTick == 0 || now - s_lastMemTick >= 38400000ULL ) {
         s_lastMemTick = now;
         struct mallinfo mi = mallinfo();
-        char m[160];
+        u64 procUsed = 0, procTotal = 0;
+        svcGetInfo( &procUsed, InfoType_UsedMemorySize, CUR_PROCESS_HANDLE,
+                    0 );
+        svcGetInfo( &procTotal, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE,
+                    0 );
+        char m[224];
         int mn = snprintf( m, sizeof( m ),
-                           "[MEM] used=%u KB free=%u KB total=%u KB\n",
+                           "[MEM] used=%u KB free=%u KB total=%u KB | "
+                           "proc used=%u MB total=%u MB\n",
                            (unsigned)(mi.uordblks >> 10),
                            (unsigned)(mi.fordblks >> 10),
-                           (unsigned)((mi.uordblks + mi.fordblks) >> 10) );
+                           (unsigned)((mi.uordblks + mi.fordblks) >> 10),
+                           (unsigned)(procUsed >> 20),
+                           (unsigned)(procTotal >> 20) );
         if ( mn > 0 ) {
             write( g_nxlinkFd, m, (size_t)mn );
         }
