@@ -225,3 +225,21 @@ Note: `$HOME` is unset on Horizon, so `RetrieveUserDataFolder` returns false →
   warnings in EntityCinematic / CinResCollection (RATE-LIMITED by 120 calls).
 - scripts/push.sh: fix empty PUSH_ARGS array unbound-variable error (bash 3.2 on macOS).
 - StreamingManager gained isStreamingActive()/isDebugJumpPending() accessors (diag).
+
+## 2026-12-16 — New Game end-to-end + repo tidy
+
+- Verified on hardware after the -fsigned-char fix: New Game -> intro cinematic
+  (sc 01..finish) -> avatar choice -> tutorial -> shop/house/car -> first race ->
+  home; interiors and colours render normally. The flash colour "amber/green"
+  issue was also a signed-char sign-extension bug and is fixed by the same flag.
+- Diagnostics kept for ongoing bring-up (switch-only unless noted):
+  * GMIntro::tick: `GMIntro dbg ...` every 120 ticks (state, bank slots,
+    streaming/sector/area state, spot loading, pending cinematic).
+  * GMIntro: `GMIntro: cinematic ready check ...` / `... started` (SwDbg, only
+    when the result changes).
+  * EntityCinematic / CinResCollection: rate-limited (1/120) failure warnings
+    (createInterface, load, buildSourceMedia, parseSourceScene, ...).
+- Repo tidy: README.md rewritten (badges, status, controls, overlay, layout);
+  BUILD.md updated (submodules, -fsigned-char, build wiring); upstream GitHub
+  workflows (.github/workflows) removed (upstream CI only, does not apply to
+  this fork); push.sh empty-PUSH_ARGS fix.

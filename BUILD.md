@@ -1,10 +1,18 @@
-# TDU-nx — build on macOS (Docker, nothing installed on the host)
+# TDU-nx — build & push (Docker, nothing installed on the host)
 
 Everything the build needs (devkitA64 toolchain, libnx, portlibs, cmake,
 ninja) lives inside a Docker image. The host only needs **Docker Desktop**
 (≥ 4.34, free for personal use). To remove everything later:
 `docker rmi tdu-nx-build` and uninstall Docker Desktop — nothing else is
 left behind.
+
+> **TL;DR**
+> ```bash
+> git clone --recurse-submodules <repo-url> ~/TDU-nx && cd ~/TDU-nx
+> # put nvk-sdk/ into the repo root (see below)
+> ./scripts/build.sh          # -> build/bin/tdu-nx.nro
+> ./scripts/push.sh           # Switch in netloader: hbmenu -> B -> Y
+> ```
 
 ## One-time setup
 
@@ -15,9 +23,13 @@ left behind.
 2. **Clone the repo**
 
    ```bash
-   git clone <repo-url> ~/TDU-nx
+   git clone --recurse-submodules <repo-url> ~/TDU-nx
    cd ~/TDU-nx
    ```
+
+   A few dependencies under `third_party/` (imgui, zlib, opus, ...) are git
+   submodules — use `--recurse-submodules`, or `git submodule update --init`
+   after a plain clone.
 
 3. **Put `nvk-sdk/` next to the source tree** (not in git — a binary
    dependency, 126 MB):
@@ -27,9 +39,10 @@ left behind.
    ~/TDU-nx/nvk-sdk/include/vulkan/...
    ```
 
-   Copy it from the work machine (it is `nvk-sdk/` from the WSL build
-   area) or unpack `nvk-sdk.tar`. The build finds it automatically
-   (`OTDU_NVK_SDK` defaults to `<repo>/nvk-sdk`).
+   This is the loaderless NVK prefix (static `libvulkan.a` + Vulkan headers)
+   built from the `mesa-switch` fork. It is not in git; copy or unpack it
+   into the repo root. The build finds it automatically (`OTDU_NVK_SDK`
+   defaults to `<repo>/nvk-sdk`).
 
 ## Build
 
@@ -43,6 +56,13 @@ or in VS Code: **⌘⇧B** (task "TDU-nx: Build").
 - Then configures `build-switch/` and builds `build/bin/tdu-nx.elf`.
 - Converts to `build/bin/tdu-nx.nro` (`nacptool` + `elf2nro`).
 - Incremental rebuilds only recompile changed files.
+- Optional CPU/job limits (keeps laptops cool): `DOCKER_CPU=2 NINJA_JOBS=2 ./scripts/build.sh`.
+- Do not run two builds at the same time (they share `build-switch/`).
+
+The Switch target is compiled with **`-fsigned-char`** (set in `CMakeLists.txt`,
+`OTDU_SWITCH` block): the decompiled game code assumes x86's signed `char`
+(bank directory trie, UTF-8 helpers, colour transforms) while AArch64 `char`
+is unsigned by default. Do not remove it — the intro/asset lookups break.
 
 ## Push to the Switch
 
@@ -55,6 +75,10 @@ or in VS Code: **⌘⇧B** (task "TDU-nx: Build").
 The NRO is streamed to the Switch and launched; the live log follows in
 the terminal (`nxlink -s`). If the push says `Invalid response`, the
 Switch is not in netloader — press B → Y again.
+
+The game also writes `sdmc:/switch/tdu-nx/opentdu.log` (and `crash.log`) on
+the SD card, and a few `OTDU_SWITCH` diagnostics print `GMIntro dbg ...`
+lines over the stream while the intro is running.
 
 ### Boot arguments
 
@@ -84,6 +108,17 @@ sdmc:/switch/tdu-nx/boot.log  crash.log
 
 The game data is **not** part of the repository — you need your own copy
 of Test Drive Unlimited.
+
+## How the build is wired
+
+- `scripts/build.sh` builds/reuses the `tdu-nx-build` image, mounts the repo
+  at `/src` and runs `scripts/in-container-build.sh`.
+- `scripts/in-container-build.sh` holds the exact CMake configure line
+  (`-DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/Switch.cmake -DOTDU_SWITCH=ON
+  -DOTDU_GFX_API=OTDU_VULKAN -DOTDU_NVK_SDK=/src/nvk-sdk`) and runs
+  `ninja opentdu`, then `nacptool` + `elf2nro` -> `build/bin/tdu-nx.nro`.
+- `docker/Dockerfile` = `devkitpro/devkita64:latest` + cmake / ninja /
+  python3 and stub `libdl.a`/`librt.a`/`libutil.a` archives.
 
 ## Notes
 

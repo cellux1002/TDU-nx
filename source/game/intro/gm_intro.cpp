@@ -482,7 +482,7 @@ void GMIntro::tick( float deltaTime, float totalTime ) {
 #if defined( OTDU_SWITCH )
     {
         static uint32_t sIntroDbgTick = 0;
-        if ( ( sIntroDbgTick++ % 30u ) == 0u ) {
+        if ( ( sIntroDbgTick++ % 120u ) == 0u ) {
             const Eigen::Vector4f *pPos = gpWorld->getStreamingPositionPtr();
             StreamingManager *pSM = gpWorld->getStreamingManager();
             int32_t numState[5] = { 0, 0, 0, 0, 0 };
