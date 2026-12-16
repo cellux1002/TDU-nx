@@ -485,10 +485,11 @@ int32_t TestDrive::InitAndRun( const char **pCmdLineArgs,
     return 1;
 }
 
-#define OTDU_VERSION "v0.2"
-#define OTDU_VERSION_ID OTDU_VERSION "." OTDU_BUILD_NUMBER " " OTDU_COMMIT_HASH
-const char *TestDrive::GetVersion() { return "TDU-nx " OTDU_VERSION_ID; }
-const char *TestDrive::GetVersionID() { return OTDU_VERSION_ID; }
+// TDU-nx port version (independent from the upstream OpenTDU version).
+// Keep in sync with TDU_NX_NACP_VERSION in scripts/in-container-build.sh (NACP).
+#define TDU_NX_VERSION "v0.1"
+const char *TestDrive::GetVersion() { return "TDU-nx " TDU_NX_VERSION; }
+const char *TestDrive::GetVersionID() { return TDU_NX_VERSION; }
 
 bool TestDrive::IsBetaVersion() { return false; }
 
@@ -806,8 +807,9 @@ bool TestDriveGameInstance::initialize() {
         write( g_nxlinkFd, mark, (size_t)n );
       } }
 #endif
-    OTDU_LOG_INFO( "Initializing OpenTDU version '%s'...\n",
-                   TestDrive::GetVersion() );
+    OTDU_LOG_INFO( "Initializing %s (build %s %s)...\n",
+                   TestDrive::GetVersion(), OTDU_BUILD_NUMBER,
+                   OTDU_COMMIT_HASH );
 
     bool baseServicesInit = initializeBaseServices();
     if ( !baseServicesInit ) {

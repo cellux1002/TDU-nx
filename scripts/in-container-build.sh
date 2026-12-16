@@ -13,8 +13,12 @@ cmake -S . -B build-switch -G Ninja \
 
 ninja -C build-switch -j "${NINJA_JOBS:-$(nproc)}" opentdu
 
+# NACP title version — keep in sync with TDU_NX_VERSION in
+# source/tdu_instance.cpp (shown in-game as "TDU-nx v0.1").
+TDU_NX_NACP_VERSION="0.1.0"
+
 cd build/bin
-nacptool --create "TDU-nx" "cellux1002" "0.2.0" tdu-nx.nacp
+nacptool --create "TDU-nx" "cellux1002" "$TDU_NX_NACP_VERSION" tdu-nx.nacp
 elf2nro tdu-nx.elf tdu-nx.nro --nacp=tdu-nx.nacp
 
 echo "==> build/bin/tdu-nx.nro"

@@ -1,13 +1,13 @@
 <div align="center">
 
-# 🏎️ TDU-nx
+# TDU-nx
 
 **Test Drive Unlimited on the Nintendo Switch — native AArch64 port**
 
-[![Platform](https://img.shields.io/badge/platform-Nintendo%20Switch%201-e60012?style=for-the-badge&logo=nintendoswitch&logoColor=white)](#-requirements)
-[![Status](https://img.shields.io/badge/status-playable-2ea44f?style=for-the-badge)](#-status)
-[![Graphics](https://img.shields.io/badge/graphics-Vulkan%20NVK-5c2d91?style=for-the-badge&logo=vulkan&logoColor=white)](#-how-it-works)
-[![Built on](https://img.shields.io/badge/built%20on-OpenTDU-1f6feb?style=for-the-badge)](https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited)
+[![Platform](https://img.shields.io/badge/platform-Nintendo%20Switch%201-e60012?style=flat-square&logo=nintendoswitch&logoColor=white)](#requirements)
+[![Status](https://img.shields.io/badge/status-playable-2ea44f?style=flat-square)](#status)
+[![Version](https://img.shields.io/badge/version-v0.1-1f6feb?style=flat-square)](#status)
+[![Graphics](https://img.shields.io/badge/graphics-Vulkan%20NVK-5c2d91?style=flat-square&logo=vulkan&logoColor=white)](#how-it-works)
 
 </div>
 
@@ -19,9 +19,9 @@
 
 ---
 
-## 🎮 Status
+## Status
 
-> ### ✅ Playable — New Game works end to end
+> **Playable — New Game works end to end**
 >
 > - Boots, plays the intro videos, opens the main menu (touch + `swkbd` work)
 > - **New Game**: intro cinematics → character select → tutorial → shop /
@@ -32,21 +32,22 @@
 
 ---
 
-## ✨ Features
+## Features
 
-| | Feature |
-|---|---|
-| 🧩 | Native Switch NRO (`tdu-nx.nro`) — devkitA64 toolchain, libnx, statically linked **NVK** Vulkan driver |
-| 🖼️ | Vendored SDL3 fork with Horizon video/audio/Vulkan-surface drivers |
-| 💾 | Reads your own TDU 1.66A install from the SD card (banks, Flash UI, videos, audio, cars, world) |
-| 🕹️ | Switch controller mapped to driving controls (OpenTDU `Gamepad` template) + touch input for the Flash UI |
-| ⌨️ | Switch software keyboard (`swkbd`) for text fields |
-| 🛠️ | Controller-driven in-game debug overlay (hold **L3+R3**) |
-| 📝 | Detailed on-device logging over nxlink |
+- Native Switch NRO (`tdu-nx.nro`) — devkitA64 toolchain, libnx, statically
+  linked **NVK** Vulkan driver
+- Vendored SDL3 fork with Horizon video/audio/Vulkan-surface drivers
+- Reads your own TDU 1.66A install from the SD card (banks, Flash UI, videos,
+  audio, cars, world)
+- Switch controller mapped to driving controls (OpenTDU `Gamepad` template) +
+  touch input for the Flash UI
+- Switch software keyboard (`swkbd`) for text fields
+- Controller-driven in-game debug overlay (hold **L3+R3**)
+- Detailed on-device logging over nxlink
 
 ---
 
-## 📋 Requirements
+## Requirements
 
 - A modded **Nintendo Switch 1** with Atmosphère — launch the NRO in
   **title takeover** (hold **R** while launching hbmenu) for a 3+ GB heap.
@@ -55,7 +56,11 @@
 
 ---
 
-## 🚀 Quick start
+## Quick start
+
+Prebuilt `tdu-nx.nro` builds are attached to the
+[GitHub releases](https://github.com/cellux1002/TDU-nx/releases); the game
+data is never included — copy your own TDU 1.66A install to the SD card.
 
 ```bash
 # 1. Build (Docker only — nothing installed on the host)
@@ -89,7 +94,7 @@ PUSH_ARGS="-gm 1 -profile KSAYWOOD" ./scripts/push.sh
 
 ---
 
-## 🗂️ SD card layout
+## SD card layout
 
 ```
 sdmc:/switch/tdu-nx.nro                                  the build output
@@ -104,7 +109,7 @@ sdmc:/switch/tdu-nx/boot.log  crash.log                   written by the app
 
 ---
 
-## 🕹️ Controls (Switch controller)
+## Controls (Switch controller)
 
 | Action | Button |
 |---|---|
@@ -129,7 +134,7 @@ The bindings come from `opentdu_data/controllers/default_gamepad.ini`
 
 ---
 
-## 🛠️ In-game debug overlay
+## In-game debug overlay
 
 Hold **L3 + R3** (both stick clicks) for ~0.35 s — or press **F1** — to open
 a controller-driven overlay. Navigate with the D-pad / left stick, **A** to
@@ -150,7 +155,7 @@ navigates with **A = confirm, B = cancel**, matching the Switch labels.
 
 ---
 
-## 🔧 How it works
+## How it works
 
 - **Platform**: devkitA64 / libnx / Atmosphère (Horizon OS). The entry point
   and POSIX shims live in `source/switch/` (all guarded by `OTDU_SWITCH`).
@@ -165,18 +170,18 @@ navigates with **A = confirm, B = cancel**, matching the Switch labels.
 
 ---
 
-## ⚠️ Known limitations
+## Known limitations
 
-- 🔤 Flash UI still shows **PC keyboard glyphs** (replacing them with Switch
+- Flash UI still shows **PC keyboard glyphs** (replacing them with Switch
   button glyphs is planned).
-- 📱 Touch input stops responding after closing the Switch software keyboard.
-- 🔊 Some audio banks are missing (`CarVSTConfig.xmb`) — some cars are silent.
-- ⏱️ Performance varies (≈20–30 fps in FreeRide; the first world load is slow
+- Touch input stops responding after closing the Switch software keyboard.
+- Some audio banks are missing (`CarVSTConfig.xmb`) — some cars are silent.
+- Performance varies (≈20–30 fps in FreeRide; the first world load is slow
   as sectors stream from the SD card).
 
 ---
 
-## 🗃️ Project layout
+## Project layout
 
 | Path | Role |
 |---|---|
@@ -193,7 +198,7 @@ navigates with **A = confirm, B = cancel**, matching the Switch labels.
 
 ---
 
-## ⚖️ Credits & legal
+## Credits & legal
 
 - **OpenTDU** — the community source port this project builds on
   ([opentestdriveunlimited/OpenTestDriveUnlimited](https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited)).
