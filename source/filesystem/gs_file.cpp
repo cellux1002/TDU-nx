@@ -734,7 +734,8 @@ void GSFile::initCarPacks( bool bApplyContent ) {
                    packs.empty() ? "FALSE" : "TRUE", packs.size() );
 
     uint32_t numMounted = 0u;
-    for ( ModPack &pack : packs ) {
+    for ( auto it = packs.rbegin(); it != packs.rend(); ++it ) {
+        ModPack &pack = *it;
         OTDU_LOG_INFO( "  -Found Pack: Name:%s  Enabled:%d Conflicting:%d "
                        "Mandatory:%d\n",
                        WideToUtf8( pack.DisplayName.c_str() ).c_str(),
