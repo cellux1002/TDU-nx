@@ -205,3 +205,23 @@ Note: `$HOME` is unset on Horizon, so `RetrieveUserDataFolder` returns false →
 - DeviceJoystick::isGamepadButtonDown(): raw SDL_GetGamepadButton read, independent
   of the device enabled flag (input is suppressed while the overlay has focus).
 - F11 = legacy "Debug Menu" (was F1); F1 now toggles the overlay.
+
+## 2026-12-16 — New Game intro works (-fsigned-char)
+
+- Root cause of the GMIntro hang: on AArch64 `char` is unsigned by default, but
+  the decompiled game code assumes x86 signed char. The bank directory trie
+  decoder (BankDirectoryRecurse / FUN_00622332 in filesystem/bank.cpp) tests
+  `char cVar1 < '\0'` to tell folder nodes from file leaves — always false on
+  ARM, so every `getEntry(name)` lookup failed (garbage directory names) and
+  the intro cinematic's .sce scene could not be found:
+  `EntityCinematic::createTDUInterface()` returned false -> `pPendingCinematic`
+  never started (`GMIntro dbg ... streamed=1 ... cin=1` but no cinematic).
+- Fix: build the Switch target with `-fsigned-char` (CMake OTDU_SWITCH block).
+  Same fix also covers other signed-char checks (flash UTF-8 helpers).
+- Verified on hardware: New Game -> intro cinematics (state 1..6) -> SHOP ->
+  FreeRide -> MAP/ESTATES/LOBBY/MISSION tutorial flow.
+- Diagnostics: detailed `GMIntro dbg` (every 30 ticks, Switch only) incl.
+  sector/area/streaming state, ready-check/started SwDbg lines and rate-limited
+  warnings in EntityCinematic / CinResCollection (RATE-LIMITED by 120 calls).
+- scripts/push.sh: fix empty PUSH_ARGS array unbound-variable error (bash 3.2 on macOS).
+- StreamingManager gained isStreamingActive()/isDebugJumpPending() accessors (diag).

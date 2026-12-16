@@ -189,6 +189,10 @@ void EntityCinematic::initialize() {
     bLoop = ( cinematicPlaybackFlags & 0x2u ) != 0;
 
     if ( pSCBank == nullptr || cutsceneName.empty() ) {
+        OTDU_LOG_WARN( "EntityCinematic '%s': initialize without bank/name "
+                       "(bank=%p cutscene='%s')\n",
+                       name.c_str(), (const void *)pSCBank,
+                       cutsceneName.c_str() );
         return;
     }
 
@@ -204,6 +208,11 @@ void EntityCinematic::initialize() {
         ParsedBankEntry entry;
         ResolveCinematicEntry( pSCBank->getBank(), cutsceneName, entry );
         if ( entry.pData == nullptr ) {
+            OTDU_LOG_WARN( "EntityCinematic '%s': no cin data found "
+                           "(pCinRef=%p cutscene='%s' bankEntries=%d)\n",
+                           name.c_str(), (const void *)pCinRef,
+                           cutsceneName.c_str(),
+                           pSCBank->getBank().getNumElements() );
             return;
         }
         pCinData = entry.pData;
@@ -214,6 +223,10 @@ void EntityCinematic::initialize() {
     const uint32_t bufferSize = ExtractBufferSize( pCinData, cinDataSize );
     if ( bufferSize != 0 ) {
         cinematicBuffer.assign( bufferSize, 0 );
+    } else {
+        OTDU_LOG_WARN( "EntityCinematic '%s': ExtractBufferSize=0 "
+                       "(cinDataSize=%u)\n",
+                       name.c_str(), cinDataSize );
     }
 
     const Entity *pStreamCenter =
@@ -895,8 +908,19 @@ bool EntityCinematic::createTDUInterface() {
         return false;
     }
 
-    return cinematicPlayer.createInterface(
+    const bool bCreated = cinematicPlayer.createInterface(
         pCinData, cinDataSize, cinematicBuffer.data(), &pSCBank->getBank() );
+    if ( !bCreated ) {
+        // Rate-limit: called every tick while the whole intro is pending
+        static uint32_t sFailLogCounter = 0;
+        if ( ( sFailLogCounter++ % 120u ) == 0u ) {
+            OTDU_LOG_WARN( "EntityCinematic '%s': createInterface failed "
+                           "(cinDataSize=%u buffer=%zu)\n",
+                           name.c_str(), cinDataSize,
+                           cinematicBuffer.size() );
+        }
+    }
+    return bCreated;
 }
 
 bool EntityCinematic::areResourcesReady() {

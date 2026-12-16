@@ -449,60 +449,104 @@ void GMIntro::tick( float deltaTime, float totalTime ) {
         pendingState = 0;
     }
 
+    bool bStreamed = false;
+    bool bAvatars = false;
+    bool bTrans = false;
     if ( pPendingCinematic != nullptr ) {
-        const bool bStreamed = gpWorld->isStreamedAround(
+        bStreamed = gpWorld->isStreamedAround(
             gpWorld->getStreamingPositionPtr(), true, bForceStreamCheck );
-        const bool bAvatars =
-            gpScenaric->getAvatarManager().areAvatarsReady();
-        const bool bTrans = ( transitionFlags & 1u ) == 0;
+        bAvatars = gpScenaric->getAvatarManager().areAvatarsReady();
+        bTrans = ( transitionFlags & 1u ) == 0;
         if ( bStreamed && bAvatars && bTrans ) {
             bForceStreamCheck = false;
-            pPendingCinematic->createTDUInterface();
-            if ( pPendingCinematic->areResourcesReady() ) {
+            const bool bInterface = pPendingCinematic->createTDUInterface();
+            const bool bReady =
+                bInterface && pPendingCinematic->areResourcesReady();
+            static int32_t sLastReadyState = -1;
+            const int32_t readyState = ( int32_t( bInterface ) << 1 ) |
+                                       int32_t( bReady );
+            if ( readyState != sLastReadyState ) {
+                sLastReadyState = readyState;
+                SwDbg( "GMIntro: cinematic ready check interface=%d ready=%d\n",
+                       (int)bInterface, (int)bReady );
+            }
+            if ( bReady ) {
                 pPendingCinematic->start( true );
+                SwDbg( "GMIntro: cinematic started (state=%d pend=%p)\n",
+                       state, (void *)pPendingCinematic );
                 pPendingCinematic = nullptr;
             }
         }
+    }
+
 #if defined( OTDU_SWITCH )
+    {
         static uint32_t sIntroDbgTick = 0;
-        if ( ( sIntroDbgTick++ % 120u ) == 0u ) {
+        if ( ( sIntroDbgTick++ % 30u ) == 0u ) {
             const Eigen::Vector4f *pPos = gpWorld->getStreamingPositionPtr();
             StreamingManager *pSM = gpWorld->getStreamingManager();
             int32_t numState[5] = { 0, 0, 0, 0, 0 };
-            int32_t numSectors = 0;
             int32_t numAreasReady = 0;
             int32_t numAreas = 0;
+            int32_t numSpotsLoading = 0;
             if ( pSM != nullptr ) {
                 for ( const Sector &sec : pSM->sectorManager.sectors ) {
                     int st = sec.state;
                     if ( st < 0 || st > 4 ) st = 4;
                     numState[st]++;
-                    numSectors++;
                 }
                 pSM->areaGrid.forEachArea( [&]( Area &a ) {
                     numAreas++;
                     if ( a.bank.isLoaded() && a.state == 1 ) numAreasReady++;
                 } );
+                for ( const SpotCell &cell : pSM->spotStream.cells ) {
+                    if ( cell.spot.status == SS_Loading ) numSpotsLoading++;
+                }
             }
             const Sector *pCur =
                 ( pSM != nullptr && pPos != nullptr )
                     ? pSM->sectorManager.getSectorAtPosition( *pPos )
                     : nullptr;
-            SwDbg( "GMIntro dbg state=%d bankMask=%d/%d/%d pend=%d "
-                   "streamed=%d avatars=%d trans=%d pos=(%.0f,%.0f,%.0f) "
-                   "curState=%d secStates=%d,%d,%d,%d,%d "
-                   "areaReady=%d/%d draw=%d\n",
-                   state, bankSlots[1].State, bankSlots[2].State,
-                   bankSlots[3].State, pendingState, (int)bStreamed,
+            const Sector *pCurSM =
+                ( pSM != nullptr ) ? pSM->sectorManager.pCurrentSector
+                                   : nullptr;
+            const Area *pCurArea =
+                ( pSM != nullptr ) ? pSM->areaGrid.pCurrentArea : nullptr;
+            SwDbg( "GMIntro dbg t=%u state=%d bankMask=%d/%d/%d pend=%d "
+                   "cin=%d streamed=%d streamedF=%d avatars=%d trans=%d "
+                   "pos=(%.0f,%.0f,%.0f) cur=%s curState=%d "
+                   "smCur=(%d,%d)/(%d,%d) st=%d "
+                   "secStates=%d,%d,%d,%d,%d areaCur=%s areaReady=%d/%d "
+                   "streamAct=%d field5=%d bSS=%d bSA=%d jumpPend=%d "
+                   "spotsLoad=%d draw=%d\n",
+                   sIntroDbgTick, state, bankSlots[1].State,
+                   bankSlots[2].State, bankSlots[3].State, pendingState,
+                   (int)( pPendingCinematic != nullptr ), (int)bStreamed,
+                   (int)gpWorld->isStreamedAround(
+                       gpWorld->getStreamingPositionPtr(), true, true ),
                    (int)bAvatars, (int)bTrans,
                    pPos ? pPos->x() : 0.0f, pPos ? pPos->y() : 0.0f,
-                   pPos ? pPos->z() : 0.0f, pCur ? (int)pCur->state : -1,
+                   pPos ? pPos->z() : 0.0f,
+                   pCur != nullptr ? "found" : "null",
+                   pCur ? (int)pCur->state : -1,
+                   pCurSM ? pCurSM->installedArea.posX : -1,
+                   pCurSM ? pCurSM->installedArea.posY : -1,
+                   pCurSM ? pCurSM->installedSector.posX : -1,
+                   pCurSM ? pCurSM->installedSector.posY : -1,
+                   pCurSM ? (int)pCurSM->state : -1,
                    numState[0], numState[1], numState[2], numState[3],
-                   numState[4], numAreasReady, numAreas, (int)bDraw );
-            (void)numSectors;
+                   numState[4],
+                   pCurArea ? "set" : "null",
+                   numAreasReady, numAreas,
+                   pSM ? (int)pSM->isStreamingActive() : -1,
+                   pSM ? (int)pSM->sectorManager.bField5 : -1,
+                   pSM ? (int)pSM->sectorManager.bStreamSector : -1,
+                   pSM ? (int)pSM->areaGrid.bStreamArea : -1,
+                   pSM ? (int)pSM->isDebugJumpPending() : -1,
+                   numSpotsLoading, (int)bDraw );
         }
-#endif
     }
+#endif
 
     if ( bWeatherPending ) {
         gpWeather->setCurrentWeatherDesc( pendingWeatherName );

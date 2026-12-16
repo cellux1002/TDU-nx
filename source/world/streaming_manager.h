@@ -63,6 +63,8 @@ public:
     void *getSectorNameStream() const { return level.getSectorNameStream(); }
 
     bool isFirstInitDone() const { return bFirstInitDone; }
+    bool isStreamingActive() const { return bStreamingActive; }
+    bool isDebugJumpPending() const { return bDebugJumpPending; }
     const FarImpostorField &getFarImpostors() const { return farImpostors; }
 
 public:

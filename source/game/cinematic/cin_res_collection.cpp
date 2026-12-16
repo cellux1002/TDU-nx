@@ -11,6 +11,13 @@
 #include <algorithm>
 #include <cstring>
 
+// Rate-limit for the OTDU_ADDITION cinematic loader diagnostics (the intro
+// retries createInterface every tick while the cinematic is pending).
+static bool ShouldLogCinDiag() {
+    static uint32_t sCinDiagCounter = 0;
+    return ( sCinDiagCounter++ % 120u ) == 0u;
+}
+
 #include "core/maths_helper.h"
 #include "core/hash/crc64.h"
 #include "core/random/bcpl.h"
@@ -486,6 +493,9 @@ bool CinResCollection::parseCinematic( const void *pData, uint32_t size ) {
         switch ( pChunk->Magic ) {
         case kCinematicMagic:
             if ( pPayload[0] != kCinematicVersion ) {
+                if ( ShouldLogCinDiag() ) OTDU_LOG_WARN( "CinResCollection::parseCinematic: version "
+                               "0x%x != 0x%x (size=%u)\n",
+                               pPayload[0], kCinematicVersion, size );
                 pCinematicData = nullptr;
                 return false;
             }
@@ -504,6 +514,10 @@ bool CinResCollection::parseCinematic( const void *pData, uint32_t size ) {
         pCursor += sizeof( CinematicChunk ) + pChunk->Size;
     }
 
+    if ( pCinematicData == nullptr && ShouldLogCinDiag() ) {
+        OTDU_LOG_WARN( "CinResCollection::parseCinematic: no DATA chunk "
+                       "(size=%u)\n", size );
+    }
     return pCinematicData != nullptr;
 }
 
@@ -2098,6 +2112,8 @@ bool CinResCollection::createInterface( const void *pBankData,
     bAvatarShadowTarget = false;
 
     if ( !load( pBankData, size, pBufferIn ) ) {
+        if ( ShouldLogCinDiag() ) OTDU_LOG_WARN( "CinResCollection::createInterface: load failed "
+                       "(size=%u)\n", size );
         return false;
     }
     initialize();
@@ -2125,6 +2141,8 @@ bool CinResCollection::buildSourceMedia( const CinSourceEntry &source,
     // FUN_0067b2a0
     const uint8_t *pRefEntry = resolveRef( source.RefId );
     if ( pRefEntry == nullptr ) {
+        if ( ShouldLogCinDiag() ) OTDU_LOG_WARN( "CinResCollection::buildSourceMedia: refId %d not "
+                       "resolved\n", source.RefId );
         return false;
     }
 
@@ -2145,9 +2163,19 @@ bool CinResCollection::buildSourceMedia( const CinSourceEntry &source,
     uint32_t sceneSize = 0;
     void *pHandle = loadSourceByName(
         pName, ( flags & 1 ) != 0 ? &hashcode : nullptr, &sceneSize );
-    pRefTable[source.RefId].pHandle = pHandle;
+    if ( pRefTable != nullptr ) {
+        pRefTable[source.RefId].pHandle = pHandle;
+    }
 
-    return parseSourceScene( pHandle, sceneSize, pSourceData );
+    const bool bScene =
+        parseSourceScene( pHandle, sceneSize, pSourceData );
+    if ( !bScene ) {
+        if ( ShouldLogCinDiag() ) OTDU_LOG_WARN( "CinResCollection::buildSourceMedia: scene parse failed "
+                       "(name='%s' flags=%u handle=%p size=%u)\n",
+                       pName != nullptr ? pName : "(null)", flags, pHandle,
+                       sceneSize );
+    }
+    return bScene;
 }
 
 void *CinResCollection::buildRefMedia( const uint8_t *pRefEntry ) {
@@ -2268,6 +2296,11 @@ void *CinResCollection::loadSourceByName( const char *pName,
 
     ParsedBankEntry entry;
     pBank->getEntry( const_cast<char *>( pName ), entry );
+    if ( entry.pData == nullptr && ShouldLogCinDiag() ) {
+        OTDU_LOG_WARN( "CinResCollection::loadSourceByName: '%s' not found "
+                       "in bank (entries=%d)\n",
+                       pName ? pName : "(null)", pBank->getNumElements() );
+    }
     *pOutSize = static_cast<uint32_t>( entry.Size );
     void *pData = entry.pData;
     entry.Clear();
@@ -2279,6 +2312,8 @@ bool CinResCollection::parseSourceScene( void *pSceneBlob,
                                          void **&pSourceData ) {
     // FUN_0067cdd0
     if ( pSceneBlob == nullptr ) {
+        if ( ShouldLogCinDiag() ) OTDU_LOG_WARN( "CinResCollection::parseSourceScene: null scene blob "
+                       "(size=%u)\n", size );
         return false;
     }
 
@@ -2296,6 +2331,11 @@ bool CinResCollection::parseSourceScene( void *pSceneBlob,
             case kCinematicSceneMagic:
                 if ( *reinterpret_cast<const uint32_t *>( pPayload ) !=
                      kCinematicSceneVersion ) {
+                    if ( ShouldLogCinDiag() ) OTDU_LOG_WARN( "CinResCollection::parseSourceScene: SCE "
+                                   "version 0x%x != 0x%x (size=%u)\n",
+                                   *reinterpret_cast<const uint32_t *>(
+                                       pPayload ),
+                                   kCinematicSceneVersion, size );
                     return false;
                 }
                 break;
@@ -2312,6 +2352,8 @@ bool CinResCollection::parseSourceScene( void *pSceneBlob,
         }
     }
     if ( pSceneData == nullptr ) {
+        if ( ShouldLogCinDiag() ) OTDU_LOG_WARN( "CinResCollection::parseSourceScene: no scene DATA "
+                       "chunk (size=%u)\n", size );
         return false;
     }
 

@@ -53,6 +53,10 @@ if ( OTDU_SWITCH )
     # Build libbinkdec from source (see Bink Decoder section below).
     set( OTDU_USE_LIBBINKDEC ON CACHE BOOL "" FORCE )
     set( OTDU_NVK_SDK "${OTDU_BASE_FOLDER}/nvk-sdk" CACHE PATH "Loaderless NVK SDK prefix (contains lib/libvulkan.a)" )
+    # The decompiled game code assumes x86 'char' is signed (bank directory
+    # trie, UTF-8 helpers compare chars < 0). AArch64 'char' is unsigned by
+    # default, which breaks those paths.
+    add_compile_options( -fsigned-char )
     # newlib hides POSIX decls (posix_memalign, strcasecmp, ...) unless this is set.
     add_compile_definitions( _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE )
     # Horizon has no serial ports; asio's serial_port code pulls <termios.h>
