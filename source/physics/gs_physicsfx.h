@@ -56,7 +56,7 @@ private:
     std::array<int32_t, 2> counts = { 0, 0 };
     int32_t writeIndex = 0;
     int32_t readIndex = 1;
-    TestDriveMutex mutex;
+    TestDriveMutex mutex{ "PhysicsFX" };
 };
 
 // Chunk header shared by every node of Sound/Physics/SFXConfig.bin

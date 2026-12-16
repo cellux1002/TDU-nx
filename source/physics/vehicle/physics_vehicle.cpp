@@ -47,7 +47,7 @@
 constexpr float kMmToM = 0.001f;
 constexpr float kSlipDenom = 3.0f;
 constexpr float kSuspDampingScale = 1.0f;
-static TestDriveMutex gCollisionEventMutex;
+static TestDriveMutex gCollisionEventMutex( "CollisionEvent" );
 
 static constexpr uint64_t kWheelSphereTag = 0x57484C5300000000ull;
 static constexpr uint64_t kWheelSphereTagMask = 0xFFFFFFFF00000000ull;

@@ -62,6 +62,11 @@ struct FrameHitchStats {
 
     // Main thread waiting for every pending file to be read and instanciated
     std::atomic<uint64_t> FileFlushUs{ 0ull };
+
+    // Audio thread mixing one block (audio graph mutex held)
+    std::atomic<uint32_t> NumAudioMixBlocks{ 0u };
+    std::atomic<uint64_t> AudioMixUs{ 0ull };
+    std::atomic<uint64_t> AudioMixMaxUs{ 0ull };
 };
 
 extern FrameHitchStats gFrameHitchStats;
@@ -130,6 +135,21 @@ inline const char *GetHitchSectionName( const T *pObject ) {
     return ( strcmp( pName, "NoName" ) == 0 ) ? typeid( *pObject ).name()
                                               : pName;
 }
+
+#ifdef OTDU_DEVBUILD
+// Main thread blocked on a contended lock (logged as a "wait" section, which is
+// not added to the section total as it is nested in another section)
+inline void
+RecordHitchWait( const char *pLockName,
+                 const std::chrono::steady_clock::time_point start ) {
+    RecordHitchSection(
+        "wait", pLockName,
+        static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now() - start )
+                .count() ) );
+}
+#endif
 
 class ScopedHitchSection {
 public:

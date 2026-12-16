@@ -3,6 +3,10 @@
 
 #include "time.h"
 
+#ifdef OTDU_DEVBUILD
+thread_local MutexWaitCallback gMutexWaitCallback = nullptr;
+#endif
+
 static constexpr const char *kMutexDefaultName = "UNAMED MUTEX";
 
 TestDriveMutex::TestDriveMutex( const char *pMutexName /*= nullptr */ )
@@ -61,11 +65,36 @@ void TestDriveMutex::terminate() {
 }
 
 void TestDriveMutex::lock() {
+    bool bAcquired = false;
+#ifdef OTDU_DEVBUILD
+    if ( gMutexWaitCallback != nullptr ) {
 #if defined( OTDU_WIN32 )
-    EnterCriticalSection( &criticalSection );
-    lockedByThreadID = GetCurrentThreadId();
+        bAcquired = TryEnterCriticalSection( &criticalSection ) != 0;
 #elif defined( OTDU_UNIX )
-    pthread_mutex_lock( &mutex );
+        bAcquired = pthread_mutex_trylock( &mutex ) == 0;
+#endif
+        if ( !bAcquired ) {
+            const auto waitStart = std::chrono::steady_clock::now();
+#if defined( OTDU_WIN32 )
+            EnterCriticalSection( &criticalSection );
+#elif defined( OTDU_UNIX )
+            pthread_mutex_lock( &mutex );
+#endif
+            gMutexWaitCallback( name.c_str(), waitStart );
+            bAcquired = true;
+        }
+    }
+#endif
+
+    if ( !bAcquired ) {
+#if defined( OTDU_WIN32 )
+        EnterCriticalSection( &criticalSection );
+#elif defined( OTDU_UNIX )
+        pthread_mutex_lock( &mutex );
+#endif
+    }
+#if defined( OTDU_WIN32 )
+    lockedByThreadID = GetCurrentThreadId();
 #endif
     lockCount++;
     bLocked = true;

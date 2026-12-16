@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "ed_audio.h"
 
+#include "core/frame_hitch_tracker.h"
 #include "core/time.h"
 #include "ed_audio_backend.h"
 #include "ed_audio_memory.h"
@@ -74,6 +75,7 @@ int32_t edAudio::initialize() {
     bAudioThreadMustLoop = true;
     audioThread.initialize( (TestDriveThread::StartRoutine_t)&MainAudioThread,
                             this, 0, 0 );
+    audioThread.setPriority( TP_Critical );
 
     bEnabled = true;
     return 0;
@@ -160,6 +162,9 @@ int32_t edAudio::processOneBlock() {
     settings.pWorkingBuffer = mixBlock.data();
     {
         ScopedMutexLock lock( &GetAudioGraphMutex() );
+        AddHitchCount( gFrameHitchStats.NumAudioMixBlocks );
+        ScopedHitchTimer mixTimer( gFrameHitchStats.AudioMixUs,
+                                   &gFrameHitchStats.AudioMixMaxUs );
 
         const float *pMixed = pOutputModule->process( settings );
 
@@ -172,11 +177,9 @@ int32_t edAudio::processOneBlock() {
                        interleavedBlock.begin() + blockSampleCount, 0.0f );
         } else {
             for ( int32_t frame = 0; frame < frameCount; frame++ ) {
-                for ( int32_t channel = 0; channel < channelCount;
-                      channel++ ) {
-                    const float sample =
-                        pMixed[channel * frameCount + frame] *
-                        kAudioSampleScale;
+                for ( int32_t channel = 0; channel < channelCount; channel++ ) {
+                    const float sample = pMixed[channel * frameCount + frame] *
+                                         kAudioSampleScale;
                     interleavedBlock[frame * channelCount + channel] =
                         Clamp( sample, -1.0f, 1.0f );
                 }

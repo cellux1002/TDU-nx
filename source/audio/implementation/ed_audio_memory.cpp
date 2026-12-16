@@ -9,7 +9,7 @@ namespace edAudioHeap {
         int32_t gTotalBytes = 0;              // DAT_0100fe30 + 96000
         int32_t gUsedBytes = 0;
         int32_t gFragments = 0;
-        TestDriveMutex gMutex;
+        TestDriveMutex gMutex( "AudioHeap" );
 
         MemoryBlock *findUnusedDescriptor() {
             for ( int32_t i = 0; i < kNumBlocks; i++ ) {

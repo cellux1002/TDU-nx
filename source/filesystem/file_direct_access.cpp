@@ -18,7 +18,8 @@ struct CompressedFileIntermediates {
     Bytef pOutput[kZlibChunkSize];
     uLongf OutputSize;
 
-    CompressedFileIntermediates() : Mutex(), InputSize( 0 ), OutputSize( 0 ) {
+    CompressedFileIntermediates()
+        : Mutex( "FileInflate" ), InputSize( 0 ), OutputSize( 0 ) {
         memset( pInput, 0, sizeof( Bytef ) * kZlibChunkSize );
         memset( pOutput, 0, sizeof( Bytef ) * kZlibChunkSize );
     }

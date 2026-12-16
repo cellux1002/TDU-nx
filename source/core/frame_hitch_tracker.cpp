@@ -2,6 +2,7 @@
 #include "core/frame_hitch_tracker.h"
 
 #include "core/arg_parser.h"
+#include "core/mutex.h"
 
 #include <algorithm>
 #include <cstring>
@@ -165,6 +166,9 @@ static void ResetHitchStats() {
     TakeMs( stats.AsyncReadUs );
     TakeMs( stats.AsyncReadMaxUs );
     TakeMs( stats.FileFlushUs );
+    TakeCount( stats.NumAudioMixBlocks );
+    TakeMs( stats.AudioMixUs );
+    TakeMs( stats.AudioMixMaxUs );
 #endif
 }
 
@@ -246,6 +250,7 @@ void FrameHitchTrackerOnFrameEnd() {
     static uint64_t lastPageFaults = GetProcessPageFaults( &workingSetMB );
     static FrameStatsWindow statsWindow = { {}, 0u, 0.0, 0.0, Clock::now() };
     gbHitchMainThread = true;
+    gMutexWaitCallback = RecordHitchWait;
 
     const Clock::time_point now = Clock::now();
     const double frameMs =
@@ -302,7 +307,9 @@ void FrameHitchTrackerOnFrameEnd() {
 
     uint64_t sectionsUs = droppedSectionsUs;
     for ( size_t i = 0; i < numSections; i++ ) {
-        sectionsUs += gHitchSections[i].ElapsedUs;
+        if ( strcmp( gHitchSections[i].pCategory, "wait" ) != 0 ) {
+            sectionsUs += gHitchSections[i].ElapsedUs;
+        }
     }
     const size_t numLoggedSections =
         std::min( numSections, kNumLoggedHitchSections );
@@ -356,6 +363,9 @@ void FrameHitchTrackerOnFrameEnd() {
     const double asyncReadMs = TakeMs( stats.AsyncReadUs );
     const double asyncReadMaxMs = TakeMs( stats.AsyncReadMaxUs );
     const double fileFlushMs = TakeMs( stats.FileFlushUs );
+    const uint32_t numAudioMixBlocks = TakeCount( stats.NumAudioMixBlocks );
+    const double audioMixMs = TakeMs( stats.AudioMixUs );
+    const double audioMixMaxMs = TakeMs( stats.AudioMixMaxUs );
 
     OTDU_LOG_INFO(
         "Hitch: frame %.1f ms (+%u suppressed) | main waited on submit %.1f ms "
@@ -366,7 +376,8 @@ void FrameHitchTrackerOnFrameEnd() {
         "%u (%.1f ms, max %.1f ms, lock wait %.1f ms) | main waited on "
         "instanciation %.1f ms, on physics lock %.1f ms | instanciated %u "
         "(%.1f ms, max %.1f ms) | blocking file reads %u (%.1f ms), async %u "
-        "(%.1f ms, max %.1f ms), file flush %.1f ms | main thread CPU %.1f "
+        "(%.1f ms, max %.1f ms), file flush %.1f ms | audio mix %u blocks "
+        "(%.1f ms, max %.1f ms) | main thread CPU %.1f "
         "ms, page faults %llu, working set %.0f MB | sections %.1f ms: %s\n",
         frameMs, numSuppressedHitches, submitWaitMs, numPSOBuilds, psoBuildMs,
         numAllocations, allocationMB, allocationMs, numFrees, freeMs,
@@ -374,7 +385,8 @@ void FrameHitchTrackerOnFrameEnd() {
         fenceWaitMs, retireMs, cacheSaveMs, numPhysicsSteps, physicsStepMs,
         physicsStepMaxMs, stepLockWaitMs, instWaitMs, mainLockWaitMs, numInst,
         instMs, instMaxMs, numBlockingReads, blockingReadMs, numAsyncReads,
-        asyncReadMs, asyncReadMaxMs, fileFlushMs, mainCPUMs,
+        asyncReadMs, asyncReadMaxMs, fileFlushMs, numAudioMixBlocks, audioMixMs,
+        audioMixMaxMs, mainCPUMs,
         static_cast<unsigned long long>( numPageFaults ), workingSetMB,
         static_cast<double>( sectionsUs ) / 1000.0, sectionsText );
     numSuppressedHitches = 0u;
