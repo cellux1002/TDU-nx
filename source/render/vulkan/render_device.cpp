@@ -4644,8 +4644,12 @@ void RenderDevice::savePipelineCache() {
 void RenderDevice::savePipelineCacheAsync() {
     waitForPipelineCacheSave();
     const size_t numPSOs = psoFactory.getNumCachedPSOs();
-    pipelineCacheSaveThread =
-        std::thread( [this, numPSOs]() { writePipelineCache( numPSOs ); } );
+    pipelineCacheSaveThread = std::thread( [this, numPSOs]() {
+        writePipelineCache( numPSOs );
+        // PSO library save writes a large blob to the SD card; keep it off
+        // the main thread as well.
+        savePSOLibrary();
+    } );
 }
 
 void RenderDevice::waitForPipelineCacheSave() {
@@ -4727,7 +4731,6 @@ void RenderDevice::savePipelineCacheWhenIdle() {
         numPSOsAtLastCacheSave = numPSOs;
         ScopedHitchTimer hitchTimer( gFrameHitchStats.PipelineCacheSaveUs );
         savePipelineCacheAsync();
-        savePSOLibrary();
     }
 }
 

@@ -4,6 +4,7 @@
 #include "render_file.h"
 #include "render_pool.h"
 
+#include <unordered_map>
 #include <vector>
 
 struct InstanceLOD;
@@ -161,6 +162,13 @@ public:
     void UploadAllPrimitives();
 
 private:
+    // OTDU_ADDITION: lazy lookup cache for the geometry hash table
+    // (findGeometryForHashcode is a linear scan; bindGeometryReferences loops
+    // over every hashcode in the 3DD -> O(N^2)).
+    void buildGeometryLookupCache();
+    std::unordered_map<uint64_t, RenderFile::Section *> geometryCache;
+    const RenderFile::Section *pCachedGeometryArray = nullptr;
+
     RenderFile::Section *pGeometryArray;
     std::vector<Primitive *> parsedPrimitives;
 #if OTDU_NATIVE_3DG

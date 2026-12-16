@@ -388,6 +388,8 @@ int32_t BankInstance::load( const uint8_t *pBankMemory,
     pMemory = nullptr;
     size = 0u;
     pHeader = nullptr;
+    bIndexReverseMapBuilt = false;
+    indexReverseMap.clear();
 
     int32_t uVar3 = validateEndianness( pBankMemory );
     if ( uVar3 == 0 ) {
@@ -463,6 +465,28 @@ void ParseFromPackedTimestamp( const uint32_t uVar1,
     outTimestamp.Months = uVar1 >> 0x16 & 0xf;
 }
 
+void BankInstance::ensureIndexReverseMap() {
+    if ( bIndexReverseMapBuilt ) {
+        return;
+    }
+    bIndexReverseMapBuilt = true;
+    indexReverseMap.clear();
+    if ( pHeader == nullptr || pDirectory == nullptr || pIndex == nullptr ||
+         pHeader->NumEntries == 0 ) {
+        return;
+    }
+    const int32_t numEntries = pHeader->NumEntries;
+    indexReverseMap.assign( static_cast<size_t>( numEntries ), 0xffffffffu );
+    for ( int32_t dirIdx = 0; dirIdx < numEntries; dirIdx++ ) {
+        const uint32_t entryIdx =
+            static_cast<uint32_t>( resolveIndex( dirIdx, false ) );
+        if ( entryIdx < static_cast<uint32_t>( numEntries ) &&
+             indexReverseMap[entryIdx] == 0xffffffffu ) {
+            indexReverseMap[entryIdx] = static_cast<uint32_t>( dirIdx );
+        }
+    }
+}
+
 int32_t BankInstance::getEntry( int32_t param_2, ParsedBankEntry &outEntry ) {
     // FUN_00621e12
     outEntry.Clear();
@@ -478,12 +502,15 @@ int32_t BankInstance::getEntry( int32_t param_2, ParsedBankEntry &outEntry ) {
     } else {
         if ( outEntry.bResolveFilename && pDirectory != nullptr &&
              pHeader->NumEntries != 0 ) {
-            for ( ; iVar5 < pHeader->NumEntries; iVar5++ ) {
-                int32_t iVar2 = resolveIndex( iVar5, false );
-                if ( iVar2 == param_2 ) {
-                    getFilename( iVar5, outEntry.Filename );
-                    break;
-                }
+            ensureIndexReverseMap();
+            const uint32_t dirIdx =
+                ( param_2 >= 0 &&
+                  param_2 < static_cast<int32_t>( indexReverseMap.size() ) )
+                    ? indexReverseMap[static_cast<size_t>( param_2 )]
+                    : 0xffffffffu;
+            if ( dirIdx != 0xffffffffu ) {
+                getFilename( static_cast<int32_t>( dirIdx ),
+                             outEntry.Filename );
             }
         }
 

@@ -146,6 +146,14 @@ public:
     int32_t getEntryIndex( char *param_2 );
 
 private:
+    // OTDU_ADDITION: reverse lookup of pIndex (entry index -> directory index).
+    // getEntry() resolves the entry filename by scanning pIndex linearly for
+    // every call; parsing a bank entry by entry was O(N^2) (~370 ms for an
+    // avatar clothes bank).
+    void ensureIndexReverseMap();
+    std::vector<uint32_t> indexReverseMap;
+    bool bIndexReverseMapBuilt = false;
+
     void *pMemory;
     uint32_t size;
 

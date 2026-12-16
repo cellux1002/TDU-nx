@@ -132,10 +132,32 @@ Render3DG::Render3DG() : RenderFile(), pGeometryArray( nullptr ) {}
 
 Render3DG::~Render3DG() {}
 
+void Render3DG::buildGeometryLookupCache() {
+    pCachedGeometryArray = pGeometryArray;
+    geometryCache.clear();
+    if ( pGeometryArray == nullptr ) {
+        return;
+    }
+    uint8_t *piVar1 = (uint8_t *)pGeometryArray + pGeometryArray->DataSize;
+    RenderFile::Section *pHashcodeSection = (RenderFile::Section *)piVar1;
+    OTDU_ASSERT( pHashcodeSection->Type == kHashcodesMagic );
+    const uint32_t numHashcodes =
+        ( pHashcodeSection->Size - 0x10 ) / sizeof( Render3DGHashEntry );
+    Render3DGHashEntry *pIterator =
+        (Render3DGHashEntry *)( pHashcodeSection + 1 );
+    geometryCache.reserve( numHashcodes );
+    for ( uint32_t i = 0; i < numHashcodes; i++ ) {
+        geometryCache.emplace( pIterator->Hashcode, pIterator->pEntry );
+        pIterator++;
+    }
+}
+
 bool Render3DG::initialize( void *pStream ) {
     // FUN_0050a270
     parseHeader( pStream );
     pGeometryArray = nullptr;
+    pCachedGeometryArray = nullptr;
+    geometryCache.clear();
     if ( pHeader->VersionMajor != 3 ) {
         return true; // non-v3 blobs are not parsed (and not upgraded)
     }
@@ -161,6 +183,8 @@ bool Render3DG::initialize( void *pStream ) {
 
 #if OTDU_NATIVE_3DG
 void Render3DG::destroy() {
+    pCachedGeometryArray = nullptr;
+    geometryCache.clear();
     RenderFile::destroy(); // unparse() + reset()
     if ( pUpgradedBuffer != nullptr ) {
         TestDrive::FreeAligned( pUpgradedBuffer );
@@ -193,23 +217,11 @@ void Render3DG::unparseSection( RenderFile::Section *pSection ) {
 
 RenderFile::Section *Render3DG::findGeometryForHashcode( uint64_t hashcode ) {
     // FUN_00411a20
-    uint8_t *piVar1 = (uint8_t *)pGeometryArray + pGeometryArray->DataSize;
-    RenderFile::Section *pHashcodeSection = (RenderFile::Section *)piVar1;
-    OTDU_ASSERT( pHashcodeSection->Type == kHashcodesMagic );
-
-    uint32_t numHashcodes =
-        ( pHashcodeSection->Size - 0x10 ) / sizeof( Render3DGHashEntry );
-    Render3DGHashEntry *pIterator =
-        (Render3DGHashEntry *)( pHashcodeSection + 1 );
-
-    for ( uint32_t i = 0; i < numHashcodes; i++ ) {
-        if ( pIterator->Hashcode == hashcode ) {
-            return pIterator->pEntry;
-        }
-        pIterator++;
+    if ( pCachedGeometryArray != pGeometryArray ) {
+        buildGeometryLookupCache();
     }
-
-    return nullptr;
+    auto it = geometryCache.find( hashcode );
+    return ( it != geometryCache.end() ) ? it->second : nullptr;
 }
 
 bool Render3DG::UploadPrimitiveToGPU( Primitive *param_1,
