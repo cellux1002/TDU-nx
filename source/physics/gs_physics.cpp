@@ -5675,6 +5675,10 @@ RigidBody_t GSPhysics::addHeightfield( const void *pKey,
     uint32_t sampleCount = kBlockSize;
     while ( sampleCount < static_cast<uint32_t>( stride ) )
         sampleCount <<= 1;
+#if defined( OTDU_SWITCH )
+    SwDbg( "addHeightfield: stride=%d sampleCount=%u quad=%.1f tiles=%dx%d\n",
+           stride, sampleCount, cellSize, numTileX, numTileZ );
+#endif
 
     std::vector<float> samples(
         static_cast<size_t>( sampleCount ) * sampleCount,
@@ -6348,6 +6352,11 @@ void GSPhysics::addSectorRoadGround( const void *pKey,
         JPH::MeshShapeSettings meshSettings( triangles );
         meshSettings.Sanitize();
         meshResult = meshSettings.Create();
+#if defined( OTDU_SWITCH )
+        SwDbg( "SR20 road ground: %d records, %u triangles, shape %s\n",
+               recordCount, (unsigned)triangles.size(),
+               meshResult.IsValid() ? "ok" : "FAILED" );
+#endif
     }
     if ( !meshResult.IsValid() ) {
         OTDU_LOG_WARN( "SR20 road ground: mesh build failed: %s\n",

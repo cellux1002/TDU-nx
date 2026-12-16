@@ -3307,6 +3307,90 @@ void StreamingManager::updateSectorPrefetch( Sector &currentSector,
         gpScenaric->getSpotList().requestBankPrefetchForCells(
             spotCells, numSpotCells, streamPosition );
     }
+
+    // Area banks: the area reshuffle (an area-boundary crossing) loads the
+    // new area banks synchronously; prefetch the next area cell's bank when
+    // approaching its boundary.
+    {
+        static constexpr float kAreaPrefetchDistance = 1500.0f;
+        const float areaW =
+            static_cast<float>( sectorManager.numSectors ) * kSectorSize;
+        const float areaH =
+            static_cast<float>( sectorManager.numSubSectors ) * kSectorSize;
+        std::vector<std::string> areaPaths;
+        if ( areaW > 0.0f && areaH > 0.0f ) {
+            const int32_t areaX =
+                static_cast<int32_t>( streamPosition.x() / areaW );
+            const int32_t areaZ =
+                static_cast<int32_t>( streamPosition.z() / areaH );
+            float tArea = 1.0e9f;
+            int32_t nextAreaX = areaX;
+            int32_t nextAreaZ = areaZ;
+            if ( vx > 1.0e-6f ) {
+                const float t =
+                    ( ( areaX + 1 ) * areaW - streamPosition.x() ) / vx;
+                if ( t < tArea ) {
+                    tArea = t;
+                    nextAreaX = areaX + 1;
+                    nextAreaZ = areaZ;
+                }
+            } else if ( vx < -1.0e-6f ) {
+                const float t =
+                    ( areaX * areaW - streamPosition.x() ) / vx;
+                if ( t < tArea ) {
+                    tArea = t;
+                    nextAreaX = areaX - 1;
+                    nextAreaZ = areaZ;
+                }
+            }
+            if ( vz > 1.0e-6f ) {
+                const float t =
+                    ( ( areaZ + 1 ) * areaH - streamPosition.z() ) / vz;
+                if ( t < tArea ) {
+                    tArea = t;
+                    nextAreaX = areaX;
+                    nextAreaZ = areaZ + 1;
+                }
+            } else if ( vz < -1.0e-6f ) {
+                const float t =
+                    ( areaZ * areaH - streamPosition.z() ) / vz;
+                if ( t < tArea ) {
+                    tArea = t;
+                    nextAreaX = areaX;
+                    nextAreaZ = areaZ - 1;
+                }
+            }
+            auto addAreaPath = [&areaPaths]( int32_t cellX, int32_t cellZ ) {
+                char subPath[128];
+                snprintf( subPath, sizeof( subPath ),
+                          "Area-%d/Area-%d-%d/Area-%d-%d", cellX, cellX,
+                          cellZ, cellX, cellZ );
+                std::string bankPath = gpConfig->getResRootPath();
+                bankPath += "Level/";
+                bankPath += gpConfig->pLevelName;
+                bankPath += '/';
+                bankPath += subPath;
+                bankPath += ".bnk";
+                areaPaths.push_back( std::move( bankPath ) );
+            };
+            if ( tArea >= 0.0f && tArea < 1.0e8f &&
+                 tArea * speed < kAreaPrefetchDistance &&
+                 nextAreaX >= 0 &&
+                 nextAreaX < static_cast<int32_t>( areaGrid.numAreas ) &&
+                 nextAreaZ >= 0 &&
+                 nextAreaZ < static_cast<int32_t>( areaGrid.numSubAreas ) ) {
+                // Also keep the area cell the position is in: right after the
+                // boundary crossing that is the prefetched "next" cell, so its
+                // buffer is not dropped before the reshuffle consumes it.
+                addAreaPath( areaX, areaZ );
+                if ( nextAreaX != areaX || nextAreaZ != areaZ ) {
+                    addAreaPath( nextAreaX, nextAreaZ );
+                }
+            }
+        }
+        SectorBankPrefetcher::get().requestGroup(
+            SectorBankPrefetcher::PG_AreaBanks, areaPaths );
+    }
 }
 #endif
 

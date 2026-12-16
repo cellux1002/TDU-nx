@@ -16,6 +16,7 @@ public:
     enum eGroup : int32_t {
         PG_SectorBanks = 0,
         PG_SpotBanks = 1,
+        PG_AreaBanks = 2,
     };
 
     static SectorBankPrefetcher &get();

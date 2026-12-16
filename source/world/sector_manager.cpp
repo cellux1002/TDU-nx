@@ -29,6 +29,7 @@
 #include "physics/gs_physics.h"
 
 #include <algorithm>
+#include <thread>
 
 // ".PMI" prop-instance decode constants (the original packs each transform
 // component as a 16-bit short scaled by these factors).
@@ -1320,6 +1321,53 @@ void SectorBank::instanciate() {
             const float areaX = pOwner->heightmap.getAreaOriginX();
             const float areaZ = pOwner->heightmap.getAreaOriginZ();
 
+            // .rd (5,5) = SR20 road-corridor physics ground.
+            uint32_t rdSize = 0;
+            void *pRD = getFirstEntry( static_cast<eAssetGroup>( 5 ),
+                                       static_cast<eAssetType>( 5 ), &rdSize );
+
+            const float *pHeights = nullptr;
+            int32_t stride = 0;
+            float quadSize = 0.0f;
+            const float *pTileErrors = nullptr;
+            int32_t numTileX = 0;
+            int32_t numTileZ = 0;
+            bool bHasHeightfield = false;
+            if ( geometry.pHeightmapInstance != nullptr ) {
+                bHasHeightfield = GetHeightmapSampleGrid(
+                    geometry.pHeightmapInstance, &pHeights, &stride, &quadSize,
+                    &pTileErrors, &numTileX, &numTileZ );
+            }
+
+#if defined( OTDU_SWITCH )
+            // OTDU_ADDITION: the road-ground MeshShape and the terrain
+            // HeightFieldShape builds are pure CPU work (the Jolt shape
+            // constructors dominate the instanciation: ~43 ms for the
+            // heightfield, 15-110 ms for the road mesh). Build them on helper
+            // threads while this thread does the .shk collision blobs.
+            Sector *pSector = pOwner;
+            std::thread roadGroundThread;
+            std::thread heightfieldThread;
+            if ( pRD != nullptr ) {
+                roadGroundThread = std::thread( [pSector, pRD, rdSize]() {
+                    ScopedHitchTrace traceRoadGround( "bank.physics.rd", 2.0 );
+                    gpPhysics->addSectorRoadGround( pSector, pRD, rdSize );
+                } );
+            }
+            if ( bHasHeightfield ) {
+                heightfieldThread = std::thread( [pSector, pHeights, stride,
+                                                  quadSize, pTileErrors,
+                                                  numTileX, numTileZ]() {
+                    ScopedHitchTrace traceHeightfield( "bank.physics.hf",
+                                                       2.0 );
+                    gpPhysics->addHeightfield(
+                        pSector->geometry.pHeightmapInstance, pHeights, stride,
+                        quadSize, pSector->heightmap.worldOriginX,
+                        pSector->heightmap.worldOriginZ, pTileErrors, numTileX,
+                        numTileZ );
+                } );
+            }
+
             if ( pSHK != nullptr ) {
                 // .shk = world objects (buildings/walls/posts).
                 ScopedHitchTrace traceShk( "bank.physics.shk", 2.0 );
@@ -1334,34 +1382,41 @@ void SectorBank::instanciate() {
                                                /*bRoadBlob*/ true );
             }
 
-            // .rd (5,5) = SR20 road-corridor physics ground.
-            uint32_t rdSize = 0;
-            void *pRD = getFirstEntry( static_cast<eAssetGroup>( 5 ),
-                                       static_cast<eAssetType>( 5 ), &rdSize );
+            if ( roadGroundThread.joinable() ) {
+                roadGroundThread.join();
+            }
+            if ( heightfieldThread.joinable() ) {
+                heightfieldThread.join();
+            }
+#else
+            if ( pSHK != nullptr ) {
+                // .shk = world objects (buildings/walls/posts).
+                ScopedHitchTrace traceShk( "bank.physics.shk", 2.0 );
+                gpPhysics->addSectorCollision( pOwner, pSHK, shkSize, areaX,
+                                               areaZ, /*bRoadBlob*/ false );
+            }
+            // -R.shk = road collision
+            if ( pRoadSHK != nullptr ) {
+                ScopedHitchTrace traceRoadShk( "bank.physics.roadshk", 2.0 );
+                gpPhysics->addSectorCollision( pOwner, pRoadSHK, roadSize,
+                                               areaX, areaZ,
+                                               /*bRoadBlob*/ true );
+            }
+
             if ( pRD != nullptr ) {
                 ScopedHitchTrace traceRoadGround( "bank.physics.rd", 2.0 );
                 gpPhysics->addSectorRoadGround( pOwner, pRD, rdSize );
             }
 
-            if ( geometry.pHeightmapInstance != nullptr ) {
-                const float *pHeights = nullptr;
-                int32_t stride = 0;
-                float quadSize = 0.0f;
-                const float *pTileErrors = nullptr;
-                int32_t numTileX = 0;
-                int32_t numTileZ = 0;
-                if ( GetHeightmapSampleGrid(
-                         geometry.pHeightmapInstance, &pHeights, &stride,
-                         &quadSize, &pTileErrors, &numTileX, &numTileZ ) ) {
-                    ScopedHitchTrace traceHeightfield( "bank.physics.hf",
-                                                       2.0 );
-                    gpPhysics->addHeightfield(
-                        geometry.pHeightmapInstance, pHeights, stride, quadSize,
-                        pOwner->heightmap.worldOriginX,
-                        pOwner->heightmap.worldOriginZ, pTileErrors, numTileX,
-                        numTileZ );
-                }
+            if ( bHasHeightfield ) {
+                ScopedHitchTrace traceHeightfield( "bank.physics.hf", 2.0 );
+                gpPhysics->addHeightfield(
+                    geometry.pHeightmapInstance, pHeights, stride, quadSize,
+                    pOwner->heightmap.worldOriginX,
+                    pOwner->heightmap.worldOriginZ, pTileErrors, numTileX,
+                    numTileZ );
             }
+#endif
         }
     }
 
