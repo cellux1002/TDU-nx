@@ -15,12 +15,40 @@ public:
     void terminate() override;
 
 private:
+    void tickKeyboardShortcuts();
+    void tickGamepadCombo();
+    void setOverlayVisible( bool bVisible );
+    void setLegacyDebugVisible( bool bVisible );
+    void setGMDebugMenuVisible( bool bVisible );
+    void updatePauseState();
+    void updateImguiFocus();
+    bool isOverlayActive() const {
+        return bOverlayVisible || bLegacyDebugVisible || bGMDebugMenuVisible;
+    }
+
+#ifdef OTDU_USE_IMGUI
+    void drawOverlay( float deltaTime );
+#endif
+
+private:
     bool bGamePaused = false;
     bool bPauseTriggered = false;
 
-    bool bVisible = false;
-    bool bFocusHasChanged = false;
+    bool bF1Triggered = false;
+    bool bF3Triggered = false;
+    bool bF11Triggered = false;
 
-    bool bGMDebugMenuVisible = false;
-    bool bGMDebugMenuVisibleTriggered = false;
+    bool bOverlayVisible = false;     // controller overlay (F1 / L3+R3)
+    bool bLegacyDebugVisible = false; // legacy debug menu (F11 / overlay)
+    bool bGMDebugMenuVisible = false; // game mode debug menu (F3 / overlay)
+    bool bOverlayJustOpened = false;
+
+    bool bPauseWhileOverlayOpen = true;
+    float savedGameSpeed = 1.0f;
+    bool bOverlayPauseApplied = false;
+
+    // Gamepad combo (L3 + R3 held) toggles the overlay
+    bool bComboDown = false;
+    bool bComboTriggered = false;
+    uint64_t comboDownStartMs = 0;
 };

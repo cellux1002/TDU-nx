@@ -66,6 +66,10 @@ bool GSImgui::initialize( TestDriveGameInstance * ) {
     ImGuiIO &io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+#ifdef OTDU_SWITCH
+    // Match the Switch's A (confirm) / B (cancel) face button labels
+    io.ConfigNavSwapGamepadButtons = true;
+#endif
     io.BackendRendererUserData = nullptr;
     io.BackendRendererName = "imgui_impl_vulkan";
     io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset;

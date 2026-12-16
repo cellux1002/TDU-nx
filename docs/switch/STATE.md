@@ -191,3 +191,17 @@ Note: `$HOME` is unset on Horizon, so `RetrieveUserDataFolder` returns false →
   curState=-1 after forceRecenter, sectors do load Area-6-7 but tick never completes);
   the profile "default" car gauge filename is "??" (data/save oddity); flash highlight
   amber still oversaturated.
+
+## 2026-12-16 — controller debug overlay
+
+- GSDebug: controller-first ImGui overlay ("TDU-nx"), toggled by holding L3+R3
+  (~350 ms) or F1. Pauses the game while open (toggleable "Pause while overlay is
+  open"), navigated with D-pad/left stick, A select, B/Resume close
+  (io.ConfigNavSwapGamepadButtons = true on Switch matches Switch A/B labels).
+- Overlay contents: version/profile/game mode readout; "Switch game mode" combo
+  (requestExit + setNextGameMode); Freeze time (F2); Game mode debug tools (F3 —
+  freeride car picker + teleport); Full debug menu (F11); "Reapply input template"
+  (gpPlayerData->reapplyInputBindings()).
+- DeviceJoystick::isGamepadButtonDown(): raw SDL_GetGamepadButton read, independent
+  of the device enabled flag (input is suppressed while the overlay has focus).
+- F11 = legacy "Debug Menu" (was F1); F1 now toggles the overlay.

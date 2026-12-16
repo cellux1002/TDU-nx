@@ -17,6 +17,10 @@ public:
     inline const char *getProductName() const { return productName; }
     inline bool isGamepad() const { return pGamepad != nullptr; }
 
+    // OTDU_ADDITION: raw SDL gamepad button state, independent of the device's
+    // enabled flag (used by the debug overlay toggle while input is suppressed)
+    bool isGamepadButtonDown( const SDL_GamepadButton button ) const;
+
     // OTDU_ADDITION: hot unplug
     void shutdown();
 

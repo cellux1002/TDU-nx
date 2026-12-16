@@ -229,7 +229,8 @@ void GameMode::mainLoop( TestDriveGameInstance *param_1 ) {
                             0 );
 #ifdef OTDU_DEVBUILD
         gpMngChat->addLine(
-            "(F1) Debug Menu / (F2) Freeze Time / (F3) GM Debug Menu",
+            "(F1 or L3+R3) Debug Overlay / (F2) Freeze Time / (F3) GM "
+            "Debug Menu / (F11) Full Debug Menu",
             "Devbuild shortcuts", 2 );
 #endif
         sbDrawOnce = true;

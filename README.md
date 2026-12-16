@@ -90,6 +90,19 @@ east = B (Switch A), west = X (Switch Y), north = Y (Switch X).
 The bindings come from `opentdu_data/controllers/default_gamepad.ini` (the
 OpenTDU `Gamepad` template) and can be adjusted there.
 
+### In-game debug overlay
+
+Hold **L3 + R3** (both stick clicks) for ~0.35 s — or press **F1** — to open
+a controller-driven overlay. Navigate with the D-pad / left stick, **A** to
+select, **B** (or Resume) to close. It pauses the game while open (toggleable)
+and offers:
+
+- **Switch game mode** (FreeRide, Garage, Living, …)
+- **Freeze time** (F2), **Game mode debug tools** (F3), **Full debug menu** (F11)
+- **Reapply input template** (re-runs the gamepad binding)
+
+The keyboard shortcuts (F1/F2/F3/F11) still work when a keyboard is attached.
+
 ## Building
 
 See [BUILD.md](BUILD.md) — the whole toolchain runs inside a Docker image;
