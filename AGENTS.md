@@ -42,3 +42,11 @@ Then:
 - `third_party/SDL` — vendored SDL3 fork (Switch video/audio, Vulkan surface).
 - `nvk-sdk/` — loaderless NVK `libvulkan.a` + headers (untracked).
 - SD card layout: `sdmc:/switch/tdu-nx.nro` + `sdmc:/switch/tdu-nx/` (TDU data).
+- Version: the port has its own version (`TDU_NX_VERSION` in
+  `source/tdu_instance.cpp` + `TDU_NX_NACP_VERSION` in
+  `scripts/in-container-build.sh`), independent of upstream OpenTDU.
+- Switch builds use `-fsigned-char` (CMakeLists, `OTDU_SWITCH` block): the
+  decompiled code assumes x86 signed `char` (bank directory trie, UTF-8,
+  Flash colour transforms). Don't remove it.
+- Diagnostics are kept on purpose (switch-only `GMIntro dbg`, rate-limited
+  cinematic-loader warnings) — useful for ongoing hardware bring-up.

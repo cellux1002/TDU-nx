@@ -1,7 +1,8 @@
 # OpenTDU on Nintendo Switch 1 — port plan (working document)
 
-Status: **day 0** — toolchain being installed, no build yet. Every claim below marked *(verified)* was checked
-against the code or the release binary, not assumed.
+Status: **plan (historical)** — kept as the design/porting notes written before the port was built; see
+`STATE.md` and `README.md` for the current state. Every claim below marked *(verified)* was checked against the
+code or the release binary, not assumed.
 
 ## Target
 
