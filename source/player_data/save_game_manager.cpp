@@ -102,7 +102,7 @@ PlayerSaveDescriptor gPlayerSaveDescriptor = {}; // DAT_01041b48
 
 SavegameManager::SavegameManager()
     : event(),
-      mutex(),
+      mutex( "SaveGame" ),
       saveThread( "SavegameThread" ),
       pendingSaveCount( 0u ),
       unknownDword( 0u ),

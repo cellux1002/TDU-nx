@@ -783,8 +783,6 @@ void GSAudio::syncListenerToActiveCamera() {
     const Matrix4x4f_t &camToWorld = pCamera->getCamToWorld();
 
     edAudioListener &listener = gEdAudio.getListener();
-    ScopedMutexLock lock( &GetAudioGraphMutex() );
-
     listener.Position = pCamera->getWorldPosition();
     listener.LeftToRight = camToWorld.row( 0 ).head<3>();
     listener.Top = camToWorld.row( 1 ).head<3>();
@@ -798,8 +796,6 @@ void GSAudio::setListener( const Eigen::Vector4f &position,
                            const Eigen::Vector4f &top ) {
     // FUN_009b1d80
     edAudioListener &listener = gEdAudio.getListener();
-    ScopedMutexLock lock( &GetAudioGraphMutex() );
-
     listener.Position = position.head<3>();
     listener.Front = front.head<3>();
     listener.Top = top.head<3>();

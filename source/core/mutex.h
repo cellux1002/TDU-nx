@@ -1,5 +1,16 @@
 #pragma once
 
+#ifdef OTDU_DEVBUILD
+#include <chrono>
+
+// OTDU_ADDITION: called (on the thread that installed it) after blocking on a
+// contended lock
+using MutexWaitCallback =
+    void ( * )( const char *pMutexName,
+                const std::chrono::steady_clock::time_point waitStart );
+extern thread_local MutexWaitCallback gMutexWaitCallback;
+#endif
+
 class TestDriveMutex {
 public:
     TestDriveMutex( const char *pMutexName = nullptr );

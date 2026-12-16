@@ -61,6 +61,11 @@ struct FrameHitchStats {
     // Main thread waiting for every pending file to be read and instanciated
     std::atomic<uint64_t> FileFlushUs{ 0ull };
 
+    // Audio thread mixing one block (audio graph mutex held)
+    std::atomic<uint32_t> NumAudioMixBlocks{ 0u };
+    std::atomic<uint64_t> AudioMixUs{ 0ull };
+    std::atomic<uint64_t> AudioMixMaxUs{ 0ull };
+
     // OTDU_ADDITION: main-thread phase breakdown (Switch diagnostics).
     // tick: services / game mode / managers; flush: begin / record / end /
     // present / prepare.
@@ -134,6 +139,58 @@ void FrameHitchTrackerOnFrameEnd();
 // hitch log line so the slow frame can be broken down after the fact.
 void HitchTraceBeginFrame();
 void HitchTrace( const char *pTag, uint32_t arg = 0 );
+
+void RecordHitchSection( const char *pCategory,
+                         const char *pName,
+                         uint64_t durationUs );
+
+#ifdef OTDU_DEVBUILD
+// Main thread blocked on a contended lock (logged as a "wait" section, which is
+// not added to the section total as it is nested in another section)
+inline void
+RecordHitchWait( const char *pLockName,
+                 const std::chrono::steady_clock::time_point start ) {
+    RecordHitchSection(
+        "wait", pLockName,
+        static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now() - start )
+                .count() ) );
+}
+#endif
+
+class ScopedHitchSection {
+public:
+    ScopedHitchSection( const char *pCategory, const char *pName )
+#ifdef OTDU_DEVBUILD
+        : pCategory( pCategory ),
+          pName( pName ),
+          start( std::chrono::steady_clock::now() )
+#endif
+    {
+    }
+
+    ~ScopedHitchSection() {
+#ifdef OTDU_DEVBUILD
+        RecordHitchSection(
+            pCategory, pName,
+            static_cast<uint64_t>(
+                std::chrono::duration_cast<std::chrono::microseconds>(
+                    std::chrono::steady_clock::now() - start )
+                    .count() ) );
+#endif
+    }
+
+    ScopedHitchSection( const ScopedHitchSection & ) = delete;
+    ScopedHitchSection &operator=( const ScopedHitchSection & ) = delete;
+
+#ifdef OTDU_DEVBUILD
+private:
+    const char *pCategory;
+    const char *pName;
+    std::chrono::steady_clock::time_point start;
+#endif
+};
 
 // OTDU_ADDITION: RAII trace mark, emitted only when the scope took at least
 // the given time (ms); the mark's arg is the duration in 0.1 ms units.

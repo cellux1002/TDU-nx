@@ -2,6 +2,7 @@
 #include "core/frame_hitch_tracker.h"
 
 #include "core/arg_parser.h"
+#include "core/mutex.h"
 
 #include <algorithm>
 #include <cstring>
@@ -61,6 +62,43 @@ static CmdLineArg CmdLineArgHitchThreshold( "hitch_ms", []( const char *pArg ) {
 } );
 
 static constexpr std::chrono::milliseconds kHitchLogInterval( 1000 );
+static constexpr size_t kMaxHitchSections = 512;
+static constexpr size_t kNumLoggedHitchSections = 6;
+
+struct HitchSection {
+    const char *pCategory;
+    const char *pName;
+    uint64_t ElapsedUs;
+};
+
+static HitchSection gHitchSections[kMaxHitchSections];
+static size_t gNumHitchSections = 0;
+static uint64_t gNumDroppedHitchSections = 0ull;
+
+void RecordHitchSection( const char *pCategory,
+                         const char *pName,
+                         const uint64_t elapsedUs ) {
+#ifdef OTDU_DEVBUILD
+    if ( !gbHitchMainThread || gHitchThresholdMs <= 0 ) {
+        return;
+    }
+
+    for ( size_t i = 0; i < gNumHitchSections; i++ ) {
+        HitchSection &section = gHitchSections[i];
+        if ( section.pName == pName && section.pCategory == pCategory ) {
+            section.ElapsedUs += elapsedUs;
+            return;
+        }
+    }
+
+    if ( gNumHitchSections == kMaxHitchSections ) {
+        gNumDroppedHitchSections += elapsedUs;
+        return;
+    }
+    gHitchSections[gNumHitchSections++] = { pCategory, pName, elapsedUs };
+#endif
+}
+
 static constexpr double kSlowFrameMs = 33.4;
 
 static double TakeMs( std::atomic<uint64_t> &counter ) {
@@ -113,6 +151,9 @@ static void ResetHitchStats() {
     TakeMs( stats.AsyncReadUs );
     TakeMs( stats.AsyncReadMaxUs );
     TakeMs( stats.FileFlushUs );
+    TakeCount( stats.NumAudioMixBlocks );
+    TakeMs( stats.AudioMixUs );
+    TakeMs( stats.AudioMixMaxUs );
 #endif
 }
 
@@ -191,6 +232,7 @@ void FrameHitchTrackerOnFrameEnd() {
     static Clock::time_point lastLogTimeStart = Clock::now();
     static uint32_t numSuppressedHitches = 0u;
     gbHitchMainThread = true;
+    gMutexWaitCallback = RecordHitchWait;
 
     const Clock::time_point now = Clock::now();
     const double frameMs =
@@ -254,6 +296,9 @@ void FrameHitchTrackerOnFrameEnd() {
     const double asyncReadMs = TakeMs( stats.AsyncReadUs );
     const double asyncReadMaxMs = TakeMs( stats.AsyncReadMaxUs );
     const double fileFlushMs = TakeMs( stats.FileFlushUs );
+    const uint32_t numAudioMixBlocks = TakeCount( stats.NumAudioMixBlocks );
+    const double audioMixMs = TakeMs( stats.AudioMixUs );
+    const double audioMixMaxMs = TakeMs( stats.AudioMixMaxUs );
 
     const double lastFlushBeginMs =
         static_cast<double>(

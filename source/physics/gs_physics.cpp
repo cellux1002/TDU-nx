@@ -1289,6 +1289,7 @@ void BuildMechaMembers( const HavokContainer &container,
 GSPhysics::GSPhysics()
     : GameSystem(),
       Bank(),
+      mutex( "Physics" ),
       isLocked( 0 ),
       numTires( 0 ),
       numPhysicsVehicle( 0 ),

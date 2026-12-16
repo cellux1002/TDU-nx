@@ -19,11 +19,13 @@
 #include "core/mutex.h"
 #include "core/frame_hitch_tracker.h"
 
-static TestDriveMutex gDynamicDrawListMutex; // DAT_00fac6a0
-static TestDriveMutex gDynamicInstancesMutex;
-static TestDriveMutex gDynamicHiearchyMutex;          // DAT_00fac820
-static TestDriveMutex gDynamicInstancesOverloadMutex; // DAT_00fac760
-static TestDriveMutex gDynamicInstancesArrayMutex;    // DAT_00fac7c0
+static TestDriveMutex gDynamicDrawListMutex( "DynDrawList" ); // DAT_00fac6a0
+static TestDriveMutex gDynamicInstancesMutex( "DynInstances" );
+static TestDriveMutex gDynamicHiearchyMutex( "DynHiearchy" ); // DAT_00fac820
+static TestDriveMutex
+    gDynamicInstancesOverloadMutex( "DynInstOverload" ); // DAT_00fac760
+static TestDriveMutex
+    gDynamicInstancesArrayMutex( "DynInstArray" ); // DAT_00fac7c0
 
 RenderScene::RenderScene()
     : RenderObjectBase(),

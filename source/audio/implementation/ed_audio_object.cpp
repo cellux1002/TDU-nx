@@ -6,7 +6,7 @@
 
 TestDriveMutex &GetAudioGraphMutex() {
     // FUN_00610820
-    static TestDriveMutex gGraphMutex = {};
+    static TestDriveMutex gGraphMutex( "AudioGraph" );
     return gGraphMutex;
 }
 

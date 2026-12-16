@@ -5,7 +5,7 @@
 #include "core/frame_hitch_tracker.h"
 #include "switch/spawn_profiler.h"
 
-static TestDriveMutex gCollectionMutex;
+static TestDriveMutex gCollectionMutex( "FileCollection3D" );
 
 HiearchyNode *FileCollection3D::instantiate( uint64_t objectHashcode ) {
     // FUN_0050ad00

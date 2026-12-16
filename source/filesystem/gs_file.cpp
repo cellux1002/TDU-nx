@@ -29,7 +29,7 @@
 
 GSFile *gpFile = nullptr;
 
-static TestDriveMutex gUnknownMutex = {};
+static TestDriveMutex gUnknownMutex( "FileRead" );
 
 TestDriveMutex *gpFilemapMutex = nullptr; // TODO: Define the thread routine in
                                           // GSFile to avoid doing this crap
@@ -116,7 +116,7 @@ static TestDriveThread::ThreadReturnType_t ThreadRoutine( void *in_param_1 ) {
 }
 
 GSFile::GSFile()
-    : pFilemapMutex( new TestDriveMutex() ),
+    : pFilemapMutex( new TestDriveMutex( "Filemap" ) ),
       pWorkerThread( new TestDriveThread() ),
       initStep( 0 ),
       bFilemapActive( false ),

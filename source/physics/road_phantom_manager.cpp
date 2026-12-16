@@ -25,7 +25,7 @@ RoadPhantomManager::RoadPhantomManager()
       numCallbacks( 0 ),
       callbacks(),
       phantomSlots(),
-      overlapMutex() {}
+      overlapMutex( "RoadPhantom" ) {}
 
 RoadPhantomManager::~RoadPhantomManager() {
     for ( RoadPhantom *&pPhantom : roadPhantoms ) {
