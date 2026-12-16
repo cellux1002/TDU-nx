@@ -1200,6 +1200,9 @@ RenderDevice::createRenderTarget( const uint32_t width,
 
 GPUBuffer *RenderDevice::createBuffer( const struct GPUBufferDesc *desc ) {
     AddHitchCount( gFrameHitchStats.NumBuffersCreated );
+    if ( desc != nullptr && desc->Size >= 32768 ) {
+        HitchTrace( "gpu.buf", uint32_t( desc->Size ) );
+    }
     VkBufferCreateInfo bufferInfo = {};
     bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     bufferInfo.pNext = nullptr;
@@ -1625,6 +1628,9 @@ RenderDevice::StagingBuffer
 RenderDevice::acquireStagingBuffer( const VkDeviceSize size ) {
     AddHitchCount( gFrameHitchStats.NumUploads );
     AddHitchBytes( gFrameHitchStats.UploadBytes, size );
+    if ( size >= 65536 ) {
+        HitchTrace( "gpu.upload", uint32_t( size ) );
+    }
 
     VkDeviceSize pooledSize = kStagingMinSize;
     while ( pooledSize < size ) {

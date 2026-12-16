@@ -1,6 +1,9 @@
 #include "shared.h"
 #include "game_cheats.h"
 
+#include "core/arg_parser.h"
+#include "core/logger.h"
+
 bool gbAllHousesWithDefCar = false;      // DAT_010e7538
 int32_t gDefaultMoney = 100000000;       // DAT_00f7f574
 std::string gDefaultHouse = "EPH_L3A_F"; // DAT_00f7f528
@@ -13,3 +16,12 @@ bool gbAllChallengesSolo = false;                                // DAT_010e7c32
 
 bool gbNewGameSkipIntro =
     false; // Jump straight to GMFreeride on new game (+ install cheat cars)
+bool gbSkipIntroMovies = false; // -skipintro: no boot bumpers / intro videos
+
+// OTDU_ADDITION: -skipintro — skip the boot bumper videos and the new-game
+// intro sequence (straight to FreeRide).
+static CmdLineArg CmdLineArgSkipIntro( "skipintro", []( const char * ) {
+    gbNewGameSkipIntro = true;
+    gbSkipIntroMovies = true;
+    OTDU_LOG_INFO( "Skip intro enabled (from command line)\n" );
+} );

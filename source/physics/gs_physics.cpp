@@ -38,6 +38,7 @@
 #include "render/2dm.h"
 #include "render/render_context.h"
 #include "core/frame_hitch_tracker.h"
+#include "switch_dbg.h"
 #include "core/cpu_report.h"
 #include "world/gs_world.h"
 #include "world/gs_world_streaming.h"
@@ -1695,6 +1696,8 @@ void GSPhysics::terminate() {
 
 void GSPhysics::tick( float totalTime, float deltaTime ) {
     // FUN_0084de60
+
+    processPendingBodyDestroys();
 
     // Pause toggle: a deltaTime of 0 is the engine's sentinel for "simulation
     // frozen" (paused frame / hitch with no elapsed time). The original tests
@@ -3631,6 +3634,7 @@ PhysFactory *GSPhysics::createFromBinary( void *param_3, int32_t param_2 ) {
     }
 
     BuildMechaMembers( container, entryCount, pData );
+    pData->buildLookupCaches();
 
     // Parse the scene's joints (hkConstraintInstance list)
     HavokToJolt::buildConstraints( packfile, pData->Constraints );
@@ -5802,7 +5806,11 @@ RigidBody_t GSPhysics::addHeightfield( const void *pKey,
     shapeSettings.mMaterials.push_back( TDUPhysicsMaterials::get(
         static_cast<uint32_t>( eMaterialType::MT_Asphalt ) ) );
 
-    JPH::ShapeSettings::ShapeResult shapeResult = shapeSettings.Create();
+    JPH::ShapeSettings::ShapeResult shapeResult;
+    {
+        ScopedHitchTrace traceShape( "hf.shapebuild", 2.0 );
+        shapeResult = shapeSettings.Create();
+    }
     if ( !shapeResult.IsValid() ) {
         OTDU_LOG_WARN( "Failed to build terrain heightfield shape\n" );
         return nullptr;
@@ -5890,13 +5898,16 @@ void GSPhysics::addSectorCollision( const void *pKey,
     HavokPackfile packfile;
     bool bParsed = false;
     HavokContainer container;
-    if ( container.parse( pBlob, blobSize ) ) {
-        bParsed = packfile.parse( container.getHavokScene(),
-                                  container.getHavokSceneSize() );
-    }
-    if ( !bParsed ) {
-        bParsed =
-            packfile.parse( static_cast<const uint8_t *>( pBlob ), blobSize );
+    {
+        ScopedHitchTrace traceParse( "phys.parse", 2.0 );
+        if ( container.parse( pBlob, blobSize ) ) {
+            bParsed = packfile.parse( container.getHavokScene(),
+                                      container.getHavokSceneSize() );
+        }
+        if ( !bParsed ) {
+            bParsed = packfile.parse( static_cast<const uint8_t *>( pBlob ),
+                                      blobSize );
+        }
     }
     if ( !bParsed ) {
         OTDU_LOG_WARN( "Sector collision: blob is neither a physics container "
@@ -5906,7 +5917,10 @@ void GSPhysics::addSectorCollision( const void *pKey,
     }
 
     std::vector<HavokToJolt::RigidBody> bodies;
-    HavokToJolt::buildBodies( packfile, bodies );
+    {
+        ScopedHitchTrace traceBuild( "phys.buildbodies", 2.0 );
+        HavokToJolt::buildBodies( packfile, bodies );
+    }
     if ( bodies.empty() ) {
         // Expected until the MOPP/triangle-mesh converter lands: world/road
         // shells are hkMoppBvTreeShape-wrapped meshes (type 0x18) which
@@ -5935,6 +5949,9 @@ void GSPhysics::addSectorCollision( const void *pKey,
         return;
     }
 
+    ScopedHitchTrace traceCreate( "phys.createbodies", 2.0 );
+    JPH::BodyID newBodyIds[kMaxNumObjectsPerSector];
+    int32_t numNewBodies = 0;
     for ( const HavokToJolt::RigidBody &body : bodies ) {
         if ( pSlot->NumObjects >= pSlot->MaxNumObjects )
             break;
@@ -5956,11 +5973,10 @@ void GSPhysics::addSectorCollision( const void *pKey,
 
         JPH::Body *pBody = bodyInterface.CreateBody( settings );
         if ( pBody != nullptr ) {
-            bodyInterface.AddBody( pBody->GetID(),
-                                   JPH::EActivation::DontActivate );
             PhysicsSectorObj &obj = pSlot->pObjects[pSlot->NumObjects++];
             obj.pRigidBody = pBody;
             obj.pShape = body.Shape;
+            newBodyIds[numNewBodies++] = pBody->GetID();
 
             // TEMP: REMOVEME:
             if ( !body.Rotation.IsClose( JPH::Quat::sIdentity(), 1.0e-4f ) ) {
@@ -5974,6 +5990,16 @@ void GSPhysics::addSectorCollision( const void *pKey,
                     gMaxBodyY = sz.GetY();
             }
         }
+    }
+
+    // OTDU_ADDITION: insert all bodies into the broadphase in one batch
+    // (AddBody one at a time makes the quad tree redo a full insert per body).
+    if ( numNewBodies > 0 ) {
+        ScopedHitchTrace traceAdd( "phys.addbodies", 2.0 );
+        JPH::BodyInterface::AddState addState =
+            bodyInterface.AddBodiesPrepare( newBodyIds, numNewBodies );
+        bodyInterface.AddBodiesFinalize( newBodyIds, numNewBodies, addState,
+                                         JPH::EActivation::DontActivate );
     }
     unlockMutex();
 
@@ -6012,7 +6038,10 @@ void GSPhysics::removeSectorCollision( const void *pKey ) {
     // match.
     lockMutex();
     // FUN_00842290
-    roadPhantomManager.removeSectorRoadPhantoms( pPhysicsSystem, pKey );
+    {
+        ScopedHitchTrace tracePhantoms( "phys.roadphantoms", 2.0 );
+        roadPhantomManager.removeSectorRoadPhantoms( pPhysicsSystem, pKey );
+    }
     roadCurves.erase( std::remove_if( roadCurves.begin(), roadCurves.end(),
                                       [pKey]( const PhysicsRoadCurve &curve ) {
                                           return curve.pKey == pKey;
@@ -6025,16 +6054,23 @@ void GSPhysics::removeSectorCollision( const void *pKey ) {
             continue;
 
         lockMutex();
+        ScopedHitchTrace traceRemove( "phys.removebodies", 2.0 );
         JPH::BodyInterface &bodyInterface = pPhysicsSystem->GetBodyInterface();
+        JPH::BodyID removeIds[kMaxNumObjectsPerSector];
+        int32_t numRemove = 0;
         for ( int32_t i = 0; i < it->NumObjects; i++ ) {
             PhysicsSectorObj &obj = it->pObjects[i];
             if ( obj.pRigidBody != nullptr ) {
                 JPH::Body *pBody = static_cast<JPH::Body *>( obj.pRigidBody );
-                bodyInterface.RemoveBody( pBody->GetID() );
-                bodyInterface.DestroyBody( pBody->GetID() );
+                removeIds[numRemove++] = pBody->GetID();
                 obj.pRigidBody = nullptr;
             }
             obj.pShape = nullptr; // release the shape ref
+        }
+        if ( numRemove > 0 ) {
+            // OTDU_ADDITION: batch remove/destroy instead of one by one.
+            bodyInterface.RemoveBodies( removeIds, numRemove );
+            bodyInterface.DestroyBodies( removeIds, numRemove );
         }
         it->NumObjects = 0;
         it->pKey = nullptr;
@@ -6306,9 +6342,13 @@ void GSPhysics::addSectorRoadGround( const void *pKey,
         return;
     }
 
-    JPH::MeshShapeSettings meshSettings( triangles );
-    meshSettings.Sanitize();
-    JPH::ShapeSettings::ShapeResult meshResult = meshSettings.Create();
+    JPH::ShapeSettings::ShapeResult meshResult;
+    {
+        ScopedHitchTrace traceMesh( "road.meshbuild", 2.0 );
+        JPH::MeshShapeSettings meshSettings( triangles );
+        meshSettings.Sanitize();
+        meshResult = meshSettings.Create();
+    }
     if ( !meshResult.IsValid() ) {
         OTDU_LOG_WARN( "SR20 road ground: mesh build failed: %s\n",
                        meshResult.GetError().c_str() );
@@ -6353,11 +6393,14 @@ void GSPhysics::addSectorRoadGround( const void *pKey,
 
     // FUN_00820b00 + FUN_00819ec0
     const Eigen::Vector3f shift = shiftOrigin.head<3>();
-    for ( const RoadPhantomRecord &phantom : phantomRecords ) {
-        roadPhantomManager.createRoadPhantom(
-            pPhysicsSystem, pKey, phantom.BoundsMin - shift,
-            phantom.BoundsMax - shift, phantom.RoadID, phantom.EntityIndex,
-            phantom.CurveIndex );
+    {
+        ScopedHitchTrace tracePhantoms( "road.phantoms", 2.0 );
+        for ( const RoadPhantomRecord &phantom : phantomRecords ) {
+            roadPhantomManager.createRoadPhantom(
+                pPhysicsSystem, pKey, phantom.BoundsMin - shift,
+                phantom.BoundsMax - shift, phantom.RoadID, phantom.EntityIndex,
+                phantom.CurveIndex );
+        }
     }
     roadCurves.insert( roadCurves.end(), curveRecords.begin(),
                        curveRecords.end() );
@@ -6459,16 +6502,100 @@ void GSPhysics::removeSceneryInstances( const void *pSectorKey ) {
     }
 
     PhysicsLock lock;
+    ScopedHitchTrace traceScenery( "phys.removescenery", 2.0 );
 
-    for ( auto it = sceneryInstanceBodies.begin();
-          it != sceneryInstanceBodies.end(); ) {
-        if ( it->first == pSectorKey ) {
-            destroyRigidBody( it->second );
-            it = sceneryInstanceBodies.erase( it );
+    // OTDU_ADDITION: batch the Jolt removal/destroy (one call per body is
+    // slow on the Switch).
+    std::vector<JPH::BodyID> removeIds;
+#if defined( OTDU_SWITCH )
+    const uint64_t traceStartNs = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch() )
+            .count() );
+    uint64_t traceConstraintsNs = 0;
+#endif
+    // Compact in one pass: erasing per element on the vector is O(n^2) with
+    // ~20k entries in the list (was tens of ms per sector reset).
+    size_t keepCount = 0;
+    for ( size_t i = 0; i < sceneryInstanceBodies.size(); i++ ) {
+        if ( sceneryInstanceBodies[i].first == pSectorKey ) {
+            RigidBody_t pRigidBody = sceneryInstanceBodies[i].second;
+            if ( pRigidBody != nullptr ) {
+#if defined( OTDU_SWITCH )
+                const uint64_t t0 = static_cast<uint64_t>(
+                    std::chrono::duration_cast<std::chrono::nanoseconds>(
+                        std::chrono::steady_clock::now().time_since_epoch() )
+                        .count() );
+#endif
+                removePropConstraintsFor( pRigidBody );
+                JPH::Body *pBody = static_cast<JPH::Body *>( pRigidBody );
+                const JPH::BodyID id = pBody->GetID();
+                RemoveKinematicTarget( id );
+#if defined( OTDU_SWITCH )
+                traceConstraintsNs += static_cast<uint64_t>(
+                                          std::chrono::duration_cast<
+                                              std::chrono::nanoseconds>(
+                                              std::chrono::steady_clock::now()
+                                                  .time_since_epoch() )
+                                              .count() ) -
+                                      t0;
+#endif
+                removeIds.push_back( id );
+            }
         } else {
-            ++it;
+            if ( keepCount != i ) {
+                sceneryInstanceBodies[keepCount] = sceneryInstanceBodies[i];
+            }
+            keepCount++;
         }
     }
+    sceneryInstanceBodies.resize( keepCount );
+
+    uint64_t traceRemoveNs = 0;
+    if ( !removeIds.empty() ) {
+        JPH::BodyInterface &bodyInterface = pPhysicsSystem->GetBodyInterface();
+#if defined( OTDU_SWITCH )
+        const uint64_t trimT0 = static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now().time_since_epoch() )
+                .count() );
+#endif
+        bodyInterface.RemoveBodies( removeIds.data(),
+                                    static_cast<int>( removeIds.size() ) );
+#if defined( OTDU_SWITCH )
+        const uint64_t trimT1 = static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now().time_since_epoch() )
+                .count() );
+        traceRemoveNs = trimT1 - trimT0;
+#endif
+        // OTDU_ADDITION: defer the DestroyBodies to processPendingBodyDestroys
+        // (a chunk per frame) — destroying 2000+ bodies at once costs 30-90 ms.
+        pendingBodyDestroys.insert( pendingBodyDestroys.end(),
+                                    removeIds.begin(), removeIds.end() );
+    }
+#if defined( OTDU_SWITCH )
+    {
+        const uint64_t endNs = static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now().time_since_epoch() )
+                .count() );
+        if ( traceConstraintsNs >= 2000000ull ) {
+            HitchTrace( "phys.removescenery.constraints",
+                        uint32_t( traceConstraintsNs / 100000 ) );
+        }
+        if ( endNs - traceStartNs >= 2000000ull ) {
+            SwDbg( "removeSceneryInstances: %d bodies, total %.1f ms "
+                   "(constraints %.1f ms, remove %.1f ms, destroy %.1f ms)\n",
+                   (int)removeIds.size(),
+                   ( endNs - traceStartNs ) / 1000000.0,
+                   traceConstraintsNs / 1000000.0,
+                   traceRemoveNs / 1000000.0,
+                   ( endNs - traceStartNs - traceConstraintsNs -
+                     traceRemoveNs ) / 1000000.0 );
+        }
+    }
+#endif
 
     for ( auto it = pendingSceneryInstances.begin();
           it != pendingSceneryInstances.end(); ) {
@@ -6508,10 +6635,8 @@ bool GSPhysics::isPropCollisionType( uint64_t hashcode ) const {
         if ( pData == nullptr ) {
             continue;
         }
-        for ( const auto &m : pData->MechaMembers ) {
-            if ( m.first == hashcode ) {
-                return true;
-            }
+        if ( pData->findMecha( hashcode ) != nullptr ) {
+            return true;
         }
     }
     return false;
@@ -6578,6 +6703,63 @@ void GSPhysics::buildProcessPendingProps() {
     }
 }
 
+void GSPhysics::beginBodyAddBatch() {
+    if ( gpPhysics == nullptr ) {
+        return;
+    }
+    lockMutex();
+    bBodyAddBatchActive = true;
+    unlockMutex();
+}
+
+void GSPhysics::processPendingBodyDestroys() {
+    if ( pPhysicsSystem == nullptr || pendingBodyDestroys.empty() ) {
+        return;
+    }
+    // About 3-4 ms worth of bodies per frame.
+    static constexpr size_t kMaxPerFrame = 128;
+    const size_t count =
+        std::min(pendingBodyDestroys.size(), kMaxPerFrame );
+    lockMutex();
+    pPhysicsSystem->GetBodyInterface().DestroyBodies(
+        pendingBodyDestroys.data(), static_cast<int>( count ) );
+    unlockMutex();
+    pendingBodyDestroys.erase(
+        pendingBodyDestroys.begin(),
+        pendingBodyDestroys.begin() + static_cast<std::ptrdiff_t>( count ) );
+}
+
+void GSPhysics::endBodyAddBatch() {
+    if ( gpPhysics == nullptr ) {
+        return;
+    }
+    lockMutex();
+    if ( pPhysicsSystem != nullptr && !pendingBodyAdds.empty() ) {
+        JPH::BodyInterface &bodyInterface = pPhysicsSystem->GetBodyInterface();
+        JPH::BodyInterface::AddState addState = bodyInterface.AddBodiesPrepare(
+            pendingBodyAdds.data(), static_cast<int>( pendingBodyAdds.size() ) );
+        bodyInterface.AddBodiesFinalize( pendingBodyAdds.data(),
+                                         static_cast<int>( pendingBodyAdds.size() ),
+                                         addState,
+                                         JPH::EActivation::DontActivate );
+    }
+    pendingBodyAdds.clear();
+    bBodyAddBatchActive = false;
+    unlockMutex();
+}
+
+void GSPhysics::addPlacedBody( JPH::Body *pBody ) {
+    if ( pBody == nullptr ) {
+        return;
+    }
+    if ( bBodyAddBatchActive ) {
+        pendingBodyAdds.push_back( pBody->GetID() );
+        return;
+    }
+    pPhysicsSystem->GetBodyInterface().AddBody( pBody->GetID(),
+                                                JPH::EActivation::DontActivate );
+}
+
 void GSPhysics::placeProp(
     uint64_t hashcode,
     const Matrix4x4f_t &worldTransform,
@@ -6608,23 +6790,7 @@ void GSPhysics::placeProp(
             if ( pd == nullptr ) {
                 continue;
             }
-            bool bHas = false;
-            for ( const auto &mm : pd->MechaMembers ) {
-                if ( mm.first == hashcode ) {
-                    bHas = true;
-                    break;
-                }
-            }
-            if ( !bHas ) {
-                for ( const HavokToJolt::RigidBody &b : pd->Bodies ) {
-                    if ( b.Hashcode == hashcode &&
-                         b.Shape.GetPtr() != nullptr ) {
-                        bHas = true;
-                        break;
-                    }
-                }
-            }
-            if ( bHas ) {
+            if ( pd->hasHashcode( hashcode ) ) {
                 pData = pd;
                 break;
             }
@@ -6637,13 +6803,8 @@ void GSPhysics::placeProp(
     // Resolve the entity's own-ref hashcode to the list of rigid-body hashcodes
     // to place: a Mecha expands to its member bodies; otherwise the hashcode is
     // itself a bare rigid body.
-    const std::vector<HavokToJolt::MechaMember> *pMembers = nullptr;
-    for ( const auto &mm : pData->MechaMembers ) {
-        if ( mm.first == hashcode ) {
-            pMembers = &mm.second;
-            break;
-        }
-    }
+    const std::vector<HavokToJolt::MechaMember> *pMembers =
+        pData->findMecha( hashcode );
     HavokToJolt::MechaMember single;
     single.BodyHashcode = hashcode;
     const HavokToJolt::MechaMember *pList =
@@ -6657,14 +6818,8 @@ void GSPhysics::placeProp(
     std::vector<GatheredMember> members;
     members.reserve( count );
     for ( size_t i = 0; i < count; i++ ) {
-        const HavokToJolt::RigidBody *pFound = nullptr;
-        for ( const HavokToJolt::RigidBody &b : pData->Bodies ) {
-            if ( b.Hashcode == pList[i].BodyHashcode &&
-                 b.Shape.GetPtr() != nullptr ) {
-                pFound = &b;
-                break;
-            }
-        }
+        const HavokToJolt::RigidBody *pFound =
+            pData->findBody( pList[i].BodyHashcode );
         if ( pFound == nullptr && bDynamic ) {
             for ( const HavokToJolt::RigidBody &b : pData->Anchors ) {
                 if ( b.Hashcode == pList[i].BodyHashcode ) {
@@ -6850,8 +7005,7 @@ void GSPhysics::placeProp(
 
             JPH::Body *pBody = bodyInterface.CreateBody( settings );
             if ( pBody != nullptr ) {
-                bodyInterface.AddBody( pBody->GetID(),
-                                       JPH::EActivation::DontActivate );
+                addPlacedBody( pBody );
                 outBodies.emplace_back( gm.RenderKey, pBody );
             }
         }
@@ -7077,6 +7231,7 @@ void GSPhysics::physicsStep( float dt, float accTime ) {
 
     // OTDU_ADDITION
     AddHitchCount( gFrameHitchStats.NumPhysicsSteps );
+    const auto hitchTraceStart = std::chrono::steady_clock::now();
     ScopedHitchTimer hitchTimer( gFrameHitchStats.PhysicsStepUs,
                                  &gFrameHitchStats.PhysicsStepMaxUs );
 
@@ -7202,6 +7357,15 @@ void GSPhysics::physicsStep( float dt, float accTime ) {
 
     updateForceFeedback( dt );
 
+    {
+        const double hitchTraceMs =
+            std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - hitchTraceStart )
+                .count();
+        if ( hitchTraceMs >= 4.0 ) {
+            HitchTrace( "phys.slow", uint32_t( hitchTraceMs * 10.0 ) );
+        }
+    }
     unlockMutex();
 }
 

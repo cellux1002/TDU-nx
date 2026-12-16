@@ -1,7 +1,12 @@
 #include "shared.h"
+#include "switch_dbg.h"
+#include "core/frame_hitch_tracker.h"
 #include "gs_car_display.h"
 
 #include "gs_car_common.h"
+#include "render/2db.h"
+#include "game/vehicle/bank_vehicle.h"
+#include "game/vehicle/vehicle_base.h"
 #include "core/arg_parser.h"
 
 #include "render/light.h"
@@ -16,6 +21,7 @@
 #include "player_data/opentdu_settings.h"
 #include "filesystem/mod_manager.h"
 
+#include <chrono>
 #include <charconv>
 
 #ifdef OTDU_USE_IMGUI
@@ -734,6 +740,52 @@ GSCarDisplay::instantiateTraffic( CarState *pCarState,
         }
     }
     return nullptr;
+}
+
+#if defined( OTDU_SWITCH )
+static void PreloadBankVehicleGpuResources( StreamedInBankVehicle *pEntry ) {
+    if ( pEntry == nullptr || pEntry->pBankInstance == nullptr ) {
+        return;
+    }
+    BankVehicle *pBank = pEntry->pBankInstance;
+    if ( Render3DG *p3DG = pBank->get3DG() ) {
+        p3DG->UploadAllPrimitives();
+    }
+    for ( uint32_t i = 0; i < pBank->getNum2DB(); i++ ) {
+        Render2DB &p2DB = pBank->get2DB( i ).Resource;
+        Texture *pTexture = p2DB.getFirstBitmap();
+        if ( pTexture == nullptr ) {
+            continue;
+        }
+        if ( pTexture->pTexture == nullptr ) {
+            Render2DB::CreateAndUploadTexture( pTexture );
+        }
+        if ( pTexture->pTexture != nullptr && !pTexture->bUploaded ) {
+            Render2DB::PrepareTexture( pTexture );
+        }
+    }
+}
+#endif
+
+void GSCarDisplay::preloadVehicleResources( VehicleBaseResources *pResource ) {
+#if defined( OTDU_SWITCH )
+    if ( pResource == nullptr || !pResource->isLoaded() ) {
+        return;
+    }
+    HitchTrace( "preload.begin", uint32_t( pResource->CarID ) );
+    const auto preloadStart = std::chrono::steady_clock::now();
+    PreloadBankVehicleGpuResources( &pResource->Exterior );
+    PreloadBankVehicleGpuResources( &pResource->Interior );
+    PreloadBankVehicleGpuResources( &pResource->FrontRims );
+    PreloadBankVehicleGpuResources( &pResource->RearRims );
+    HitchTrace( "preload.end" );
+    SwDbg( "Preload vehicle resources car=%d: %.1f ms\n", pResource->CarID,
+           std::chrono::duration<double, std::milli>(
+               std::chrono::steady_clock::now() - preloadStart )
+               .count() );
+#else
+    (void)pResource;
+#endif
 }
 
 void *GSCarDisplay::allocate2DMFromPool() {

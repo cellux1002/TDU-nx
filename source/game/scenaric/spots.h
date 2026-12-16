@@ -198,6 +198,19 @@ public:
     bool installWorldSpots( void *pResource );
     void resetWorldSpots();
     bool installSectorSpots( Sector *pSector, Bank *pSpotsBank );
+#if defined( OTDU_SWITCH )
+    // OTDU_ADDITION: prefetch the bank files of the world spots located in
+    // the given sector cells (the sectors the next shift will load).
+    struct SpotPrefetchCell {
+        float MinX;
+        float MinZ;
+        float MaxX;
+        float MaxZ;
+    };
+    void requestBankPrefetchForCells( const SpotPrefetchCell *pCells,
+                                      int32_t numCells,
+                                      const Eigen::Vector4f &streamPosition );
+#endif
     void spawnPendingSectorSpotMeshes();
     void despawnSectorSpotMeshes();
     int32_t countWorldSpots( const int32_t type, const int32_t subType );

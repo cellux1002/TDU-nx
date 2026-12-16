@@ -2,6 +2,7 @@
 #include <chrono>
 #include "ai_pool.h"
 #include "switch_dbg.h"
+#include "core/frame_hitch_tracker.h"
 #include "ai/ai_debug_draw.h"
 
 #include "ai/ai_bot_manager.h"
@@ -325,6 +326,7 @@ CarState *AiPool::installVehicle( AiPoolTraffic::Template *pTemplate,
     const DBEntryAftermarketPack *pPack =
         gpDatabase->getAftermarketPack( pResource->PackHashcode );
 
+    HitchTrace( "spawn.display.begin", uint32_t( carState.carID ) );
 #if defined( OTDU_SWITCH )
     const auto instStartTime = std::chrono::steady_clock::now();
 #endif
@@ -333,6 +335,8 @@ CarState *AiPool::installVehicle( AiPoolTraffic::Template *pTemplate,
 #if defined( OTDU_SWITCH )
     const auto instDisplayEnd = std::chrono::steady_clock::now();
 #endif
+    HitchTrace( "spawn.display.end" );
+    HitchTrace( "spawn.physics.begin" );
 
     PhysicsVehicle *pPhysics = nullptr;
     if ( pResource->bUseGamePhysics != 0 && gpPhysics != nullptr ) {
@@ -361,10 +365,13 @@ CarState *AiPool::installVehicle( AiPoolTraffic::Template *pTemplate,
         }
     }
 
+    HitchTrace( "spawn.physics.end" );
+    HitchTrace( "spawn.sound.begin" );
     VehicleSoundInstance *pSound = nullptr;
     if ( pResource->bSoundResource && gpVehicleSound != nullptr ) {
         pSound = gpVehicleSound->createInstance( &carState );
     }
+    HitchTrace( "spawn.sound.end" );
 #if defined( OTDU_SWITCH )
     {
         const auto instEnd = std::chrono::steady_clock::now();

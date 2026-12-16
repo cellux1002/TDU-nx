@@ -1,4 +1,8 @@
 #include "shared.h"
+#include "core/frame_hitch_tracker.h"
+#if defined( OTDU_SWITCH )
+#include "world/sector_bank_prefetch.h"
+#endif
 #include "streaming_manager.h"
 
 #include "config/gs_config.h"
@@ -784,8 +788,14 @@ void StreamingManager::tick( Eigen::Vector4f *pStreamPosition,
         spotStream.updateCenter( debugJumpPos );
     }
 
-    centerUpdate( pStreamPosition );
-    updateExtraAreas();
+    {
+        ScopedHitchTrace traceCenter( "center.update" );
+        centerUpdate( pStreamPosition );
+    }
+    {
+        ScopedHitchTrace traceExtra( "extra.areas" );
+        updateExtraAreas();
+    }
 
     // Feed the impostor manager the active render camera so it can pre-compute
     // billboard orientation for this frame (HideDistanceUnit = LODFactor^2 *
@@ -799,27 +809,45 @@ void StreamingManager::tick( Eigen::Vector4f *pStreamPosition,
                                                tanHalfFov );
     }
 
-    spotStream.tick();
-    tickSectors( totalTime, deltaTime );
-    farImpostors.tick( sectorManager );
+    {
+        ScopedHitchTrace traceSpot( "spot.tick" );
+        spotStream.tick();
+    }
+    {
+        ScopedHitchTrace traceSectors( "sector.tick" );
+        tickSectors( totalTime, deltaTime );
+    }
+    {
+        ScopedHitchTrace traceFar( "far.tick" );
+        farImpostors.tick( sectorManager );
+    }
 
-    submitAreaHeightmaps();
-    submitLevelHeightmap();
-    resetHeightmapTileMasks();
+    {
+        ScopedHitchTrace traceMaps( "maps.submit" );
+        submitAreaHeightmaps();
+        submitLevelHeightmap();
+        resetHeightmapTileMasks();
+    }
     const bool bExtraAreas = !areaGrid.extraAreas.empty();
     if ( !bExtraAreas ) {
         stitchActiveAreaCardinalSeams();
     }
-    updateHeightmapExclusionMasks();
-    stitchSectorToSectorSeams();
-    stitchSectorsToArea();
-    stitchAreaToAreaSeams();
-    if ( bExtraAreas ) {
-        stitchAreaEdgesToLevel();
-    } else {
-        stitchActiveAreaSeams();
+    {
+        ScopedHitchTrace traceSeams( "seams" );
+        updateHeightmapExclusionMasks();
+        stitchSectorToSectorSeams();
+        stitchSectorsToArea();
+        stitchAreaToAreaSeams();
+        if ( bExtraAreas ) {
+            stitchAreaEdgesToLevel();
+        } else {
+            stitchActiveAreaSeams();
+        }
     }
-    farImpostors.gatherTerrain( areaGrid, level.getHeightmapGeometry() );
+    {
+        ScopedHitchTrace traceGather( "far.gather" );
+        farImpostors.gatherTerrain( areaGrid, level.getHeightmapGeometry() );
+    }
 }
 
 void StreamingManager::tickSectors( float totalTime, float deltaTime ) {
@@ -2836,11 +2864,18 @@ void StreamingManager::centerUpdate( Eigen::Vector4f *pStreamPosition ) {
         // bForceStreamUpdate (debug fly camera) skips the game-freeze debounce
         // so the grid follows a free-moving camera without the ~0.5s lag the
         // debounce imposes in normal play.
+        ScopedHitchTrace traceSectorStream( "sector.stream" );
         updateSectorStreaming( *pStreamPosition, bForceStreamUpdate );
     }
 
-    updateAreaStreaming( *pStreamPosition, bForceStreamUpdate );
-    spotStream.updateCenter( *pStreamPosition );
+    {
+        ScopedHitchTrace traceAreaStream( "area.stream" );
+        updateAreaStreaming( *pStreamPosition, bForceStreamUpdate );
+    }
+    {
+        ScopedHitchTrace traceSpotCenter( "spot.center" );
+        spotStream.updateCenter( *pStreamPosition );
+    }
 }
 
 void StreamingManager::onWorldOriginStepped(
@@ -2894,6 +2929,9 @@ bool StreamingManager::updateSectorStreaming(
         if ( pCurrent != nullptr && sectorManager.sectorContainsPosition(
                                         *pCurrent, streamPosition ) ) {
             gSectorFreezeCounter = 0;
+#if defined( OTDU_SWITCH )
+            updateSectorPrefetch( *pCurrent, streamPosition );
+#endif
             return false;
         }
 
@@ -3109,6 +3147,167 @@ void StreamingManager::forceRecenter( const Eigen::Vector4f &worldPos ) {
 
     requestDebugJump( worldPos );
 }
+
+static void GetSectorCellWorldOrigin( const SectorManager &sectorManager,
+                                      const GridPos2D &areaCell,
+                                      const GridPos2D &sectorCell,
+                                      float &outX,
+                                      float &outZ ) {
+    const int32_t kCellSize = 0x300;
+    int32_t worldX =
+        ( static_cast<int32_t>( sectorManager.numSectors ) * areaCell.posX +
+          sectorCell.posX ) *
+        kCellSize;
+    if ( sectorCell.posY & 1 ) {
+        worldX += kCellSize / 2;
+    }
+    const int32_t worldZ =
+        ( static_cast<int32_t>( sectorManager.numSubSectors ) * areaCell.posY +
+          sectorCell.posY ) *
+        kCellSize;
+    outX = static_cast<float>( worldX );
+    outZ = static_cast<float>( worldZ );
+}
+
+static std::string BuildSectorBankPath( const GridPos2D &areaCell,
+                                        const GridPos2D &sectorCell ) {
+    char subPath[128];
+    snprintf( subPath, sizeof( subPath ),
+              "Area-%d/Area-%d-%d/Sector-%d-%d-%d-%d", areaCell.posX,
+              areaCell.posX, areaCell.posY, areaCell.posX, areaCell.posY,
+              sectorCell.posX, sectorCell.posY );
+
+    std::string bankPath = gpConfig->getResRootPath();
+    bankPath += "Level/";
+    bankPath += gpConfig->pLevelName;
+    bankPath += '/';
+    bankPath += subPath;
+    bankPath += ".bnk";
+    return bankPath;
+}
+
+// OTDU_ADDITION: while the player is inside the current sector, read the
+// bank files of the sectors that the upcoming shift will load into RAM ahead
+// of time (see SectorBankPrefetcher). The direction is derived from the
+// travel direction (stream position delta): the neighbour cell the position
+// ray enters next.
+void StreamingManager::updateSectorPrefetch( Sector &currentSector,
+                                             const Eigen::Vector4f &streamPosition ) {
+    static constexpr float kSectorSize = 768.0f;
+    static constexpr float kPrefetchDistance = 260.0f;
+
+    float vx = 0.0f;
+    float vz = 0.0f;
+    if ( bHasLastPrefetchPosition ) {
+        vx = streamPosition.x() - lastPrefetchPosition.x();
+        vz = streamPosition.z() - lastPrefetchPosition.z();
+    }
+    lastPrefetchPosition = streamPosition;
+    bHasLastPrefetchPosition = true;
+
+    const float speedSq = vx * vx + vz * vz;
+    if ( speedSq < 1.0e-6f ) {
+        return; // standing still; keep whatever set is requested
+    }
+    const float speed = std::sqrt( speedSq );
+
+    eCardinalDirection bestDir = CD_None;
+    GridPos2D bestArea = { -1, -1 };
+    GridPos2D bestSector = { -1, -1 };
+    float bestDistance = kPrefetchDistance;
+
+    for ( int32_t dir = CD_East; dir <= CD_SouthWest; ++dir ) {
+        GridPos2D neighbourArea;
+        GridPos2D neighbourSector;
+        if ( !sectorManager.resolveNeighbour(
+                 static_cast<eCardinalDirection>( dir ),
+                 currentSector.installedArea, currentSector.installedSector,
+                 neighbourArea, neighbourSector ) ) {
+            continue;
+        }
+
+        float cellX = 0.0f;
+        float cellZ = 0.0f;
+        GetSectorCellWorldOrigin( sectorManager, neighbourArea, neighbourSector,
+                                  cellX, cellZ );
+
+        // Ray (position + t * velocity) against the neighbour cell rectangle.
+        float tEnter = 0.0f;
+        float tExit = 1.0e9f;
+        if ( std::fabs( vx ) > 1.0e-6f ) {
+            float t1 = ( cellX - streamPosition.x() ) / vx;
+            float t2 = ( cellX + kSectorSize - streamPosition.x() ) / vx;
+            if ( t1 > t2 ) {
+                std::swap( t1, t2 );
+            }
+            tEnter = std::max( tEnter, t1 );
+            tExit = std::min( tExit, t2 );
+        } else if ( streamPosition.x() < cellX ||
+                    streamPosition.x() > cellX + kSectorSize ) {
+            continue;
+        }
+        if ( std::fabs( vz ) > 1.0e-6f ) {
+            float t1 = ( cellZ - streamPosition.z() ) / vz;
+            float t2 = ( cellZ + kSectorSize - streamPosition.z() ) / vz;
+            if ( t1 > t2 ) {
+                std::swap( t1, t2 );
+            }
+            tEnter = std::max( tEnter, t1 );
+            tExit = std::min( tExit, t2 );
+        } else if ( streamPosition.z() < cellZ ||
+                    streamPosition.z() > cellZ + kSectorSize ) {
+            continue;
+        }
+        if ( tEnter > tExit ) {
+            continue;
+        }
+
+        const float distance = tEnter * speed;
+        if ( distance < bestDistance ) {
+            bestDistance = distance;
+            bestDir = static_cast<eCardinalDirection>( dir );
+            bestArea = neighbourArea;
+            bestSector = neighbourSector;
+        }
+    }
+
+    std::vector<std::string> paths;
+    Spots::SpotPrefetchCell spotCells[3];
+    int32_t numSpotCells = 0;
+    if ( bestDir != CD_None ) {
+        const SectorShiftRow &row = kSectorShiftTable[bestDir];
+        for ( int32_t i = 0; i < 3; ++i ) {
+            GridPos2D leadArea;
+            GridPos2D leadSector;
+            if ( !sectorManager.resolveNeighbour(
+                     row.leading[i], bestArea, bestSector, leadArea,
+                     leadSector ) ) {
+                continue;
+            }
+            paths.push_back( BuildSectorBankPath( leadArea, leadSector ) );
+
+            float leadX = 0.0f;
+            float leadZ = 0.0f;
+            GetSectorCellWorldOrigin( sectorManager, leadArea, leadSector,
+                                      leadX, leadZ );
+            Spots::SpotPrefetchCell &cell = spotCells[numSpotCells++];
+            cell.MinX = leadX;
+            cell.MinZ = leadZ;
+            cell.MaxX = leadX + kSectorSize;
+            cell.MaxZ = leadZ + kSectorSize;
+        }
+    }
+
+    SectorBankPrefetcher::get().requestGroup(
+        SectorBankPrefetcher::PG_SectorBanks, paths );
+
+    // The spots of those sectors become streamable once the sector banks are
+    // instanciated; prefetch their bank files now as well.
+    if ( numSpotCells > 0 && gpScenaric != nullptr ) {
+        gpScenaric->getSpotList().requestBankPrefetchForCells(
+            spotCells, numSpotCells, streamPosition );
+    }
+}
 #endif
 
 Sector *StreamingManager::findSectorByFootprint( const GridPos2D &areaCell,
@@ -3152,6 +3351,7 @@ void StreamingManager::applySectorShift( eCardinalDirection direction,
                                          const GridPos2D &newCentreArea,
                                          const GridPos2D &newCentreSector ) {
     // FUN_007054d0
+    HitchTrace( "shift.sector.begin" );
     Sector *pOldCentre = sectorManager.pCurrentSector;
     Sector *pNewCentre =
         findSectorByFootprint( newCentreArea, newCentreSector );
@@ -3180,6 +3380,7 @@ void StreamingManager::applySectorShift( eCardinalDirection direction,
     }
 
     sectorManager.pCurrentSector = pNewCentre;
+    HitchTrace( "shift.sector.end" );
 }
 
 void StreamingManager::render() {
@@ -3381,7 +3582,11 @@ void StreamingManager::installSector( Sector &sector,
                                       const GridPos2D &areaCell,
                                       const GridPos2D &sectorCell ) {
     // FUN_00705190
-    sector.reset(); // FUN_00705cb0
+    HitchTrace( "install.sector.begin" );
+    {
+        ScopedHitchTrace traceReset( "sector.reset", 2.0 );
+        sector.reset(); // FUN_00705cb0
+    }
 
     const int32_t kCellSize = 0x300; // 768 world units
 
@@ -3424,6 +3629,7 @@ void StreamingManager::installSector( Sector &sector,
 
     sector.installedArea = areaCell;
     sector.installedSector = sectorCell;
+    HitchTrace( "install.sector.end" );
 }
 
 void StreamingManager::loadSectorGeometry( Sector &sector,
@@ -3440,8 +3646,10 @@ void StreamingManager::loadSectorGeometry( Sector &sector,
     bankPath += pBankSubPath;
     bankPath += ".bnk";
 
+    HitchTrace( "sector.loadbank.begin" );
     bool bInstalled = sector.bank.loadBankWithMemory(
         gpFile, bankPath.c_str(), sector.pStreamingPool, 0x480000, true );
+    HitchTrace( "sector.loadbank.end" );
     if ( !bInstalled ) {
         sector.state = 3;
     } else {

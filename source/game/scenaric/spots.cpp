@@ -15,6 +15,10 @@
 #include "world/mng_world.h"
 #include "world/sector_manager.h"
 #include "world/streaming_manager.h"
+#if defined( OTDU_SWITCH )
+#include "world/sector_bank_prefetch.h"
+#include "world/gs_world_streaming.h"
+#endif
 
 #include "core/maths_helper.h"
 #include "game/gm_base.h"
@@ -1181,6 +1185,90 @@ bool Spots::installSectorSpots( Sector *pSector, Bank *pSpotsBank ) {
     pSlot->bInstalled = true;
     return true;
 }
+
+#if defined( OTDU_SWITCH )
+void Spots::requestBankPrefetchForCells( const SpotPrefetchCell *pCells,
+                                         int32_t numCells,
+                                         const Eigen::Vector4f &streamPosition ) {
+    static constexpr int32_t kMaxPrefetchedSpots = 6;
+
+    if ( pCells == nullptr || numCells <= 0 || gpConfig == nullptr ) {
+        return;
+    }
+    const uint32_t numSpots = getNumWorldSpots();
+    if ( numSpots == 0 ) {
+        return;
+    }
+
+    struct Entry {
+        float DistSq;
+        uint64_t SourceHashcode;
+    };
+    std::vector<Entry> nearest;
+    for ( uint32_t i = 0; i < numSpots; i++ ) {
+        const SpotMap *pSpot = &spotsWorld.pSpotsMapOrSector.pWorld[i];
+        if ( pSpot->Type == ST_Challenge || pSpot->SourceHashcode == 0ull ) {
+            continue;
+        }
+        bool bInside = false;
+        for ( int32_t c = 0; c < numCells && !bInside; c++ ) {
+            bInside = pSpot->X >= pCells[c].MinX &&
+                      pSpot->X <= pCells[c].MaxX &&
+                      pSpot->Z >= pCells[c].MinZ &&
+                      pSpot->Z <= pCells[c].MaxZ;
+        }
+        if ( !bInside ) {
+            continue;
+        }
+        const float dx = streamPosition.x() - pSpot->X;
+        const float dy = streamPosition.y() - pSpot->Y;
+        const float dz = streamPosition.z() - pSpot->Z;
+        nearest.push_back(
+            { dx * dx + dy * dy + dz * dz, pSpot->SourceHashcode } );
+    }
+    if ( nearest.empty() ) {
+        return;
+    }
+    std::sort( nearest.begin(), nearest.end(),
+               []( const Entry &a, const Entry &b ) {
+                   return a.DistSq < b.DistSq;
+               } );
+    if ( static_cast<int32_t>( nearest.size() ) > kMaxPrefetchedSpots ) {
+        nearest.resize( kMaxPrefetchedSpots );
+    }
+
+    std::vector<std::string> paths;
+    paths.reserve( nearest.size() );
+    for ( const Entry &entry : nearest ) {
+        char sourceName[9] = {};
+        memcpy( sourceName, &entry.SourceHashcode, 8 );
+        if ( sourceName[0] == '\0' ) {
+            continue;
+        }
+        std::string bankPath = gpConfig->getResRootPath();
+        bankPath += "Level/";
+        bankPath += gpConfig->pLevelName;
+        bankPath += "/Spots/";
+        bankPath += sourceName;
+        bankPath += ".bnk";
+        bool bDuplicate = false;
+        for ( const std::string &existing : paths ) {
+            if ( existing == bankPath ) {
+                bDuplicate = true;
+                break;
+            }
+        }
+        if ( !bDuplicate ) {
+            paths.push_back( std::move( bankPath ) );
+        }
+    }
+    if ( paths.empty() ) {
+        return;
+    }
+    SectorBankPrefetcher::get().requestGroup(
+        SectorBankPrefetcher::PG_SpotBanks, paths );
+}
+#endif
 
 void Spots::spawnPendingSectorSpotMeshes() {
     // FUN_007d7fb0

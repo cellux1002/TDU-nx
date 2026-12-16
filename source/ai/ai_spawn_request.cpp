@@ -1,4 +1,5 @@
 #include "shared.h"
+#include "core/frame_hitch_tracker.h"
 #include "ai_spawn_request.h"
 
 #include "game/vehicle/vehicle_traffic.h"
@@ -360,6 +361,7 @@ void AiSpawnRequest::execute() {
     if ( state != ASS_Ready ) {
         return;
     }
+    HitchTrace( "spawn.execute.begin" );
     state = ASS_Executing;
 
     bool bSuccess = false;
@@ -392,6 +394,7 @@ void AiSpawnRequest::execute() {
     if ( pCarState != nullptr && pCarState->getVehicleInstance() != nullptr ) {
         pCarState->getVehicleInstance()->setShouldDraw( false );
     }
+    HitchTrace( "spawn.execute.end" );
     state = ASS_WaitPhysics;
 }
 
@@ -526,8 +529,10 @@ void AiSpawnRequest::tick( const bool bCancel ) {
             gpAI->getAIPool()->addVehicle( pAiVehicle );
             state = ASS_Idle;
         } else {
+            HitchTrace( "spawn.finalize.begin" );
             state = ASS_Finalized;
             finalize();
+            HitchTrace( "spawn.finalize.end" );
         }
         break;
     case ASS_Finalized:

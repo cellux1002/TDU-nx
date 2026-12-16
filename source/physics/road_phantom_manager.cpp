@@ -5,6 +5,8 @@
 #include "physics/physics_layers.h"
 
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
+
+#include <vector>
 #include <Jolt/Physics/Body/BodyInterface.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/PhysicsSystem.h>
@@ -113,6 +115,9 @@ void RoadPhantomManager::removeSectorRoadPhantoms(
         return;
     }
     JPH::BodyInterface &bodyInterface = pPhysicsSystem->GetBodyInterface();
+    // OTDU_ADDITION: batch the Jolt removal/destroy instead of one call per
+    // phantom (slow on the Switch).
+    std::vector<JPH::BodyID> removeIds;
     for ( RoadPhantom *&pPhantom : roadPhantoms ) {
         if ( pPhantom == nullptr || pPhantom->pSectorKey != pSectorKey ) {
             continue;
@@ -128,10 +133,15 @@ void RoadPhantomManager::removeSectorRoadPhantoms(
             phantomSlots.erase( pPhantom->BodyID.GetIndexAndSequenceNumber() );
         }
 
-        bodyInterface.RemoveBody( pPhantom->BodyID );
-        bodyInterface.DestroyBody( pPhantom->BodyID );
+        removeIds.push_back( pPhantom->BodyID );
         delete pPhantom;
         pPhantom = nullptr;
+    }
+    if ( !removeIds.empty() ) {
+        bodyInterface.RemoveBodies( removeIds.data(),
+                                    static_cast<int>( removeIds.size() ) );
+        bodyInterface.DestroyBodies( removeIds.data(),
+                                     static_cast<int>( removeIds.size() ) );
     }
 }
 

@@ -1,4 +1,5 @@
 #include "shared.h"
+#include <algorithm>
 #include "3dg.h"
 
 #include "render/ed_render.h"
@@ -468,14 +469,44 @@ bool Render3DG::parsePrimitiveSection( RenderFile::Section *pSection ) {
     Primitive *pPrimitive = (Primitive *)( pSection + 1 );
     pPrimitive->bUploaded = false;
     gPrimitivePool.addToPool( pPrimitive );
+    parsedPrimitives.push_back( pPrimitive );
 
     return true;
+}
+
+void Render3DG::UploadAllPrimitives() {
+    // OTDU_ADDITION: prefetch upload — same as the lazy per-draw upload done
+    // in RenderContext::bindPrimitive, just ahead of time.
+    for ( Primitive *pPrimitive : parsedPrimitives ) {
+        if ( pPrimitive == nullptr ) {
+            continue;
+        }
+        if ( !pPrimitive->bUploaded ) {
+            Upload( pPrimitive );
+        }
+        if ( !pPrimitive->bUploaded ) {
+            continue;
+        }
+        if ( pPrimitive->Type == ePrimitiveType::PT_HMap ) {
+            continue;
+        }
+        if ( pPrimitive->pVertexBuffer != nullptr ) {
+            pPrimitive->pVertexBuffer->Buffer.uploadVerticesToGPU();
+        }
+        if ( pPrimitive->pIndexBuffer != nullptr ) {
+            pPrimitive->pIndexBuffer->Buffer.uploadIndicesToGPU();
+        }
+    }
 }
 
 void Render3DG::unstreamPrimitive( RenderFile::Section *pSection ) {
     // FUN_005122a0
     Primitive *param_1 = (Primitive *)( pSection + 1 );
     gPrimitivePool.removeFromPool( param_1 );
+    parsedPrimitives.erase(
+        std::remove( parsedPrimitives.begin(), parsedPrimitives.end(),
+                     param_1 ),
+        parsedPrimitives.end() );
     if ( param_1->Type == ePrimitiveType::PT_HMap ) {
         UnstreamHeightmap( param_1 );
     } else {

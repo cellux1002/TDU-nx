@@ -105,6 +105,8 @@ public:
     void resetAreaGrid();
 #if defined( OTDU_SWITCH )
     void forceRecenter( const Eigen::Vector4f &worldPos );
+    void updateSectorPrefetch( Sector &currentSector,
+                               const Eigen::Vector4f &streamPosition );
 #endif
 
     void gatherSectorEnvImpostors( Sector &sector,
@@ -153,6 +155,13 @@ private:
     Level level;
 
     FarImpostorField farImpostors; // OTDU_ADDITION
+
+#if defined( OTDU_SWITCH )
+    // OTDU_ADDITION: previous stream position, used to estimate the travel
+    // direction for the sector bank prefetch (updateSectorPrefetch).
+    Eigen::Vector4f lastPrefetchPosition = Eigen::Vector4f::Zero();
+    bool bHasLastPrefetchPosition = false;
+#endif
 
 private:
     void centerUpdate( Eigen::Vector4f *pStreamPosition );

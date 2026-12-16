@@ -102,3 +102,38 @@ inline void AddHitchBytes( std::atomic<uint64_t> &counter,
 }
 
 void FrameHitchTrackerOnFrameEnd();
+
+// OTDU_ADDITION: per-frame trace marks (Switch diagnostics). Each mark stores
+// its offset (us) from the frame start; the marks are dumped together with a
+// hitch log line so the slow frame can be broken down after the fact.
+void HitchTraceBeginFrame();
+void HitchTrace( const char *pTag, uint32_t arg = 0 );
+
+// OTDU_ADDITION: RAII trace mark, emitted only when the scope took at least
+// the given time (ms); the mark's arg is the duration in 0.1 ms units.
+class ScopedHitchTrace {
+public:
+    explicit ScopedHitchTrace( const char *pTag, double minMs = 2.0 )
+        : pTag( pTag ),
+          minUs( uint64_t( minMs * 1000.0 ) ),
+          startUs( std::chrono::duration_cast<std::chrono::microseconds>(
+                       std::chrono::steady_clock::now().time_since_epoch() )
+                       .count() ) {}
+    ~ScopedHitchTrace() {
+        const uint64_t elapsedUs =
+            uint64_t( std::chrono::duration_cast<std::chrono::microseconds>(
+                          std::chrono::steady_clock::now().time_since_epoch() )
+                          .count() ) -
+            startUs;
+        if ( elapsedUs >= minUs ) {
+            HitchTrace( pTag, uint32_t( elapsedUs / 100 ) );
+        }
+    }
+    ScopedHitchTrace( const ScopedHitchTrace & ) = delete;
+    ScopedHitchTrace &operator=( const ScopedHitchTrace & ) = delete;
+
+private:
+    const char *pTag;
+    uint64_t minUs;
+    uint64_t startUs;
+};

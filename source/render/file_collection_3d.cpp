@@ -2,12 +2,14 @@
 #include "file_collection_3d.h"
 
 #include "core/mutex.h"
+#include "core/frame_hitch_tracker.h"
 
 static TestDriveMutex gCollectionMutex;
 
 HiearchyNode *FileCollection3D::instantiate( uint64_t objectHashcode ) {
     // FUN_0050ad00
     ScopedMutexLock lock( &gCollectionMutex );
+    ScopedHitchTrace traceInstantiate( "fc3d.instantiate", 2.0 );
     Render3DD *local_4 = nullptr;
     RenderFile::Section *peVar1 = findNode( objectHashcode, &local_4 );
     if ( peVar1 != nullptr ) {
@@ -30,6 +32,7 @@ FileCollection3D::instantiate( Render3DD *p3DD,
     memset( local_2050, 0, sizeof( HiearchyNode * ) * kMaxNumChildren );
 #endif
 
+    ScopedHitchTrace traceInstantiate( "fc3d.hierinstantiate", 2.0 );
     HiearchyNodeEntry *iVar9 = (HiearchyNodeEntry *)( pHierSection + 1 );
     local_404c[0] = iVar9;
     local_2050[0] = instantiate( p3DD, iVar9 );
@@ -86,6 +89,7 @@ HiearchyNode *FileCollection3D::instantiate( Render3DD *p3DD,
     peVar2->collectionLink.attach( HiearchyNodes, peVar2 );
 
     RenderFile::Section *peVar1 = pNode->pInstance;
+    ScopedHitchTrace traceFindHash( "fc3d.findinsthash", 2.0 );
     uint64_t uVar3 = p3DD->findInstanceHashcode( peVar1 );
 
     Instance *this_00 = gInstanceAllocator.allocate( 1 );

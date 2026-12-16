@@ -8,6 +8,7 @@
 #include "world/streaming_manager.h"
 
 #include "tdu_instance.h"
+#include "core/frame_hitch_tracker.h"
 
 // Could be default world position? (this is used whenever a light/entity is
 // instanciated)
@@ -114,6 +115,7 @@ void GSWorldStreaming::updateStreaming() {
 
     local_20 = local_20.array().sqrt();
     if ( size <= local_20.x() && local_20.x() != size ) {
+        ScopedHitchTrace traceStream( "worldstream" );
         gpTestDriveInstance->flushPendingFileInstanciation( false );
 
         PhysicsLock physLock;

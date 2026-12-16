@@ -1,5 +1,9 @@
 #include "shared.h"
 #include "vehicle_traffic.h"
+#include "core/frame_hitch_tracker.h"
+
+#include <chrono>
+#include <unordered_map>
 
 #include "bank_vehicle.h"
 #include "car_state.h"
@@ -20,6 +24,19 @@
 #include "world/weather/gs_weather.h"
 
 #include "core/maths_helper.h"
+
+namespace {
+    // OTDU_ADDITION: HiearchyNode::findChild walks the whole pNext chain (every
+    // node of the hierarchy) per lookup. Setting up a traffic vehicle does ~25
+    // lookups, so build a hashcode -> node map once per hierarchy instead.
+    using HierarchyNodeMap = std::unordered_map<uint64_t, HiearchyNode *>;
+
+    HiearchyNode *FindNodeInHierarchyMap( const HierarchyNodeMap &nodeMap,
+                                          uint64_t hashcode ) {
+        auto it = nodeMap.find( hashcode );
+        return ( it != nodeMap.end() ) ? it->second : nullptr;
+    }
+} // namespace
 
 static constexpr int32_t kTrafficNumMaterials = 29;
 static constexpr const char kTrafficMaterialNames[kTrafficNumMaterials][0x10] =
@@ -436,11 +453,20 @@ void VehicleTraffic::instantiate( CarState *pCarState,
 
     bool bVar2 = instantiateGeometry();
     if ( bVar2 ) {
-        setupHiearchy();
+        {
+            ScopedHitchTrace traceHierarchy( "traf.hierarchy", 2.0 );
+            setupHiearchy();
+        }
         bInitialized = true;
         pMemoryPool = nullptr;
-        setupMaterials();
-        FUN_008c2a80();
+        {
+            ScopedHitchTrace traceMaterials( "traf.materials", 2.0 );
+            setupMaterials();
+        }
+        {
+            ScopedHitchTrace traceFUN( "traf.setup", 2.0 );
+            FUN_008c2a80();
+        }
     }
     uint64_t uVar5 = GetIdentifier64bit( "GYRO" );
     gGyroHashcode = uVar5;
@@ -455,7 +481,10 @@ void VehicleTraffic::instantiate( CarState *pCarState,
     bEnableGyro = false;
     bLightEnabled.fill( false );
 
-    setupFlares();
+    {
+        ScopedHitchTrace traceFlares( "traf.flares", 2.0 );
+        setupFlares();
+    }
     if ( displayInstances[0].pInstance != nullptr ) {
         for ( HiearchyNode *peVar2 = displayInstances[0].pNode;
               peVar2 != nullptr; peVar2 = peVar2->pNext ) {
@@ -464,7 +493,10 @@ void VehicleTraffic::instantiate( CarState *pCarState,
             }
         }
     }
-    setupLogo();
+    {
+        ScopedHitchTrace traceLogo( "traf.logo", 2.0 );
+        setupLogo();
+    }
 }
 
 bool VehicleTraffic::instantiateGeometry() {
@@ -472,6 +504,7 @@ bool VehicleTraffic::instantiateGeometry() {
     if ( bodyResource.pResourceBank != nullptr &&
          bodyResource.pResourceBank->isLoaded() ) {
 
+        ScopedHitchTrace traceGeom( "traf.geometry", 2.0 );
         bool bVar4 = bodyResource.loadResources2D( bShared );
         bool bVar5 = bodyResource.loadResources3D( bShared );
         if ( bVar4 && bVar5 ) {
@@ -498,14 +531,44 @@ void VehicleTraffic::setupHiearchy() {
     numHiearchyNodes = kTrafficNumPrimitives;
 
     uint64_t uVar12 = GetIdentifier64bit( kTrafficPrimitiveNames[0] );
+#if defined( OTDU_SWITCH )
+    uint64_t traceNs = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch() )
+            .count() );
+#endif
     HiearchyNode *peVar3 = bodyResource.Collection3D.instantiate( uVar12 );
     pParentNode = peVar3;
+
+    HierarchyNodeMap hierarchyMap;
+    if ( pParentNode != nullptr ) {
+        for ( HiearchyNode *pIt = pParentNode; pIt != nullptr;
+              pIt = pIt->pNext ) {
+            if ( pIt->pInstance != nullptr ) {
+                hierarchyMap.emplace( pIt->pInstance->getHashcode(), pIt );
+            }
+        }
+    }
+#if defined( OTDU_SWITCH )
+    {
+        const uint64_t nowNs = static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now().time_since_epoch() )
+                .count() );
+        if ( nowNs - traceNs >= 2000000ull ) {
+            HitchTrace( "traf.hier.instantiate",
+                        uint32_t( ( nowNs - traceNs ) / 100000 ) );
+        }
+        traceNs = nowNs;
+    }
+#endif
 
     displayInstances.resize( numHiearchyNodes );
     for ( int32_t i = 0; i < kTrafficNumPrimitives; i++ ) {
         uVar12 = GetIdentifier64bit( kTrafficPrimitiveNames[i] );
 
-        displayInstances[i].pNode = pParentNode->findChild( uVar12 );
+        displayInstances[i].pNode =
+            FindNodeInHierarchyMap( hierarchyMap, uVar12 );
         if ( displayInstances[i].pNode != nullptr ) {
             displayInstances[i].InstanceMatrix =
                 displayInstances[i].pNode->TransformMatrix;
@@ -516,6 +579,19 @@ void VehicleTraffic::setupHiearchy() {
                            kTrafficPrimitiveNames[i], uVar12 );
         }
     }
+#if defined( OTDU_SWITCH )
+    {
+        const uint64_t nowNs = static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now().time_since_epoch() )
+                .count() );
+        if ( nowNs - traceNs >= 2000000ull ) {
+            HitchTrace( "traf.hier.findchild",
+                        uint32_t( ( nowNs - traceNs ) / 100000 ) );
+        }
+        traceNs = nowNs;
+    }
+#endif
 
     if ( !bNeedToUnstream ) {
         for ( uint32_t iVar4 = 0; iVar4 < kMaxNumWheels; iVar4++ ) {
@@ -553,21 +629,46 @@ void VehicleTraffic::setupHiearchy() {
     peVar5->propagateTransformMatrices();
 
     instantiateShadowPlane();
-    setupAttachments();
+#if defined( OTDU_SWITCH )
+    {
+        const uint64_t nowNs = static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now().time_since_epoch() )
+                .count() );
+        if ( nowNs - traceNs >= 2000000ull ) {
+            HitchTrace( "traf.hier.shadowplane",
+                        uint32_t( ( nowNs - traceNs ) / 100000 ) );
+        }
+        traceNs = nowNs;
+    }
+#endif
+    setupAttachments( hierarchyMap );
+#if defined( OTDU_SWITCH )
+    {
+        const uint64_t nowNs = static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now().time_since_epoch() )
+                .count() );
+        if ( nowNs - traceNs >= 2000000ull ) {
+            HitchTrace( "traf.hier.attachments",
+                        uint32_t( ( nowNs - traceNs ) / 100000 ) );
+        }
+    }
+#endif
 }
 
-void VehicleTraffic::setupAttachments() {
+void VehicleTraffic::setupAttachments( const HierarchyNodeMap &hierarchyMap ) {
     // FUN_008c1af0
     uint64_t uVar7 = GetIdentifier64bit( "REMORK" ); // DAT_00f14ac4
-    HiearchyNode *peVar3 = displayInstances[0].pNode->findChild( uVar7 );
+    HiearchyNode *peVar3 = FindNodeInHierarchyMap( hierarchyMap, uVar7 );
     pRemorkNode = peVar3;
 
     uVar7 = GetIdentifier64bit( "BENE_LR" ); // DAT_00f14abc
-    peVar3 = displayInstances[0].pNode->findChild( uVar7 );
+    peVar3 = FindNodeInHierarchyMap( hierarchyMap, uVar7 );
     pBeneNode = peVar3;
 
     uVar7 = GetIdentifier64bit( "D_SPLANB" ); // DAT_00f14ab0
-    peVar3 = displayInstances[0].pNode->findChild( uVar7 );
+    peVar3 = FindNodeInHierarchyMap( hierarchyMap, uVar7 );
     pSplanBNode = peVar3;
 
     displayInstances[0x10].pNode = peVar3;

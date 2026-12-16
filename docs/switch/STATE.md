@@ -244,3 +244,30 @@ Note: `$HOME` is unset on Horizon, so `RetrieveUserDataFolder` returns false →
   BUILD.md updated (submodules, -fsigned-char, build wiring); upstream GitHub
   workflows (.github/workflows) removed (upstream CI only, does not apply to
   this fork); push.sh empty-PUSH_ARGS fix.
+
+## 2026-12-16 — stutter tracing + sector-shift optimisations
+
+- HitchTrace: per-frame ring of named marks (`Source/core/frame_hitch_tracker.*`;
+  dumped as `HitchTrace:` after `Hitch:`), `ScopedHitchTrace` RAII helper.
+  Marks in main loop, world tick/streaming, physics, file instanciation,
+  render flush, GPU uploads, traffic spawn.
+- `-skipintro`: skips the boot bumpers (bEnableMovie=false) and new-game
+  intro (gbNewGameSkipIntro). Vanilla login background: `-vanilla_loginscreen`.
+  `-notraffic` (upstream) disables traffic spawns for isolation testing.
+- Sector-shift stutter fixes (measured 1470->~60-100 ms per shift frame,
+  traffic off):
+  * Sector bank prefetch (`world/sector_bank_prefetch.*`): background thread
+    reads the 3 lead sector bank files + spot banks (by lead cell) ahead of the
+    shift; `Bank::loadBankWithMemory` consumes the buffer instead of SD read.
+  * Single stat() in FileExists (Switch), single VFS lookup in async loadBank.
+  * Jolt: batched AddBodies/RemoveBodies for sector collision, road phantoms,
+    scenery bodies; deferred DestroyBodies of scenery bodies (128/frame);
+    hashcode lookup caches in HavokFactoryData and Render3DD.
+  * `removeSceneryInstances`: single-pass compaction (was O(n^2) vector erase).
+  * Traffic: `VehicleTraffic::setupHiearchy/setupAttachments`: one hash map per
+    hierarchy instead of HiearchyNode::findChild linear chain walks.
+  * flushPendingFileInstanciation: sleep-yield (0.1 ms) on Switch.
+- Still open: per-sector bank instanciate (Jolt HeightFieldShape build 43 ms,
+  road MeshShape build 15-110 ms), area reshuffle sync area bank loads,
+  occasional AI bot spawn (280 ms) / avatar clothes bank parse (370 ms).
+- Builds: `./scripts/build.sh`; test pushes: `PUSH_ARGS="-skipintro -vanilla_loginscreen [-notraffic]" ./scripts/push.sh`.

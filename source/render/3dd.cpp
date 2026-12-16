@@ -24,8 +24,65 @@ Render3DD::Render3DD()
 
 Render3DD::~Render3DD() {}
 
+void Render3DD::buildLookupCaches() {
+    if ( pCachedHiearchyArray != pHiearchyArray ) {
+        pCachedHiearchyArray = pHiearchyArray;
+        hiearchyNodeCache.clear();
+        if ( pHiearchyArray != nullptr ) {
+            uint8_t *piVar1 =
+                (uint8_t *)pHiearchyArray + pHiearchyArray->DataSize;
+            RenderFile::Section *pHashcodeSection =
+                (RenderFile::Section *)piVar1;
+            OTDU_ASSERT( pHashcodeSection->Type == kHashcodesMagic );
+            const uint32_t numHashcodes =
+                ( pHashcodeSection->Size - 0x10 ) /
+                sizeof( Render3DDHashEntry );
+            Render3DDHashEntry *pIterator =
+                (Render3DDHashEntry *)( pHashcodeSection + 1 );
+            hiearchyNodeCache.reserve( numHashcodes );
+            for ( uint32_t i = 0; i < numHashcodes; i++ ) {
+                hiearchyNodeCache.emplace( pIterator->Hashcode,
+                                           pIterator->pEntry );
+                pIterator++;
+            }
+        }
+    }
+
+    if ( pCachedInstanceArray != pInstanceArray ) {
+        pCachedInstanceArray = pInstanceArray;
+        instanceCacheByHash.clear();
+        instanceHashBySection.clear();
+        if ( pInstanceArray != nullptr ) {
+            uint8_t *piVar1 =
+                (uint8_t *)pInstanceArray + pInstanceArray->DataSize;
+            RenderFile::Section *pHashcodeSection =
+                (RenderFile::Section *)piVar1;
+            OTDU_ASSERT( pHashcodeSection->Type == kHashcodesMagic );
+            const uint32_t numHashcodes =
+                ( pHashcodeSection->Size - 0x10 ) /
+                sizeof( Render3DDHashEntry );
+            Render3DDHashEntry *pIterator =
+                (Render3DDHashEntry *)( pHashcodeSection + 1 );
+            instanceCacheByHash.reserve( numHashcodes );
+            instanceHashBySection.reserve( numHashcodes );
+            for ( uint32_t i = 0; i < numHashcodes; i++ ) {
+                instanceCacheByHash.emplace( pIterator->Hashcode,
+                                             pIterator->pEntry );
+                instanceHashBySection.emplace( pIterator->pEntry,
+                                               pIterator->Hashcode );
+                pIterator++;
+            }
+        }
+    }
+}
+
 bool Render3DD::initialize( void *pStream ) {
     // FUN_0050a320
+    pCachedHiearchyArray = nullptr;
+    pCachedInstanceArray = nullptr;
+    hiearchyNodeCache.clear();
+    instanceCacheByHash.clear();
+    instanceHashBySection.clear();
     parseHeader( pStream );
 
 #if OTDU_NATIVE_3DD
@@ -54,6 +111,11 @@ bool Render3DD::initialize( void *pStream ) {
 
 #if OTDU_NATIVE_3DD
 void Render3DD::destroy() {
+    pCachedHiearchyArray = nullptr;
+    pCachedInstanceArray = nullptr;
+    hiearchyNodeCache.clear();
+    instanceCacheByHash.clear();
+    instanceHashBySection.clear();
     RenderFile::destroy(); // unparse() + reset()
     if ( pUpgradedBuffer != nullptr ) {
         TestDrive::FreeAligned( pUpgradedBuffer );
@@ -180,23 +242,11 @@ RenderFile::Section *Render3DD::findHiearchyNode( uint64_t hashcode ) {
         return nullptr;
     }
 
-    uint8_t *piVar1 = (uint8_t *)pHiearchyArray + pHiearchyArray->DataSize;
-    RenderFile::Section *pHashcodeSection = (RenderFile::Section *)piVar1;
-    OTDU_ASSERT( pHashcodeSection->Type == kHashcodesMagic );
-
-    uint32_t numHashcodes =
-        ( pHashcodeSection->Size - 0x10 ) / sizeof( Render3DDHashEntry );
-    Render3DDHashEntry *pIterator =
-        (Render3DDHashEntry *)( pHashcodeSection + 1 );
-
-    for ( uint32_t i = 0; i < numHashcodes; i++ ) {
-        if ( pIterator->Hashcode == hashcode ) {
-            return pIterator->pEntry;
-        }
-        pIterator++;
+    if ( pCachedHiearchyArray != pHiearchyArray ) {
+        buildLookupCaches();
     }
-
-    return nullptr;
+    auto it = hiearchyNodeCache.find( hashcode );
+    return ( it != hiearchyNodeCache.end() ) ? it->second : nullptr;
 }
 
 uint64_t Render3DD::findInstanceHashcode( RenderFile::Section *pSection ) {
@@ -205,23 +255,11 @@ uint64_t Render3DD::findInstanceHashcode( RenderFile::Section *pSection ) {
         return 0ull;
     }
 
-    uint8_t *piVar1 = (uint8_t *)pInstanceArray + pInstanceArray->DataSize;
-    RenderFile::Section *pHashcodeSection = (RenderFile::Section *)piVar1;
-    OTDU_ASSERT( pHashcodeSection->Type == kHashcodesMagic );
-
-    uint32_t numHashcodes =
-        ( pHashcodeSection->Size - 0x10 ) / sizeof( Render3DDHashEntry );
-    Render3DDHashEntry *pIterator =
-        (Render3DDHashEntry *)( pHashcodeSection + 1 );
-
-    for ( uint32_t i = 0; i < numHashcodes; i++ ) {
-        if ( pIterator->pEntry == pSection ) {
-            return pIterator->Hashcode;
-        }
-        pIterator++;
+    if ( pCachedInstanceArray != pInstanceArray ) {
+        buildLookupCaches();
     }
-
-    return 0ull;
+    auto it = instanceHashBySection.find( pSection );
+    return ( it != instanceHashBySection.end() ) ? it->second : 0ull;
 }
 
 RenderFile::Section *Render3DD::getInstanceEntry( uint32_t param_2 ) {
@@ -318,23 +356,11 @@ RenderFile::Section *Render3DD::findInstance( uint64_t hashcode ) {
         return nullptr;
     }
 
-    uint8_t *piVar1 = (uint8_t *)pInstanceArray + pInstanceArray->DataSize;
-    RenderFile::Section *pHashcodeSection = (RenderFile::Section *)piVar1;
-    OTDU_ASSERT( pHashcodeSection->Type == kHashcodesMagic );
-
-    uint32_t numHashcodes =
-        ( pHashcodeSection->Size - 0x10 ) / sizeof( Render3DDHashEntry );
-    Render3DDHashEntry *pIterator =
-        (Render3DDHashEntry *)( pHashcodeSection + 1 );
-
-    for ( uint32_t i = 0; i < numHashcodes; i++ ) {
-        if ( pIterator->Hashcode == hashcode ) {
-            return pIterator->pEntry;
-        }
-        pIterator++;
+    if ( pCachedInstanceArray != pInstanceArray ) {
+        buildLookupCaches();
     }
-
-    return nullptr;
+    auto it = instanceCacheByHash.find( hashcode );
+    return ( it != instanceCacheByHash.end() ) ? it->second : nullptr;
 }
 
 void Render3DD::replaceAllMaterialInstances( uint64_t hashcode,

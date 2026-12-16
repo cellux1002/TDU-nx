@@ -1,5 +1,7 @@
 #pragma once
 
+#include <unordered_map>
+
 #include "vehicle_base.h"
 
 struct Material;
@@ -70,7 +72,8 @@ private:
 private:
     bool instantiateGeometry();
     void setupHiearchy();
-    void setupAttachments();
+    void setupAttachments(
+        const std::unordered_map<uint64_t, HiearchyNode *> &hierarchyMap );
     void setupMaterials();
     void FUN_008c2a80();
     void setupFlares();

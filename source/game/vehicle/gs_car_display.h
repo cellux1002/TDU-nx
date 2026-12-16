@@ -16,6 +16,7 @@ struct PoolEntry {
 };
 
 struct StreamedInBankVehicle;
+struct VehicleBaseResources;
 
 class GSCarDisplay : public GameSystem {
 public:
@@ -70,6 +71,10 @@ public:
                                   StreamedInBankVehicle *pRimsRear );
     VehicleTraffic *instantiateTraffic( CarState *pCarState,
                                         StreamedInBankVehicle *pExterior );
+
+    // OTDU_ADDITION: pre-upload the GPU resources of a vehicle model (geometry
+    // buffers + textures) ahead of a spawn, so the first draw doesn't hitch.
+    void preloadVehicleResources( VehicleBaseResources *pResource );
 
     void *allocate2DMFromPool();
     void *allocate3DDFromPool();

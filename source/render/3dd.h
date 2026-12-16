@@ -3,6 +3,8 @@
 #include "render_file.h"
 #include "core/color.h"
 
+#include <unordered_map>
+
 class Render3DG;
 class Render2DM;
 struct Material;
@@ -111,6 +113,17 @@ public:
                                       Material *pReplacement );
 
 private:
+    // OTDU_ADDITION: lazy lookup caches for the hashcode tables. The tables
+    // are linear-scanned by findHiearchyNode / findInstanceHashcode, which is
+    // hot during instanciation (sector impostors, vehicle hierarchies).
+    void buildLookupCaches();
+    std::unordered_map<uint64_t, RenderFile::Section *> hiearchyNodeCache;
+    std::unordered_map<uint64_t, RenderFile::Section *> instanceCacheByHash;
+    std::unordered_map<const RenderFile::Section *, uint64_t>
+        instanceHashBySection;
+    const RenderFile::Section *pCachedHiearchyArray = nullptr;
+    const RenderFile::Section *pCachedInstanceArray = nullptr;
+
     RenderFile::Section *pMatBankArray;
     RenderFile::Section *pObjectArray;
     RenderFile::Section *pInstanceArray;

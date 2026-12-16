@@ -1,5 +1,6 @@
 #include "shared.h"
 #include "gs_world.h"
+#include "core/frame_hitch_tracker.h"
 #include "otdu_lights.h"
 
 #include "config/gs_config.h"
@@ -119,7 +120,10 @@ void GSWorld::tick( float totalTime, float deltaTime ) {
     // FUN_007cc060
     if ( bEnabled && !gpConfig->pPlayerConfig->bCarReset &&
          pStreamingManager != nullptr && pStreamPosition != nullptr ) {
-        pStreamingManager->tick( pStreamPosition, totalTime, deltaTime );
+        {
+            ScopedHitchTrace traceStreaming( "world.tick" );
+            pStreamingManager->tick( pStreamPosition, totalTime, deltaTime );
+        }
         UpdateOTDULights();     // OTDU_ADDITION
         UpdateOTDUHeadlights(); // OTDU_ADDITION
         if ( bDirtyStreaming ) {

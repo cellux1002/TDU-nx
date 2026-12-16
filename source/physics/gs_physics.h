@@ -252,6 +252,16 @@ public:
         const Eigen::Vector3f &instanceScale = Eigen::Vector3f::Ones() );
     void removeSceneryInstances( const void *pSectorKey );
 
+    // OTDU_ADDITION: while a batch is open, placeProp()/placeSceneryInstance()
+    // create the bodies but defer their AddBody to one batched broadphase
+    // insert in endBodyAddBatch() (AddBody per body is slow on the Switch).
+    void beginBodyAddBatch();
+    void endBodyAddBatch();
+    void addPlacedBody( JPH::Body *pBody );
+    // OTDU_ADDITION: destroy bodies removed from the broadphase in small chunks
+    // per frame (DestroyBodies of 2000+ scenery bodies blocks 30-90 ms).
+    void processPendingBodyDestroys();
+
     bool isPropCollisionType( uint64_t hashcode ) const;
 
     void
@@ -563,6 +573,9 @@ private:
     JoltDebugRenderer *pJoltDebugRenderer = nullptr; // OTDU_ADDITION
 
     std::vector<std::pair<const void *, RigidBody_t>> sceneryInstanceBodies;
+    std::vector<JPH::BodyID> pendingBodyAdds;
+    bool bBodyAddBatchActive = false;
+    std::vector<JPH::BodyID> pendingBodyDestroys;
     std::vector<std::pair<const void *, RigidBody_t>> staticMeshBodies;
     std::vector<PhysicsCharacter *> characters;
     std::vector<PendingSceneryInstance> pendingSceneryInstances;

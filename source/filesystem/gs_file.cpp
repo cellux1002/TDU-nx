@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "switch_dbg.h"
 #include "gs_file.h"
+#include "core/frame_hitch_tracker.h"
 
 #include <filesystem>
 
@@ -309,10 +310,32 @@ bool GSFile::loadBank( const char *pFilename,
     FileMapEntry *pEntry = nullptr;
     FileMap *pFilemap = nullptr;
     uint32_t fileSize = 0;
+    // OTDU_ADDITION: keep the VFS lookup result (resolved host name + size) so
+    // the async path does not repeat the (SD-metadata heavy) lookup below.
+    std::string resolvedNameOutsideFilemap;
+    bool bFoundOutsideFilemap = false;
     if ( !bFilemapActive ) {
-        if ( !findFileOutsideFilemap( pFilename, &fileSize ) ) {
+        FileIterator it;
+        if ( !it.findFirstMatch( pFilename ) ) {
+            OTDU_LOG_ERROR( "Failed to open file '%s': file not found\n",
+                            pFilename );
             return false;
         }
+        fileSize = it.getSize();
+        it.closeHandle();
+        if ( fileSize == 0 ) {
+            OTDU_LOG_ERROR( "Failed to open file '%s': file size is 0\n",
+                            pFilename );
+            return false;
+        }
+#ifdef OTDU_UNIX
+        resolvedNameOutsideFilemap = it.ItInfos.Filename;
+#else
+        resolvedNameOutsideFilemap = it.SearchDirectory;
+        resolvedNameOutsideFilemap += "/";
+        resolvedNameOutsideFilemap += it.SearchPattern;
+#endif
+        bFoundOutsideFilemap = true;
     } else {
         if ( !resolveFileInFilemaps( pFilename, &pEntry, &pFilemap,
                                      &fileSize ) ) {
@@ -342,15 +365,19 @@ bool GSFile::loadBank( const char *pFilename,
     uint32_t offset = 0;
     bool bCompressed = false;
     if ( pFilemap == nullptr || pEntry == nullptr ) {
-        FileIterator it;
-        it.findFirstMatch( pFilename );
+        if ( bFoundOutsideFilemap ) {
+            resolvedName = resolvedNameOutsideFilemap;
+        } else {
+            FileIterator it;
+            it.findFirstMatch( pFilename );
 #ifdef OTDU_UNIX
-        resolvedName = it.ItInfos.Filename;
+            resolvedName = it.ItInfos.Filename;
 #else
-        resolvedName = it.SearchDirectory;
-        resolvedName += "/";
-        resolvedName += it.SearchPattern;
+            resolvedName = it.SearchDirectory;
+            resolvedName += "/";
+            resolvedName += it.SearchPattern;
 #endif
+        }
     } else {
         bCompressed = pEntry->bCompressed;
         if ( !pFilemap->bUseBigFile ) {
@@ -950,6 +977,7 @@ bool GSFile::cancelAsyncRequest( void *pUserData ) {
 }
 
 void GSFile::flushPendingAsync() {
+    ScopedHitchTrace traceFlush( "flushPendingAsync", 2.0 );
     while ( hasPendingAsyncRequests() ) {
         syncAsyncWorkerThread();
     }

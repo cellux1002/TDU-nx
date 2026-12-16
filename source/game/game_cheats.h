@@ -22,6 +22,7 @@ extern std::string gDefaultHouse;
 extern std::vector<int32_t> gDefaultGarageConfig;
 extern bool gbInstallCheatCars;
 extern bool gbNewGameSkipIntro;
+extern bool gbSkipIntroMovies;
 extern bool gbGMEDesigner;
 extern bool gbICESolo;
 extern bool gbAllChallengesSolo;

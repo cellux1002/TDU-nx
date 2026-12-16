@@ -1,5 +1,8 @@
 #include "shared.h"
 #include "sector_manager.h"
+#include "core/frame_hitch_tracker.h"
+
+#include <chrono>
 
 #include "audio/gs_ambiance.h"
 #include "core/maths_helper.h"
@@ -238,6 +241,11 @@ static void InstanciateCourtLifeSets( SectorGeometry &geometry,
     SectorEntityGrid &grid = geometry.entityGrid;
     const uint32_t numTypes =
         *reinterpret_cast<const uint32_t *>( pHeader + 0x10 );
+#if defined( OTDU_SWITCH )
+    if ( gpPhysics != nullptr ) {
+        gpPhysics->beginBodyAddBatch();
+    }
+#endif
     const uint16_t *pType = pHeader + 0xe8;
     for ( uint32_t t = 0; t < numTypes; t++ ) {
         if ( pType + 0x10 > pEnd ) {
@@ -777,6 +785,19 @@ static void BuildImpostorGrid( SectorGeometry &geometry,
     }
     grid.instances.reserve( Min<uint32_t>( declared, kImpostorPoolCap ) );
 
+#if defined( OTDU_SWITCH )
+    // OTDU_ADDITION: accumulated per-step cost of the instance loop.
+    uint64_t traceInstantiateNs = 0;
+    uint64_t tracePhysicsNs = 0;
+    uint64_t traceMaterialNs = 0;
+    auto traceNs = []() {
+        return static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now().time_since_epoch() )
+                .count() );
+    };
+#endif
+
     const uint16_t *pType = pHeader + 0xe8;
     for ( uint32_t t = 0; t < numTypes; t++ ) {
         if ( pType + 0x10 > pEnd ) {
@@ -835,8 +856,14 @@ static void BuildImpostorGrid( SectorGeometry &geometry,
                 PlaceOTDULight( grid, lightModelIndex, m, buildOrigin );
             }
 
+#if defined( OTDU_SWITCH )
+            const uint64_t traceT0 = traceNs();
+#endif
             Instance *pInst = set.collection.instantiate(
                 reinterpret_cast<InstanceEntry *>( pDef + 1 ), hashcode );
+#if defined( OTDU_SWITCH )
+            traceInstantiateNs += traceNs() - traceT0;
+#endif
             if ( pInst != nullptr ) {
                 // Bind bones for skinned near-props (eg. railguards), then
                 // widen their bounding sphere to cover the deformed pose.
@@ -854,6 +881,9 @@ static void BuildImpostorGrid( SectorGeometry &geometry,
                 pInst->calculateBiggestScale();
 
                 if ( gpPhysics != nullptr ) {
+#if defined( OTDU_SWITCH )
+                    const uint64_t tracePhysT0 = traceNs();
+#endif
                     const InstanceEntry *pIE =
                         reinterpret_cast<const InstanceEntry *>( pDef + 1 );
                     const Eigen::Vector3f objectOrigin =
@@ -867,6 +897,9 @@ static void BuildImpostorGrid( SectorGeometry &geometry,
                     worldM( 3, 2 ) = m( 3, 2 ) + buildOrigin.z();
                     gpPhysics->placeSceneryInstance(
                         &geometry, hashcode, worldM, objectOrigin, instScale );
+#if defined( OTDU_SWITCH )
+                    tracePhysicsNs += traceNs() - tracePhysT0;
+#endif
                 }
 
                 MassInstanceImpostor inst{};
@@ -884,6 +917,9 @@ static void BuildImpostorGrid( SectorGeometry &geometry,
                 // sprite size/stretch + bind the simplified-mesh material so
                 // the MngImpostor crossfade can render them (FUN_00700c80 gates
                 // these on the grid index too).
+#if defined( OTDU_SWITCH )
+                const uint64_t traceMatT0 = traceNs();
+#endif
                 if ( gridIndex == 0 ) {
                     PreComputeImpostorDeltaXZ( inst );
                     InstallImpostorMaterial( inst );
@@ -892,6 +928,9 @@ static void BuildImpostorGrid( SectorGeometry &geometry,
                     SetupImpostorGrid1Materials(
                         grid, inst, uvDedup, gridOrigin.x(), gridOrigin.z() );
                 }
+#if defined( OTDU_SWITCH )
+                traceMaterialNs += traceNs() - traceMatT0;
+#endif
                 inst.SpherePos = pInst->getModelMatrix().row( 3 ).transpose();
                 PreComputeImpostorLODAndSphere( inst,
                                                 pInst->getBoundingScale() );
@@ -919,8 +958,25 @@ static void BuildImpostorGrid( SectorGeometry &geometry,
         pType = pInstance;
     }
 
+#if defined( OTDU_SWITCH )
+    if ( gpPhysics != nullptr ) {
+        gpPhysics->endBodyAddBatch();
+    }
+#endif
     SortImpostorCells( grid );
     grid.bBuilt = true;
+
+#if defined( OTDU_SWITCH )
+    if ( traceInstantiateNs >= 2000000ull ) {
+        HitchTrace( "imp.instantiate", uint32_t( traceInstantiateNs / 100000 ) );
+    }
+    if ( tracePhysicsNs >= 2000000ull ) {
+        HitchTrace( "imp.physics", uint32_t( tracePhysicsNs / 100000 ) );
+    }
+    if ( traceMaterialNs >= 2000000ull ) {
+        HitchTrace( "imp.materials", uint32_t( traceMaterialNs / 100000 ) );
+    }
+#endif
 }
 
 void SectorBank::loadContent() {
@@ -930,6 +986,7 @@ void SectorBank::loadContent() {
 void SectorBank::instanciate() {
     // FUN_009a6d50
     if ( pOwner != nullptr ) {
+        ScopedHitchTrace traceInstanciate( "bank.instanciate", 5.0 );
         SectorGeometry &geometry = pOwner->geometry;
         geometry.num2DB = 0;
 
@@ -939,44 +996,48 @@ void SectorBank::instanciate() {
 
         const int32_t numEntries = bank.getNumElements();
 
-        for ( int32_t i = 0; i < numEntries; i++ ) {
-            ParsedBankEntry entry;
-            if ( bank.getEntry( i, entry ) != 0 ) {
-                break;
-            }
-
-            if ( entry.Type == kSectorAmbianceZones ) {
-                if ( gpAmbiance != nullptr ) {
-                    gpAmbiance->registerSectorEmitters( entry.pData, pOwner );
+        {
+            ScopedHitchTrace traceEntries( "bank.entries", 5.0 );
+            for ( int32_t i = 0; i < numEntries; i++ ) {
+                ParsedBankEntry entry;
+                if ( bank.getEntry( i, entry ) != 0 ) {
+                    break;
                 }
-                continue;
-            }
 
-            if ( entry.Type != kSectorTerrainGroup ) {
-                continue;
-            }
-
-            switch ( entry.SubType ) {
-            case AT_3DD: // terrain
-                bHas3DD = geometry.render3DD.initialize( entry.pData );
-                break;
-            case AT_3DG:
-                bHas3DG = geometry.render3DG.initialize( entry.pData );
-                break;
-            case AT_2DM: // materials
-                bHas2DM = geometry.render2DM.initialize( entry.pData );
-                break;
-            case AT_2DB: // bitmaps
-                if ( geometry.num2DB < SectorGeometry::kMaxNum2DB ) {
-                    auto &slot = geometry.set2DB[geometry.num2DB];
-                    slot.pResourceMemory = entry.pData;
-                    if ( slot.Resource.initialize( entry.pData ) ) {
-                        geometry.num2DB++;
+                if ( entry.Type == kSectorAmbianceZones ) {
+                    if ( gpAmbiance != nullptr ) {
+                        gpAmbiance->registerSectorEmitters( entry.pData,
+                                                            pOwner );
                     }
+                    continue;
                 }
-                break;
-            default:
-                break;
+
+                if ( entry.Type != kSectorTerrainGroup ) {
+                    continue;
+                }
+
+                switch ( entry.SubType ) {
+                case AT_3DD: // terrain
+                    bHas3DD = geometry.render3DD.initialize( entry.pData );
+                    break;
+                case AT_3DG:
+                    bHas3DG = geometry.render3DG.initialize( entry.pData );
+                    break;
+                case AT_2DM: // materials
+                    bHas2DM = geometry.render2DM.initialize( entry.pData );
+                    break;
+                case AT_2DB: // bitmaps
+                    if ( geometry.num2DB < SectorGeometry::kMaxNum2DB ) {
+                        auto &slot = geometry.set2DB[geometry.num2DB];
+                        slot.pResourceMemory = entry.pData;
+                        if ( slot.Resource.initialize( entry.pData ) ) {
+                            geometry.num2DB++;
+                        }
+                    }
+                    break;
+                default:
+                    break;
+                }
             }
         }
 
@@ -1014,6 +1075,7 @@ void SectorBank::instanciate() {
 
             const float offsetX = (float)pOwner->offsetX;
             const float offsetZ = (float)pOwner->offsetY;
+            ScopedHitchTrace traceInstances( "bank.instances", 5.0 );
             for ( uint32_t i = 0;; i++ ) {
                 RenderFile::Section *pInstSection =
                     geometry.render3DD.getInstanceEntry( i );
@@ -1103,7 +1165,12 @@ void SectorBank::instanciate() {
                                   static_cast<float>( pOwner->offsetY ) );
 
         // Build the impostor billboard render set.
-        BuildImpostorRenderSet( bank, geometry );
+        {
+        ScopedHitchTrace traceImpostors( "bank.impostors", 5.0 );
+        {
+            ScopedHitchTrace traceRenderSet( "imp.renderset", 2.0 );
+            BuildImpostorRenderSet( bank, geometry );
+        }
         if ( geometry.impostorRenderSet.bValid ) {
             // Grid origin = sector world corner expressed in the streaming
             // floating-origin frame (worldCorner - streamPosition)
@@ -1120,21 +1187,28 @@ void SectorBank::instanciate() {
             void *pImpostorPMI =
                 getFirstEntry( static_cast<eAssetGroup>( 5 ),
                                static_cast<eAssetType>( 10 ), &impSize );
-            BuildImpostorGrid( geometry, 0, pImpostorPMI, impSize, gridOrigin,
-                               streamPos );
+            {
+                ScopedHitchTrace traceGrids( "imp.grids", 2.0 );
+                BuildImpostorGrid( geometry, 0, pImpostorPMI, impSize,
+                                   gridOrigin, streamPos );
 
-            impSize = 0;
-            void *pDynamicPMI =
-                getFirstEntry( static_cast<eAssetGroup>( 5 ),
-                               static_cast<eAssetType>( 0xd ), &impSize );
-            BuildImpostorGrid( geometry, 1, pDynamicPMI, impSize, gridOrigin,
-                               streamPos );
+                impSize = 0;
+                void *pDynamicPMI =
+                    getFirstEntry( static_cast<eAssetGroup>( 5 ),
+                                   static_cast<eAssetType>( 0xd ), &impSize );
+                BuildImpostorGrid( geometry, 1, pDynamicPMI, impSize,
+                                   gridOrigin, streamPos );
+            }
 
-            geometry.instanciateObjectNodes(
-                static_cast<float>( pOwner->offsetX ),
-                static_cast<float>( pOwner->offsetY ), streamPos );
+            {
+                ScopedHitchTrace traceObjects( "imp.objects", 2.0 );
+                geometry.instanciateObjectNodes(
+                    static_cast<float>( pOwner->offsetX ),
+                    static_cast<float>( pOwner->offsetY ), streamPos );
 
-            geometry.patchObjectsGroupMaterials( worldCorner, streamPos );
+                geometry.patchObjectsGroupMaterials( worldCorner, streamPos );
+            }
+        }
         }
 
         uint32_t roadSize = 0;
@@ -1234,6 +1308,7 @@ void SectorBank::instanciate() {
         pOwner->state = 1;
 
         if ( gpPhysics != nullptr ) {
+            ScopedHitchTrace tracePhysics( "bank.physics", 5.0 );
             uint32_t shkSize = 0;
             void *pSHK = getFirstEntry( static_cast<eAssetGroup>( 5 ),
                                         AT_PhysicsBinary, &shkSize );
@@ -1247,11 +1322,13 @@ void SectorBank::instanciate() {
 
             if ( pSHK != nullptr ) {
                 // .shk = world objects (buildings/walls/posts).
+                ScopedHitchTrace traceShk( "bank.physics.shk", 2.0 );
                 gpPhysics->addSectorCollision( pOwner, pSHK, shkSize, areaX,
                                                areaZ, /*bRoadBlob*/ false );
             }
             // -R.shk = road collision
             if ( pRoadSHK != nullptr ) {
+                ScopedHitchTrace traceRoadShk( "bank.physics.roadshk", 2.0 );
                 gpPhysics->addSectorCollision( pOwner, pRoadSHK, roadSize,
                                                areaX, areaZ,
                                                /*bRoadBlob*/ true );
@@ -1262,6 +1339,7 @@ void SectorBank::instanciate() {
             void *pRD = getFirstEntry( static_cast<eAssetGroup>( 5 ),
                                        static_cast<eAssetType>( 5 ), &rdSize );
             if ( pRD != nullptr ) {
+                ScopedHitchTrace traceRoadGround( "bank.physics.rd", 2.0 );
                 gpPhysics->addSectorRoadGround( pOwner, pRD, rdSize );
             }
 
@@ -1275,6 +1353,8 @@ void SectorBank::instanciate() {
                 if ( GetHeightmapSampleGrid(
                          geometry.pHeightmapInstance, &pHeights, &stride,
                          &quadSize, &pTileErrors, &numTileX, &numTileZ ) ) {
+                    ScopedHitchTrace traceHeightfield( "bank.physics.hf",
+                                                       2.0 );
                     gpPhysics->addHeightfield(
                         geometry.pHeightmapInstance, pHeights, stride, quadSize,
                         pOwner->heightmap.worldOriginX,
@@ -1342,7 +1422,10 @@ Area::~Area() {
 void Area::reset() {
     // FUN_00709200
     geometry.reset();
-    bank.unload();
+    {
+        ScopedHitchTrace traceUnload( "sector.bankunload", 2.0 );
+        bank.unload();
+    }
 
     state = 0;
     coords = { -1, -1 };
@@ -1722,6 +1805,7 @@ void SectorListener::detachFromSector() {
 void Sector::reset() {
     // FUN_00705cb0
     if ( gpMngTallGrass != nullptr ) {
+        ScopedHitchTrace traceGrass( "sector.tallgrass", 2.0 );
         gpMngTallGrass->uninstallSector( this );
     }
 
@@ -1747,13 +1831,17 @@ void Sector::reset() {
         geometry.collection.uninstantiate( geometry.pRenderNode );
         geometry.pRenderNode = nullptr;
     }
-    for ( Instance *pInstance : geometry.renderInstances ) {
-        geometry.collection.uninstantiate( pInstance );
+    {
+        ScopedHitchTrace traceInstances( "sector.instances", 2.0 );
+        for ( Instance *pInstance : geometry.renderInstances ) {
+            geometry.collection.uninstantiate( pInstance );
+        }
+        geometry.renderInstances.clear();
+        geometry.renderInstanceAbsPos.clear();
     }
-    geometry.renderInstances.clear();
-    geometry.renderInstanceAbsPos.clear();
 
     if ( gpPhysics != nullptr ) {
+        ScopedHitchTrace tracePhys( "sector.physics", 2.0 );
         gpPhysics->removeSectorCollision( this );
         gpPhysics->removeSceneryInstances( &geometry );
     }

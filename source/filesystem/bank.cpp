@@ -1,5 +1,9 @@
 #include "shared.h"
 #include "bank.h"
+#include "core/frame_hitch_tracker.h"
+#ifdef OTDU_SWITCH
+#include "world/sector_bank_prefetch.h"
+#endif
 
 #include "core/crypto/tea.h"
 #include "core/hash/crc32.h"
@@ -657,6 +661,7 @@ void Bank::loadContentAsync() {
         return;
     }
 
+    ScopedHitchTrace traceParse( "bank.parse", 2.0 );
     int32_t iVar1 = bank.load( (const uint8_t *)pBankFile, bankFileSize, true );
     if ( iVar1 == 0 ) {
         bResolveFilename = false;
@@ -693,6 +698,23 @@ bool Bank::loadBankWithMemory( GSFile *pGSFile,
 
     bExternalMemoryAlloc = pMemory != nullptr;
     pBankFile = pMemory;
+
+#ifdef OTDU_SWITCH
+    // OTDU_ADDITION: a background prefetch may already hold the bank bytes,
+    // which skips the (slow) SD card read on the sector-shift path. The
+    // prefetched buffer is owned by the Bank from here on.
+    {
+        uint32_t prefetchedSize = 0;
+        if ( void *pPrefetched = SectorBankPrefetcher::get().take(
+                 pBankPath, &prefetchedSize ) ) {
+            bExternalMemoryAlloc = false;
+            pBankFile = pPrefetched;
+            bankFileSize = prefetchedSize;
+            loadContentAsync();
+            return true;
+        }
+    }
+#endif
 
     if ( bAsync ) {
         // FUN_009a6d50: when the worker finishes loading the bank file,

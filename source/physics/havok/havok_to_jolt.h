@@ -3,6 +3,7 @@
 #include <Jolt/Jolt.h>
 #include <Jolt/Physics/Collision/Shape/Shape.h>
 
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -152,4 +153,48 @@ struct HavokFactoryData {
     // Shapeless fixed bodies pinning prop members to the world (traffic light
     // poles, anchored signs); Shape is null.
     std::vector<HavokToJolt::RigidBody> Anchors;
+
+    // OTDU_ADDITION: hashcode -> index lookups. The scenery factory holds
+    // 1500+ bodies and the linear scans (placeProp / isPropCollisionType) run
+    // for every placed instance during sector instanciation.
+    std::unordered_map<uint64_t, int32_t> BodyIndexByHashcode;
+    std::unordered_map<uint64_t, int32_t> MechaIndexByHashcode;
+
+    void buildLookupCaches() {
+        BodyIndexByHashcode.clear();
+        BodyIndexByHashcode.reserve( Bodies.size() );
+        for ( size_t i = 0; i < Bodies.size(); i++ ) {
+            if ( Bodies[i].Hashcode != 0 && Bodies[i].Shape.GetPtr() != nullptr ) {
+                BodyIndexByHashcode.emplace( Bodies[i].Hashcode,
+                                             int32_t( i ) );
+            }
+        }
+        MechaIndexByHashcode.clear();
+        MechaIndexByHashcode.reserve( MechaMembers.size() );
+        for ( size_t i = 0; i < MechaMembers.size(); i++ ) {
+            MechaIndexByHashcode.emplace( MechaMembers[i].first, int32_t( i ) );
+        }
+    }
+
+    const HavokToJolt::RigidBody *findBody( uint64_t hashcode ) const {
+        auto it = BodyIndexByHashcode.find( hashcode );
+        if ( it == BodyIndexByHashcode.end() ) {
+            return nullptr;
+        }
+        return &Bodies[it->second];
+    }
+
+    const std::vector<HavokToJolt::MechaMember> *
+    findMecha( uint64_t hashcode ) const {
+        auto it = MechaIndexByHashcode.find( hashcode );
+        if ( it == MechaIndexByHashcode.end() ) {
+            return nullptr;
+        }
+        return &MechaMembers[it->second].second;
+    }
+
+    bool hasHashcode( uint64_t hashcode ) const {
+        return findMecha( hashcode ) != nullptr ||
+               findBody( hashcode ) != nullptr;
+    }
 };

@@ -10,6 +10,47 @@
 
 FrameHitchStats gFrameHitchStats;
 
+// OTDU_ADDITION: per-frame trace marks (see HitchTrace in the header).
+namespace {
+    constexpr uint32_t kMaxFrameTraceMarks = 256;
+
+    struct FrameTraceMark {
+        uint64_t AtUs;
+        const char *pTag;
+        uint32_t Arg;
+    };
+
+    FrameTraceMark gFrameTraceMarks[kMaxFrameTraceMarks];
+    std::atomic<uint32_t> gFrameTraceCount{ 0 };
+    uint64_t gFrameTraceStartUs = 0;
+
+    inline uint64_t HitchTraceNowUs() {
+        return static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now().time_since_epoch() )
+                .count() );
+    }
+} // namespace
+
+void HitchTraceBeginFrame() {
+    gFrameTraceStartUs = HitchTraceNowUs();
+    gFrameTraceCount.store( 0, std::memory_order_relaxed );
+}
+
+void HitchTrace( const char *pTag, uint32_t arg ) {
+    if ( pTag == nullptr || gFrameTraceStartUs == 0 ) {
+        return;
+    }
+    const uint64_t atUs = HitchTraceNowUs() - gFrameTraceStartUs;
+    const uint32_t index =
+        gFrameTraceCount.fetch_add( 1, std::memory_order_relaxed );
+    if ( index < kMaxFrameTraceMarks ) {
+        gFrameTraceMarks[index].AtUs = atUs;
+        gFrameTraceMarks[index].pTag = pTag;
+        gFrameTraceMarks[index].Arg = arg;
+    }
+}
+
 static int32_t gHitchThresholdMs = 50;
 static CmdLineArg CmdLineArgHitchThreshold( "hitch_ms", []( const char *pArg ) {
     gHitchThresholdMs = atoi( pArg );
@@ -143,12 +184,14 @@ void FrameHitchTrackerOnFrameEnd() {
 
     if ( gHitchThresholdMs <= 0 || frameMs < gHitchThresholdMs ) {
         ResetHitchStats();
+        HitchTraceBeginFrame();
         return;
     }
 
     if ( now - lastLogTime < kHitchLogInterval ) {
         numSuppressedHitches++;
         ResetHitchStats();
+        HitchTraceBeginFrame();
         return;
     }
     lastLogTime = now;
@@ -183,6 +226,31 @@ void FrameHitchTrackerOnFrameEnd() {
         numBuffers, numUploads, uploadMB, queueSubmitMs, acquireMs, presentMs,
         fenceWaitMs, retireMs, cacheSaveMs, numPhysicsSteps, physicsStepMs,
         physicsStepMaxMs );
+
+    // OTDU_ADDITION: dump the frame trace marks (time offsets in ms).
+    {
+        const uint32_t numMarks = std::min(
+            gFrameTraceCount.load( std::memory_order_relaxed ),
+            kMaxFrameTraceMarks );
+        char traceLine[6144];
+        int len = 0;
+        for ( uint32_t i = 0; i < numMarks && len < int( sizeof( traceLine ) ) - 32;
+              i++ ) {
+            const FrameTraceMark &mark = gFrameTraceMarks[i];
+            len += snprintf( traceLine + len, sizeof( traceLine ) - len,
+                             " %.1f:%s(%u)", mark.AtUs / 1000.0, mark.pTag,
+                             mark.Arg );
+        }
+        if ( len == 0 ) {
+            snprintf( traceLine, sizeof( traceLine ), " (empty)" );
+        } else if ( gFrameTraceCount.load( std::memory_order_relaxed ) >
+                    kMaxFrameTraceMarks ) {
+            len += snprintf( traceLine + len, sizeof( traceLine ) - len,
+                             " ..." );
+        }
+        OTDU_LOG_INFO( "HitchTrace:%s\n", traceLine );
+    }
     numSuppressedHitches = 0u;
+    HitchTraceBeginFrame();
 #endif
 }

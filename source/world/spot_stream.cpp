@@ -1,5 +1,6 @@
 #include "shared.h"
 #include "spot_stream.h"
+#include "core/frame_hitch_tracker.h"
 
 #include "config/gs_config.h"
 #include "core/maths_helper.h"
@@ -76,6 +77,7 @@ void Spot::loadContent() {
 
 void Spot::instanciate() {
     // FUN_006fd220
+    ScopedHitchTrace traceInst( "spot.instanciate", 2.0 );
     if ( gpScenaric != nullptr ) {
         pSCBank = gpScenaric->getNewSpotBank();
         if ( pSCBank != nullptr && pSpotSector != nullptr ) {
@@ -259,6 +261,7 @@ bool Spot::loadFromSource( const char *pSourceName ) {
     bankPath += ".bnk";
 
     if ( !isLoaded() ) {
+        ScopedHitchTrace traceLoad( "spot.loadbank", 2.0 );
         bool bInstalled = loadBankWithMemory( gpFile, bankPath.c_str(),
                                               pSpotPool, kSpotPoolSize, false );
         if ( !bInstalled ) {

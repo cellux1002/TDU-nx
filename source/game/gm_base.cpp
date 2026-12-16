@@ -302,12 +302,17 @@ void GameMode::mainLoop( TestDriveGameInstance *param_1 ) {
         sbDrawOnce = true;
     }
 
+#if defined( OTDU_SWITCH )
+    HitchTraceBeginFrame();
+#endif
     while ( ( bExitRequested != true || ( bMessageBoxVisible != false ) ) ) {
 #if defined( OTDU_SWITCH )
+        HitchTrace( "begin" );
         const uint64_t phaseT0 = NowSteadyUs();
 #endif
         stepLogic( 0.0f, gpTimer->GameDeltaTime, gpTimer->GameTotalTime );
 #if defined( OTDU_SWITCH )
+        HitchTrace( "tick.end" );
         const uint64_t phaseT1 = NowSteadyUs();
         gFramePhaseTimes.tickUs += phaseT1 - phaseT0;
         uint64_t phaseT2 = phaseT1;
@@ -315,12 +320,14 @@ void GameMode::mainLoop( TestDriveGameInstance *param_1 ) {
         if ( !bDraw ) {
             iVar6 = gEdRender.flushDrawCommands( false );
 #if defined( OTDU_SWITCH )
+            HitchTrace( "flush.end" );
             phaseT2 = NowSteadyUs();
             gFramePhaseTimes.flushUs += phaseT2 - phaseT1;
 #endif
             if ( iVar6 == 4 ) {
                 gbRequestedExit = true;
             }
+            HitchTrace( "inst.begin" );
             gpTestDriveInstance->flushPendingFileInstanciation( true );
             iVar6 = DAT_016914a4;
             DAT_016914a4 = DAT_016914a0;
@@ -328,22 +335,26 @@ void GameMode::mainLoop( TestDriveGameInstance *param_1 ) {
             submitDrawCommands( gpTimer->GameDeltaTime,
                                 gpTimer->GameTotalTime );
 #if defined( OTDU_SWITCH )
+            HitchTrace( "draw.end" );
             const uint64_t phaseDrawEnd = NowSteadyUs();
             gFramePhaseTimes.drawUs += phaseDrawEnd - phaseT1;
 #endif
             iVar6 = gEdRender.flushDrawCommands( true );
 #if defined( OTDU_SWITCH )
+            HitchTrace( "flush.end" );
             phaseT2 = NowSteadyUs();
             gFramePhaseTimes.flushUs += phaseT2 - phaseDrawEnd;
 #endif
             if ( iVar6 == 4 ) {
                 gbRequestedExit = true;
             }
+            HitchTrace( "inst.begin" );
             gpTestDriveInstance->flushPendingFileInstanciation( true );
             iVar6 = DAT_016914a4;
             DAT_016914a4 = DAT_016914a0;
         }
 #if defined( OTDU_SWITCH )
+        HitchTrace( "inst.end" );
         gFramePhaseTimes.instUs += NowSteadyUs() - phaseT2;
         gFramePhaseTimes.frames++;
         LogFramePhaseTimes();

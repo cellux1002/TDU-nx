@@ -15,6 +15,7 @@
 #include "game/vehicle/bank_vehicle.h"
 #include "game/vehicle/car_state.h"
 #include "game/vehicle/gs_car_state.h"
+#include "game/vehicle/gs_car_display.h"
 #include "online/p2p_game_service.h"
 #include "audio/vehicle/gs_vehicle_sound.h"
 
@@ -297,6 +298,11 @@ void AiPoolTraffic::updateLoadingTemplates() {
         // block on it (traffic spawn stutter).
         if ( gpVehicleSound != nullptr && pOldest->IDCar >= 0 ) {
             gpVehicleSound->preloadBank( pOldest->IDCar );
+        }
+        // Pre-upload the model's GPU resources (geometry buffers + textures)
+        // so the first spawn/draw of this model doesn't hitch.
+        if ( gpCarDisplay != nullptr && pOldest->pResource != nullptr ) {
+            gpCarDisplay->preloadVehicleResources( pOldest->pResource );
         }
     } else if ( pOldest->hasLoadFailed() ) {
         Unlink( pOldest, &pFirstTemplateLoading );

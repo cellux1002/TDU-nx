@@ -5,6 +5,10 @@
 
 #include <mutex>
 
+#ifdef OTDU_SWITCH
+#include <sys/stat.h>
+#endif
+
 VirtualFileSystemRegister gVirtualFileSystemRegister = {};
 
 void PathSplit( char *param_1,
@@ -157,6 +161,21 @@ std::filesystem::path ResolvePathInsensitive(const std::filesystem::path& target
 #endif
 
 inline bool FileExists( FileIterator *pIterator, const std::string& completeResourcePath ) {
+#ifdef OTDU_SWITCH
+    // std::filesystem::exists + status + file_size each hit the SD card with
+    // its own stat() call; a single stat is several times cheaper here.
+    struct stat fileStat;
+    if ( ::stat( completeResourcePath.c_str(), &fileStat ) == 0 ) {
+        OTDU_LOG_DEBUG( "File '%s' exists!\n", completeResourcePath.c_str() );
+        const bool bIsFolder = S_ISDIR( fileStat.st_mode );
+        pIterator->ItInfos.bIsFolder = bIsFolder;
+        pIterator->ItInfos.Filename = completeResourcePath;
+        pIterator->ItInfos.Size =
+            bIsFolder ? 0 : static_cast<uint32_t>( fileStat.st_size );
+        return true;
+    }
+    return false;
+#else
     // Use the non-throwing overloads: a path with characters the FS rejects
     // (e.g. '?' in a car gauge name that resolves to "??") makes the throwing
     // status/exists overloads raise std::filesystem::filesystem_error.
@@ -186,6 +205,7 @@ inline bool FileExists( FileIterator *pIterator, const std::string& completeReso
         return true;
     }
     return false;
+#endif
 }
 
 VirtualFileSystem::VirtualFileSystem()

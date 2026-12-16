@@ -445,15 +445,18 @@ int32_t edRender::flushDrawCommands( bool param_1 ) {
     }
 
     int32_t iVar1;
+    HitchTrace( "flush.begin" );
     {
         ScopedHitchTimer timer( gFrameHitchStats.FlushBeginUs );
         iVar1 = gpRenderContext->beginFrame();
     }
+    HitchTrace( "flush.begin.end" );
     if ( iVar1 == 0 ) {
         {
             ScopedHitchTimer timer( gFrameHitchStats.FlushRecordUs );
             pFrameGraph->submitDrawCommands( param_1 );
         }
+        HitchTrace( "flush.record.end" );
         if ( gEdRender.pCallbackBeforePresent != nullptr ) {
             gEdRender.pCallbackBeforePresent();
         }
@@ -461,14 +464,17 @@ int32_t edRender::flushDrawCommands( bool param_1 ) {
             ScopedHitchTimer timer( gFrameHitchStats.FlushEndUs );
             gpRenderContext->endFrame( param_1 );
         }
+        HitchTrace( "flush.end.end" );
         if ( param_1 ) {
             ScopedHitchTimer timer( gFrameHitchStats.FlushPresentUs );
             gpRenderContext->present();
         }
+        HitchTrace( "flush.present.end" );
         {
             ScopedHitchTimer timer( gFrameHitchStats.FlushPrepareUs );
             gpRenderContext->prepareForNextFrame();
         }
+        HitchTrace( "flush.prepare.end" );
 
         pRenderDevice->resetCachedStates();
         if ( gEdRender.pCallbackAfterPresent != nullptr ) {

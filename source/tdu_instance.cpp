@@ -29,6 +29,7 @@
 #include "filesystem/gs_file.h"
 #include "flash/gs_flash.h"
 #include "game/avatar/gs_avatar.h"
+#include "game/game_cheats.h"
 #include "physics/gs_cloth_system.h"
 #include "game/cinematic/gs_cinematics.h"
 #include "game/gs_intro_pool.h"
@@ -44,6 +45,10 @@
 #include "gs_pub.h"
 #include "gs_timer.h"
 #include "core/frame_hitch_tracker.h"
+#include <chrono>
+#if defined( OTDU_SWITCH )
+#include <switch.h>
+#endif
 #include "input/gs_device.h"
 #include "movie/gs_movie.h"
 #include "online/gs_online.h"
@@ -817,6 +822,12 @@ bool TestDriveGameInstance::initialize() {
         return false;
     }
 
+    if ( gbSkipIntroMovies && gpConfig != nullptr ) {
+        // -skipintro: the boot bumper videos bail out immediately (see
+        // GMVideoBumper::tick).
+        gpConfig->bEnableMovie = false;
+    }
+
     if ( GMFirstRunSetup::IsRequired() ) {
         GMFirstRunSetup *pFirstRunSetup = new ( TestDrive::AllocAligned(
             sizeof( GMFirstRunSetup ), alignof( GMFirstRunSetup ) ) )
@@ -1252,10 +1263,21 @@ void TestDriveGameInstance::switchToWishedGameMode() {
     activeGameMode = wishedGameMode;
 }
 
+#if defined( OTDU_SWITCH )
+// OTDU_ADDITION: the main thread waits here while the instanciation worker
+// thread builds a bank; a bare sched_yield() spin burns CPU the worker (and
+// the physics thread) need on the 3-core Switch.
+static inline void WaitForInstanciation() {
+    ThreadYield();
+    svcSleepThread( 100000ull ); // 0.1 ms
+}
+#endif
+
 void TestDriveGameInstance::flushPendingFileInstanciation( bool param_2 ) {
     ScopedMutexLock mutexLock( &stackFileMutex );
 
     size_t uVar2 = pendingStreamedResources.size();
+    HitchTrace( "inst.pending", uint32_t( uVar2 ) );
     if ( 0 < pendingStreamedResources.size() ) {
         size_t iVar3 = 0;
         if ( param_2 ) {
@@ -1264,21 +1286,35 @@ void TestDriveGameInstance::flushPendingFileInstanciation( bool param_2 ) {
 
         while ( iVar3 < uVar2 && uVar2 != 0 ) {
             updateFileInstanciation();
+#if defined( OTDU_SWITCH )
+            WaitForInstanciation();
+#else
             ThreadYield();
+#endif
             uVar2 = pendingStreamedResources.size();
         }
+        HitchTrace( "inst.dispatched" );
 
         bool bVar1 = fileInstanciation.bDone;
         while ( !bVar1 ) {
+#if defined( OTDU_SWITCH )
+            WaitForInstanciation();
+#else
             ThreadYield();
+#endif
             bVar1 = fileInstanciation.bDone;
         }
+        HitchTrace( "inst.waited" );
     }
 
     if ( !param_2 ) {
         bool bVar2 = fileInstanciation.bDone;
         while ( !bVar2 ) {
+#if defined( OTDU_SWITCH )
+            WaitForInstanciation();
+#else
             ThreadYield();
+#endif
             bVar2 = fileInstanciation.bDone;
         }
     }
@@ -1297,7 +1333,16 @@ void TestDriveGameInstance::tickServices( float param_2,
     } else {
         for ( GameSystem *pService : registeredServices ) {
             if ( pService->getIndex() == param_4 && !pService->isPaused() ) {
+                const auto traceStart = std::chrono::steady_clock::now();
                 pService->tick( param_3, param_2 );
+                const double traceMs =
+                    std::chrono::duration<double, std::milli>(
+                        std::chrono::steady_clock::now() - traceStart )
+                        .count();
+                if ( traceMs >= 1.0f ) {
+                    HitchTrace( pService->getName(),
+                                uint32_t( traceMs * 10.0 ) );
+                }
                 // FUN_009b4000() // TODO: Some weird memory check (most likely
                 // debug leftover)
             }
@@ -1312,7 +1357,16 @@ void TestDriveGameInstance::drawServices( float deltaTime ) {
     } else {
         for ( GameSystem *pService : registeredServices ) {
             if ( !pService->isPaused() ) {
+                const auto traceStart = std::chrono::steady_clock::now();
                 pService->draw( deltaTime );
+                const double traceMs =
+                    std::chrono::duration<double, std::milli>(
+                        std::chrono::steady_clock::now() - traceStart )
+                        .count();
+                if ( traceMs >= 1.0f ) {
+                    HitchTrace( pService->getName(),
+                                uint32_t( traceMs * 10.0 ) );
+                }
                 // FUN_009b4000() // TODO: Some weird memory check (most likely
                 // debug leftover)
             }

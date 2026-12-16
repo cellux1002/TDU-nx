@@ -4,6 +4,8 @@
 #include "render_file.h"
 #include "render_pool.h"
 
+#include <vector>
+
 struct InstanceLOD;
 struct GeomtryBufferWithHeader;
 struct GPUVertexLayout;
@@ -154,8 +156,13 @@ public:
 
     static void *GetContentAfterOffsets( Primitive *param_1 );
 
+    // OTDU_ADDITION: pre-upload every primitive of this geometry to the GPU
+    // (used to prefetch a traffic car model before its first spawn/draw).
+    void UploadAllPrimitives();
+
 private:
     RenderFile::Section *pGeometryArray;
+    std::vector<Primitive *> parsedPrimitives;
 #if OTDU_NATIVE_3DG
     void *pUpgradedBuffer = nullptr; // owned native blob (see initialize/destroy)
 #endif
