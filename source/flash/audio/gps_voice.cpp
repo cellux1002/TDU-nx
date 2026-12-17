@@ -47,8 +47,13 @@ bool GPSVoice::initialize() {
 
     if ( !bLoaded ) {
         bUnknownBoolean = false;
+        // OTDU_ADDITION: Fix for GPS.bnk larger than what the original p-code
+        // expects (eg. repacked games)
+        // (https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited/issues/633)
         if ( !loadBankWithMemory( gpFile, bankPath.c_str(), pMemoryPool,
-                                  kMemoryPoolSize, true ) ) {
+                                  kMemoryPoolSize, true ) &&
+             !loadBankWithMemory( gpFile, bankPath.c_str(), nullptr, 0,
+                                  true ) ) {
             audioState = eAudioState::GVAS_Unknown;
             return true;
         }
