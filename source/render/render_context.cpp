@@ -30,6 +30,7 @@
 #include "shaders/shader_constant_map.h"
 #include "shaders/shader_types.h"
 #include "state_cache.h"
+#include "switch/switch_dbg.h"
 #include "uva.h"
 
 #include "core/maths_helper.h"
@@ -216,10 +217,19 @@ void RenderContextBase::flushSubmittedScene() {
 
 void RenderContextBase::renderScene() {
     // FUN_005f2550
+#ifdef OTDU_SWITCH
+    uint32_t bucketCounts[kNumRenderBuckets] = {};
+#endif
+    const auto sceneStart = std::chrono::steady_clock::now();
     for ( uint32_t i = 0; i < gNumRenderBuckets; i++ ) {
         bindBucket( &gRenderBuckets[i] );
 
         if ( !gRenderBucketDatas[i].SceneSetupCommands.empty() ) {
+#ifdef OTDU_SWITCH
+            bucketCounts[i] = static_cast<uint32_t>(
+                gRenderBucketDatas[i].SceneSetupCommands.size() );
+            const auto bucketStart = std::chrono::steady_clock::now();
+#endif
             // OTDU_ADDITION
             if ( kOpaqueDepthSort && IsOpaqueDepthSortBucket( i ) ) {
                 SortBucketFrontToBack( gRenderBucketDatas[i] );
@@ -231,8 +241,46 @@ void RenderContextBase::renderScene() {
             }
 
             gRenderBucketDatas[i].SceneSetupCommands.clear();
+#ifdef OTDU_SWITCH
+            {
+                const double bucketMs =
+                    std::chrono::duration<double, std::milli>(
+                        std::chrono::steady_clock::now() - bucketStart )
+                        .count();
+                if ( bucketMs >= 3.0 ) {
+                    HitchTrace( gRenderBuckets[i].pName,
+                                uint32_t( bucketMs * 10.0 ) );
+                }
+            }
+#endif
         }
     }
+#ifdef OTDU_SWITCH
+    {
+        const double sceneMs =
+            std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - sceneStart )
+                .count();
+        if ( sceneMs >= 4.0 ) {
+            char buckets[96] = {};
+            size_t pos = 0;
+            for ( uint32_t i = 0;
+                  i < gNumRenderBuckets && pos < sizeof( buckets ) - 12;
+                  i++ ) {
+                if ( bucketCounts[i] == 0 ) {
+                    continue;
+                }
+                pos += snprintf( buckets + pos, sizeof( buckets ) - pos,
+                                 "%u:%u ", i, bucketCounts[i] );
+            }
+            if ( pos >= sizeof( buckets ) - 12 ) {
+                buckets[sizeof( buckets ) - 12] = '\0';
+            }
+            HitchTrace( "render.scene", uint32_t( sceneMs * 10.0 ) );
+            SwDbg( "renderScene %.1f ms buckets %s\n", sceneMs, buckets );
+        }
+    }
+#endif
 }
 
 void RenderContextBase::bindBucket( RenderBucket *param_2 ) {
@@ -317,13 +365,39 @@ void RenderContext::destroy() {
 
 void RenderContext::beginRenderScene( RenderScene *param_2 ) {
     // FUN_00515780
+#ifdef OTDU_SWITCH
+    const auto brsStart = std::chrono::steady_clock::now();
+    auto markMs = [&]( const char *pTag ) {
+        const double ms = std::chrono::duration<double, std::milli>(
+                              std::chrono::steady_clock::now() - brsStart )
+                              .count();
+        if ( ms >= 1.0 ) {
+            HitchTrace( pTag, uint32_t( ms * 10.0 ) );
+        }
+    };
+#endif
     bindSceneResources( param_2 );
+#ifdef OTDU_SWITCH
+    markMs( "brs.resources" );
+#endif
     bindActiveFramebufferToDevice();
+#ifdef OTDU_SWITCH
+    markMs( "brs.framebuffer" );
+#endif
     beginRenderPass();
+#ifdef OTDU_SWITCH
+    markMs( "brs.renderpass" );
+#endif
     setupProjection( param_2->getCamera(), &param_2->getFrustumWrite(),
                      !param_2->isOrthoProjection(), true );
+#ifdef OTDU_SWITCH
+    markMs( "brs.projection" );
+#endif
     FUN_00513b50( param_2->getCamera() );
     FUN_00515000();
+#ifdef OTDU_SWITCH
+    markMs( "brs.end" );
+#endif
 }
 
 int32_t RenderContext::beginFrame() {

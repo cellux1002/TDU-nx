@@ -22,6 +22,7 @@ namespace {
 
     FrameTraceMark gFrameTraceMarks[kMaxFrameTraceMarks];
     std::atomic<uint32_t> gFrameTraceCount{ 0 };
+    std::atomic<uint32_t> gFrameTraceTotal{ 0 };
     uint64_t gFrameTraceStartUs = 0;
 
     inline uint64_t HitchTraceNowUs() {
@@ -35,6 +36,7 @@ namespace {
 void HitchTraceBeginFrame() {
     gFrameTraceStartUs = HitchTraceNowUs();
     gFrameTraceCount.store( 0, std::memory_order_relaxed );
+    gFrameTraceTotal.store( 0, std::memory_order_relaxed );
 }
 
 void HitchTrace( const char *pTag, uint32_t arg ) {
@@ -42,6 +44,7 @@ void HitchTrace( const char *pTag, uint32_t arg ) {
         return;
     }
     const uint64_t atUs = HitchTraceNowUs() - gFrameTraceStartUs;
+    gFrameTraceTotal.fetch_add( 1, std::memory_order_relaxed );
     const uint32_t index =
         gFrameTraceCount.fetch_add( 1, std::memory_order_relaxed );
     if ( index < kMaxFrameTraceMarks ) {
@@ -95,6 +98,8 @@ static void ResetHitchStats() {
     TakeMs( stats.FenceWaitUs );
     TakeMs( stats.RetireUs );
     TakeMs( stats.PipelineCacheSaveUs );
+    // Flush phases: the Hitch report wants the last (hitch) frame only, the
+    // periodic phase logger drains these itself every 2 s.
 #endif
 }
 
@@ -170,6 +175,7 @@ void FrameHitchTrackerOnFrameEnd() {
     using Clock = std::chrono::steady_clock;
     static Clock::time_point lastFrameEnd = Clock::now();
     static Clock::time_point lastLogTime;
+    static Clock::time_point lastLogTimeStart = Clock::now();
     static uint32_t numSuppressedHitches = 0u;
 
     const Clock::time_point now = Clock::now();
@@ -196,6 +202,15 @@ void FrameHitchTrackerOnFrameEnd() {
     }
     lastLogTime = now;
 
+    // The stats counters accumulate over every frame since the last log
+    // (all the sub-50 ms frames included), not just this last frame.
+    const uint32_t numAccumFrames = numSuppressedHitches + 1u;
+    const double accumTotalMs =
+        std::chrono::duration<double, std::milli>( now - lastLogTimeStart )
+            .count();
+    const double accumAvgMs =
+        accumTotalMs / static_cast<double>( std::max( numAccumFrames, 1u ) );
+
     const uint32_t numPSOBuilds = TakeCount( stats.NumPSOBuilds );
     const double psoBuildMs = TakeMs( stats.PSOBuildUs );
     const uint32_t numAllocations = TakeCount( stats.NumMemoryAllocations );
@@ -214,18 +229,44 @@ void FrameHitchTrackerOnFrameEnd() {
     const double retireMs = TakeMs( stats.RetireUs );
     const double cacheSaveMs = TakeMs( stats.PipelineCacheSaveUs );
 
+    const double lastFlushBeginMs =
+        static_cast<double>(
+            stats.FlushBeginUs.exchange( 0ull, std::memory_order_relaxed ) ) /
+        1000.0;
+    const double lastFlushRecordMs =
+        static_cast<double>( stats.FlushRecordUs.exchange(
+            0ull, std::memory_order_relaxed ) ) /
+        1000.0;
+    const double lastFlushEndMs =
+        static_cast<double>( stats.FlushEndUs.exchange(
+            0ull, std::memory_order_relaxed ) ) /
+        1000.0;
+    const double lastFlushPresentMs =
+        static_cast<double>( stats.FlushPresentUs.exchange(
+            0ull, std::memory_order_relaxed ) ) /
+        1000.0;
+    const double lastFlushPrepareMs =
+        static_cast<double>( stats.FlushPrepareUs.exchange(
+            0ull, std::memory_order_relaxed ) ) /
+        1000.0;
+
     OTDU_LOG_INFO(
         "Hitch: frame %.1f ms (+%u suppressed) | main waited on submit %.1f ms "
         "| PSO builds %u (%.1f ms) | memory alloc %u (%.1f MB, %.1f ms) free "
         "%u (%.1f ms) | buffers created %u | uploads %u (%.1f MB) | submit "
         "thread: queue submit %.1f, acquire %.1f, present %.1f, fence wait "
         "%.1f, retire %.1f ms | pipeline cache save %.1f ms | physics steps "
-        "%u (%.1f ms, max %.1f ms)\n",
+        "%u (%.1f ms, max %.1f ms) | flush begin %.1f, record %.1f, end %.1f, "
+        "present %.1f, prepare %.1f ms\n",
         frameMs, numSuppressedHitches, submitWaitMs, numPSOBuilds, psoBuildMs,
         numAllocations, allocationMB, allocationMs, numFrees, freeMs,
         numBuffers, numUploads, uploadMB, queueSubmitMs, acquireMs, presentMs,
         fenceWaitMs, retireMs, cacheSaveMs, numPhysicsSteps, physicsStepMs,
-        physicsStepMaxMs );
+        physicsStepMaxMs, lastFlushBeginMs, lastFlushRecordMs,
+        lastFlushEndMs, lastFlushPresentMs, lastFlushPrepareMs );
+    OTDU_LOG_INFO( "HitchAccum: %u frames since last log, avg %.1f ms/frame\n",
+                   numAccumFrames, accumAvgMs );
+    lastLogTimeStart = now;
 
     // OTDU_ADDITION: dump the frame trace marks (time offsets in ms).
     {
@@ -243,7 +284,7 @@ void FrameHitchTrackerOnFrameEnd() {
         }
         if ( len == 0 ) {
             snprintf( traceLine, sizeof( traceLine ), " (empty)" );
-        } else if ( gFrameTraceCount.load( std::memory_order_relaxed ) >
+        } else if ( gFrameTraceTotal.load( std::memory_order_relaxed ) >
                     kMaxFrameTraceMarks ) {
             len += snprintf( traceLine + len, sizeof( traceLine ) - len,
                              " ..." );

@@ -71,19 +71,25 @@ namespace {
             t.frames != 0 ? static_cast<double>( t.frames ) : 1.0;
         const double windowS =
             static_cast<double>( now - t.windowStartUs ) / 1e6;
-        auto takeMs = [numFrames]( std::atomic<uint64_t> &counter ) {
+        // Peek (do not drain) the counters: the periodic phase log and the
+        // hitch report both read them; draining here left the hitch report
+        // with only the few frames since the last phase log.
+        auto peekMs = [numFrames]( const std::atomic<uint64_t> &counter ) {
             return static_cast<double>(
-                       counter.exchange( 0ull, std::memory_order_relaxed ) ) /
+                       counter.load( std::memory_order_relaxed ) ) /
                    numFrames / 1000.0;
         };
-        const double svcMs = takeMs( gFrameHitchStats.TickServicesUs );
-        const double gmMs = takeMs( gFrameHitchStats.TickGameModeUs );
-        const double mgrTickMs = takeMs( gFrameHitchStats.TickManagersUs );
-        const double beginMs = takeMs( gFrameHitchStats.FlushBeginUs );
-        const double recordMs = takeMs( gFrameHitchStats.FlushRecordUs );
-        const double endMs = takeMs( gFrameHitchStats.FlushEndUs );
-        const double presentMs = takeMs( gFrameHitchStats.FlushPresentUs );
-        const double prepMs = takeMs( gFrameHitchStats.FlushPrepareUs );
+        const double svcMs = peekMs( gFrameHitchStats.TickServicesUs );
+        const double gmMs = peekMs( gFrameHitchStats.TickGameModeUs );
+        const double mgrTickMs = peekMs( gFrameHitchStats.TickManagersUs );
+        // The flush counters are drained by the hitch report; the phase log
+        // only peeks them (see FrameHitchTrackerOnFrameEnd for the latest
+        // frame's flush timings).
+        const double beginMs = peekMs( gFrameHitchStats.FlushBeginUs );
+        const double recordMs = peekMs( gFrameHitchStats.FlushRecordUs );
+        const double endMs = peekMs( gFrameHitchStats.FlushEndUs );
+        const double presentMs = peekMs( gFrameHitchStats.FlushPresentUs );
+        const double prepMs = peekMs( gFrameHitchStats.FlushPrepareUs );
         SwDbg( "Frame phases (%.1fs, %u frames, %.1f fps): tick %.1f "
                "[svc %.1f gm %.1f mgr %.1f], draw %.1f, flush %.1f [begin %.1f "
                "record %.1f end %.1f present %.1f prep %.1f], inst %.1f ms\n",

@@ -1,4 +1,6 @@
 #include "shared.h"
+
+#include <algorithm>
 #include "road_phantom_manager.h"
 
 #include "physics/gs_physics.h"
@@ -142,6 +144,17 @@ void RoadPhantomManager::removeSectorRoadPhantoms(
                                     static_cast<int>( removeIds.size() ) );
         bodyInterface.DestroyBodies( removeIds.data(),
                                      static_cast<int>( removeIds.size() ) );
+    }
+    if ( !roadPhantoms.empty() ) {
+        // O(n) compaction: thousands of dead slots used to stay in the vector
+        // and get scanned again on every subsequent removal.
+        size_t out = 0;
+        for ( size_t i = 0; i < roadPhantoms.size(); i++ ) {
+            if ( roadPhantoms[i] != nullptr ) {
+                roadPhantoms[out++] = roadPhantoms[i];
+            }
+        }
+        roadPhantoms.resize( out );
     }
 }
 

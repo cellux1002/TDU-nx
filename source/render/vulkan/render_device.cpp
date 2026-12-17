@@ -3692,9 +3692,19 @@ void RenderDevice::beginScene() {
     // TODO: Split cmdbuffer to avoid submitting a big ass one (e.g. after
     // loading screen)
     if ( !bRecordingCommands ) {
+        const auto beginStart = std::chrono::steady_clock::now();
+        auto markMs = [&]( const char *pTag, const auto &since ) {
+            const double ms = std::chrono::duration<double, std::milli>(
+                                  std::chrono::steady_clock::now() - since )
+                                  .count();
+            if ( ms >= 1.0 ) {
+                HitchTrace( pTag, uint32_t( ms * 10.0 ) );
+            }
+        };
         if ( bSwapchainOutOfDate.load( std::memory_order_acquire ) ) {
             recreateSwapchain();
         }
+        markMs( "bsc.swapchain", beginStart );
 
         recordingSerial = ++lastSerial;
         collectPreFrameCommands( recordingSerial );
@@ -3703,6 +3713,7 @@ void RenderDevice::beginScene() {
         // previously recorded in this slot retired
         waitForRetiredSubmission( slotSerials[frameIndex] );
         slotSerials[frameIndex] = recordingSerial;
+        markMs( "bsc.retired", beginStart );
         commandBuffer = commandBuffers[frameIndex];
 
         psoFactory.reset();
@@ -3722,6 +3733,7 @@ void RenderDevice::beginScene() {
         OTDU_ASSERT( beginResult == VK_SUCCESS );
         bRecordingCommands = true;
         resetRecordedBindings();
+        markMs( "bsc.cmdbuf", beginStart );
 
         const VkDeviceSize nullVertexOffset = 0ull;
         vkCmdBindVertexBuffers( commandBuffer, kNullVertexBinding, 1,
@@ -3743,9 +3755,11 @@ void RenderDevice::beginScene() {
         }
 
         flushDeferredBarriers( nullptr );
+        markMs( "bsc.barriers", beginStart );
         for ( const auto &callback : beginSceneCallbacks ) {
             callback.second();
         }
+        markMs( "bsc.callbacks", beginStart );
     }
 }
 

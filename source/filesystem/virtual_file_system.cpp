@@ -8,6 +8,9 @@
 
 #ifdef OTDU_SWITCH
 #include <sys/stat.h>
+#include <dirent.h>
+#else
+#include <filesystem>
 #endif
 
 VirtualFileSystemRegister gVirtualFileSystemRegister = {};
@@ -99,7 +102,43 @@ inline bool IsCharEqualInsensitive(const std::string& a, const std::string& b) {
     });
 }
 
+#ifdef OTDU_SWITCH
+namespace {
+    struct CachedFileStat {
+        bool bExists = false;
+        bool bIsFolder = false;
+        uint32_t Size = 0;
+    };
+    std::mutex gStatCacheMutex;
+    std::unordered_map<std::string, CachedFileStat> gStatCache;
+
+    // ResolvePathInsensitive scans whole directories with opendir/readdir +
+    // std::filesystem::exists per entry. On the Switch's SD card every one of
+    // those is an expensive FAT lookup, and missing banks (probed every frame
+    // by the prefetcher/core) re-scan the same directories forever. Remember
+    // the result per full path, both positive and negative.
+    std::mutex gResolveCacheMutex;
+    std::unordered_map<std::string, std::string> gResolveCache;
+
+    bool IsStaticGameDataPath( const std::string &path ) {
+        return path.find( "/EURO/" ) != std::string::npos ||
+               path.find( "/opentdu_data/" ) != std::string::npos;
+    }
+} // namespace
+#endif
+
 std::filesystem::path ResolvePathInsensitive(const std::filesystem::path& targetPath) {
+#ifdef OTDU_SWITCH
+    {
+        std::string key = targetPath.string();
+        std::lock_guard<std::mutex> lock( gResolveCacheMutex );
+        auto it = gResolveCache.find( key );
+        if ( it != gResolveCache.end() ) {
+            return it->second.empty() ? std::filesystem::path{}
+                                      : std::filesystem::path( it->second );
+        }
+    }
+#endif
     SwDbg( "RPI: [%s]\n", targetPath.string().c_str() );
     std::filesystem::path currentResolved = targetPath.root_path();
     SwDbg( "RPI: root=[%s]\n", currentResolved.string().c_str() );
@@ -109,23 +148,66 @@ std::filesystem::path ResolvePathInsensitive(const std::filesystem::path& target
         SwDbg( "RPI: comp=[%s] cur=[%s]\n", targetComponentStr.c_str(),
                currentResolved.string().c_str() );
 
+#ifdef OTDU_SWITCH
+        struct stat dirStat;
+        if ( ::stat( currentResolved.c_str(), &dirStat ) != 0 ||
+             !S_ISDIR( dirStat.st_mode ) ) {
+            SwDbg( "RPI: cur not a dir\n" );
+            return std::filesystem::path{};
+        }
+#else
         if (!std::filesystem::exists(currentResolved) || !std::filesystem::is_directory(currentResolved)) {
             SwDbg( "RPI: cur not a dir\n" );
             return std::filesystem::path{};
         }
+#endif
 
         // Scan the directory for a case-insensitive match
         SwDbg( "RPI: scanning dir\n" );
         std::vector<std::string> matches;
+        bool bDirReadable = true;
+#ifdef OTDU_SWITCH
+        // opendir/readdir instead of std::filesystem::directory_iterator:
+        // the latter stats every entry, which is a FAT lookup per file on the
+        // SD card. We only need the names here.
+        {
+            DIR *pDir = ::opendir( currentResolved.c_str() );
+            if ( pDir == nullptr ) {
+                bDirReadable = false;
+            } else {
+                struct dirent *pEntry = nullptr;
+                while ( ( pEntry = ::readdir( pDir ) ) != nullptr ) {
+                    std::string entryName = pEntry->d_name;
+                    if ( entryName == "." || entryName == ".." ) {
+                        continue;
+                    }
+                    if ( IsCharEqualInsensitive( entryName, targetComponentStr ) ) {
+                        matches.push_back( entryName );
+                    }
+                }
+                ::closedir( pDir );
+            }
+        }
+#else
         for (const auto& entry : std::filesystem::directory_iterator(currentResolved)) {
             std::string entryName = entry.path().filename().string();
             if (IsCharEqualInsensitive(entryName, targetComponentStr)) {
                 matches.push_back(entryName);
             }
         }
+#endif
         SwDbg( "RPI: scan done matches=%zu\n", matches.size() );
+        if ( !bDirReadable ) {
+            return std::filesystem::path{};
+        }
 
         if (matches.empty()) {
+#ifdef OTDU_SWITCH
+            if ( IsStaticGameDataPath( targetPath.string() ) ) {
+                std::lock_guard<std::mutex> lock( gResolveCacheMutex );
+                gResolveCache.emplace( targetPath.string(), std::string() );
+            }
+#endif
             return std::filesystem::path{};
         }
 
@@ -157,21 +239,16 @@ std::filesystem::path ResolvePathInsensitive(const std::filesystem::path& target
         currentResolved /= selectedMatch;
     }
 
+#ifdef OTDU_SWITCH
+    if ( IsStaticGameDataPath( targetPath.string() ) ) {
+        std::lock_guard<std::mutex> lock( gResolveCacheMutex );
+        gResolveCache.emplace( targetPath.string(), currentResolved.string() );
+    }
+#endif
     return currentResolved;
 }
 #endif
 
-#ifdef OTDU_SWITCH
-namespace {
-    struct CachedFileStat {
-        bool bExists = false;
-        bool bIsFolder = false;
-        uint32_t Size = 0;
-    };
-    std::mutex gStatCacheMutex;
-    std::unordered_map<std::string, CachedFileStat> gStatCache;
-} // namespace
-#endif
 
 inline bool FileExists( FileIterator *pIterator, const std::string& completeResourcePath ) {
 #ifdef OTDU_SWITCH
@@ -181,9 +258,7 @@ inline bool FileExists( FileIterator *pIterator, const std::string& completeReso
     // and the same asset paths are queried over and over (vehicle rims, banks,
     // shaders...) -> cache the result for the static game data (the save
     // folder is excluded: its content changes at runtime).
-    const bool bCacheable =
-        completeResourcePath.find( "/EURO/" ) != std::string::npos ||
-        completeResourcePath.find( "/opentdu_data/" ) != std::string::npos;
+    const bool bCacheable = IsStaticGameDataPath( completeResourcePath );
     if ( bCacheable ) {
         std::lock_guard<std::mutex> lock( gStatCacheMutex );
         auto it = gStatCache.find( completeResourcePath );

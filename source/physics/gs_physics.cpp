@@ -1696,8 +1696,18 @@ void GSPhysics::terminate() {
 
 void GSPhysics::tick( float totalTime, float deltaTime ) {
     // FUN_0084de60
+    const auto tickTraceStart = std::chrono::steady_clock::now();
 
     processPendingBodyDestroys();
+    {
+        const double ms = std::chrono::duration<double, std::milli>(
+                              std::chrono::steady_clock::now() -
+                              tickTraceStart )
+                              .count();
+        if ( ms >= 2.0 ) {
+            HitchTrace( "phys.destroy", uint32_t( ms * 10.0 ) );
+        }
+    }
 
     // Pause toggle: a deltaTime of 0 is the engine's sentinel for "simulation
     // frozen" (paused frame / hitch with no elapsed time). The original tests
@@ -7236,7 +7246,17 @@ void GSPhysics::physicsStep( float dt, float accTime ) {
     // FUN_0081dfd0
     static bool sbWasStreamedUnder = false; // DAT_00fab81c
 
-    lockMutex();
+    {
+        const auto lockWaitStart = std::chrono::steady_clock::now();
+        lockMutex();
+        const double lockWaitMs = std::chrono::duration<double, std::milli>(
+                                      std::chrono::steady_clock::now() -
+                                      lockWaitStart )
+                                      .count();
+        if ( lockWaitMs >= 1.0 ) {
+            HitchTrace( "phys.lockwait", uint32_t( lockWaitMs * 10.0 ) );
+        }
+    }
 
     // OTDU_ADDITION
     AddHitchCount( gFrameHitchStats.NumPhysicsSteps );
@@ -7310,7 +7330,17 @@ void GSPhysics::physicsStep( float dt, float accTime ) {
             gbPhysicsInterpolationStepped = true;
             RetailReplayPeekDeltaTime( dt );              // OTDU_ADDITION
             ApplyKinematicTargets( *pPhysicsSystem, dt ); // OTDU_ADDITION
-            pPhysicsSystem->Update( dt, 1, pTempAllocator, pJobSystem );
+            {
+                const auto updateStart = std::chrono::steady_clock::now();
+                pPhysicsSystem->Update( dt, 1, pTempAllocator, pJobSystem );
+                const double updateMs =
+                    std::chrono::duration<double, std::milli>(
+                        std::chrono::steady_clock::now() - updateStart )
+                        .count();
+                if ( updateMs >= 2.0 ) {
+                    HitchTrace( "phys.update", uint32_t( updateMs * 10.0 ) );
+                }
+            }
 
             if ( !gPropConstraints.empty() ) {
                 JPH::BodyInterface &bi = pPhysicsSystem->GetBodyInterface();
@@ -7348,6 +7378,7 @@ void GSPhysics::physicsStep( float dt, float accTime ) {
         }
 
         if ( !bReplayHold ) {
+            const auto vehiclesStart = std::chrono::steady_clock::now();
             for ( PhysicsVehicle *it = pPhysicsVehiclesBegin;
                   it != pPhysicsVehiclesEnd; ++it ) {
                 it->tick( dt );
@@ -7355,6 +7386,13 @@ void GSPhysics::physicsStep( float dt, float accTime ) {
                     it->publishStepPose( bStep );
                     it->latchRenderInterpolation(); // OTDU_ADDITION
                 }
+            }
+            const double vehiclesMs =
+                std::chrono::duration<double, std::milli>(
+                    std::chrono::steady_clock::now() - vehiclesStart )
+                    .count();
+            if ( vehiclesMs >= 1.0 ) {
+                HitchTrace( "phys.vehicles", uint32_t( vehiclesMs * 10.0 ) );
             }
         }
 
@@ -7364,7 +7402,26 @@ void GSPhysics::physicsStep( float dt, float accTime ) {
         accTime += dt;
     }
 
-    updateForceFeedback( dt );
+    {
+        const double stepMs = std::chrono::duration<double, std::milli>(
+                                  std::chrono::steady_clock::now() -
+                                  hitchTraceStart )
+                                  .count();
+        if ( stepMs >= 2.0 ) {
+            HitchTrace( "phys.step", uint32_t( stepMs * 10.0 ) );
+        }
+    }
+
+    {
+        const auto ffStart = std::chrono::steady_clock::now();
+        updateForceFeedback( dt );
+        const double ms = std::chrono::duration<double, std::milli>(
+                              std::chrono::steady_clock::now() - ffStart )
+                              .count();
+        if ( ms >= 2.0 ) {
+            HitchTrace( "phys.ff", uint32_t( ms * 10.0 ) );
+        }
+    }
 
     {
         const double hitchTraceMs =

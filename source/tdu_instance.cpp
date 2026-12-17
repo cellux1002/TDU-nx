@@ -1284,6 +1284,7 @@ void TestDriveGameInstance::flushPendingFileInstanciation( bool param_2 ) {
             iVar3 = uVar2 - 1;
         }
 
+        uint32_t numWorkers = 0;
         while ( iVar3 < uVar2 && uVar2 != 0 ) {
             updateFileInstanciation();
 #if defined( OTDU_SWITCH )
@@ -1292,8 +1293,9 @@ void TestDriveGameInstance::flushPendingFileInstanciation( bool param_2 ) {
             ThreadYield();
 #endif
             uVar2 = pendingStreamedResources.size();
+            numWorkers++;
         }
-        HitchTrace( "inst.dispatched" );
+        HitchTrace( "inst.dispatched", numWorkers );
 
         bool bVar1 = fileInstanciation.bDone;
         while ( !bVar1 ) {

@@ -24,13 +24,16 @@ namespace {
         uint32_t Size = 0;
         bool bDone = false;
         bool bReading = false;
+        int32_t ReadingGroup = 0;
     };
 
     struct PrefetchState {
         std::vector<PrefetchSlot> slots;
         bool bStarted = false;
         bool bStop = false;
+        int32_t lastRequestedGroup = 0;
     };
+
 
     PrefetchState gState;
 } // namespace
@@ -95,6 +98,7 @@ static void PrefetchWorkerMain() {
             for ( PrefetchSlot &slot : gState.slots ) {
                 if ( !slot.bDone && !slot.bReading ) {
                     slot.bReading = true;
+                    slot.ReadingGroup = slot.Group;
                     path = slot.Path;
                     break;
                 }
@@ -107,11 +111,15 @@ static void PrefetchWorkerMain() {
         {
             std::lock_guard<std::mutex> lock( gPrefetchMutex );
             bool bOwned = false;
+            bool bSlotMatched = false;
+            int32_t readingGroup = gState.lastRequestedGroup;
             for ( size_t i = 0; i < gState.slots.size(); i++ ) {
                 PrefetchSlot &slot = gState.slots[i];
                 if ( slot.Path != path || !slot.bReading ) {
                     continue;
                 }
+                bSlotMatched = true;
+                readingGroup = slot.ReadingGroup;
                 slot.bReading = false;
                 if ( !slot.bDone && slot.pData == nullptr ) {
                     slot.pData = pData;
@@ -122,6 +130,38 @@ static void PrefetchWorkerMain() {
                     bOwned = ( pData != nullptr );
                 }
                 break;
+            }
+            if ( pData != nullptr && !bOwned ) {
+                // The requested set was replaced while the read was in flight.
+                // Files are static, so keep the data instead of freeing and
+                // re-reading it later (the prefetch cache).
+                static constexpr int32_t kCacheCapPerGroup = 12;
+                bool bStore = true;
+                for ( const PrefetchSlot &slot : gState.slots ) {
+                    if ( slot.Path == path ) {
+                        bStore = false;
+                        break;
+                    }
+                }
+                if ( bStore ) {
+                    int32_t groupSlots = 0;
+                    for ( const PrefetchSlot &slot : gState.slots ) {
+                        if ( slot.Group == readingGroup ) {
+                            groupSlots++;
+                        }
+                    }
+                    bStore = groupSlots < kCacheCapPerGroup;
+                }
+                if ( bStore ) {
+                    PrefetchSlot cached;
+                    cached.Group = readingGroup;
+                    cached.Path = path;
+                    cached.pData = pData;
+                    cached.Size = size;
+                    cached.bDone = true;
+                    gState.slots.push_back( std::move( cached ) );
+                    bOwned = true;
+                }
             }
             if ( !bOwned && pData != nullptr ) {
                 // The slot was dropped while reading; release the buffer.
@@ -172,6 +212,7 @@ void SectorBankPrefetcher::requestGroup(
         gState.bStarted = true;
         gPrefetchThread = std::thread( PrefetchWorkerMain );
     }
+    gState.lastRequestedGroup = group;
 
     std::vector<PrefetchSlot> newSlots;
     newSlots.reserve( gState.slots.size() + bankPaths.size() );

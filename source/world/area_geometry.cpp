@@ -600,15 +600,17 @@ void InstanciateTerrainGeometry( Bank &bank,
     bool bHas2DM = false;
 
     const int32_t numEntries = bank.getNumElements();
-    for ( int32_t i = 0; i < numEntries; i++ ) {
-        ParsedBankEntry entry;
-        if ( bank.getEntry( i, entry ) != 0 ) {
-            break;
-        }
+    {
+        ScopedHitchTrace traceEntries( "area.terrain.entries", 2.0 );
+        for ( int32_t i = 0; i < numEntries; i++ ) {
+            ParsedBankEntry entry;
+            if ( bank.getEntry( i, entry ) != 0 ) {
+                break;
+            }
 
-        if ( entry.Type != kAreaTerrainGroup ) {
-            continue;
-        }
+            if ( entry.Type != kAreaTerrainGroup ) {
+                continue;
+            }
 
         switch ( entry.SubType ) {
         case AT_3DD: // terrain
@@ -632,12 +634,13 @@ void InstanciateTerrainGeometry( Bank &bank,
         default:
             break;
         }
+        }
     }
-
     if ( bHas3DG ) {
         geometry.collection.register3DG( &geometry.render3DG );
     }
     if ( bHas3DD ) {
+        ScopedHitchTrace traceTerrainBuild( "area.terrain.build", 2.0 );
         heightmap.buildRenderDescriptor();
         geometry.collection.register3DD( &geometry.render3DD );
         if ( bHas2DM ) {

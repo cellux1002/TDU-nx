@@ -1152,6 +1152,7 @@ void SectorBank::instanciate() {
         void *pPMI = getFirstEntry( static_cast<eAssetGroup>( 5 ),
                                     static_cast<eAssetType>( 0xe ), &pmiSize );
         if ( pPMI != nullptr ) {
+            ScopedHitchTrace tracePmi( "bank.pmi", 2.0 );
             InstanciatePMI( geometry, pPMI, pmiSize,
                             static_cast<float>( pOwner->offsetX ),
                             static_cast<float>( pOwner->offsetY ) );
@@ -1161,9 +1162,12 @@ void SectorBank::instanciate() {
         void *pObjectsPMI =
             getFirstEntry( static_cast<eAssetGroup>( 5 ),
                            static_cast<eAssetType>( 0xd ), &objectsPMISize );
-        InstanciateCourtLifeSets( geometry, pObjectsPMI, objectsPMISize,
-                                  static_cast<float>( pOwner->offsetX ),
-                                  static_cast<float>( pOwner->offsetY ) );
+        {
+            ScopedHitchTrace traceCourt( "bank.courtlife", 2.0 );
+            InstanciateCourtLifeSets( geometry, pObjectsPMI, objectsPMISize,
+                                      static_cast<float>( pOwner->offsetX ),
+                                      static_cast<float>( pOwner->offsetY ) );
+        }
 
         // Build the impostor billboard render set.
         {
@@ -1241,7 +1245,10 @@ void SectorBank::instanciate() {
             geometry.registerRoadNetwork( pRoadNetwork, roadSize );
         }
 
-        geometry.registerRoadBlock( pOwner );
+        {
+            ScopedHitchTrace traceRoadBlock( "bank.roadblock", 2.0 );
+            geometry.registerRoadBlock( pOwner );
+        }
 
         uint32_t electricalSize = 0;
         void *pElectricalStream =
@@ -1256,6 +1263,7 @@ void SectorBank::instanciate() {
         }
 
         if ( gpMngOcean != nullptr ) {
+            ScopedHitchTrace traceOcean( "bank.ocean", 2.0 );
             gpMngOcean->setupSectorWaterMaterials( &geometry.render2DM, true );
             geometry.render3DD.bindMaterialsBank( &geometry.render2DM );
 
@@ -1268,6 +1276,7 @@ void SectorBank::instanciate() {
         }
 
         if ( gpRoadPatch != nullptr ) {
+            ScopedHitchTrace traceRoadPatch( "bank.roadpatch", 2.0 );
             uint32_t rpSize = 0;
             void *pPatch =
                 getFirstEntry( static_cast<eAssetGroup>( 5 ),
@@ -1300,6 +1309,7 @@ void SectorBank::instanciate() {
 
         if ( gpScenaric != nullptr && gpWorld != nullptr &&
              gpWorld->getStreamingManager() != nullptr ) {
+            ScopedHitchTrace traceSpots( "bank.spots", 2.0 );
             gpScenaric->getSpotList().installSectorSpots(
                 pOwner, &gpWorld->getStreamingManager()->getLevel().spotsBank );
         }
@@ -1349,12 +1359,22 @@ void SectorBank::instanciate() {
             std::thread roadGroundThread;
             std::thread heightfieldThread;
             if ( pRD != nullptr ) {
+                const auto createStart = std::chrono::steady_clock::now();
                 roadGroundThread = std::thread( [pSector, pRD, rdSize]() {
                     ScopedHitchTrace traceRoadGround( "bank.physics.rd", 2.0 );
                     gpPhysics->addSectorRoadGround( pSector, pRD, rdSize );
                 } );
+                const double createMs =
+                    std::chrono::duration<double, std::milli>(
+                        std::chrono::steady_clock::now() - createStart )
+                        .count();
+                if ( createMs >= 2.0 ) {
+                    HitchTrace( "bank.physics.rd.create",
+                                uint32_t( createMs * 10.0 ) );
+                }
             }
             if ( bHasHeightfield ) {
+                const auto createStart = std::chrono::steady_clock::now();
                 heightfieldThread = std::thread( [pSector, pHeights, stride,
                                                   quadSize, pTileErrors,
                                                   numTileX, numTileZ]() {
@@ -1366,6 +1386,14 @@ void SectorBank::instanciate() {
                         pSector->heightmap.worldOriginZ, pTileErrors, numTileX,
                         numTileZ );
                 } );
+                const double createMs =
+                    std::chrono::duration<double, std::milli>(
+                        std::chrono::steady_clock::now() - createStart )
+                        .count();
+                if ( createMs >= 2.0 ) {
+                    HitchTrace( "bank.physics.hf.create",
+                                uint32_t( createMs * 10.0 ) );
+                }
             }
 
             if ( pSHK != nullptr ) {
@@ -1382,11 +1410,14 @@ void SectorBank::instanciate() {
                                                /*bRoadBlob*/ true );
             }
 
-            if ( roadGroundThread.joinable() ) {
-                roadGroundThread.join();
-            }
-            if ( heightfieldThread.joinable() ) {
-                heightfieldThread.join();
+            {
+                ScopedHitchTrace traceJoin( "bank.physics.join", 2.0 );
+                if ( roadGroundThread.joinable() ) {
+                    roadGroundThread.join();
+                }
+                if ( heightfieldThread.joinable() ) {
+                    heightfieldThread.join();
+                }
             }
 #else
             if ( pSHK != nullptr ) {

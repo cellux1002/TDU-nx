@@ -17,6 +17,7 @@
 #include "render/setup_node.h"
 
 #include "core/mutex.h"
+#include "core/frame_hitch_tracker.h"
 
 static TestDriveMutex gDynamicDrawListMutex; // DAT_00fac6a0
 static TestDriveMutex gDynamicInstancesMutex;
@@ -228,14 +229,36 @@ void RenderScene::removeDynamicDrawCommands() {
 void RenderScene::submitDrawCommands( uint32_t param_2 ) {
     // FUN_00508c10
     gpRenderContext->beginRenderScene( this );
+#ifdef OTDU_SWITCH
+    const auto submitStart = std::chrono::steady_clock::now();
+    auto markPhase = [&]( const char *pTag, const double sinceMs ) {
+        if ( sinceMs >= 2.0 ) {
+            HitchTrace( pTag, uint32_t( sinceMs * 10.0 ) );
+        }
+    };
+#endif
 
     for ( DrawList *peVar2 : pDrawCommands->StaticDrawLists ) {
         gpRenderContext->submitDrawListToBucket( peVar2 );
     }
+#ifdef OTDU_SWITCH
+    const double staticListsMs =
+        std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - submitStart )
+            .count();
+    markPhase( "submit.staticlists", staticListsMs );
+#endif
 
     for ( Instance *peVar2 : pDrawCommands->StaticInstances ) {
         gpRenderContext->submitInstance( peVar2 );
     }
+#ifdef OTDU_SWITCH
+    const double staticInstancesMs =
+        std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - submitStart )
+            .count();
+    markPhase( "submit.staticinstances", staticInstancesMs );
+#endif
 
     for ( HiearchyNode *peVar5 : pDrawCommands->StaticHiearchies ) {
         for ( uint16_t iVar13 = peVar5->NumChildren + 1; iVar13 != 0;
@@ -244,6 +267,13 @@ void RenderScene::submitDrawCommands( uint32_t param_2 ) {
             peVar5 = peVar5->pNext;
         }
     }
+#ifdef OTDU_SWITCH
+    const double staticHierMs =
+        std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - submitStart )
+            .count();
+    markPhase( "submit.statichier", staticHierMs );
+#endif
 
     for ( DrawList *peVar2 : pDrawCommands->DynamicDrawLists ) {
         gpRenderContext->submitDrawListToBucket( peVar2 );
@@ -290,6 +320,17 @@ void RenderScene::submitDrawCommands( uint32_t param_2 ) {
             peVar5 = peVar5->pNext;
         }
     }
+#ifdef OTDU_SWITCH
+    {
+        const double submitEndMs =
+            std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - submitStart )
+                .count();
+        if ( submitEndMs >= 2.0 ) {
+            HitchTrace( "submit.end", uint32_t( submitEndMs * 10.0 ) );
+        }
+    }
+#endif
 }
 
 bool RenderScene::FUN_00508930( Material *param_2 ) const {
