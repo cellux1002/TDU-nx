@@ -94,6 +94,7 @@ void FileMap::releaseMap() {
 
     pMapStart = nullptr;
     MapSize = 0;
+    LocalPackFirstSlot = -1;
     bUnknown = false;
     bUseBigFile = false;
     FilenameBigFile.clear();

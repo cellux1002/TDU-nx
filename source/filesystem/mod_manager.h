@@ -11,11 +11,12 @@ struct ModPack {
     uint32_t NumEntries = 0;   // records across all the pack's .map parts
     uint32_t NumParts = 0;     // CarPack.map/.big, then CarPack1.map/.big...
     int32_t FilemapIndex = -1; // slot its first part mounted on, -1 if none
+    size_t SectionOrder = 0;   // later local sections override earlier ones
     ModPackOrigin Origin;
     ModPackRequirements Requirements;
 
     uint8_t bEnabled : 1;     // the user's choice, persisted in mods.ini
-    uint8_t bConflicting : 1; // claims a file another enabled pack claims
+    uint8_t bConflicting : 1; // cannot be mounted in this session
     uint8_t bMounted : 1;
     uint8_t bIncomplete : 1;     // missing a half, so it can never be mounted
     uint8_t bMandatory : 1;      // built into the port; always on, never saved

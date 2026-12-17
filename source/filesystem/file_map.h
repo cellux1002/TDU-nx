@@ -47,6 +47,7 @@ struct FileMap {
     std::string HeaderToSkip;
     std::string TempFilename;
 
+    int32_t LocalPackFirstSlot = -1;
     uint8_t bUseBigFile : 1;
     uint8_t bNeedName : 1;
     uint8_t bUnknown : 1;
