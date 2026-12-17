@@ -36,6 +36,8 @@ Extract the archive to your TestDriveUnlimited folder.
 #### TDU Platinum installation (optional)
 TDU Platinum can be installed as a standalone mod (main benefits: automatically handles `-bigbnk`, does not overwrite your original installation). Using `opentdu_modinstaller`, select the extracted TDU Platinum archive and follow the instructions on screen. Once installed, the mod can be enabled or disabled in the mod manager (from the main menu, Options > OpenTDU > Mods).
 
+If two enabled local packs supply the same file, the later section in `opentdu_data/mods/mods.ini` wins. Place the Platinum section first and a sound or race replacement below it. Both packs still supply their other files.
+
 #### Xbox360 DLC installation
 Using `opentdu_modinstaller`, select your XboxLive DLC backup (STFS binary) and follow the instructions on screen. Once installed, the mod can be enabled or disabled in the mod manager (from the main menu, Options > OpenTDU > Mods).
 

@@ -141,6 +141,7 @@ void ModManager::loadEnabledState() {
         return;
     }
 
+    size_t sectionOrder = 0;
     ModPack *pCurrentPack = nullptr;
 
     std::string line;
@@ -162,6 +163,10 @@ void ModManager::loadEnabledState() {
             pCurrentPack = ( close != std::string::npos )
                                ? findPack( line.substr( 1, close - 1 ).c_str() )
                                : nullptr;
+            if ( pCurrentPack != nullptr && !pCurrentPack->bMandatory &&
+                 !pCurrentPack->Origin.bOfficial ) {
+                pCurrentPack->SectionOrder = ++sectionOrder;
+            }
             continue;
         }
 
@@ -188,9 +193,11 @@ void ModManager::loadEnabledState() {
 bool ModManager::save() {
     std::string content =
         "; OpenTDU mod manager state. One section per folder in Mods/.\n"
-        "; A pack that is not listed here is off until you turn it on.\n";
+        "; A pack that is not listed here is off until you turn it on.\n"
+        "; Later local packs override earlier ones for the same file.\n";
 
-    for ( const ModPack &pack : packs ) {
+    for ( auto it = packs.rbegin(); it != packs.rend(); ++it ) {
+        const ModPack &pack = *it;
         if ( pack.bMandatory ) {
             continue;
         }
@@ -328,14 +335,19 @@ void ModManager::detectConflicts() {
     std::sort( knownPaths.begin(), knownPaths.end() );
 
     uint32_t numCollisions = 0;
+    size_t first = 0;
     for ( size_t i = 1; i < claims.size(); i++ ) {
-        if ( claims[i].first != claims[i - 1].first ||
+        if ( claims[i].first != claims[first].first ) {
+            first = i;
+            continue;
+        }
+        // Built-ins sort first within each group of claims for one CRC.
+        const ModPack &owner = packs[claims[first].second];
+        ModPack &pack = packs[claims[i].second];
+        if ( !owner.bMandatory || pack.bMandatory ||
              claims[i].second == claims[i - 1].second ) {
             continue;
         }
-
-        ModPack &left = packs[claims[i - 1].second];
-        ModPack &right = packs[claims[i].second];
 
         const uint32_t crc = claims[i].first;
 
@@ -353,41 +365,15 @@ void ModManager::detectConflicts() {
                       "the file with CRC %08X", crc );
         }
 
-        if ( !left.bMandatory && !right.bMandatory &&
-             ( left.Origin.bOfficial || right.Origin.bOfficial ) ) {
-            continue;
-        }
-
         numCollisions++;
-
-        if ( left.bMandatory || right.bMandatory ) {
-            ModPack &loser = left.bMandatory ? right : left;
-            const ModPack &winner = left.bMandatory ? left : right;
-            if ( !loser.bMandatory ) {
-                if ( !loser.bConflicting ) {
-                    OTDU_LOG_ERROR( "Mod '%s' replaces %s, which the built-in "
-                                    "pack '%s' owns; it will not be mounted\n",
-                                    loser.Id.c_str(), pDescription,
-                                    winner.Id.c_str() );
-                }
-                loser.bConflicting = true;
-                loser.Status = "it replaces file(s) owned by the built-in '" +
-                               winner.Id + "'";
-                continue;
-            }
+        if ( !pack.bConflicting ) {
+            OTDU_LOG_ERROR( "Mod '%s' replaces %s, which the built-in pack "
+                            "'%s' owns; it will not be mounted\n",
+                            pack.Id.c_str(), pDescription, owner.Id.c_str() );
         }
-
-        if ( !left.bConflicting || !right.bConflicting ) {
-            OTDU_LOG_ERROR(
-                "Mods '%s' and '%s' both replace %s; neither will be mounted "
-                "until one is turned off\n",
-                left.Id.c_str(), right.Id.c_str(), pDescription );
-        }
-
-        left.bConflicting = true;
-        right.bConflicting = true;
-        left.Status = "it replaces the same file(s) as '" + right.Id + "'";
-        right.Status = "it replaces the same file(s) as '" + left.Id + "'";
+        pack.bConflicting = true;
+        pack.Status =
+            "it replaces file(s) owned by the built-in '" + owner.Id + "'";
     }
 
     if ( numCollisions != 0 ) {
@@ -523,6 +509,15 @@ void ModManager::refresh() {
     }
 
     loadEnabledState();
+    // Built-ins lead the list. Local packs follow, then official revisions.
+    // Only local packs receive a section order. Preserve all other ties.
+    std::stable_sort( packs.begin(), packs.end(),
+                      []( const ModPack &a, const ModPack &b ) {
+                          if ( a.bMandatory != b.bMandatory ) {
+                              return bool( a.bMandatory );
+                          }
+                          return a.SectionOrder > b.SectionOrder;
+                      } );
 
     detectConflicts();
     refuseUnloadableBankPacks();
