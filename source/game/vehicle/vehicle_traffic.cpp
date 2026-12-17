@@ -539,6 +539,21 @@ void VehicleTraffic::setupHiearchy() {
 #endif
     HiearchyNode *peVar3 = bodyResource.Collection3D.instantiate( uVar12 );
     pParentNode = peVar3;
+#if defined( OTDU_SWITCH )
+    {
+        // Split point 1: Collection3D.instantiate alone (the recursive
+        // hierarchy instantiate + findNode over all registered 3DDs).
+        const uint64_t nowNs = static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now().time_since_epoch() )
+                .count() );
+        if ( nowNs - traceNs >= 2000000ull ) {
+            HitchTrace( "traf.hier.collect_instantiate",
+                        uint32_t( ( nowNs - traceNs ) / 100000 ) );
+        }
+        traceNs = nowNs;
+    }
+#endif
 
     HierarchyNodeMap hierarchyMap;
     if ( pParentNode != nullptr ) {
@@ -556,7 +571,7 @@ void VehicleTraffic::setupHiearchy() {
                 std::chrono::steady_clock::now().time_since_epoch() )
                 .count() );
         if ( nowNs - traceNs >= 2000000ull ) {
-            HitchTrace( "traf.hier.instantiate",
+            HitchTrace( "traf.hier.mapbuild",
                         uint32_t( ( nowNs - traceNs ) / 100000 ) );
         }
         traceNs = nowNs;

@@ -41,7 +41,8 @@ public:
                             const int32_t entityIndex,
                             const int32_t curveIndex );
     void removeSectorRoadPhantoms( JPH::PhysicsSystem *pPhysicsSystem,
-                                   const void *pSectorKey );
+                                   const void *pSectorKey,
+                                   std::vector<JPH::BodyID> *pOutDestroyIds );
     void onOverlapAdded( const JPH::BodyID &phantomID,
                          const JPH::BodyID &bodyID,
                          void *pObject );

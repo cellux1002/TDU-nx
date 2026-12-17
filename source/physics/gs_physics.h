@@ -24,6 +24,8 @@ namespace JPH {
     class TempAllocatorImpl;
     class JobSystemThreadPool;
     class ContactListener;
+    class Shape;
+    template <typename T> class RefConst;
 } // namespace JPH
 
 class TDUBPLayerInterface;
@@ -219,6 +221,28 @@ public:
                                 const float *pTileErrors = nullptr,
                                 int32_t numTileX = 0,
                                 int32_t numTileZ = 0 );
+
+#if defined( OTDU_SWITCH )
+    // OTDU_ADDITION: prebuild the terrain Jolt HeightFieldShape off the main
+    // thread. Called on the InstanciationWorker (background) from SectorBank
+    // instanciate(); the built shape is stashed keyed by cellKey. addHeightfield
+    // (main thread) prefers the stashed shape and falls back to the synchronous
+    // build for cells with authored tile holes whose trim needs the physics
+    // world.
+    void buildHeightfieldShape( uint64_t cellKey,
+                                const float *pHeights,
+                                int32_t stride,
+                                float cellSize,
+                                float originX,
+                                float originZ,
+                                const float *pTileErrors,
+                                int32_t numTileX,
+                                int32_t numTileZ );
+    bool tryTakeHeightfieldShape( uint64_t cellKey,
+                                  const void *pKey,
+                                  float originX,
+                                  float originZ );
+#endif
     void removeHeightfield( const void *pKey );
     void refreshHeightmapCollision();
     void forwardInput( PhysicsVehicle &vehicle,
@@ -635,6 +659,29 @@ private:
     void updateCarTester3DToggle();
     uint32_t addCarTesterPlane( float planeHeight, float halfExtent );
     void updateSecretIslandTeleporter();
+#if defined( OTDU_SWITCH )
+    // OTDU_ADDITION: pure-CPU terrain HeightFieldShape build used by the
+    // background buildHeightfieldShape(). When bSkipPhysicsQueries is set
+    // (background thread), authored tile holes (whose trim probes the physics
+    // world) are not handled: *pOutNeedsPhysics is set and nullptr is returned
+    // so the caller falls back to the synchronous addHeightfield() on the main
+    // thread.
+    JPH::RefConst<JPH::Shape> buildHeightfieldShapeImpl(
+        const float *pHeights,
+        int32_t stride,
+        float cellSize,
+        float originX,
+        float originZ,
+        const float *pTileErrors,
+        int32_t numTileX,
+        int32_t numTileZ,
+        bool bSkipPhysicsQueries,
+        bool *pOutNeedsPhysics );
+    RigidBody_t addHeightfieldBody( const void *pKey,
+                                    const JPH::RefConst<JPH::Shape> &pShape,
+                                    float originX,
+                                    float originZ );
+#endif
     bool
     hasCollisionBelow( float worldX, float worldZ, float startY, float depth );
     bool isRegionCovered( float minX,

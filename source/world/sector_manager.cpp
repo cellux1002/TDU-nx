@@ -1432,6 +1432,20 @@ void SectorBank::instanciate() {
             const uint64_t cellKey = GSPhysics::makeSectorCellKey(
                 pOwner->installedArea.posX, pOwner->installedArea.posY,
                 pOwner->installedSector.posX, pOwner->installedSector.posY );
+
+            // OTDU_ADDITION: we are on the InstanciationWorker thread with the
+            // terrain heightfield descriptor in hand. Prebuild the Jolt
+            // HeightFieldShape (the ~43 ms pure-CPU cost) here so the main
+            // thread only creates the static body from the cached shape during
+            // the next physics step. Cells with authored tile holes are left to
+            // the synchronous addHeightfield fallback (their trim queries the
+            // physics world).
+            if ( bHasHeightfield ) {
+                gpPhysics->buildHeightfieldShape(
+                    cellKey, pHeights, stride, quadSize, heightOriginX,
+                    heightOriginZ, pTileErrors, numTileX, numTileZ );
+            }
+
             gpPhysics->postToPhysicsTick(
                 [pSector, pCollisionShk, collisionShkSize, pCollisionRoadShk,
                  collisionRoadShkSize, pRoadGround, roadGroundSize, pHeightKey,
@@ -1474,10 +1488,16 @@ void SectorBank::instanciate() {
                     }
                     if ( bHasHeightfield ) {
                         ScopedHitchTrace traceHf( "bank.physics.hf", 2.0 );
-                        gpPhysics->addHeightfield(
-                            pHeightKey, pHeights, stride, quadSize,
-                            heightOriginX, heightOriginZ, pTileErrors,
-                            numTileX, numTileZ );
+                        // Prebuilt on the InstanciationWorker thread (above):
+                        // consume the cached shape, else build synchronously.
+                        if ( !gpPhysics->tryTakeHeightfieldShape(
+                                 cellKey, pHeightKey, heightOriginX,
+                                 heightOriginZ ) ) {
+                            gpPhysics->addHeightfield(
+                                pHeightKey, pHeights, stride, quadSize,
+                                heightOriginX, heightOriginZ, pTileErrors,
+                                numTileX, numTileZ );
+                        }
                     }
                 } );
 #endif

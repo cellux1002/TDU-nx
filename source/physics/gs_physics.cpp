@@ -5709,6 +5709,17 @@ namespace {
     // Build the Jolt collision grid at half the source resolution (stride 257
     // -> 129 samples, 512 -> 256).
     constexpr int32_t kHeightfieldCollisionStep = 2;
+
+    // OTDU_ADDITION: shapes prebuilt on the InstanciationWorker thread, keyed
+    // by the streaming cell. Cross-thread (worker -> main), so access is
+    // mutex-guarded and the size is bounded (a grid holds 7 cells).
+    struct PrebuiltHeightfieldShapeEntry {
+        JPH::RefConst<JPH::Shape> pShape;
+    };
+    std::unordered_map<uint64_t, PrebuiltHeightfieldShapeEntry>
+        gPrebuiltHeightfieldShapes;
+    std::mutex gPrebuiltHeightfieldShapesMutex;
+    constexpr size_t kPrebuiltHeightfieldShapeCap = 24;
 } // namespace
 #endif
 
@@ -5753,25 +5764,39 @@ RigidBody_t GSPhysics::addHeightfield( const void *pKey,
     }
 #endif
     if ( !bBuiltShape ) {
-
-    constexpr uint32_t kBlockSize = 2;
 #if defined( OTDU_SWITCH )
-    const int32_t effStride =
-        ( stride - 1 ) / kHeightfieldCollisionStep + 1;
-    // One collision sample spans kHeightfieldCollisionStep source quads.
-    const float effCellSize = cellSize * kHeightfieldCollisionStep;
+        pShapeResult = buildHeightfieldShapeImpl(
+            pHeights, stride, cellSize, originX, originZ, pTileErrors,
+            numTileX, numTileZ, /*bSkipPhysicsQueries=*/false, nullptr );
+        if ( pShapeResult.GetPtr() == nullptr ) {
+            return nullptr;
+        }
+        if ( gHeightfieldShapeCache.size() >= kHeightfieldShapeCacheSize ) {
+            size_t oldest = 0;
+            for ( size_t i = 1; i < gHeightfieldShapeCache.size(); i++ ) {
+                if ( gHeightfieldShapeCache[i].LastUsedSerial <
+                     gHeightfieldShapeCache[oldest].LastUsedSerial ) {
+                    oldest = i;
+                }
+            }
+            gHeightfieldShapeCache.erase( gHeightfieldShapeCache.begin() +
+                                          oldest );
+        }
+        HeightfieldShapeCacheEntry entry;
+        entry.OriginX = originX;
+        entry.OriginZ = originZ;
+        entry.Stride = stride;
+        entry.CellSize = cellSize;
+        entry.pShape = pShapeResult;
+        entry.LastUsedSerial = ++gHeightfieldShapeCacheSerial;
+        gHeightfieldShapeCache.push_back( entry );
 #else
+    constexpr uint32_t kBlockSize = 2;
     const int32_t effStride = stride;
     const float effCellSize = cellSize;
-#endif
     uint32_t sampleCount = kBlockSize;
     while ( sampleCount < static_cast<uint32_t>( effStride ) )
         sampleCount <<= 1;
-#if defined( OTDU_SWITCH )
-    SwDbg( "addHeightfield: stride=%d effStride=%d sampleCount=%u quad=%.1f "
-           "tiles=%dx%d\n",
-           stride, effStride, sampleCount, effCellSize, numTileX, numTileZ );
-#endif
 
     std::vector<float> samples(
         static_cast<size_t>( sampleCount ) * sampleCount,
@@ -5917,31 +5942,12 @@ RigidBody_t GSPhysics::addHeightfield( const void *pKey,
         return nullptr;
     }
     pShapeResult = shapeResult.Get();
-#if defined( OTDU_SWITCH )
-    {
-        if ( gHeightfieldShapeCache.size() >= kHeightfieldShapeCacheSize ) {
-            size_t oldest = 0;
-            for ( size_t i = 1; i < gHeightfieldShapeCache.size(); i++ ) {
-                if ( gHeightfieldShapeCache[i].LastUsedSerial <
-                     gHeightfieldShapeCache[oldest].LastUsedSerial ) {
-                    oldest = i;
-                }
-            }
-            gHeightfieldShapeCache.erase( gHeightfieldShapeCache.begin() +
-                                          oldest );
-        }
-        HeightfieldShapeCacheEntry entry;
-        entry.OriginX = originX;
-        entry.OriginZ = originZ;
-        entry.Stride = stride;
-        entry.CellSize = cellSize;
-        entry.pShape = pShapeResult;
-        entry.LastUsedSerial = ++gHeightfieldShapeCacheSerial;
-        gHeightfieldShapeCache.push_back( entry );
-    }
 #endif
     }
 
+#if defined( OTDU_SWITCH )
+    return addHeightfieldBody( pKey, pShapeResult, originX, originZ );
+#else
     PhysicsHeightfield *pSlot = nullptr;
     for ( auto &hf : pHeightfields ) {
         if ( hf.pBody == nullptr ) {
@@ -5976,7 +5982,293 @@ RigidBody_t GSPhysics::addHeightfield( const void *pKey,
     unlockMutex();
 
     return pBody;
+#endif
 }
+
+#if defined( OTDU_SWITCH )
+RigidBody_t GSPhysics::addHeightfieldBody(
+    const void *pKey,
+    const JPH::RefConst<JPH::Shape> &pShape,
+    float originX,
+    float originZ ) {
+    // Shared by addHeightfield() and tryTakeHeightfieldShape(). The shape is
+    // already built; only the static body is created and added to the world.
+    if ( pPhysicsSystem == nullptr || pShape.GetPtr() == nullptr ) {
+        return nullptr;
+    }
+
+    PhysicsHeightfield *pSlot = nullptr;
+    for ( auto &hf : pHeightfields ) {
+        if ( hf.pBody == nullptr ) {
+            pSlot = &hf;
+            break;
+        }
+    }
+    if ( pSlot == nullptr ) {
+        OTDU_LOG_WARN( "No free physics heightfield slot\n" );
+        return nullptr;
+    }
+
+    const Eigen::Vector4f shiftOrigin = GetShiftOrigin();
+    JPH::BodyCreationSettings bodySettings(
+        pShape,
+        JPH::RVec3( originX - shiftOrigin.x(), -shiftOrigin.y(),
+                    originZ - shiftOrigin.z() ),
+        JPH::Quat::sIdentity(), JPH::EMotionType::Static,
+        TDUPhysLayers::NON_MOVING );
+    bodySettings.mUserData = TDUSurface::Terrain;
+    bodySettings.mFriction = 0.5f;
+
+    lockMutex();
+    JPH::Body *pBody =
+        pPhysicsSystem->GetBodyInterface().CreateBody( bodySettings );
+    if ( pBody != nullptr ) {
+        pPhysicsSystem->GetBodyInterface().AddBody(
+            pBody->GetID(), JPH::EActivation::DontActivate );
+        pSlot->pBody = pBody;
+        pSlot->pKey = pKey;
+    }
+    unlockMutex();
+
+    return pBody;
+}
+
+JPH::RefConst<JPH::Shape> GSPhysics::buildHeightfieldShapeImpl(
+    const float *pHeights,
+    int32_t stride,
+    float cellSize,
+    float originX,
+    float originZ,
+    const float *pTileErrors,
+    int32_t numTileX,
+    int32_t numTileZ,
+    bool bSkipPhysicsQueries,
+    bool *pOutNeedsPhysics ) {
+    if ( pOutNeedsPhysics != nullptr ) {
+        *pOutNeedsPhysics = false;
+    }
+    if ( pHeights == nullptr || stride <= 1 || cellSize <= 0.0f ||
+         stride > 1025 ) {
+        return nullptr;
+    }
+
+    constexpr uint32_t kBlockSize = 2;
+    const int32_t effStride = ( stride - 1 ) / kHeightfieldCollisionStep + 1;
+    // One collision sample spans kHeightfieldCollisionStep source quads.
+    const float effCellSize = cellSize * kHeightfieldCollisionStep;
+    uint32_t sampleCount = kBlockSize;
+    while ( sampleCount < static_cast<uint32_t>( effStride ) )
+        sampleCount <<= 1;
+
+    std::vector<float> samples(
+        static_cast<size_t>( sampleCount ) * sampleCount,
+        JPH::HeightFieldShapeConstants::cNoCollisionValue );
+    for ( int32_t row = 0; row < effStride; row++ ) {
+        for ( int32_t col = 0; col < effStride; col++ ) {
+            const int32_t srcRow = row * ( stride - 1 ) / ( effStride - 1 );
+            const int32_t srcCol = col * ( stride - 1 ) / ( effStride - 1 );
+            float h = pHeights[srcRow * stride + srcCol];
+            if ( !std::isfinite( h ) || h < -50000.0f || h > 50000.0f )
+                h = JPH::HeightFieldShapeConstants::cNoCollisionValue;
+            samples[static_cast<size_t>( row ) * sampleCount + col] = h;
+        }
+    }
+
+    const int32_t quadsPerTile =
+        ( numTileX > 0 ) ? ( effStride - 1 ) / numTileX : 0;
+    if ( pTileErrors != nullptr && numTileX > 0 && numTileZ > 0 &&
+         quadsPerTile > 0 ) {
+        int32_t numBakedHoles = 0;
+        int32_t numSubmergedHoles = 0;
+        int32_t numKeptTiles = 0;
+        const int32_t numCells = effStride - 1;
+        std::vector<uint8_t> covered(
+            static_cast<size_t>( numCells ) * numCells, 0u );
+        for ( int32_t tileZ = 0; tileZ < numTileZ; tileZ++ ) {
+            for ( int32_t tileX = 0; tileX < numTileX; tileX++ ) {
+                const float *pErrors =
+                    pTileErrors + ( tileZ * numTileX + tileX ) * 5;
+                float error0 = pErrors[0];
+                const bool bBaked = error0 < 0.0f;
+                if ( pErrors[4] < kHeightmapSeaLevel &&
+                     error0 < kHeightmapFlatThreshold ) {
+                    error0 = kHeightmapSeaLevel;
+                }
+                if ( error0 >= 0.0f ) {
+                    continue;
+                }
+                if ( bSkipPhysicsQueries ) {
+                    // The hole trim queries the physics world (support probes
+                    // below overpasses/tunnels), which is only valid on the
+                    // main thread. Signal a fall back to the synchronous build.
+                    if ( pOutNeedsPhysics != nullptr ) {
+                        *pOutNeedsPhysics = true;
+                    }
+                    return nullptr;
+                }
+                if ( bBaked ) {
+                    numBakedHoles++;
+                } else {
+                    numSubmergedHoles++;
+                }
+
+                const int32_t firstCell = tileX * quadsPerTile;
+                const int32_t firstCellZ = tileZ * quadsPerTile;
+                const float tileX0 = originX + firstCell * effCellSize;
+                const float tileZ0 = originZ + firstCellZ * effCellSize;
+                const float tileSize = quadsPerTile * effCellSize;
+
+                if ( !isRegionCovered( tileX0, tileZ0, tileX0 + tileSize,
+                                       tileZ0 + tileSize, pErrors[4],
+                                       kTileProbeHalfHeight ) ) {
+                    numKeptTiles++;
+                    continue;
+                }
+
+                for ( int32_t r = 0; r < quadsPerTile; r++ ) {
+                    for ( int32_t c = 0; c < quadsPerTile; c++ ) {
+                        const int32_t cellX = firstCell + c;
+                        const int32_t cellZ = firstCellZ + r;
+                        float surfaceY = -1.0e30f;
+                        for ( int32_t dz = 0; dz <= 1; dz++ ) {
+                            for ( int32_t dx = 0; dx <= 1; dx++ ) {
+                                const float h =
+                                    pHeights[( cellZ + dz ) * effStride +
+                                             cellX + dx];
+                                if ( std::isfinite( h ) && h > surfaceY ) {
+                                    surfaceY = h;
+                                }
+                            }
+                        }
+                        if ( surfaceY <= -1.0e29f ) {
+                            continue;
+                        }
+                        const float cx =
+                            originX + ( cellX + 0.5f ) * effCellSize;
+                        const float cz =
+                            originZ + ( cellZ + 0.5f ) * effCellSize;
+                        if ( hasCollisionBelow( cx, cz,
+                                                surfaceY + kSupportProbeRise,
+                                                kSupportProbeDepth ) ) {
+                            covered[static_cast<size_t>( cellZ ) * numCells +
+                                    cellX] = 1u;
+                        }
+                    }
+                }
+            }
+        }
+
+        for ( int32_t row = 0; row < effStride; row++ ) {
+            for ( int32_t col = 0; col < effStride; col++ ) {
+                bool bDrop = true;
+                for ( int32_t dr = -1; dr <= 0 && bDrop; dr++ ) {
+                    for ( int32_t dc = -1; dc <= 0; dc++ ) {
+                        const int32_t cr = row + dr;
+                        const int32_t cc = col + dc;
+                        const bool bInside = cr >= 0 && cr < numCells &&
+                                             cc >= 0 && cc < numCells;
+                        if ( !bInside ||
+                             !covered[static_cast<size_t>( cr ) * numCells +
+                                      cc] ) {
+                            bDrop = false;
+                            break;
+                        }
+                    }
+                }
+                if ( bDrop ) {
+                    samples[static_cast<size_t>( row ) * sampleCount + col] =
+                        JPH::HeightFieldShapeConstants::cNoCollisionValue;
+                }
+            }
+        }
+
+        if ( numBakedHoles != 0 || numSubmergedHoles != 0 ) {
+            OTDU_LOG_DEBUG(
+                "Terrain heightfield: %d/%d tile(s) marked (%d authored, %d "
+                "submerged); %d kept whole for lack of authored cover\n",
+                numBakedHoles + numSubmergedHoles, numTileX * numTileZ,
+                numBakedHoles, numSubmergedHoles, numKeptTiles );
+        }
+    }
+
+    JPH::HeightFieldShapeSettings shapeSettings(
+        samples.data(), JPH::Vec3::sZero(),
+        JPH::Vec3( effCellSize, 1.0f, effCellSize ), sampleCount );
+    shapeSettings.mBlockSize = kBlockSize;
+
+    shapeSettings.mMaterials.push_back( TDUPhysicsMaterials::get(
+        static_cast<uint32_t>( eMaterialType::MT_Asphalt ) ) );
+
+    JPH::ShapeSettings::ShapeResult shapeResult;
+    {
+        ScopedHitchTrace traceShape( "hf.shapebuild", 2.0 );
+        shapeResult = shapeSettings.Create();
+    }
+    if ( !shapeResult.IsValid() ) {
+        OTDU_LOG_WARN( "Failed to build terrain heightfield shape\n" );
+        return nullptr;
+    }
+    return shapeResult.Get();
+}
+
+void GSPhysics::buildHeightfieldShape( uint64_t cellKey,
+                                       const float *pHeights,
+                                       int32_t stride,
+                                       float cellSize,
+                                       float originX,
+                                       float originZ,
+                                       const float *pTileErrors,
+                                       int32_t numTileX,
+                                       int32_t numTileZ ) {
+    // Runs on the InstanciationWorker (background) thread: builds the pure-CPU
+    // HeightFieldShape and stashes it for the main-thread consumer. Cells with
+    // authored tile holes are skipped (the trim needs the physics world).
+    {
+        std::lock_guard<std::mutex> lock( gPrebuiltHeightfieldShapesMutex );
+        if ( gPrebuiltHeightfieldShapes.find( cellKey ) !=
+             gPrebuiltHeightfieldShapes.end() ) {
+            return;
+        }
+    }
+
+    bool bNeedsPhysics = false;
+    JPH::RefConst<JPH::Shape> pShape = buildHeightfieldShapeImpl(
+        pHeights, stride, cellSize, originX, originZ, pTileErrors, numTileX,
+        numTileZ, /*bSkipPhysicsQueries=*/true, &bNeedsPhysics );
+    if ( pShape.GetPtr() == nullptr ) {
+        return;
+    }
+
+    std::lock_guard<std::mutex> lock( gPrebuiltHeightfieldShapesMutex );
+    if ( gPrebuiltHeightfieldShapes.size() >=
+         kPrebuiltHeightfieldShapeCap ) {
+        gPrebuiltHeightfieldShapes.erase(
+            gPrebuiltHeightfieldShapes.begin() );
+    }
+    gPrebuiltHeightfieldShapes.emplace(
+        cellKey, PrebuiltHeightfieldShapeEntry{ std::move( pShape ) } );
+}
+
+bool GSPhysics::tryTakeHeightfieldShape( uint64_t cellKey,
+                                         const void *pKey,
+                                         float originX,
+                                         float originZ ) {
+    // Main thread: consume a background-prebuilt shape (if any) and create the
+    // body. Returns false when no shape is available (caller uses the
+    // synchronous addHeightfield).
+    JPH::RefConst<JPH::Shape> pShape;
+    {
+        std::lock_guard<std::mutex> lock( gPrebuiltHeightfieldShapesMutex );
+        auto it = gPrebuiltHeightfieldShapes.find( cellKey );
+        if ( it == gPrebuiltHeightfieldShapes.end() ) {
+            return false;
+        }
+        pShape = it->second.pShape;
+        gPrebuiltHeightfieldShapes.erase( it );
+    }
+    return addHeightfieldBody( pKey, pShape, originX, originZ ) != nullptr;
+}
+#endif
 
 void GSPhysics::refreshHeightmapCollision() {
     // FUN_00844e60
@@ -6678,7 +6970,8 @@ void GSPhysics::removeSectorCollision( const void *pKey ) {
     // FUN_00842290
     {
         ScopedHitchTrace tracePhantoms( "phys.roadphantoms", 2.0 );
-        roadPhantomManager.removeSectorRoadPhantoms( pPhysicsSystem, pKey );
+        roadPhantomManager.removeSectorRoadPhantoms(
+            pPhysicsSystem, pKey, &pendingBodyDestroys );
     }
     roadCurves.erase( std::remove_if( roadCurves.begin(), roadCurves.end(),
                                       [pKey]( const PhysicsRoadCurve &curve ) {

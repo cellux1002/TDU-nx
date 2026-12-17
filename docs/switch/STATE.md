@@ -270,4 +270,36 @@ Note: `$HOME` is unset on Horizon, so `RetrieveUserDataFolder` returns false →
 - Still open: per-sector bank instanciate (Jolt HeightFieldShape build 43 ms,
   road MeshShape build 15-110 ms), area reshuffle sync area bank loads,
   occasional AI bot spawn (280 ms) / avatar clothes bank parse (370 ms).
+
+## 2026-12-17 — background HeightFieldShape prebuild
+
+- The terrain Jolt HeightFieldShape (~43 ms pure CPU) used to build on the
+  main thread inside the physics step (posted from SectorBank::instanciate via
+  postToPhysicsTick), stalling every shift into a new cell (the origin-keyed
+  12-entry shape cache only helped on revisit).
+- `GSPhysics::buildHeightfieldShape` now builds the shape on the
+  InstanciationWorker thread (SectorBank::instanciate already runs there with
+  the heightmap descriptor in hand), keyed by the same streaming cell key as
+  the collision prebuild. The main thread consumes it via
+  `tryTakeHeightfieldShape` (creates the static body only) and falls back to
+  the synchronous `addHeightfield` when the cell has authored tile holes (their
+  trim probes the physics world, unsafe off the main thread).
+- Refactor: `addHeightfield` (Switch) now delegates the pure build to the
+  shared `buildHeightfieldShapeImpl`, so the synchronous and background paths
+  cannot drift. Non-Switch builds are unchanged.
+- Validated on-device (FreeRide): `hf.shapebuild` / `bank.physics.hf` no longer
+  fire on any shift frame; the `.shk` / `.roadshk` / road-ground are all served
+  by the background prebuild (the `road.meshbuild` marks seen in the trace are
+  the prebuild worker leaking into the shared HitchTrace ring buffer, not
+  main-thread stalls).
+- Sector-unload: `RoadPhantomManager::removeSectorRoadPhantoms` now defers its
+  `DestroyBodies` to `pendingBodyDestroys` (32/frame), matching the scenery /
+  collision-bodies deferral (`removeSceneryInstances` / `removeSectorCollision`
+  were already batched + deferred).
+- Still open (from the FreeRide trace): a traffic-car spawn is a ~785-835 ms
+  hitch (`ai.bubble` / `traf.hier.findchild`). The mark brackets trivial code
+  (`displayInstances.resize(22)` + 22 hash lookups), so the cost is concurrency
+  during the spawn burst (bank load + recursive `FileCollection3D` hierarchy
+  instantiate + physics), not a single algorithmic bug. `-notraffic` isolates
+  it; a correct fix likely needs traffic-hierarchy warm-up/caching.
 - Builds: `./scripts/build.sh`; test pushes: `PUSH_ARGS="-skipintro -vanilla_loginscreen [-notraffic]" ./scripts/push.sh`.

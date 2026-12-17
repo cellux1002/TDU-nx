@@ -111,7 +111,9 @@ void RoadPhantomManager::createRoadPhantom( JPH::PhysicsSystem *pPhysicsSystem,
 }
 
 void RoadPhantomManager::removeSectorRoadPhantoms(
-    JPH::PhysicsSystem *pPhysicsSystem, const void *pSectorKey ) {
+    JPH::PhysicsSystem *pPhysicsSystem,
+    const void *pSectorKey,
+    std::vector<JPH::BodyID> *pOutDestroyIds ) {
     // FUN_00819c10
     if ( pPhysicsSystem == nullptr ) {
         return;
@@ -142,8 +144,16 @@ void RoadPhantomManager::removeSectorRoadPhantoms(
     if ( !removeIds.empty() ) {
         bodyInterface.RemoveBodies( removeIds.data(),
                                     static_cast<int>( removeIds.size() ) );
-        bodyInterface.DestroyBodies( removeIds.data(),
-                                     static_cast<int>( removeIds.size() ) );
+        // OTDU_ADDITION: defer the DestroyBodies to the caller's
+        // processPendingBodyDestroys (a bounded chunk per frame) instead of
+        // destroying all phantoms at once on the sector-unload frame.
+        if ( pOutDestroyIds != nullptr ) {
+            pOutDestroyIds->insert( pOutDestroyIds->end(), removeIds.begin(),
+                                    removeIds.end() );
+        } else {
+            bodyInterface.DestroyBodies( removeIds.data(),
+                                         static_cast<int>( removeIds.size() ) );
+        }
     }
     if ( !roadPhantoms.empty() ) {
         // O(n) compaction: thousands of dead slots used to stay in the vector
