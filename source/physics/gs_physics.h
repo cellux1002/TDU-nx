@@ -2,6 +2,9 @@
 
 #include "game/gs_base.h"
 #include "core/mutex.h"
+
+#include <functional>
+#include <mutex>
 #include "core/thread.h"
 
 #include "filesystem/bank.h"
@@ -261,6 +264,13 @@ public:
     // OTDU_ADDITION: destroy bodies removed from the broadphase in small chunks
     // per frame (DestroyBodies of 2000+ scenery bodies blocks 30-90 ms).
     void processPendingBodyDestroys();
+    // OTDU_ADDITION (Switch): the streaming instanciation worker thread
+    // instanciates sector/area banks in the background. Its Jolt-touching
+    // work (sector collision, road ground, heightfield) used to take the
+    // physics mutex from that thread, stalling the main-thread physics step
+    // (phys.lockwait 10-30 ms). Those calls now post a closure here and the
+    // main thread runs them inside its physics tick.
+    void postToPhysicsTick( std::function<void()> &&fn );
 
     bool isPropCollisionType( uint64_t hashcode ) const;
 
@@ -576,6 +586,8 @@ private:
     std::vector<JPH::BodyID> pendingBodyAdds;
     bool bBodyAddBatchActive = false;
     std::vector<JPH::BodyID> pendingBodyDestroys;
+    std::vector<std::function<void()>> pendingPhysicsTickCalls;
+    std::mutex pendingPhysicsTickCallsMutex;
     std::vector<std::pair<const void *, RigidBody_t>> staticMeshBodies;
     std::vector<PhysicsCharacter *> characters;
     std::vector<PendingSceneryInstance> pendingSceneryInstances;

@@ -6728,6 +6728,11 @@ void GSPhysics::beginBodyAddBatch() {
     unlockMutex();
 }
 
+void GSPhysics::postToPhysicsTick( std::function<void()> &&fn ) {
+    std::lock_guard<std::mutex> lock( pendingPhysicsTickCallsMutex );
+    pendingPhysicsTickCalls.push_back( std::move( fn ) );
+}
+
 void GSPhysics::processPendingBodyDestroys() {
     if ( pPhysicsSystem == nullptr || pendingBodyDestroys.empty() ) {
         return;
@@ -7277,6 +7282,26 @@ void GSPhysics::physicsStep( float dt, float accTime ) {
                                       .count();
         if ( lockWaitMs >= 1.0 ) {
             HitchTrace( "phys.lockwait", uint32_t( lockWaitMs * 10.0 ) );
+        }
+    }
+
+    // OTDU_ADDITION: run the streaming worker's Jolt work here (main thread,
+    // physics mutex held) instead of on the background instanciation thread.
+    {
+        std::vector<std::function<void()>> calls;
+        {
+            std::lock_guard<std::mutex> lock( pendingPhysicsTickCallsMutex );
+            if ( !pendingPhysicsTickCalls.empty() ) {
+                calls.swap( pendingPhysicsTickCalls );
+            }
+        }
+        if ( !calls.empty() ) {
+            ScopedHitchTrace traceDeferred( "phys.deferred", 2.0 );
+            for ( std::function<void()> &fn : calls ) {
+                if ( fn ) {
+                    fn();
+                }
+            }
         }
     }
 
