@@ -1719,6 +1719,30 @@ void GSPhysics::tick( float totalTime, float deltaTime ) {
     // the delta argument, not the accumulated total.
     bPauseJoltTick = ( deltaTime == 0.0f );
 
+    // OTDU_ADDITION: run the streaming worker's Jolt work here (main thread,
+    // physics mutex held) instead of on the background instanciation thread.
+    // One cell per frame: a sector shift posts three cells at once (hf
+    // 10.7 ms + body add per cell); running all three in one frame was a
+    // 68 ms block. The rest drains on the following frames (the car is only
+    // at the cell boundary at the shift, so a 1-2 frame delay is invisible).
+    if ( !bPauseJoltTick ) {
+        std::function<void()> call;
+        {
+            std::lock_guard<std::mutex> lock( pendingPhysicsTickCallsMutex );
+            if ( !pendingPhysicsTickCalls.empty() ) {
+                call = std::move( pendingPhysicsTickCalls.front() );
+                pendingPhysicsTickCalls.erase(
+                    pendingPhysicsTickCalls.begin() );
+            }
+        }
+        if ( call ) {
+            ScopedHitchTrace traceDeferred( "phys.deferred", 2.0 );
+            lockMutex();
+            call();
+            unlockMutex();
+        }
+    }
+
     // Sub-stepped physics — only when no dedicated physics thread is running.
     // With PTM_Normal / PTM_Realtime the dedicated thread drives physicsStep.
     if ( gPhysicsThreadPriority == PTM_Off && gPhysicsThreadFrequency > 0 ) {
@@ -7771,25 +7795,6 @@ void GSPhysics::physicsStep( float dt, float accTime ) {
         }
     }
 
-    // OTDU_ADDITION: run the streaming worker's Jolt work here (main thread,
-    // physics mutex held) instead of on the background instanciation thread.
-    {
-        std::vector<std::function<void()>> calls;
-        {
-            std::lock_guard<std::mutex> lock( pendingPhysicsTickCallsMutex );
-            if ( !pendingPhysicsTickCalls.empty() ) {
-                calls.swap( pendingPhysicsTickCalls );
-            }
-        }
-        if ( !calls.empty() ) {
-            ScopedHitchTrace traceDeferred( "phys.deferred", 2.0 );
-            for ( std::function<void()> &fn : calls ) {
-                if ( fn ) {
-                    fn();
-                }
-            }
-        }
-    }
 
     // OTDU_ADDITION
     AddHitchCount( gFrameHitchStats.NumPhysicsSteps );
