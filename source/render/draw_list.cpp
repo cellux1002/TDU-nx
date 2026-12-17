@@ -831,8 +831,8 @@ bool DrawList::allocateBuffers( bool bImmediateUpload ) {
     vertexBufferDesc.Stride = vertexSize;
     vertexBufferDesc.bDynamic = bDynamic;
 
-    GPUBuffer *pGPUVertexBuffer =
-        gEdRender.pRenderDevice->createBuffer( &vertexBufferDesc, "drawlist.vb" );
+    GPUBuffer *pGPUVertexBuffer = gEdRender.pRenderDevice->createBuffer(
+        &vertexBufferDesc, name.c_str() );
     OTDU_ASSERT( pGPUVertexBuffer );
     if ( pGPUVertexBuffer == nullptr ) {
         return false;
@@ -861,8 +861,8 @@ bool DrawList::allocateBuffers( bool bImmediateUpload ) {
         ( streams.bIndex16 != '\0' ) ? sizeof( uint16_t ) : sizeof( uint32_t );
     indexBufferDesc.bDynamic = bDynamic;
 
-    GPUBuffer *pGPUIndexBuffer =
-        gEdRender.pRenderDevice->createBuffer( &indexBufferDesc, "drawlist.ib" );
+    GPUBuffer *pGPUIndexBuffer = gEdRender.pRenderDevice->createBuffer(
+        &indexBufferDesc, name.c_str() );
     OTDU_ASSERT( pGPUIndexBuffer );
     if ( pGPUIndexBuffer == nullptr ) {
         return false;
