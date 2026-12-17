@@ -6165,9 +6165,13 @@ void GSPhysics::removeSectorCollision( const void *pKey ) {
             obj.pShape = nullptr; // release the shape ref
         }
         if ( numRemove > 0 ) {
-            // OTDU_ADDITION: batch remove/destroy instead of one by one.
+            // OTDU_ADDITION: batch remove/destroy instead of one by one; the
+            // DestroyBodies pass is deferred to processPendingBodyDestroys
+            // (128/frame) like the scenery bodies (a sector has up to 255
+            // bodies here; destroying them in one go costs a spike).
             bodyInterface.RemoveBodies( removeIds, numRemove );
-            bodyInterface.DestroyBodies( removeIds, numRemove );
+            pendingBodyDestroys.insert( pendingBodyDestroys.end(), removeIds,
+                                        removeIds + numRemove );
         }
         it->NumObjects = 0;
         it->pKey = nullptr;

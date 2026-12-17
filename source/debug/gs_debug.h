@@ -47,8 +47,6 @@ private:
     float savedGameSpeed = 1.0f;
     bool bOverlayPauseApplied = false;
 
-    // Gamepad combo (L3 + R3 held) toggles the overlay
-    bool bComboDown = false;
-    bool bComboTriggered = false;
-    uint64_t comboDownStartMs = 0;
+    // Gamepad combo (D-Pad Up + R3 press edge) toggles the overlay
+    bool bComboLatch = false;
 };

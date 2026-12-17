@@ -242,11 +242,6 @@ static void InstanciateCourtLifeSets( SectorGeometry &geometry,
     SectorEntityGrid &grid = geometry.entityGrid;
     const uint32_t numTypes =
         *reinterpret_cast<const uint32_t *>( pHeader + 0x10 );
-#if defined( OTDU_SWITCH )
-    if ( gpPhysics != nullptr ) {
-        gpPhysics->beginBodyAddBatch();
-    }
-#endif
     const uint16_t *pType = pHeader + 0xe8;
     for ( uint32_t t = 0; t < numTypes; t++ ) {
         if ( pType + 0x10 > pEnd ) {
@@ -734,6 +729,7 @@ static void SortImpostorCells( ImpostorGrid &grid ) {
 }
 
 static void BuildImpostorGrid( SectorGeometry &geometry,
+                               Sector *pOwner,
                                uint32_t gridIndex,
                                const void *pPMI,
                                uint32_t pmiSize,
@@ -787,11 +783,17 @@ static void BuildImpostorGrid( SectorGeometry &geometry,
     grid.instances.reserve( Min<uint32_t>( declared, kImpostorPoolCap ) );
 
 #if defined( OTDU_SWITCH )
-    // OTDU_ADDITION: batch the scenery body adds of this grid into a single
-    // Jolt AddBodies (per-body AddBody is ~30+ us on the Switch).
-    if ( gpPhysics != nullptr ) {
-        gpPhysics->beginBodyAddBatch();
-    }
+    // OTDU_ADDITION: this runs on the streaming InstanciationWorker thread.
+    // Jolt must not be touched from here (the main thread steps physics and
+    // would wait on the mutex): collect the scenery placements and post one
+    // closure that creates the bodies on the physics tick.
+    struct ImpostorSceneryPlacement {
+        uint64_t Hashcode;
+        Matrix4x4f_t WorldTransform;
+        Eigen::Vector3f ObjectOrigin;
+        Eigen::Vector3f InstanceScale;
+    };
+    std::vector<ImpostorSceneryPlacement> sceneryPlacements;
     // accumulated per-step cost of the instance loop.
     uint64_t traceInstantiateNs = 0;
     uint64_t tracePhysicsNs = 0;
@@ -901,10 +903,15 @@ static void BuildImpostorGrid( SectorGeometry &geometry,
                     worldM( 3, 0 ) = m( 3, 0 ) + buildOrigin.x();
                     worldM( 3, 1 ) = m( 3, 1 ) + buildOrigin.y();
                     worldM( 3, 2 ) = m( 3, 2 ) + buildOrigin.z();
+#if defined( OTDU_SWITCH )
+                    sceneryPlacements.push_back(
+                        { hashcode, worldM, objectOrigin, instScale } );
+#else
                     gpPhysics->placeSceneryInstance(
                         &geometry, hashcode, worldM, objectOrigin, instScale );
+#endif
 #if defined( OTDU_SWITCH )
-                    tracePhysicsNs += traceNs() - tracePhysT0;
+                    (void)tracePhysT0;
 #endif
                 }
 
@@ -965,8 +972,26 @@ static void BuildImpostorGrid( SectorGeometry &geometry,
     }
 
 #if defined( OTDU_SWITCH )
-    if ( gpPhysics != nullptr ) {
-        gpPhysics->endBodyAddBatch();
+    if ( gpPhysics != nullptr && !sceneryPlacements.empty() ) {
+        SectorGeometry *pGeometry = &geometry;
+        Sector *pSector = pOwner;
+        gpPhysics->postToPhysicsTick(
+            [pGeometry, pSector,
+             placements = std::move( sceneryPlacements )]() {
+                // The sector may have been reset between the worker and this
+                // tick (state 0): then the placement no longer belongs to a
+                // live sector and its bodies must not be created.
+                if ( pSector == nullptr || pSector->state != 1 ) {
+                    return;
+                }
+                gpPhysics->beginBodyAddBatch();
+                for ( const ImpostorSceneryPlacement &p : placements ) {
+                    gpPhysics->placeSceneryInstance(
+                        pGeometry, p.Hashcode, p.WorldTransform,
+                        p.ObjectOrigin, p.InstanceScale );
+                }
+                gpPhysics->endBodyAddBatch();
+            } );
     }
 #endif
     SortImpostorCells( grid );
@@ -1199,14 +1224,14 @@ void SectorBank::instanciate() {
                                static_cast<eAssetType>( 10 ), &impSize );
             {
                 ScopedHitchTrace traceGrids( "imp.grids", 2.0 );
-                BuildImpostorGrid( geometry, 0, pImpostorPMI, impSize,
+                BuildImpostorGrid( geometry, pOwner, 0, pImpostorPMI, impSize,
                                    gridOrigin, streamPos );
 
                 impSize = 0;
                 void *pDynamicPMI =
                     getFirstEntry( static_cast<eAssetGroup>( 5 ),
                                    static_cast<eAssetType>( 0xd ), &impSize );
-                BuildImpostorGrid( geometry, 1, pDynamicPMI, impSize,
+                BuildImpostorGrid( geometry, pOwner, 1, pDynamicPMI, impSize,
                                    gridOrigin, streamPos );
             }
 

@@ -82,33 +82,28 @@ void GSDebug::tickGamepadCombo() {
         }
     }
 
-    const uint64_t nowMs = SDL_GetTicks();
-    if ( bComboDownNow && !bComboDown ) {
-        comboDownStartMs = nowMs;
-    }
-    bComboDown = bComboDownNow;
-
-    if ( bComboDownNow && !bComboTriggered ) {
-        bComboTriggered = true;
-        if ( bOverlayVisible ) {
-            setOverlayVisible( false );
-        } else {
-            setOverlayVisible( true );
+    // Edge-triggered: only the press edge of the combo toggles (holding it
+    // must not keep flipping). The gate is independent of the overlay's own
+    // visibility changes (closing with B while the combo is held must not
+    // re-toggle on the next frame).
+    if ( bComboDownNow ) {
+        if ( !bComboLatch ) {
+            bComboLatch = true;
+            if ( bOverlayVisible ) {
+                setOverlayVisible( false );
+            } else {
+                setOverlayVisible( true );
+            }
         }
-    } else if ( !bComboDownNow ) {
-        bComboTriggered = false;
+    } else {
+        bComboLatch = false;
     }
-    (void)nowMs;
 }
 
 void GSDebug::setOverlayVisible( bool bVisible ) {
     if ( bOverlayVisible == bVisible ) {
         return;
     }
-    // The toggle combo may still be held when the overlay is closed from
-    // inside (B / Resume): re-arm it so the next press opens it again.
-    bComboTriggered = false;
-    bComboDown = false;
     bOverlayVisible = bVisible;
     bOverlayJustOpened = bVisible;
     if ( bVisible ) {
