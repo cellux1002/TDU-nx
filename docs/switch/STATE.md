@@ -303,3 +303,31 @@ Note: `$HOME` is unset on Horizon, so `RetrieveUserDataFolder` returns false →
   instantiate + physics), not a single algorithmic bug. `-notraffic` isolates
   it; a correct fix likely needs traffic-hierarchy warm-up/caching.
 - Builds: `./scripts/build.sh`; test pushes: `PUSH_ARGS="-skipintro -vanilla_loginscreen [-notraffic]" ./scripts/push.sh`.
+
+## 2026-12-17 (later) — render flush / traffic-spawn root cause
+
+- Static geometry-buffer pool in `RenderDevice` (`cbfa08bb`): keyed by
+  type/size/stride/flags, recycle via the retire list, mutex-guarded across
+  render/submit threads, bounded at 1024, drained at teardown. Caller tags
+  (`geo.vb/ib/hmap`, `drawlist.name`, `hmap.*`, `imp.far.*`, `instance.buf`)
+  added to `gpu.buf`.
+- Draw-list names in the trace showed the ~54 `TallGrassBlock`/`MngImpostor`
+  buffer allocs are a ONE-TIME FreeRide init burst, not the recurring stutter.
+- The recurring stutter is a **traffic-car spawn** (`spawn.*` / `ai.bubble`).
+  `Spawn installVehicle` timing proves it: warm re-spawn = 16-29 ms total,
+  cold (new car model) = 388-718 ms, split ~80-90% "display"
+  (`VehicleTraffic::instantiate`) vs "physics+sound".
+- The "display" cost is `setupHiearchy` -> `FileCollection3D::instantiate`
+  (recursive) confirmed by `traf.hier.findchild` = 634-966 ms on cold spawns,
+  with `Resource3DD::initialize` (parseFile) + lazy `buildLookupCaches` +
+  `Instance::initialize` per spawn. The bank itself is already async-loaded +
+  GPU-resource-preloaded (`updateLoadingTemplates` -> `preloadVehicleResources`).
+- Traffic model templates now load concurrently (up to 3, was 1) to warm banks
+  faster (`b2bb258d`).
+- REMAINING (the fix): warm/cache the per-model traffic hierarchy so the first
+  spawn of each model is cheap. The parsed `Render3DD`/`Collection3D` and the
+  instantiated `HiearchyNode`/`Instance` tree are per-`VehicleTraffic` and get
+  addSetupToGraph(per-vehicle shader) + transform mutation, so naive sharing is
+  unsafe; needs a scratch-instantiate warm-up (warms global allocator slabs +
+  3DD parse + lookup caches) at template-load time, or a deeper shared-resource
+  refactor.
