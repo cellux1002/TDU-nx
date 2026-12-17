@@ -5659,6 +5659,30 @@ bool GSPhysics::hasCollisionBelow( float worldX,
     return true;
 }
 
+#if defined( OTDU_SWITCH )
+// OTDU_ADDITION: the terrain HeightFieldShape build is ~43 ms of pure CPU and
+// runs on every sector shift. Cache the built shape keyed by the heightfield's
+// world origin + geometry, and build it from a coarser sample grid (it only
+// feeds wheel raycasts: a 6 m collision quad for a 3 m render quad is
+// indistinguishable while driving).
+namespace {
+    struct HeightfieldShapeCacheEntry {
+        float OriginX = 0.0f;
+        float OriginZ = 0.0f;
+        int32_t Stride = 0;
+        float CellSize = 0.0f;
+        JPH::RefConst<JPH::Shape> pShape;
+        uint64_t LastUsedSerial = 0;
+    };
+    std::vector<HeightfieldShapeCacheEntry> gHeightfieldShapeCache;
+    uint64_t gHeightfieldShapeCacheSerial = 0;
+    constexpr size_t kHeightfieldShapeCacheSize = 12;
+    // Build the Jolt collision grid at half the source resolution (stride 257
+    // -> 129 samples, 512 -> 256).
+    constexpr int32_t kHeightfieldCollisionStep = 2;
+} // namespace
+#endif
+
 RigidBody_t GSPhysics::addHeightfield( const void *pKey,
                                        const float *pHeights,
                                        int32_t stride,
@@ -5681,21 +5705,53 @@ RigidBody_t GSPhysics::addHeightfield( const void *pKey,
         return nullptr;
     }
 
+    JPH::RefConst<JPH::Shape> pShapeResult;
+    bool bBuiltShape = false;
+#if defined( OTDU_SWITCH )
+    // Shape cache: a cell that was recently active re-uses its built
+    // HeightFieldShape instead of re-running the 43 ms build on every shift.
+    for ( HeightfieldShapeCacheEntry &entry : gHeightfieldShapeCache ) {
+        if ( entry.OriginX == originX && entry.OriginZ == originZ &&
+             entry.Stride == stride && entry.CellSize == cellSize &&
+             entry.pShape.GetPtr() != nullptr ) {
+            entry.LastUsedSerial = ++gHeightfieldShapeCacheSerial;
+            SwDbg( "addHeightfield: shape cache hit (%.0f,%.0f)\n", originX,
+                   originZ );
+            pShapeResult = entry.pShape;
+            bBuiltShape = true;
+            break;
+        }
+    }
+#endif
+    if ( !bBuiltShape ) {
+
     constexpr uint32_t kBlockSize = 2;
+#if defined( OTDU_SWITCH )
+    const int32_t effStride =
+        ( stride - 1 ) / kHeightfieldCollisionStep + 1;
+    // One collision sample spans kHeightfieldCollisionStep source quads.
+    const float effCellSize = cellSize * kHeightfieldCollisionStep;
+#else
+    const int32_t effStride = stride;
+    const float effCellSize = cellSize;
+#endif
     uint32_t sampleCount = kBlockSize;
-    while ( sampleCount < static_cast<uint32_t>( stride ) )
+    while ( sampleCount < static_cast<uint32_t>( effStride ) )
         sampleCount <<= 1;
 #if defined( OTDU_SWITCH )
-    SwDbg( "addHeightfield: stride=%d sampleCount=%u quad=%.1f tiles=%dx%d\n",
-           stride, sampleCount, cellSize, numTileX, numTileZ );
+    SwDbg( "addHeightfield: stride=%d effStride=%d sampleCount=%u quad=%.1f "
+           "tiles=%dx%d\n",
+           stride, effStride, sampleCount, effCellSize, numTileX, numTileZ );
 #endif
 
     std::vector<float> samples(
         static_cast<size_t>( sampleCount ) * sampleCount,
         JPH::HeightFieldShapeConstants::cNoCollisionValue );
-    for ( int32_t row = 0; row < stride; row++ ) {
-        for ( int32_t col = 0; col < stride; col++ ) {
-            float h = pHeights[row * stride + col];
+    for ( int32_t row = 0; row < effStride; row++ ) {
+        for ( int32_t col = 0; col < effStride; col++ ) {
+            const int32_t srcRow = row * ( stride - 1 ) / ( effStride - 1 );
+            const int32_t srcCol = col * ( stride - 1 ) / ( effStride - 1 );
+            float h = pHeights[srcRow * stride + srcCol];
             // Drop non-finite samples and terrain holes (orig block flag 0xFE
             // -> -100000) to no-collision cells.
             if ( !std::isfinite( h ) || h < -50000.0f || h > 50000.0f )
@@ -5705,13 +5761,13 @@ RigidBody_t GSPhysics::addHeightfield( const void *pKey,
     }
 
     const int32_t quadsPerTile =
-        ( numTileX > 0 ) ? ( stride - 1 ) / numTileX : 0;
+        ( numTileX > 0 ) ? ( effStride - 1 ) / numTileX : 0;
     if ( pTileErrors != nullptr && numTileX > 0 && numTileZ > 0 &&
          quadsPerTile > 0 ) {
         int32_t numBakedHoles = 0;
         int32_t numSubmergedHoles = 0;
         int32_t numKeptTiles = 0;
-        const int32_t numCells = stride - 1;
+        const int32_t numCells = effStride - 1;
         std::vector<uint8_t> covered(
             static_cast<size_t>( numCells ) * numCells, 0u );
         for ( int32_t tileZ = 0; tileZ < numTileZ; tileZ++ ) {
@@ -5735,9 +5791,9 @@ RigidBody_t GSPhysics::addHeightfield( const void *pKey,
 
                 const int32_t firstCell = tileX * quadsPerTile;
                 const int32_t firstCellZ = tileZ * quadsPerTile;
-                const float tileX0 = originX + firstCell * cellSize;
-                const float tileZ0 = originZ + firstCellZ * cellSize;
-                const float tileSize = quadsPerTile * cellSize;
+                const float tileX0 = originX + firstCell * effCellSize;
+                const float tileZ0 = originZ + firstCellZ * effCellSize;
+                const float tileSize = quadsPerTile * effCellSize;
 
                 // Cheap whole-tile reject first
                 if ( !isRegionCovered( tileX0, tileZ0, tileX0 + tileSize,
@@ -5756,8 +5812,8 @@ RigidBody_t GSPhysics::addHeightfield( const void *pKey,
                         for ( int32_t dz = 0; dz <= 1; dz++ ) {
                             for ( int32_t dx = 0; dx <= 1; dx++ ) {
                                 const float h =
-                                    pHeights[( cellZ + dz ) * stride + cellX +
-                                             dx];
+                                    pHeights[( cellZ + dz ) * effStride +
+                                             cellX + dx];
                                 if ( std::isfinite( h ) && h > surfaceY ) {
                                     surfaceY = h;
                                 }
@@ -5766,8 +5822,10 @@ RigidBody_t GSPhysics::addHeightfield( const void *pKey,
                         if ( surfaceY <= -1.0e29f ) {
                             continue;
                         }
-                        const float cx = originX + ( cellX + 0.5f ) * cellSize;
-                        const float cz = originZ + ( cellZ + 0.5f ) * cellSize;
+                        const float cx =
+                            originX + ( cellX + 0.5f ) * effCellSize;
+                        const float cz =
+                            originZ + ( cellZ + 0.5f ) * effCellSize;
                         if ( hasCollisionBelow( cx, cz,
                                                 surfaceY + kSupportProbeRise,
                                                 kSupportProbeDepth ) ) {
@@ -5779,8 +5837,8 @@ RigidBody_t GSPhysics::addHeightfield( const void *pKey,
             }
         }
 
-        for ( int32_t row = 0; row < stride; row++ ) {
-            for ( int32_t col = 0; col < stride; col++ ) {
+        for ( int32_t row = 0; row < effStride; row++ ) {
+            for ( int32_t col = 0; col < effStride; col++ ) {
                 bool bDrop = true;
                 for ( int32_t dr = -1; dr <= 0 && bDrop; dr++ ) {
                     for ( int32_t dc = -1; dc <= 0; dc++ ) {
@@ -5814,7 +5872,7 @@ RigidBody_t GSPhysics::addHeightfield( const void *pKey,
 
     JPH::HeightFieldShapeSettings shapeSettings(
         samples.data(), JPH::Vec3::sZero(),
-        JPH::Vec3( cellSize, 1.0f, cellSize ), sampleCount );
+        JPH::Vec3( effCellSize, 1.0f, effCellSize ), sampleCount );
     shapeSettings.mBlockSize = kBlockSize;
 
     shapeSettings.mMaterials.push_back( TDUPhysicsMaterials::get(
@@ -5828,6 +5886,31 @@ RigidBody_t GSPhysics::addHeightfield( const void *pKey,
     if ( !shapeResult.IsValid() ) {
         OTDU_LOG_WARN( "Failed to build terrain heightfield shape\n" );
         return nullptr;
+    }
+    pShapeResult = shapeResult.Get();
+#if defined( OTDU_SWITCH )
+    {
+        if ( gHeightfieldShapeCache.size() >= kHeightfieldShapeCacheSize ) {
+            size_t oldest = 0;
+            for ( size_t i = 1; i < gHeightfieldShapeCache.size(); i++ ) {
+                if ( gHeightfieldShapeCache[i].LastUsedSerial <
+                     gHeightfieldShapeCache[oldest].LastUsedSerial ) {
+                    oldest = i;
+                }
+            }
+            gHeightfieldShapeCache.erase( gHeightfieldShapeCache.begin() +
+                                          oldest );
+        }
+        HeightfieldShapeCacheEntry entry;
+        entry.OriginX = originX;
+        entry.OriginZ = originZ;
+        entry.Stride = stride;
+        entry.CellSize = cellSize;
+        entry.pShape = pShapeResult;
+        entry.LastUsedSerial = ++gHeightfieldShapeCacheSerial;
+        gHeightfieldShapeCache.push_back( entry );
+    }
+#endif
     }
 
     PhysicsHeightfield *pSlot = nullptr;
@@ -5844,7 +5927,7 @@ RigidBody_t GSPhysics::addHeightfield( const void *pKey,
 
     const Eigen::Vector4f shiftOrigin = GetShiftOrigin();
     JPH::BodyCreationSettings bodySettings(
-        shapeResult.Get(),
+        pShapeResult,
         JPH::RVec3( originX - shiftOrigin.x(), -shiftOrigin.y(),
                     originZ - shiftOrigin.z() ),
         JPH::Quat::sIdentity(), JPH::EMotionType::Static,
@@ -6356,23 +6439,79 @@ void GSPhysics::addSectorRoadGround( const void *pKey,
         return;
     }
 
-    JPH::ShapeSettings::ShapeResult meshResult;
+    JPH::RefConst<JPH::Shape> pRoadShape;
+#if defined( OTDU_SWITCH )
+    // OTDU_ADDITION: cache the built road-ground MeshShape (14-47 ms
+    // MeshShapeSettings::Create per sector shift) keyed by the road start
+    // point + triangle count.
+    {
+        struct RoadMeshCacheEntry {
+            float X = 0.0f, Y = 0.0f, Z = 0.0f;
+            uint32_t Triangles = 0;
+            JPH::RefConst<JPH::Shape> pShape;
+            uint64_t LastUsed = 0;
+        };
+        static std::vector<RoadMeshCacheEntry> sCache;
+        static uint64_t sSerial = 0;
+        const uint32_t numTri = (uint32_t)triangles.size();
+        for ( RoadMeshCacheEntry &entry : sCache ) {
+            if ( entry.Triangles == numTri && entry.X == originRef.GetX() &&
+                 entry.Y == originRef.GetY() &&
+                 entry.Z == originRef.GetZ() &&
+                 entry.pShape.GetPtr() != nullptr ) {
+                entry.LastUsed = ++sSerial;
+                pRoadShape = entry.pShape;
+                SwDbg( "SR20 road ground: shape cache hit (%u tris)\n", numTri );
+                break;
+            }
+        }
+        if ( !pRoadShape.GetPtr() ) {
+            ScopedHitchTrace traceMesh( "road.meshbuild", 2.0 );
+            JPH::MeshShapeSettings meshSettings( triangles );
+            meshSettings.Sanitize();
+            JPH::ShapeSettings::ShapeResult meshResult = meshSettings.Create();
+            if ( !meshResult.IsValid() ) {
+                OTDU_LOG_WARN( "SR20 road ground: mesh build failed: %s\n",
+                               meshResult.GetError().c_str() );
+                return;
+            }
+            pRoadShape = meshResult.Get();
+            SwDbg( "SR20 road ground: %d records, %u triangles, shape ok\n",
+                   recordCount, numTri );
+            constexpr size_t kRoadMeshCacheSize = 16;
+            if ( sCache.size() >= kRoadMeshCacheSize ) {
+                size_t oldest = 0;
+                for ( size_t i = 1; i < sCache.size(); i++ ) {
+                    if ( sCache[i].LastUsed < sCache[oldest].LastUsed ) {
+                        oldest = i;
+                    }
+                }
+                sCache.erase( sCache.begin() + oldest );
+            }
+            RoadMeshCacheEntry entry;
+            entry.X = originRef.GetX();
+            entry.Y = originRef.GetY();
+            entry.Z = originRef.GetZ();
+            entry.Triangles = numTri;
+            entry.pShape = pRoadShape;
+            entry.LastUsed = ++sSerial;
+            sCache.push_back( entry );
+        }
+    }
+#else
     {
         ScopedHitchTrace traceMesh( "road.meshbuild", 2.0 );
         JPH::MeshShapeSettings meshSettings( triangles );
         meshSettings.Sanitize();
-        meshResult = meshSettings.Create();
-#if defined( OTDU_SWITCH )
-        SwDbg( "SR20 road ground: %d records, %u triangles, shape %s\n",
-               recordCount, (unsigned)triangles.size(),
-               meshResult.IsValid() ? "ok" : "FAILED" );
+        JPH::ShapeSettings::ShapeResult meshResult = meshSettings.Create();
+        if ( !meshResult.IsValid() ) {
+            OTDU_LOG_WARN( "SR20 road ground: mesh build failed: %s\n",
+                           meshResult.GetError().c_str() );
+            return;
+        }
+        pRoadShape = meshResult.Get();
+    }
 #endif
-    }
-    if ( !meshResult.IsValid() ) {
-        OTDU_LOG_WARN( "SR20 road ground: mesh build failed: %s\n",
-                       meshResult.GetError().c_str() );
-        return;
-    }
 
     const Eigen::Vector4f shiftOrigin = GetShiftOrigin();
     JPH::BodyInterface &bodyInterface = pPhysicsSystem->GetBodyInterface();
@@ -6393,7 +6532,7 @@ void GSPhysics::addSectorRoadGround( const void *pKey,
     }
 
     JPH::BodyCreationSettings settings(
-        meshResult.Get(),
+        pRoadShape,
         JPH::RVec3( originRef - JPH::Vec3( shiftOrigin.x(), shiftOrigin.y(),
                                            shiftOrigin.z() ) ),
         JPH::Quat::sIdentity(), JPH::EMotionType::Static,
@@ -6407,7 +6546,7 @@ void GSPhysics::addSectorRoadGround( const void *pKey,
         bodyInterface.AddBody( pBody->GetID(), JPH::EActivation::DontActivate );
         PhysicsSectorObj &obj = pSlot->pObjects[pSlot->NumObjects++];
         obj.pRigidBody = pBody;
-        obj.pShape = meshResult.Get();
+        obj.pShape = pRoadShape;
     }
 
     // FUN_00820b00 + FUN_00819ec0

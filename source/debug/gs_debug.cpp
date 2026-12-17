@@ -64,6 +64,9 @@ void GSDebug::tickKeyboardShortcuts() {
 
 void GSDebug::tickGamepadCombo() {
     // D-Pad Up + R3 (click right stick) toggles the debug overlay.
+    // Raw SDL button state is used (DeviceJoystick::isGamepadButtonDown reads
+    // SDL directly, so it works while the game input is suppressed by the
+    // overlay).
     bool bComboDownNow = false;
     for ( uint32_t i = 0; i < gEdDev.MaxNumJoystick; i++ ) {
         DeviceJoystick *pJoystick = gEdDev.getConnectedJoystick( i );
@@ -102,6 +105,10 @@ void GSDebug::setOverlayVisible( bool bVisible ) {
     if ( bOverlayVisible == bVisible ) {
         return;
     }
+    // The toggle combo may still be held when the overlay is closed from
+    // inside (B / Resume): re-arm it so the next press opens it again.
+    bComboTriggered = false;
+    bComboDown = false;
     bOverlayVisible = bVisible;
     bOverlayJustOpened = bVisible;
     if ( bVisible ) {
