@@ -69,6 +69,7 @@ GMLiving::GMLiving()
       resetTime( 0.0f ),
       bSceneResumeAllowed( false ),
       bHouseSpotInstalled( false ),
+      houseSpotWaitStartTime( -1.0f ),
       bRadialMenuOpen( false ),
       pendingHouseSpotIndex( -1 ),
       pClubMemberAddRequest( std::make_shared<TeamRequestStatus>() ),
@@ -156,6 +157,39 @@ void GMLiving::resolveHouseSpot() {
     }
 }
 
+bool GMLiving::isHouseSpotReady() {
+    // OTDU_ADDITION
+    static constexpr float kMaxHouseSpotWaitSeconds = 5.0f;
+
+    const eGameMode previousGM = gpTestDriveInstance->getPreviousGameMode();
+    if ( previousGM != GM_BootMenu && previousGM != GM_Login &&
+         previousGM != GM_IntroDemo ) {
+        return true;
+    }
+
+    Driver *pDriver = gpPlayerData->getLoadedSave()->getDriver();
+    Spots &spots = gpScenaric->getSpotList();
+    SpotMap *pHouse = spots.getWorldSpotChecked(
+        spots.getSpotMapIndex( pDriver->getCurrentHouse() ) );
+    const SpotSector *pHouseSector =
+        ( pHouse != nullptr ) ? spots.getSpotSector( pHouse->Hashcode )
+                              : nullptr;
+    if ( pHouseSector == nullptr ||
+         FindStreamedSpotBank( pHouseSector ) != nullptr ) {
+        return true;
+    }
+
+    const float currentTime = GetTimeSeconds();
+    if ( houseSpotWaitStartTime < 0.0f ) {
+        houseSpotWaitStartTime = currentTime;
+    }
+    if ( currentTime - houseSpotWaitStartTime < kMaxHouseSpotWaitSeconds ) {
+        return false;
+    }
+
+    return true;
+}
+
 void GMLiving::installHouseSpot() {
     // FUN_00769770
     SceneInterior *pInterior = sceneLiving.getContent();
@@ -240,6 +274,7 @@ void GMLiving::switchHouse( int32_t spotIndex ) {
 
     sceneLiving.initialize();
     bHouseSpotInstalled = false;
+    houseSpotWaitStartTime = -1.0f;
 }
 #endif
 
@@ -462,8 +497,12 @@ void GMLiving::tick( float deltaTime, float totalTime ) {
 
     tradingMenu.tick( deltaTime );
 
+    const Eigen::Vector4f playerPosition =
+        gpWorld->getPreviousTransform().row( 3 ).transpose();
     if ( !bHouseSpotInstalled &&
-         sceneLiving.getContent()->getState() == SceneInterior::SIS_Live ) {
+         gpWorld->isStreamedAround( &playerPosition, false, false ) &&
+         sceneLiving.getContent()->getState() == SceneInterior::SIS_Live &&
+         isHouseSpotReady() ) {
         installHouseSpot();
         bHouseSpotInstalled = true;
     }

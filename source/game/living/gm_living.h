@@ -74,6 +74,7 @@ public:
 private:
     void resolveHouseSpot();
     void installHouseSpot();
+    bool isHouseSpotReady();
     bool onFirstPersonMessage( const FlashMessage message );
     bool selectLivingMenu( const int32_t menuIndex, const char *pWhereFrom );
     void onClubAnswer();
@@ -97,6 +98,7 @@ private:
     float resetTime;
     bool bSceneResumeAllowed;
     bool bHouseSpotInstalled;
+    float houseSpotWaitStartTime; // OTDU_ADDITION; < 0 = not waiting
     bool bRadialMenuOpen;
     int32_t pendingHouseSpotIndex; // -1 = nothing queued
     std::shared_ptr<TeamRequestStatus> pClubMemberAddRequest;   // +0x11be08
