@@ -138,6 +138,9 @@ int32_t RadioMp3Reader::decodeFrame( const bool bSkipPCM ) {
     mp3dec_t *pMp3Decoder = static_cast<mp3dec_t *>( pDecoder );
 
     while ( true ) {
+        while ( inputBytes < kReadChunkSize && refillInput() ) {
+        }
+
         mp3dec_frame_info_t info = {};
         const int32_t frameCount = mp3dec_decode_frame(
             pMp3Decoder, input.data(), int( inputBytes ),
