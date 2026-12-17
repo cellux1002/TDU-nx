@@ -27,6 +27,7 @@
 #include "world/details/road_patch.h"
 #include "world/pst.h"
 #include "physics/gs_physics.h"
+#include "switch_dbg.h"
 
 #include <algorithm>
 #include <thread>
@@ -798,6 +799,10 @@ static void BuildImpostorGrid( SectorGeometry &geometry,
     uint64_t traceInstantiateNs = 0;
     uint64_t tracePhysicsNs = 0;
     uint64_t traceMaterialNs = 0;
+    uint64_t traceFindDefNs = 0;
+    uint64_t traceDecodeNs = 0;
+    uint32_t traceNumTypes = 0;
+    uint32_t traceNumInstances = 0;
     auto traceNs = []() {
         return static_cast<uint64_t>(
             std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -824,6 +829,10 @@ static void BuildImpostorGrid( SectorGeometry &geometry,
         const uint8_t kind = static_cast<uint8_t>( pType[0xf] );
         const uint16_t *pInstance = pType + 0x10;
 
+#if defined( OTDU_SWITCH )
+        traceNumTypes++;
+        const uint64_t traceFindT0 = traceNs();
+#endif
         RenderFile::Section *pDef = nullptr;
         if ( geometry.pInstanceDefManager != nullptr ) {
             Render3DD *pTemplate3DD = nullptr;
@@ -833,6 +842,9 @@ static void BuildImpostorGrid( SectorGeometry &geometry,
         if ( pDef == nullptr ) {
             pDef = set.render3DD.findInstance( hashcode );
         }
+#if defined( OTDU_SWITCH )
+        traceFindDefNs += traceNs() - traceFindT0;
+#endif
 
         if ( pDef == nullptr || kind == 0 || kind == 2 ) {
             pType =
@@ -851,6 +863,10 @@ static void BuildImpostorGrid( SectorGeometry &geometry,
                 break;
             }
 
+#if defined( OTDU_SWITCH )
+            traceNumInstances++;
+            const uint64_t traceDecodeT0 = traceNs();
+#endif
             Matrix4x4f_t m;
             ColorRGBA color;
             uint16_t tileIndex = 0;
@@ -863,6 +879,9 @@ static void BuildImpostorGrid( SectorGeometry &geometry,
             if ( lightModelIndex >= 0 ) {
                 PlaceOTDULight( grid, lightModelIndex, m, buildOrigin );
             }
+#if defined( OTDU_SWITCH )
+            traceDecodeNs += traceNs() - traceDecodeT0;
+#endif
 
 #if defined( OTDU_SWITCH )
             const uint64_t traceT0 = traceNs();
@@ -1007,6 +1026,17 @@ static void BuildImpostorGrid( SectorGeometry &geometry,
     if ( traceMaterialNs >= 2000000ull ) {
         HitchTrace( "imp.materials", uint32_t( traceMaterialNs / 100000 ) );
     }
+    if ( traceFindDefNs >= 1000000ull ) {
+        HitchTrace( "imp.finddef", uint32_t( traceFindDefNs / 100000 ) );
+    }
+    if ( traceDecodeNs >= 1000000ull ) {
+        HitchTrace( "imp.decode", uint32_t( traceDecodeNs / 100000 ) );
+    }
+    SwDbg( "impostor grid %u: %u types, %u instances, finddef %.1f, decode "
+           "%.1f, instantiate %.1f, materials %.1f, physics %.1f ms\n",
+           gridIndex, traceNumTypes, traceNumInstances,
+           traceFindDefNs / 1e6, traceDecodeNs / 1e6, traceInstantiateNs / 1e6,
+           traceMaterialNs / 1e6, tracePhysicsNs / 1e6 );
 #endif
 }
 
