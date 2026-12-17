@@ -236,6 +236,24 @@ public:
     void
     addSectorRoadGround( const void *pKey, void *pBlob, uint32_t blobSize );
 
+    // OTDU_ADDITION (Switch): the per-cell collision build (Havok->Jolt for
+    // .shk / -R.shk, road-ground MeshShape) costs 60-200 ms and used to run in
+    // the sector-shift frame. Prebuild it in a background thread from the
+    // sector bank bytes, keyed by a cell key, so the shift frame only creates
+    // the Jolt bodies from the prebuilt data.
+    static uint64_t makeSectorCellKey( int32_t areaX,
+                                       int32_t areaY,
+                                       int32_t sectorX,
+                                       int32_t sectorY );
+    void requestSectorPhysicsPrebuild( uint64_t cellKey,
+                                       const char *pBankPath );
+    bool tryAddPrebuiltSectorCollision( uint64_t cellKey,
+                                        const void *pKey,
+                                        float baseX,
+                                        float baseZ,
+                                        bool bRoadBlob );
+    bool tryAddPrebuiltRoadGround( uint64_t cellKey, const void *pKey );
+
     PhysFactory *installStaticCollision( void *pBlob,
                                          uint32_t blobSize,
                                          uint64_t factoryHashcode,

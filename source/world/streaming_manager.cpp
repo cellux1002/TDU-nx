@@ -2,6 +2,7 @@
 #include "core/frame_hitch_tracker.h"
 #if defined( OTDU_SWITCH )
 #include "world/sector_bank_prefetch.h"
+#include "physics/gs_physics.h"
 #endif
 #include "streaming_manager.h"
 
@@ -3300,6 +3301,30 @@ void StreamingManager::updateSectorPrefetch( Sector &currentSector,
 
     SectorBankPrefetcher::get().requestGroup(
         SectorBankPrefetcher::PG_SectorBanks, paths );
+
+#if defined( OTDU_SWITCH )
+    // Prebuild the expensive collision data (Havok->Jolt body lists for the
+    // .shk / -R.shk blobs) of those next cells in the background, so the
+    // shift frame only creates the Jolt bodies from the cached data.
+    if ( gpPhysics != nullptr && bestDir != CD_None ) {
+        const SectorShiftRow &row = kSectorShiftTable[bestDir];
+        for ( int32_t i = 0; i < 3; ++i ) {
+            GridPos2D leadArea;
+            GridPos2D leadSector;
+            if ( !sectorManager.resolveNeighbour( row.leading[i], bestArea,
+                                                  bestSector, leadArea,
+                                                  leadSector ) ) {
+                continue;
+            }
+            std::string bankPath = BuildSectorBankPath( leadArea, leadSector );
+            const uint64_t cellKey = GSPhysics::makeSectorCellKey(
+                leadArea.posX, leadArea.posY, leadSector.posX,
+                leadSector.posY );
+            gpPhysics->requestSectorPhysicsPrebuild( cellKey,
+                                                     bankPath.c_str() );
+        }
+    }
+#endif
 
     // The spots of those sectors become streamable once the sector banks are
     // instanciated; prefetch their bank files now as well.

@@ -108,6 +108,15 @@ void GSDebug::setOverlayVisible( bool bVisible ) {
     bOverlayJustOpened = bVisible;
     if ( bVisible ) {
         bLegacyDebugVisible = false;
+#ifdef OTDU_USE_IMGUI
+        // ImGui stops receiving frames while the overlay is hidden, so a
+        // gamepad button pressed to close it stays "down" in ImGui's input
+        // state; on reopen it would immediately cancel again. Clear the
+        // stale input state before showing the overlay.
+        if ( gpImgui != nullptr ) {
+            ImGui::GetIO().ClearInputKeys();
+        }
+#endif
     }
     updateImguiFocus();
     updatePauseState();

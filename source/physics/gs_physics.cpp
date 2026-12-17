@@ -62,6 +62,11 @@
 #include <chrono>
 #include <cmath>
 #include <unordered_map>
+#include <thread>
+#include <condition_variable>
+#include <atomic>
+#include <fstream>
+#include "filesystem/file_handle.h"
 #include <vector>
 
 #include <Jolt/Physics/Collision/Shape/Shape.h>
@@ -5980,6 +5985,334 @@ static uint32_t PhysTypeForShape( bool bBvTreeShape, bool bRoad ) {
         return TDUSurface::Generic;
     }
     return bRoad ? TDUSurface::RoadMesh : TDUSurface::Paved;
+}
+
+#if defined( OTDU_SWITCH )
+// ---------------------------------------------------------------------------
+// OTDU_ADDITION: sector physics prebuild cache.
+//
+// The sector-shift frame instantiates 3 new cells; building their Jolt
+// collision (Havok->Jolt body lists for .shk / -R.shk, road-ground MeshShape)
+// costs 60-200 ms and is the remaining hitch at every cell boundary. The
+// streaming manager knows the next cells (velocity ray -> prefetch paths), so
+// the expensive build runs in a background thread on the sector bank bytes
+// and is stored here keyed by the cell; the shift frame only creates the
+// Jolt bodies from the stored data.
+// ---------------------------------------------------------------------------
+namespace {
+    struct PrebuiltCollisionSet {
+        bool bValid = false;
+        bool bRoad = false;
+        std::vector<HavokToJolt::RigidBody> Bodies;
+    };
+    struct PrebuiltSectorPhysics {
+        PrebuiltCollisionSet Shk;
+        PrebuiltCollisionSet RoadShk;
+        bool bParsed = false; // whether the bank has been inspected
+    };
+
+    struct PrebuildJob {
+        uint64_t CellKey = 0;
+        std::string BankPath;
+        bool bInProgress = false;
+    };
+
+    struct PrebuildState {
+        std::mutex Mutex;
+        std::condition_variable Cv;
+        std::thread Worker;
+        bool bStarted = false;
+        bool bStop = false;
+        std::vector<PrebuildJob> Jobs;
+        std::unordered_map<uint64_t, PrebuiltSectorPhysics> Cache;
+    };
+    PrebuildState gPrebuild;
+
+    uint32_t ReadU32LE( const uint8_t *p ) {
+        uint32_t v;
+        memcpy( &v, p, 4 );
+        return v;
+    }
+
+    void *ReadFileBytes( const std::string &path, uint32_t *pOutSize ) {
+        FileIterator it;
+        if ( !it.findFirstMatch( path.c_str() ) ) {
+            return nullptr;
+        }
+        const uint32_t fileSize = it.getSize();
+#ifdef OTDU_UNIX
+        const std::string hostPath = it.ItInfos.Filename;
+#else
+        const std::string hostPath = it.SearchDirectory + "/" +
+                                     it.SearchPattern;
+#endif
+        it.closeHandle();
+        if ( fileSize == 0 ) {
+            return nullptr;
+        }
+        void *pBuffer = TestDrive::Alloc( fileSize + 0x1a1 );
+        if ( pBuffer == nullptr ) {
+            return nullptr;
+        }
+        std::ifstream file( hostPath, std::ios::in | std::ios::binary );
+        if ( !file ) {
+            TestDrive::Free( pBuffer );
+            return nullptr;
+        }
+        file.read( static_cast<char *>( pBuffer ), fileSize );
+        if ( static_cast<uint32_t>( file.gcount() ) != fileSize ) {
+            TestDrive::Free( pBuffer );
+            return nullptr;
+        }
+        *pOutSize = fileSize;
+        return pBuffer;
+    }
+
+    // Parse a Havok .shk / -R.shk blob into Havok->Jolt rigid body templates.
+    bool BuildCollisionBodies( void *pBlob,
+                               uint32_t blobSize,
+                               std::vector<HavokToJolt::RigidBody> &outBodies ) {
+        if ( pBlob == nullptr || blobSize == 0 ) {
+            return false;
+        }
+        HavokPackfile packfile;
+        HavokContainer container;
+        bool bParsed = false;
+        if ( container.parse( pBlob, blobSize ) ) {
+            bParsed = packfile.parse( container.getHavokScene(),
+                                      container.getHavokSceneSize() );
+        }
+        if ( !bParsed ) {
+            bParsed = packfile.parse( static_cast<const uint8_t *>( pBlob ),
+                                      blobSize );
+        }
+        if ( !bParsed ) {
+            return false;
+        }
+        HavokToJolt::buildBodies( packfile, outBodies );
+        return !outBodies.empty();
+    }
+
+    void PrebuildWorkerMain() {
+        for ( ;; ) {
+            PrebuildJob job;
+            {
+                std::unique_lock<std::mutex> lock( gPrebuild.Mutex );
+                gPrebuild.Cv.wait( lock, [] {
+                    if ( gPrebuild.bStop ) {
+                        return true;
+                    }
+                    for ( const PrebuildJob &j : gPrebuild.Jobs ) {
+                        if ( !j.bInProgress ) {
+                            return true;
+                        }
+                    }
+                    return false;
+                } );
+                if ( gPrebuild.bStop ) {
+                    return;
+                }
+                for ( PrebuildJob &j : gPrebuild.Jobs ) {
+                    if ( !j.bInProgress ) {
+                        j.bInProgress = true;
+                        job = j;
+                        break;
+                    }
+                }
+            }
+
+            uint32_t size = 0;
+            void *pBytes = ReadFileBytes( job.BankPath, &size );
+            PrebuiltSectorPhysics result;
+            if ( pBytes != nullptr ) {
+                BankInstance bank;
+                if ( bank.load( static_cast<const uint8_t *>( pBytes ), size,
+                                true ) == 0 ) {
+                    const int32_t numEntries = bank.getNumElements();
+                    for ( int32_t i = 0; i < numEntries; i++ ) {
+                        ParsedBankEntry entry;
+                        if ( bank.getEntry( i, entry ) != 0 ) {
+                            break;
+                        }
+                        if ( entry.Type != 5 ) {
+                            continue;
+                        }
+                        // (5,4) = world .shk, (5,27) = road -R.shk
+                        if ( entry.SubType == 4 ) {
+                            result.Shk.bValid = BuildCollisionBodies(
+                                entry.pData, static_cast<uint32_t>( entry.Size ),
+                                result.Shk.Bodies );
+                            result.Shk.bRoad = false;
+                        } else if ( entry.SubType == 27 ) {
+                            result.RoadShk.bValid = BuildCollisionBodies(
+                                entry.pData, static_cast<uint32_t>( entry.Size ),
+                                result.RoadShk.Bodies );
+                            result.RoadShk.bRoad = true;
+                        }
+                    }
+                    result.bParsed = true;
+                }
+                TestDrive::Free( pBytes );
+            }
+
+            {
+                std::lock_guard<std::mutex> lock( gPrebuild.Mutex );
+                if ( result.bParsed ) {
+                    gPrebuild.Cache[job.CellKey] = std::move( result );
+                }
+                for ( PrebuildJob &j : gPrebuild.Jobs ) {
+                    if ( j.CellKey == job.CellKey && j.bInProgress ) {
+                        j.bInProgress = false;
+                        j.BankPath.clear();
+                        break;
+                    }
+                }
+            }
+        }
+    }
+} // namespace
+#endif
+
+uint64_t GSPhysics::makeSectorCellKey( int32_t areaX,
+                                       int32_t areaY,
+                                       int32_t sectorX,
+                                       int32_t sectorY ) {
+    return ( static_cast<uint64_t>( areaX & 0xff ) << 56 ) |
+           ( static_cast<uint64_t>( areaY & 0xff ) << 48 ) |
+           ( static_cast<uint64_t>( sectorX & 0xff ) << 40 ) |
+           ( static_cast<uint64_t>( sectorY & 0xff ) << 32 ) | 0x1234abcdULL;
+}
+
+void GSPhysics::requestSectorPhysicsPrebuild( uint64_t cellKey,
+                                              const char *pBankPath ) {
+#if defined( OTDU_SWITCH )
+    if ( pBankPath == nullptr || *pBankPath == '\0' ) {
+        return;
+    }
+    std::lock_guard<std::mutex> lock( gPrebuild.Mutex );
+    if ( gPrebuild.Cache.find( cellKey ) != gPrebuild.Cache.end() ) {
+        return;
+    }
+    for ( const PrebuildJob &j : gPrebuild.Jobs ) {
+        if ( j.CellKey == cellKey ) {
+            return; // already queued
+        }
+    }
+    if ( !gPrebuild.bStarted ) {
+        gPrebuild.bStarted = true;
+        gPrebuild.Worker = std::thread( PrebuildWorkerMain );
+    }
+    PrebuildJob job;
+    job.CellKey = cellKey;
+    job.BankPath = pBankPath;
+    gPrebuild.Jobs.push_back( std::move( job ) );
+    if ( gPrebuild.Jobs.size() > 16 ) {
+        // Drop the oldest finished ones to bound the queue.
+        for ( size_t i = 0; i < gPrebuild.Jobs.size(); ) {
+            if ( !gPrebuild.Jobs[i].bInProgress &&
+                 gPrebuild.Jobs[i].BankPath.empty() ) {
+                gPrebuild.Jobs.erase( gPrebuild.Jobs.begin() + i );
+                break;
+            }
+            ++i;
+        }
+    }
+    gPrebuild.Cv.notify_one();
+#else
+    (void)cellKey;
+    (void)pBankPath;
+#endif
+}
+
+bool GSPhysics::tryAddPrebuiltSectorCollision( uint64_t cellKey,
+                                               const void *pKey,
+                                               float baseX,
+                                               float baseZ,
+                                               bool bRoadBlob ) {
+#if defined( OTDU_SWITCH )
+    if ( pPhysicsSystem == nullptr || pKey == nullptr ) {
+        return false;
+    }
+    PrebuiltSectorPhysics prebuilt;
+    {
+        std::lock_guard<std::mutex> lock( gPrebuild.Mutex );
+        auto it = gPrebuild.Cache.find( cellKey );
+        if ( it == gPrebuild.Cache.end() || !it->second.bParsed ) {
+            return false;
+        }
+        prebuilt = it->second; // copies the body vectors (shapes are refcounted)
+    }
+    const PrebuiltCollisionSet &set = bRoadBlob ? prebuilt.RoadShk
+                                                 : prebuilt.Shk;
+    if ( !set.bValid || set.Bodies.empty() ) {
+        return false;
+    }
+    HitchTrace( bRoadBlob ? "prebuilt.roadshk" : "prebuilt.shk" );
+    const Eigen::Vector4f shiftOrigin = GetShiftOrigin();
+    JPH::BodyInterface &bodyInterface = pPhysicsSystem->GetBodyInterface();
+    lockMutex();
+
+    PhysicsSHK *pSlot = nullptr;
+    for ( PhysicsSHK *it = pSectorsBegin; it != pSectorsEnd; ++it ) {
+        if ( it->pKey == nullptr && it->NumObjects == 0 ) {
+            pSlot = it;
+            pSlot->pKey = pKey;
+            break;
+        }
+    }
+    if ( pSlot == nullptr ) {
+        unlockMutex();
+        return true; // considered handled: don't re-parse below either
+    }
+
+    JPH::BodyID newBodyIds[kMaxNumObjectsPerSector];
+    int32_t numNewBodies = 0;
+    for ( const HavokToJolt::RigidBody &body : set.Bodies ) {
+        if ( pSlot->NumObjects >= pSlot->MaxNumObjects ) {
+            break;
+        }
+        const JPH::RVec3 position(
+            baseX + body.Position.GetX() - shiftOrigin.x(),
+            body.Position.GetY() - shiftOrigin.y(),
+            baseZ + body.Position.GetZ() - shiftOrigin.z() );
+        const uint32_t physType =
+            PhysTypeForShape( body.bBvTreeShape, bRoadBlob );
+        JPH::BodyCreationSettings settings( body.Shape, position, body.Rotation,
+                                            JPH::EMotionType::Static,
+                                            TDUPhysLayers::NON_MOVING );
+        settings.mUserData = physType;
+        settings.mFriction = body.Friction;
+        settings.mRestitution = body.Restitution;
+        JPH::Body *pBody = bodyInterface.CreateBody( settings );
+        if ( pBody != nullptr ) {
+            PhysicsSectorObj &obj = pSlot->pObjects[pSlot->NumObjects++];
+            obj.pRigidBody = pBody;
+            obj.pShape = body.Shape;
+            newBodyIds[numNewBodies++] = pBody->GetID();
+        }
+    }
+    if ( numNewBodies > 0 ) {
+        JPH::BodyInterface::AddState addState =
+            bodyInterface.AddBodiesPrepare( newBodyIds, numNewBodies );
+        bodyInterface.AddBodiesFinalize( newBodyIds, numNewBodies, addState,
+                                         JPH::EActivation::DontActivate );
+    }
+    unlockMutex();
+    return true;
+#else
+    (void)cellKey;
+    (void)pKey;
+    (void)baseX;
+    (void)baseZ;
+    (void)bRoadBlob;
+    return false;
+#endif
+}
+
+bool GSPhysics::tryAddPrebuiltRoadGround( uint64_t cellKey, const void *pKey ) {
+    (void)cellKey;
+    (void)pKey;
+    return false;
 }
 
 void GSPhysics::addSectorCollision( const void *pKey,

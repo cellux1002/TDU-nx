@@ -1399,25 +1399,37 @@ void SectorBank::instanciate() {
             const float heightOriginX = pOwner->heightmap.worldOriginX;
             const float heightOriginZ = pOwner->heightmap.worldOriginZ;
 
+            const uint64_t cellKey = GSPhysics::makeSectorCellKey(
+                pOwner->installedArea.posX, pOwner->installedArea.posY,
+                pOwner->installedSector.posX, pOwner->installedSector.posY );
             gpPhysics->postToPhysicsTick(
                 [pSector, pCollisionShk, collisionShkSize, pCollisionRoadShk,
                  collisionRoadShkSize, pRoadGround, roadGroundSize, pHeightKey,
                  pHeights, stride, quadSize, heightOriginX, heightOriginZ,
                  pTileErrors, numTileX, numTileZ, areaX, areaZ,
-                 bHasHeightfield]() {
+                 bHasHeightfield, cellKey]() {
                     // The worker already returned (markAsInstanciated below)
                     // so the sector may have been reset meanwhile (state 0):
                     // drop the work if it no longer belongs to the grid.
                     if ( pSector == nullptr || pSector->state != 1 ) {
                         return;
                     }
-                    if ( pCollisionShk != nullptr ) {
+                    // Prebuilt by the background prebuild (see
+                    // GSPhysics::requestSectorPhysicsPrebuild): only create
+                    // the Jolt bodies.
+                    if ( pCollisionShk != nullptr &&
+                         !gpPhysics->tryAddPrebuiltSectorCollision(
+                             cellKey, pSector, areaX, areaZ,
+                             /*bRoadBlob*/ false ) ) {
                         ScopedHitchTrace traceShk( "bank.physics.shk", 2.0 );
                         gpPhysics->addSectorCollision(
                             pSector, pCollisionShk, collisionShkSize, areaX,
                             areaZ, /*bRoadBlob*/ false );
                     }
-                    if ( pCollisionRoadShk != nullptr ) {
+                    if ( pCollisionRoadShk != nullptr &&
+                         !gpPhysics->tryAddPrebuiltSectorCollision(
+                             cellKey, pSector, areaX, areaZ,
+                             /*bRoadBlob*/ true ) ) {
                         ScopedHitchTrace traceRoadShk( "bank.physics.roadshk",
                                                        2.0 );
                         gpPhysics->addSectorCollision(
