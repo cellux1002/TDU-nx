@@ -19,9 +19,10 @@ Regular updates/screenshots can be found in this [thread](https://github.com/ope
 ### Requirements
 * A legal copy of Test Drive Unlimited (PC)
 * GPU supporting Vulkan 1.2 (or newer)
-* Windows 10 or newer (use the `Win7` build for Windows 7 / 8.x), with the latest Microsoft Visual C++ Redistributable installed
-* Linux x86_64 (glibc 2.35 or newer; e.g. Ubuntu 22.04, Debian 12)
-* macOS 11 or newer (Apple Silicon)
+* *Windows 7/8:* use the `Win7` builds with the latest Microsoft Visual C++ Redistributable installed
+* *Windows 10 or newer* with the latest Microsoft Visual C++ Redistributable installed
+* *Linux* x86_64 (glibc 2.35 or newer; e.g. Ubuntu 22.04, Debian 12)
+* *macOS 11* or newer (Apple Silicon)
 
 ### Download
 Latest stable binary can be found here: [https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited/releases/tag/v0.2](https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited/releases/tag/v0.2).
@@ -30,6 +31,7 @@ Nightly binaries are also available here: [https://github.com/opentestdriveunlim
 
 ### Installation
 Extract the archive to your TestDriveUnlimited folder.
+*macOS:* make sure to unquarantine the application prior first run (`xattr -dr com.apple.quarantine OpenTDU.app`),
 
 #### TDU Platinum installation (optional)
 TDU Platinum can be installed as a standalone mod (main benefits: automatically handles `-bigbnk`, does not overwrite your original installation). Using `opentdu_modinstaller`, select the extracted TDU Platinum archive and follow the instructions on screen. Once installed, the mod can be enabled or disabled in the mod manager (from the main menu, Options > OpenTDU > Mods).
