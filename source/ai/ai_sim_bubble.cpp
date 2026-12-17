@@ -1,5 +1,6 @@
 #include "shared.h"
 #include "ai_sim_bubble.h"
+#include "core/frame_hitch_tracker.h"
 
 #include "ai/ai_bot_manager.h"
 #include "ai/ai_config.h"
@@ -1189,5 +1190,6 @@ void AiSimBubble::spawnBots( const float deltaTime ) {
          nullptr ) {
         candidate.flip();
     }
+    ScopedHitchTrace traceRequest( "ai.bot.request", 2.0 );
     pPool->requestBot( candidate );
 }

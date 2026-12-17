@@ -1,5 +1,6 @@
 #include "shared.h"
 #include "gs_ai.h"
+#include "core/frame_hitch_tracker.h"
 
 #include "ai/ai_debug_draw.h"
 #include "ai/ai_debug_race.h"
@@ -795,23 +796,38 @@ void GSAI::tick( float totalTime, float deltaTime ) {
         pAIPool->removeBots();
     }
 
-    pAIPool->tick( dt, totalTime );
+    {
+        ScopedHitchTrace tracePool( "ai.pool", 2.0 );
+        pAIPool->tick( dt, totalTime );
+    }
     TickAiDebugOverlay( dt, totalTime );
     DrawList *pGameObjectsDebugDrawList = nullptr;
     if ( gDistributionZoneDebugDraw && gDisplayGameObjects ) {
         pGameObjectsDebugDrawList = pDebugDraw->pDrawList;
     }
-    gGameObjectDico.updateLocations( dt, pGameObjectsDebugDrawList );
-    pSimBubble->tick( dt, totalTime );
-    distribution.tick( dt, totalTime );
+    {
+        ScopedHitchTrace traceDico( "ai.gamedico", 2.0 );
+        gGameObjectDico.updateLocations( dt, pGameObjectsDebugDrawList );
+    }
+    {
+        ScopedHitchTrace traceBubble( "ai.bubble", 2.0 );
+        pSimBubble->tick( dt, totalTime );
+    }
+    {
+        ScopedHitchTrace traceDistrib( "ai.distrib", 2.0 );
+        distribution.tick( dt, totalTime );
+    }
     gAiDebugRace.tick();
     netInterpolationPool.tick( dt, totalTime );
     if ( gpTimer->GameSpeed != 0.0f && dt != 0.0f ) {
+        ScopedHitchTrace traceCops( "ai.cops", 2.0 );
         pCopManager->tick();
+        ScopedHitchTrace traceBots( "ai.bots", 2.0 );
         pBotManager->tick();
     }
     if ( ( dt > 0.0f || gbForceOptimWhenPaused ) &&
          pPathOptimiser != nullptr ) {
+        ScopedHitchTrace traceOpt( "ai.pathopt", 2.0 );
         pPathOptimiser->tick();
     }
 }

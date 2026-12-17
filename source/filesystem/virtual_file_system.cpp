@@ -4,6 +4,7 @@
 #include "file_path_register.h"
 
 #include <mutex>
+#include <unordered_map>
 
 #ifdef OTDU_SWITCH
 #include <sys/stat.h>
@@ -160,21 +161,67 @@ std::filesystem::path ResolvePathInsensitive(const std::filesystem::path& target
 }
 #endif
 
+#ifdef OTDU_SWITCH
+namespace {
+    struct CachedFileStat {
+        bool bExists = false;
+        bool bIsFolder = false;
+        uint32_t Size = 0;
+    };
+    std::mutex gStatCacheMutex;
+    std::unordered_map<std::string, CachedFileStat> gStatCache;
+} // namespace
+#endif
+
 inline bool FileExists( FileIterator *pIterator, const std::string& completeResourcePath ) {
 #ifdef OTDU_SWITCH
     // std::filesystem::exists + status + file_size each hit the SD card with
     // its own stat() call; a single stat is several times cheaper here.
+    // Every SD metadata op can stall when the card is busy (prefetch reads),
+    // and the same asset paths are queried over and over (vehicle rims, banks,
+    // shaders...) -> cache the result for the static game data (the save
+    // folder is excluded: its content changes at runtime).
+    const bool bCacheable =
+        completeResourcePath.find( "/EURO/" ) != std::string::npos ||
+        completeResourcePath.find( "/opentdu_data/" ) != std::string::npos;
+    if ( bCacheable ) {
+        std::lock_guard<std::mutex> lock( gStatCacheMutex );
+        auto it = gStatCache.find( completeResourcePath );
+        if ( it != gStatCache.end() ) {
+            const CachedFileStat &cached = it->second;
+            if ( !cached.bExists ) {
+                return false;
+            }
+            pIterator->ItInfos.bIsFolder = cached.bIsFolder;
+            pIterator->ItInfos.Filename = completeResourcePath;
+            pIterator->ItInfos.Size = cached.Size;
+            return true;
+        }
+    }
+
+    CachedFileStat result;
     struct stat fileStat;
     if ( ::stat( completeResourcePath.c_str(), &fileStat ) == 0 ) {
         OTDU_LOG_DEBUG( "File '%s' exists!\n", completeResourcePath.c_str() );
-        const bool bIsFolder = S_ISDIR( fileStat.st_mode );
-        pIterator->ItInfos.bIsFolder = bIsFolder;
-        pIterator->ItInfos.Filename = completeResourcePath;
-        pIterator->ItInfos.Size =
-            bIsFolder ? 0 : static_cast<uint32_t>( fileStat.st_size );
-        return true;
+        result.bExists = true;
+        result.bIsFolder = S_ISDIR( fileStat.st_mode );
+        result.Size = result.bIsFolder
+                          ? 0
+                          : static_cast<uint32_t>( fileStat.st_size );
     }
-    return false;
+
+    if ( bCacheable ) {
+        std::lock_guard<std::mutex> lock( gStatCacheMutex );
+        gStatCache.emplace( completeResourcePath, result );
+    }
+
+    if ( !result.bExists ) {
+        return false;
+    }
+    pIterator->ItInfos.bIsFolder = result.bIsFolder;
+    pIterator->ItInfos.Filename = completeResourcePath;
+    pIterator->ItInfos.Size = result.Size;
+    return true;
 #else
     // Use the non-throwing overloads: a path with characters the FS rejects
     // (e.g. '?' in a car gauge name that resolves to "??") makes the throwing

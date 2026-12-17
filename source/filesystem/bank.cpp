@@ -688,12 +688,16 @@ void Bank::loadContentAsync() {
         return;
     }
 
-    ScopedHitchTrace traceParse( "bank.parse", 2.0 );
-    int32_t iVar1 = bank.load( (const uint8_t *)pBankFile, bankFileSize, true );
+    int32_t iVar1 = 0;
+    {
+        ScopedHitchTrace traceParse( "bank.parse", 2.0 );
+        iVar1 = bank.load( (const uint8_t *)pBankFile, bankFileSize, true );
+    }
     if ( iVar1 == 0 ) {
         bResolveFilename = false;
         bLoaded = true;
 
+        ScopedHitchTrace traceContent( "bank.content", 2.0 );
         loadContent();
     }
 

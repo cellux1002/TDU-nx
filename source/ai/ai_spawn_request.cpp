@@ -172,6 +172,7 @@ void AiSpawnRequest::fillNetwork( AiVehicle *pVehicle,
 
 bool AiSpawnRequest::loadBotResource() {
     // FUN_009231e0
+    ScopedHitchTrace traceLoad( "ai.bot.loadresource", 2.0 );
     const DBEntryBot *pBot = GetBotDBEntry( botDBIndex );
     const DBEntryCarPhysicsData *pBotCar =
         ( pBot != nullptr ) ? static_cast<const DBEntryCarPhysicsData *>(
@@ -198,6 +199,7 @@ bool AiSpawnRequest::loadBotResource() {
 
 bool AiSpawnRequest::executeBot() {
     // FUN_00922160
+    ScopedHitchTrace traceExec( "ai.bot.execute", 2.0 );
     pCarState = nullptr;
     if ( pBotResource != nullptr ) {
         VehicleSpawnParams params;
@@ -218,6 +220,7 @@ bool AiSpawnRequest::executeBot() {
 
 void AiSpawnRequest::finalizeBot() {
     // FUN_00922c00
+    ScopedHitchTrace traceFinal( "ai.bot.finalize", 2.0 );
     pCarState->getWorldMatrix() = spawnMatrix;
     pAiVehicle->assignBotPersonality( botDBIndex );
     pAiVehicle->initialize( eAiVehicleCategory::AVC_Bot, pCarState, roadIt,
@@ -243,6 +246,7 @@ void AiSpawnRequest::finalizeBot() {
 
 void AiSpawnRequest::installBotDriver() {
     // FUN_00922c00 (driver avatar)
+    ScopedHitchTrace traceDriver( "ai.bot.driver", 2.0 );
     static constexpr int32_t kBotAvatarType = 3;
 
     int32_t clotheSet = 0;

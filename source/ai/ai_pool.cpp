@@ -1230,11 +1230,17 @@ void AiPool::tick( const float deltaTime, const float totalTime ) {
     }
 
     // FUN_0091f860
-    spawnRequest.tick( false );
+    {
+        ScopedHitchTrace traceSpawnRequest( "ai.spawnreq", 2.0 );
+        spawnRequest.tick( false );
+    }
     if ( gpCP2PGameService != nullptr && gpCP2PGameService->isInSession() ) {
         rebalanceOwnership( totalTime );
     }
-    traffic.tick();
+    {
+        ScopedHitchTrace traceTraffic( "ai.traffic", 2.0 );
+        traffic.tick();
+    }
 
     CarState *pLocalCar = gpScenaric->getLocalPlayer().getCarState();
     Matrix4x4f_t reference = Matrix4x4f_t::Identity();
@@ -1245,7 +1251,10 @@ void AiPool::tick( const float deltaTime, const float totalTime ) {
     }
 
     tickNetwork( totalTime );
-    refreshTraffic( totalTime );
+    {
+        ScopedHitchTrace traceRefresh( "ai.refreshtraffic", 2.0 );
+        refreshTraffic( totalTime );
+    }
 
     AiLODSorter &sorter = gpAI->getLODSorter();
     sorter.Reference = reference;
@@ -1253,7 +1262,10 @@ void AiPool::tick( const float deltaTime, const float totalTime ) {
     for ( AiVehicle *pVehicle : lists[AVL_All] ) {
         sorter.insert( pVehicle );
     }
-    updateLOD( sorter );
+    {
+        ScopedHitchTrace traceLod( "ai.lod", 2.0 );
+        updateLOD( sorter );
+    }
 
     for ( int32_t i = 0; i < numRemovals; i++ ) {
         const int32_t index = ( i < kMaxNumRemovals ) ? i : 0;
@@ -1271,8 +1283,11 @@ void AiPool::tick( const float deltaTime, const float totalTime ) {
     updateOpponentRoundRobin();
     updateController1RoundRobin();
 
-    for ( int32_t i = 0; i < lists[AVL_All].Count; i++ ) {
-        lists[AVL_All].Items[i]->tick( deltaTime, totalTime );
+    {
+        ScopedHitchTrace traceVehicles( "ai.vehicles", 2.0 );
+        for ( int32_t i = 0; i < lists[AVL_All].Count; i++ ) {
+            lists[AVL_All].Items[i]->tick( deltaTime, totalTime );
+        }
     }
 }
 

@@ -84,8 +84,11 @@ bool BankVehicle::loadToPooledMemory( bool param_2,
     bLoadAsync = param_2;
     resourceState = eState::BVS_Loading;
 
+    // OTDU_ADDITION: honour the async flag (param_2) — vehicle bank loads that
+    // asked for async (AI bot / traffic template resources) were doing the
+    // whole SD read + parse synchronously on the main thread (200-300 ms).
     bool bVar4 = loadBankWithMemory( gpFile, local_200.c_str(), pMemory,
-                                     memorySize, false );
+                                     memorySize, param_2 );
     if ( bVar4 ) {
         return bVar3;
     }

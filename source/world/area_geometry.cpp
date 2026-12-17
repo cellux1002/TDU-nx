@@ -1,5 +1,6 @@
 #include "shared.h"
 #include "area_geometry.h"
+#include "core/frame_hitch_tracker.h"
 
 #include "render/instance.h"
 #include "render/material.h"
@@ -298,15 +299,26 @@ void AreaBank::instanciate() {
         return;
     }
 
-    InstanciateTerrainGeometry( *this, pOwner->geometry, pOwner->heightmap,
-                                (float)pOwner->offsetX, (float)pOwner->offsetY,
-                                eTerrainTier::TT_Area );
+    {
+        ScopedHitchTrace traceTerrain( "area.terrain", 2.0 );
+        InstanciateTerrainGeometry( *this, pOwner->geometry,
+                                    pOwner->heightmap,
+                                    (float)pOwner->offsetX,
+                                    (float)pOwner->offsetY,
+                                    eTerrainTier::TT_Area );
+    }
 
-    if ( BuildAreaObjectsRenderSet( *this,
-                                    pOwner->geometry.objectsRenderSet ) ) {
+    bool bObjectsValid = false;
+    {
+        ScopedHitchTrace traceObjects( "area.objects", 2.0 );
+        bObjectsValid = BuildAreaObjectsRenderSet(
+            *this, pOwner->geometry.objectsRenderSet );
+    }
+    if ( bObjectsValid ) {
         const Eigen::Vector4f streamOrigin =
             gpWorldStreaming->isEnabled() ? gpWorldStreaming->getPosition()
                                           : Eigen::Vector4f::Zero();
+        ScopedHitchTrace traceObjectNodes( "area.objectnodes", 2.0 );
         pOwner->geometry.instanciateObjectNodes(
             pOwner->coords.posX, pOwner->coords.posY, (float)pOwner->offsetX,
             (float)pOwner->offsetY, streamOrigin );

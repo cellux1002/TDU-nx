@@ -214,6 +214,47 @@ void SectorBankPrefetcher::requestGroup(
         newSlots.push_back( std::move( newSlot ) );
     }
 
+    // Keep already-completed entries of this group that are no longer in the
+    // requested set (a small cache): the request set follows the travel
+    // direction and can change right before the data is actually consumed.
+    // Capped per group; oldest entries are dropped first.
+    {
+        static constexpr int32_t kCacheCapPerGroup = 12;
+        int32_t groupSlots = 0;
+        for ( const PrefetchSlot &slot : newSlots ) {
+            if ( slot.Group == group ) {
+                groupSlots++;
+            }
+        }
+        for ( PrefetchSlot &oldSlot : gState.slots ) {
+            if ( oldSlot.Group != group || oldSlot.pData == nullptr ) {
+                continue;
+            }
+            if ( groupSlots >= kCacheCapPerGroup ) {
+                break;
+            }
+            bool bAlreadyKept = false;
+            for ( const PrefetchSlot &slot : newSlots ) {
+                if ( slot.Group == group && slot.Path == oldSlot.Path ) {
+                    bAlreadyKept = true;
+                    break;
+                }
+            }
+            if ( bAlreadyKept ) {
+                continue;
+            }
+            PrefetchSlot keptSlot;
+            keptSlot.Group = group;
+            keptSlot.Path = oldSlot.Path;
+            keptSlot.pData = oldSlot.pData;
+            keptSlot.Size = oldSlot.Size;
+            keptSlot.bDone = true;
+            oldSlot.pData = nullptr; // ownership moved
+            newSlots.push_back( std::move( keptSlot ) );
+            groupSlots++;
+        }
+    }
+
     // Release buffers that are no longer referenced.
     for ( PrefetchSlot &oldSlot : gState.slots ) {
         if ( oldSlot.pData != nullptr ) {
