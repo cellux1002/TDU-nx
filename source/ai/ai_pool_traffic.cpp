@@ -379,7 +379,7 @@ void AiPoolTraffic::tick() {
                   pLocal->getAIGroup() == pService->getLocalPlayerIndex();
     }
 
-    if ( bCanAdd && numLoadingTemplates == 0 &&
+    if ( bCanAdd && numLoadingTemplates < kMaxConcurrentTemplateLoads &&
          numLoadedTemplates < maxLoadedTemplates &&
          !gpFile->hasTaskPending() ) {
         Template *pTemplate = pickRandomTemplateToLoad();

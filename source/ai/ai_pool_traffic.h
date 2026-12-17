@@ -11,6 +11,12 @@ public:
     static constexpr int32_t kMaxLoadedTemplates = 8;
     static constexpr int32_t kMandatoryCarID = 0x7f0;
     static constexpr size_t kMaxTemplatesListEntries = 16;
+    // OTDU_ADDITION: how many traffic model banks may load concurrently.
+    // Originally exactly one at a time (numLoadingTemplates == 0), so a spawn
+    // could pick a model whose bank was still queued behind others. Warming
+    // several in parallel shrinks the chance a spawn blocks on an unloaded
+    // model. Bounded so the async loader isn't saturated.
+    static constexpr int32_t kMaxConcurrentTemplateLoads = 3;
 
     struct Template {
         Template *pNext = nullptr;
