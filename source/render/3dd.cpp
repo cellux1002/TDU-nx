@@ -4,6 +4,7 @@
 #include "2dm.h"
 #include "3dg.h"
 #include "render/scene_upgrader.h"
+#include "switch/spawn_profiler.h"
 
 #include <cstdlib>
 
@@ -25,6 +26,11 @@ Render3DD::Render3DD()
 Render3DD::~Render3DD() {}
 
 void Render3DD::buildLookupCaches() {
+#if defined( OTDU_SWITCH )
+    SpawnProfilerSnapshot &spawnSnap = SpawnProfilerCurrent().snap;
+    const uint64_t cacheStartNs = SpawnProfilerNowNs();
+    spawnSnap.cacheBuildCalls += 1;
+#endif
     if ( pCachedHiearchyArray != pHiearchyArray ) {
         pCachedHiearchyArray = pHiearchyArray;
         hiearchyNodeCache.clear();
@@ -74,6 +80,10 @@ void Render3DD::buildLookupCaches() {
             }
         }
     }
+#if defined( OTDU_SWITCH )
+    spawnSnap.cacheBuildUs +=
+        ( SpawnProfilerNowNs() - cacheStartNs ) / 1000ull;
+#endif
 }
 
 bool Render3DD::initialize( void *pStream ) {
@@ -258,6 +268,11 @@ uint64_t Render3DD::findInstanceHashcode( RenderFile::Section *pSection ) {
     if ( pCachedInstanceArray != pInstanceArray ) {
         buildLookupCaches();
     }
+#if defined( OTDU_SWITCH )
+    SpawnProfilerSnapshot &spawnSnap = SpawnProfilerCurrent().snap;
+    SPAWN_PROFILE_TIMER( spawnSnap.findHashUs, spawnSnap.findHashMaxUs,
+                         spawnSnap.findHashCalls );
+#endif
     auto it = instanceHashBySection.find( pSection );
     return ( it != instanceHashBySection.end() ) ? it->second : 0ull;
 }

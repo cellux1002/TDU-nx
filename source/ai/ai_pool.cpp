@@ -3,6 +3,7 @@
 #include "ai_pool.h"
 #include "switch_dbg.h"
 #include "core/frame_hitch_tracker.h"
+#include "switch/spawn_profiler.h"
 #include "ai/ai_debug_draw.h"
 
 #include "ai/ai_bot_manager.h"
@@ -329,6 +330,7 @@ CarState *AiPool::installVehicle( AiPoolTraffic::Template *pTemplate,
     HitchTrace( "spawn.display.begin", uint32_t( carState.carID ) );
 #if defined( OTDU_SWITCH )
     const auto instStartTime = std::chrono::steady_clock::now();
+    SPAWN_PROFILE_BEGIN( carState.carID );
 #endif
     VehicleTraffic *pDisplay =
         gpCarDisplay->instantiateTraffic( &carState, &pResource->Exterior );
@@ -383,6 +385,9 @@ CarState *AiPool::installVehicle( AiPoolTraffic::Template *pTemplate,
             std::chrono::duration<double, std::milli>(
                 instEnd - instStartTime )
                 .count();
+        SPAWN_PROFILE_COMPLETE(
+            static_cast<uint64_t>( displayMs * 1000.0 ),
+            static_cast<uint64_t>( totalMs * 1000.0 ) );
         if ( totalMs >= 5.0 ) {
             SwDbg( "Spawn installVehicle car=%d: total %.1f ms (display "
                    "%.1f ms, physics+sound %.1f ms)\n",

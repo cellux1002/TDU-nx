@@ -3,6 +3,7 @@
 
 #include "core/mutex.h"
 #include "core/frame_hitch_tracker.h"
+#include "switch/spawn_profiler.h"
 
 static TestDriveMutex gCollectionMutex;
 
@@ -85,18 +86,48 @@ HiearchyNode *FileCollection3D::instantiate( Render3DD *p3DD,
                                              HiearchyNodeEntry *pNode ) {
     // FUN_0050aae0
     ScopedMutexLock lock( &gCollectionMutex );
-    HiearchyNode *peVar2 = gHiearchyNodeAllocator.allocate( 1 );
+#if defined( OTDU_SWITCH )
+    SPAWN_PROFILE_NODE();
+    SpawnProfilerSnapshot &spawnSnap = SpawnProfilerCurrent().snap;
+#endif
+    HiearchyNode *peVar2;
+#if defined( OTDU_SWITCH )
+    {
+        SPAWN_PROFILE_TIMER( spawnSnap.allocUs, spawnSnap.allocMaxUs,
+                             spawnSnap.allocCalls );
+        peVar2 = gHiearchyNodeAllocator.allocate( 1 );
+    }
+#else
+    peVar2 = gHiearchyNodeAllocator.allocate( 1 );
+#endif
     peVar2->collectionLink.attach( HiearchyNodes, peVar2 );
 
     RenderFile::Section *peVar1 = pNode->pInstance;
     ScopedHitchTrace traceFindHash( "fc3d.findinsthash", 2.0 );
     uint64_t uVar3 = p3DD->findInstanceHashcode( peVar1 );
 
-    Instance *this_00 = gInstanceAllocator.allocate( 1 );
+    Instance *this_00;
+#if defined( OTDU_SWITCH )
+    {
+        SPAWN_PROFILE_TIMER( spawnSnap.allocUs, spawnSnap.allocMaxUs,
+                             spawnSnap.allocCalls );
+        this_00 = gInstanceAllocator.allocate( 1 );
+    }
+#else
+    this_00 = gInstanceAllocator.allocate( 1 );
+#endif
     this_00->collectionLink.attach( Instances, this_00 );
 
     InstanceEntry *pInstanceEntry = (InstanceEntry *)( peVar1 + 1 );
+#if defined( OTDU_SWITCH )
+    {
+        SPAWN_PROFILE_TIMER( spawnSnap.initUs, spawnSnap.initMaxUs,
+                             spawnSnap.initCalls );
+        this_00->initialize( pInstanceEntry, uVar3 );
+    }
+#else
     this_00->initialize( pInstanceEntry, uVar3 );
+#endif
     peVar2->bindInstance( pNode, this_00 );
 
     return peVar2;

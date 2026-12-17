@@ -10,6 +10,7 @@
 #include "player_data/gs_playerdata.h"
 #include "player_data/user_profile.h"
 #include "tdu_instance.h"
+#include "switch/spawn_profiler.h"
 
 #ifdef OTDU_USE_IMGUI
 #include "imgui.h"
