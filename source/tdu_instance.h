@@ -117,6 +117,12 @@ public:
 
 #ifdef OTDU_USE_IMGUI
     void drawDebugMenu( float deltaTime );
+    // OTDU_ADDITION: body of the legacy debug menu (drawn inside the overlay
+    // tab).
+    void drawDebugMenuContents( float deltaTime );
+    const std::vector<GameSystem *> &getServices() const {
+        return registeredServices;
+    }
 #endif
 
 private:

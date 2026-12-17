@@ -1099,7 +1099,6 @@ bool TestDriveGameInstance::initializeGameServices() {
 }
 
 void TestDriveGameInstance::drawDebugMenu( float deltaTime ) {
-    // TODO: MOVE TO GSDebug
     // Add available overlays draw calls prior to the main debug menu one.
     MngEnvMap::DrawEnvMapDebugOverlay();
 
@@ -1108,6 +1107,15 @@ void TestDriveGameInstance::drawDebugMenu( float deltaTime ) {
     }
 
     if ( ImGui::Begin( "Debug Menu" ) ) {
+        drawDebugMenuContents( deltaTime );
+    }
+    ImGui::End();
+}
+
+void TestDriveGameInstance::drawDebugMenuContents( float deltaTime ) {
+    // OTDU_ADDITION: the legacy menu body without its window wrapper (also
+    // shown as a tab in the controller debug overlay).
+    {
         ImGui::Text( "%s", TestDrive::GetVersion() );
         ImGui::Spacing();
         if ( ImGui::BeginCombo( "Set GameMode:",
@@ -1175,7 +1183,6 @@ void TestDriveGameInstance::drawDebugMenu( float deltaTime ) {
             }
         }
     }
-    ImGui::End();
 }
 
 template <typename TGS>

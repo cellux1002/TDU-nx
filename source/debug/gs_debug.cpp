@@ -17,6 +17,8 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
+
 static constexpr uint64_t kOverlayComboHoldMs = 350;
 
 GSDebug::GSDebug() {}
@@ -61,6 +63,7 @@ void GSDebug::tickKeyboardShortcuts() {
 }
 
 void GSDebug::tickGamepadCombo() {
+    // D-Pad Up + R3 (click right stick) toggles the debug overlay.
     bool bComboDownNow = false;
     for ( uint32_t i = 0; i < gEdDev.MaxNumJoystick; i++ ) {
         DeviceJoystick *pJoystick = gEdDev.getConnectedJoystick( i );
@@ -68,7 +71,7 @@ void GSDebug::tickGamepadCombo() {
             continue;
         }
         if ( pJoystick->isGamepadButtonDown(
-                 SDL_GAMEPAD_BUTTON_LEFT_STICK ) &&
+                 SDL_GAMEPAD_BUTTON_DPAD_UP ) &&
              pJoystick->isGamepadButtonDown(
                  SDL_GAMEPAD_BUTTON_RIGHT_STICK ) ) {
             bComboDownNow = true;
@@ -79,19 +82,20 @@ void GSDebug::tickGamepadCombo() {
     const uint64_t nowMs = SDL_GetTicks();
     if ( bComboDownNow && !bComboDown ) {
         comboDownStartMs = nowMs;
-        bComboTriggered = false;
     }
     bComboDown = bComboDownNow;
 
-    if ( bComboDownNow && !bComboTriggered &&
-         nowMs - comboDownStartMs >= kOverlayComboHoldMs ) {
+    if ( bComboDownNow && !bComboTriggered ) {
         bComboTriggered = true;
         if ( bOverlayVisible ) {
             setOverlayVisible( false );
         } else {
             setOverlayVisible( true );
         }
+    } else if ( !bComboDownNow ) {
+        bComboTriggered = false;
     }
+    (void)nowMs;
 }
 
 void GSDebug::setOverlayVisible( bool bVisible ) {
@@ -166,16 +170,7 @@ void GSDebug::tick( float totalTime, float deltaTime ) {
 
     if ( bOverlayVisible ) {
         drawOverlay( deltaTime );
-    }
-
-    if ( bGMDebugMenuVisible && gpActiveGameMode != nullptr ) {
-        if ( ImGui::Begin( "Game Mode Debug Menu" ) ) {
-            gpActiveGameMode->drawDebug( deltaTime );
-        }
-        ImGui::End();
-    }
-
-    if ( bLegacyDebugVisible ) {
+    } else if ( bLegacyDebugVisible ) {
         gpTestDriveInstance->drawDebugMenu( deltaTime );
     }
 #endif
@@ -184,22 +179,40 @@ void GSDebug::tick( float totalTime, float deltaTime ) {
 #ifdef OTDU_USE_IMGUI
 void GSDebug::drawOverlay( float deltaTime ) {
     const ImGuiViewport *pViewport = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos( pViewport->GetCenter(), ImGuiCond_Appearing,
-                             ImVec2( 0.5f, 0.5f ) );
-    ImGui::SetNextWindowSize( ImVec2( 560.0f, 0.0f ), ImGuiCond_Appearing );
+    ImGui::SetNextWindowPos( pViewport->Pos );
+    ImGui::SetNextWindowSize( pViewport->Size );
     if ( bOverlayJustOpened ) {
         ImGui::SetNextWindowFocus();
     }
+    const bool bJustOpened = bOverlayJustOpened;
+    bOverlayJustOpened = false;
 
-    if ( !ImGui::Begin( "TDU-nx", nullptr,
-                        ImGuiWindowFlags_NoCollapse |
-                            ImGuiWindowFlags_NoResize ) ) {
+    const ImGuiWindowFlags flags =
+        ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize |
+        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoTitleBar |
+        ImGuiWindowFlags_NoBringToFrontOnFocus;
+    if ( !ImGui::Begin( "TDU-nx Debug", nullptr, flags ) ) {
         ImGui::End();
         return;
     }
 
-    const bool bJustOpened = bOverlayJustOpened;
-    bOverlayJustOpened = false;
+    // Header row: version, profile, mode, close hint
+    ImGui::Text( "%s", TestDrive::GetVersion() );
+    ImGui::SameLine();
+    const std::string &profileName = gUserProfileRegister.getActiveProfileName();
+    ImGui::TextDisabled( " | Profile: %s",
+                          profileName.empty() ? "(none)" : profileName.c_str() );
+    ImGui::SameLine();
+    if ( gpTestDriveInstance != nullptr ) {
+        const eGameMode activeGameMode =
+            gpTestDriveInstance->getActiveGameMode();
+        if ( activeGameMode >= 0 && activeGameMode < GM_Count ) {
+            ImGui::TextDisabled( " | Mode: %s",
+                                 kGameModeNames[activeGameMode] );
+        }
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled( "  [D-Pad Up + R3 / B: close]" );
 
     if ( ImGui::Button( "Resume" ) ) {
         setOverlayVisible( false );
@@ -207,77 +220,104 @@ void GSDebug::drawOverlay( float deltaTime ) {
     if ( bJustOpened ) {
         ImGui::SetItemDefaultFocus();
     }
-    ImGui::SameLine();
-    ImGui::TextDisabled( "D-Pad: move  A: select  B: close  L3+R3: toggle" );
 
     ImGui::Separator();
-    ImGui::Text( "%s", TestDrive::GetVersion() );
-    const std::string &profileName = gUserProfileRegister.getActiveProfileName();
-    ImGui::Text( "Profile: %s",
-                 profileName.empty() ? "(none)" : profileName.c_str() );
-    if ( gpTestDriveInstance != nullptr ) {
-        const eGameMode activeGameMode =
-            gpTestDriveInstance->getActiveGameMode();
-        if ( activeGameMode >= 0 && activeGameMode < GM_Count ) {
-            ImGui::Text( "Game mode: %s", kGameModeNames[activeGameMode] );
-        }
-    }
 
-    ImGui::SeparatorText( "Options" );
-    if ( ImGui::Checkbox( "Pause while overlay is open",
-                          &bPauseWhileOverlayOpen ) ) {
-        // Re-evaluate the timer with the new setting
-        if ( bOverlayPauseApplied && !bPauseWhileOverlayOpen ) {
-            gpTimer->GameSpeed = bGamePaused ? 0.0f : savedGameSpeed;
-        } else if ( bOverlayPauseApplied && bPauseWhileOverlayOpen ) {
-            gpTimer->GameSpeed = 0.0f;
-        }
-    }
-    if ( ImGui::Checkbox( "Freeze time (F2)", &bGamePaused ) ) {
-        if ( !bOverlayPauseApplied ) {
-            gpTimer->GameSpeed = bGamePaused ? 0.0f : 1.0f;
-        }
-    }
-    if ( ImGui::Checkbox( "Game mode debug tools (F3)",
-                          &bGMDebugMenuVisible ) ) {
-        updateImguiFocus();
-    }
-    if ( ImGui::Checkbox( "Full debug menu (F11)", &bLegacyDebugVisible ) ) {
-        updateImguiFocus();
-    }
-
-    ImGui::SeparatorText( "Input" );
-    if ( ImGui::Button( "Reapply input template" ) ) {
-        if ( gpPlayerData != nullptr ) {
-            gpPlayerData->reapplyInputBindings();
-        }
-    }
-
-    if ( gpTestDriveInstance != nullptr &&
-         ImGui::CollapsingHeader( "Switch game mode" ) ) {
-        const eGameMode activeGameMode =
-            gpTestDriveInstance->getActiveGameMode();
-        if ( ImGui::BeginCombo(
-                 "##gamemode",
-                 ( activeGameMode >= 0 && activeGameMode < GM_Count )
-                     ? kGameModeNames[activeGameMode]
-                     : "" ) ) {
-            for ( int n = 0; n < GM_Count; n++ ) {
-                const bool bSelected = ( int( activeGameMode ) == n );
-                if ( ImGui::Selectable( kGameModeNames[n], bSelected ) ) {
-                    if ( eGameMode( n ) != activeGameMode &&
-                         gpActiveGameMode != nullptr ) {
-                        gpActiveGameMode->requestExit();
-                        gpTestDriveInstance->setNextGameMode( eGameMode( n ) );
-                        setOverlayVisible( false );
-                    }
-                }
-                if ( bSelected ) {
-                    ImGui::SetItemDefaultFocus();
+    if ( ImGui::BeginTabBar( "##DebugTabs", ImGuiTabBarFlags_None ) ) {
+        // --- General ---
+        if ( ImGui::BeginTabItem( "General" ) ) {
+            ImGui::SeparatorText( "Options" );
+            if ( ImGui::Checkbox( "Pause while overlay is open",
+                                  &bPauseWhileOverlayOpen ) ) {
+                if ( bOverlayPauseApplied && !bPauseWhileOverlayOpen ) {
+                    gpTimer->GameSpeed = bGamePaused ? 0.0f : savedGameSpeed;
+                } else if ( bOverlayPauseApplied && bPauseWhileOverlayOpen ) {
+                    gpTimer->GameSpeed = 0.0f;
                 }
             }
-            ImGui::EndCombo();
+            if ( ImGui::Checkbox( "Freeze time (F2)", &bGamePaused ) ) {
+                if ( !bOverlayPauseApplied ) {
+                    gpTimer->GameSpeed = bGamePaused ? 0.0f : 1.0f;
+                }
+            }
+
+            ImGui::SeparatorText( "Input" );
+            if ( ImGui::Button( "Reapply input template" ) ) {
+                if ( gpPlayerData != nullptr ) {
+                    gpPlayerData->reapplyInputBindings();
+                }
+            }
+
+            ImGui::SeparatorText( "Switch game mode" );
+            if ( gpTestDriveInstance != nullptr ) {
+                const eGameMode activeGameMode =
+                    gpTestDriveInstance->getActiveGameMode();
+                if ( ImGui::BeginCombo(
+                         "##gamemode",
+                         ( activeGameMode >= 0 && activeGameMode < GM_Count )
+                             ? kGameModeNames[activeGameMode]
+                             : "" ) ) {
+                    for ( int n = 0; n < GM_Count; n++ ) {
+                        const bool bSelected = ( int( activeGameMode ) == n );
+                        if ( ImGui::Selectable( kGameModeNames[n], bSelected ) ) {
+                            if ( eGameMode( n ) != activeGameMode &&
+                                 gpActiveGameMode != nullptr ) {
+                                gpActiveGameMode->requestExit();
+                                gpTestDriveInstance->setNextGameMode(
+                                    eGameMode( n ) );
+                                setOverlayVisible( false );
+                            }
+                        }
+                        if ( bSelected ) {
+                            ImGui::SetItemDefaultFocus();
+                        }
+                    }
+                    ImGui::EndCombo();
+                }
+            }
+            ImGui::EndTabItem();
         }
+
+        // --- Game mode tools ---
+        if ( ImGui::BeginTabItem( "Game mode" ) ) {
+            if ( gpActiveGameMode != nullptr ) {
+                gpActiveGameMode->drawDebug( deltaTime );
+            }
+            ImGui::EndTabItem();
+        }
+
+        // --- Services ---
+        if ( ImGui::BeginTabItem( "Services" ) ) {
+            static char sLookText[64] = {};
+            ImGui::InputText( "Find by name", sLookText, sizeof( sLookText ) );
+            for ( GameSystem *pService : gpTestDriveInstance->getServices() ) {
+                if ( !pService->hasDebugMenu() ) {
+                    continue;
+                }
+                if ( *sLookText != '\0' ) {
+                    std::string serviceNameLowerCase = pService->getName();
+                    std::transform( serviceNameLowerCase.begin(),
+                                    serviceNameLowerCase.end(),
+                                    serviceNameLowerCase.begin(), tolower );
+                    if ( serviceNameLowerCase.find( sLookText ) ==
+                         std::string::npos ) {
+                        continue;
+                    }
+                }
+                if ( ImGui::CollapsingHeader( pService->getName() ) ) {
+                    pService->drawDebug( deltaTime );
+                }
+            }
+            ImGui::EndTabItem();
+        }
+
+        // --- Full debug menu (legacy) ---
+        if ( ImGui::BeginTabItem( "Full debug" ) ) {
+            gpTestDriveInstance->drawDebugMenuContents( deltaTime );
+            ImGui::EndTabItem();
+        }
+
+        ImGui::EndTabBar();
     }
 
     const ImGuiKey cancelKey = ImGui::GetIO().ConfigNavSwapGamepadButtons
@@ -290,6 +330,7 @@ void GSDebug::drawOverlay( float deltaTime ) {
 
     ImGui::End();
 }
+
 #endif
 
 void GSDebug::terminate() {}

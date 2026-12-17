@@ -1123,23 +1123,42 @@ bool Spots::installSectorSpots( Sector *pSector, Bank *pSpotsBank ) {
     // rest are per-sector lists keyed by cell.
     void *pBlob = nullptr;
     const int32_t numEntries = pSpotsBank->getNumElements();
-    for ( int32_t i = 0; i < numEntries; i++ ) {
-        ParsedBankEntry entry;
-        if ( pSpotsBank->getEntry( i, entry ) != 0 ) {
-            break;
+    // The per-entry getEntry builds two std::strings and formats the date;
+    // walking a few hundred entries on every sector instanciation was 7-8 ms
+    // on the Switch. Cache the (entry index -> cell coords/blob) map once.
+    struct SpotCellEntry {
+        int32_t Coords[4];
+        void *pData;
+    };
+    static const Bank *sCachedBank = nullptr;
+    static std::vector<SpotCellEntry> sCachedCellEntries;
+    if ( sCachedBank != pSpotsBank ) {
+        sCachedBank = pSpotsBank;
+        sCachedCellEntries.clear();
+        for ( int32_t i = 0; i < numEntries; i++ ) {
+            ParsedBankEntry entry;
+            if ( pSpotsBank->getEntry( i, entry ) != 0 ) {
+                break;
+            }
+            if ( entry.Type != 8 || entry.SubType != 0x13 ) {
+                continue;
+            }
+            if ( entry.pData == spotsWorld.pFile ) {
+                continue;
+            }
+            SpotCellEntry cached;
+            if ( !ParseSpotCellCoords( entry.Filename, cached.Coords ) ) {
+                continue;
+            }
+            cached.pData = entry.pData;
+            sCachedCellEntries.push_back( cached );
         }
-        if ( entry.Type != 8 || entry.SubType != 0x13 ) {
-            continue;
-        }
-        if ( entry.pData == spotsWorld.pFile ) {
-            continue;
-        }
-        int32_t coords[4];
-        if ( !ParseSpotCellCoords( entry.Filename, coords ) ) {
-            continue;
-        }
-        if ( coords[0] == targetCoords[0] && coords[1] == targetCoords[1] &&
-             coords[2] == targetCoords[2] && coords[3] == targetCoords[3] ) {
+    }
+    for ( const SpotCellEntry &entry : sCachedCellEntries ) {
+        if ( entry.Coords[0] == targetCoords[0] &&
+             entry.Coords[1] == targetCoords[1] &&
+             entry.Coords[2] == targetCoords[2] &&
+             entry.Coords[3] == targetCoords[3] ) {
             pBlob = entry.pData;
             break;
         }
