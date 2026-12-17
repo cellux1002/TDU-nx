@@ -6103,7 +6103,7 @@ namespace {
                         return true;
                     }
                     for ( const PrebuildJob &j : gPrebuild.Jobs ) {
-                        if ( !j.bInProgress ) {
+                        if ( !j.bInProgress && !j.BankPath.empty() ) {
                             return true;
                         }
                     }
@@ -6113,7 +6113,7 @@ namespace {
                     return;
                 }
                 for ( PrebuildJob &j : gPrebuild.Jobs ) {
-                    if ( !j.bInProgress ) {
+                    if ( !j.bInProgress && !j.BankPath.empty() ) {
                         j.bInProgress = true;
                         job = j;
                         break;
@@ -6163,10 +6163,10 @@ namespace {
                 if ( result.bParsed ) {
                     gPrebuild.Cache[job.CellKey] = std::move( result );
                 }
-                for ( PrebuildJob &j : gPrebuild.Jobs ) {
+                for ( size_t i = 0; i < gPrebuild.Jobs.size(); i++ ) {
+                    PrebuildJob &j = gPrebuild.Jobs[i];
                     if ( j.CellKey == job.CellKey && j.bInProgress ) {
-                        j.bInProgress = false;
-                        j.BankPath.clear();
+                        gPrebuild.Jobs.erase( gPrebuild.Jobs.begin() + i );
                         break;
                     }
                 }
@@ -6212,14 +6212,12 @@ void GSPhysics::requestSectorPhysicsPrebuild( uint64_t cellKey,
     SwDbg( "prebuild: queued 0x%llX %s\n", (unsigned long long)cellKey,
            pBankPath );
     if ( gPrebuild.Jobs.size() > 16 ) {
-        // Drop the oldest finished ones to bound the queue.
-        for ( size_t i = 0; i < gPrebuild.Jobs.size(); ) {
-            if ( !gPrebuild.Jobs[i].bInProgress &&
-                 gPrebuild.Jobs[i].BankPath.empty() ) {
+        // Bound the queue: drop the oldest pending job.
+        for ( size_t i = 0; i < gPrebuild.Jobs.size(); i++ ) {
+            if ( !gPrebuild.Jobs[i].bInProgress ) {
                 gPrebuild.Jobs.erase( gPrebuild.Jobs.begin() + i );
                 break;
             }
-            ++i;
         }
     }
     gPrebuild.Cv.notify_one();
