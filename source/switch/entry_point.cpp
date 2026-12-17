@@ -133,6 +133,39 @@ int main(int argc, char *argv[]) {
         snprintf(buf, sizeof(buf), "chdir: %d\n", cd);
         bootlog(buf);
     }
+    // Request the highest stock performance configuration so the GPU/CPU do
+    // not sit at the 307 MHz handheld floor (the game is CPU + bandwidth
+    // bound: streaming/physics work is what stutters).
+    {
+        // apm:am performance configurations (switchbrew, PTM services):
+        // Handheld: 0x92220007/08 (normal) 0x92220009/0A (boost)
+        // Docked:   0x92220001/02 (normal) 0x92220003/04 (boost)
+        u32 curCfg = 0;
+        if ( R_SUCCEEDED( apmGetPerformanceConfiguration(
+                 ApmPerformanceMode_Normal, &curCfg ) ) ) {
+            char buf[128];
+            snprintf( buf, sizeof( buf ), "apm: handheld config 0x%X\n",
+                      curCfg );
+            bootlog( buf );
+        }
+        // 0x92220007 / 0x92220008 are the stock handheld "boost clocks"
+        // pair (Erista/Mariko); setting Normal mode's config raises both
+        // CPU and GPU ceilings.
+        Result rc = apmSetPerformanceConfiguration(
+            ApmPerformanceMode_Normal, 0x92220007 );
+        char buf[128];
+        snprintf( buf, sizeof( buf ), "apm: setNormal 0x92220007 -> 0x%X\n",
+                  rc );
+        bootlog( buf );
+        u32 gpuHz = 0;
+        if ( R_SUCCEEDED( pcvInitialize() ) ) {
+            pcvGetClockRate( PcvModule_GPU, &gpuHz );
+            pcvExit();
+            snprintf( buf, sizeof( buf ), "pcv: GPU clock %u MHz\n",
+                      gpuHz / 1000000 );
+            bootlog( buf );
+        }
+    }
     bootlog("calling InitAndRun\n");
 
     // Uncaught C++ exception -> print the type/what on the nxlink stream
