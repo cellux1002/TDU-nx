@@ -315,11 +315,14 @@ void VehicleCar::setupInterior() {
     instantiateInteriorGauges( 0x18 );
     instantiateSeatBelt();
 
+    HiearchyNode *pDoorL = displayInstances[0x14].pNode;
+    HiearchyNode *pDoorR = displayInstances[0x15].pNode;
+
     uint64_t uVar19 = GetIdentifier64bit( "INT_LR_L" );
-    pDoorsLR[0] = displayInstances[0x14].pNode->findChild( uVar19 );
+    pDoorsLR[0] = ( pDoorL != nullptr ) ? pDoorL->findChild( uVar19 ) : nullptr;
 
     uVar19 = GetIdentifier64bit( "INT_LR_R" );
-    pDoorsLR[1] = displayInstances[0x15].pNode->findChild( uVar19 );
+    pDoorsLR[1] = ( pDoorR != nullptr ) ? pDoorR->findChild( uVar19 ) : nullptr;
 
     pDoorsHR[0] = pDoorsExterior[0];
     pDoorsHR[1] = pDoorsExterior[1];
@@ -1010,29 +1013,36 @@ void VehicleCar::setupHiearchy() {
         pWindowL1 = nullptr;
         pWindowR1 = nullptr;
     } else {
-        uVar16 = GetIdentifier64bit( "WND_L1" );
-        peVar5 = displayInstances[0x14].pNode->findChild( uVar16 );
+        HiearchyNode *pDoorL = displayInstances[0x14].pNode;
+        if ( pDoorL != nullptr ) {
+            uVar16 = GetIdentifier64bit( "WND_L1" );
+            peVar5 = pDoorL->findChild( uVar16 );
+            if ( peVar5 != nullptr ) {
+                pWindowL1 = peVar5;
+                windowLeft[0] = DecomposeMatrix( peVar5->TransformMatrix );
+            }
 
-        if ( peVar5 != nullptr ) {
-            pWindowL1 = peVar5;
-            windowLeft[0] = DecomposeMatrix( peVar5->TransformMatrix );
-        }
-        uVar16 = GetIdentifier64bit( "WND_L2" );
-        peVar5 = displayInstances[0x14].pNode->findChild( uVar16 );
-        if ( peVar5 != nullptr ) {
-            windowLeft[1] = DecomposeMatrix( peVar5->TransformMatrix );
+            uVar16 = GetIdentifier64bit( "WND_L2" );
+            peVar5 = pDoorL->findChild( uVar16 );
+            if ( peVar5 != nullptr ) {
+                windowLeft[1] = DecomposeMatrix( peVar5->TransformMatrix );
+            }
         }
 
-        uVar16 = GetIdentifier64bit( "WND_R1" );
-        peVar5 = displayInstances[0x15].pNode->findChild( uVar16 );
-        if ( peVar5 != nullptr ) {
-            pWindowR1 = peVar5;
-            windowRight[0] = DecomposeMatrix( peVar5->TransformMatrix );
-        }
-        uVar16 = GetIdentifier64bit( "WND_R2" );
-        peVar5 = displayInstances[0x15].pNode->findChild( uVar16 );
-        if ( peVar5 != nullptr ) {
-            windowRight[1] = DecomposeMatrix( peVar5->TransformMatrix );
+        HiearchyNode *pDoorR = displayInstances[0x15].pNode;
+        if ( pDoorR != nullptr ) {
+            uVar16 = GetIdentifier64bit( "WND_R1" );
+            peVar5 = pDoorR->findChild( uVar16 );
+            if ( peVar5 != nullptr ) {
+                pWindowR1 = peVar5;
+                windowRight[0] = DecomposeMatrix( peVar5->TransformMatrix );
+            }
+
+            uVar16 = GetIdentifier64bit( "WND_R2" );
+            peVar5 = pDoorR->findChild( uVar16 );
+            if ( peVar5 != nullptr ) {
+                windowRight[1] = DecomposeMatrix( peVar5->TransformMatrix );
+            }
         }
     }
 
