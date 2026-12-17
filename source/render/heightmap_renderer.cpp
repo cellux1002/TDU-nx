@@ -126,7 +126,7 @@ bool HeightmapRenderer::initialize() {
         desc.BufferType = GPUBufferDesc::Type::BT_VertexBuffer;
         desc.Size = 0x81008;
 
-        pVertexBuffer = gEdRender.pRenderDevice->createBuffer( &desc );
+        pVertexBuffer = gEdRender.pRenderDevice->createBuffer( &desc, "hmap.vb" );
     }
 
     float *pfVar4 = (float *)gEdRender.pRenderDevice->lockBuffer( pVertexBuffer,
@@ -187,7 +187,8 @@ bool HeightmapTileRenderer::initialize() {
     indexBufferDesc.Size = numIndices * sizeof( uint16_t );
     indexBufferDesc.Stride = sizeof( uint16_t );
 
-    pIndexBuffer2 = gEdRender.pRenderDevice->createBuffer( &indexBufferDesc );
+    pIndexBuffer2 =
+        gEdRender.pRenderDevice->createBuffer( &indexBufferDesc, "hmap.ib2" );
     if ( pIndexBuffer2 == nullptr ) {
         OTDU_LOG_ERROR( "Failed to create pIndexBuffer2" );
         return false;
@@ -316,7 +317,7 @@ void HeightmapTileRenderer::createAreaIndexBuffer() {
     desc.BufferType = GPUBufferDesc::Type::BT_IndexBuffer;
     desc.Size = 0x2200;
     desc.Stride = 4u;
-    pIndexBuffer = gEdRender.pRenderDevice->createBuffer( &desc );
+    pIndexBuffer = gEdRender.pRenderDevice->createBuffer( &desc, "hmap.ib" );
 
     if ( pIndexBuffer != nullptr ) {
         uint32_t *pBuffer = (uint32_t *)gEdRender.pRenderDevice->lockBuffer(

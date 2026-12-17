@@ -18,6 +18,8 @@
 #include <functional>
 #include <mutex>
 #include <thread>
+#include <unordered_map>
+#include <vector>
 
 #include "render/gs_render_helper.h"
 #include "vk_mem_alloc.h"
@@ -51,6 +53,12 @@ struct GPUBuffer {
         uint32_t Stride;       // VB
         VkIndexType IndexType; // IB
     };
+
+    // OTDU_ADDITION: identity of the underlying VkBuffer, recorded at creation
+    // so the free-pool can key reuse on it (see BufferPoolKey in RenderDevice).
+    uint8_t PoolType = 0;       // GPUBufferDesc::Type
+    uint8_t PoolFlags = 0;      // bStorage | bIndirect<<1 | bDeviceLocal<<2
+    uint32_t PoolStride = 0;    // desc->Stride (VB) or IndexType byte size (IB)
 
     // Dynamic buffers emulate a single persistent D3D9 buffer: locks write to
     // this CPU copy, and each per-frame resource re-syncs the bytes it missed
@@ -265,7 +273,8 @@ public:
     // texture itself if it can be bound as a color attachment, nullptr
     // otherwise.
     GPUTexture *getSurfaceLevel( const struct Texture *pTexture );
-    GPUBuffer *createBuffer( const struct GPUBufferDesc *desc );
+    GPUBuffer *createBuffer( const struct GPUBufferDesc *desc,
+                             const char *pCaller = nullptr );
     GPUShader *createShader( eShaderType type,
                              const void *pBytecode,
                              const size_t bytecodeSize,
@@ -808,9 +817,51 @@ private:
         std::vector<GPUBufferDeletion> Buffers;
         std::vector<GPUTextureDeletion> Textures;
         std::vector<StagingBuffer> StagingBuffers;
+        // Static vertex/index buffers moved here by destroyBuffer instead of
+        // being split into raw VkBuffer/VmaAllocation; releaseRetireList
+        // recycles them into bufferFreePool (same frame-fencing guarantees as
+        // the destroyed list, since releaseRetireList only runs once the
+        // owning submission has retired).
+        std::vector<GPUBuffer *> RecycledBuffers;
     };
     RetireList pendingRetire;
     RetireList nextFrameRetire;
+
+    // OTDU_ADDITION: free-list of static vertex/index buffers (terrain /
+    // impostor geometry), keyed by the full buffer identity (type, size,
+    // stride, flags). createBuffer reuses an entry instead of calling
+    // vmaCreateBuffer, turning the recurring per-sector-shift alloc/destroy
+    // churn into ~free reuse. Entries become reusable only after their GPU
+    // submission retired (see releaseRetireList).
+    struct BufferPoolKey {
+        uint32_t Type;
+        uint32_t Size;
+        uint32_t Stride;
+        uint8_t Flags;
+        bool operator==( const BufferPoolKey &o ) const {
+            return Type == o.Type && Size == o.Size && Stride == o.Stride &&
+                   Flags == o.Flags;
+        }
+    };
+    struct BufferPoolKeyHash {
+        size_t operator()( const BufferPoolKey &k ) const {
+            return ( static_cast<size_t>( k.Type ) << 40 ) ^
+                   ( static_cast<size_t>( k.Size ) << 8 ) ^
+                   ( static_cast<size_t>( k.Stride ) << 16 ) ^
+                   k.Flags;
+        }
+    };
+    std::unordered_map<BufferPoolKey, std::vector<GPUBuffer *>,
+                       BufferPoolKeyHash>
+        bufferFreePool;
+    // Bound the free pool: once this many buffers are stashed, further
+    // retired buffers are vmaDestroyBuffer'd instead, so a long session
+    // cannot pin unbounded GPU memory.
+    static constexpr size_t kBufferFreePoolMaxEntries = 1024;
+    size_t bufferFreePoolCount = 0;
+    // Guard bufferFreePool / bufferFreePoolCount: createBuffer runs on the
+    // render thread while releaseRetireList (submit thread) repopulates it.
+    std::mutex bufferFreePoolMutex;
 
     // Upload staging buffers go back to this pool (instead of being
     // destroyed) once the frame that used them retired. Released on the
@@ -826,6 +877,7 @@ private:
     StagingBuffer acquireStagingBuffer( const VkDeviceSize size );
     void recycleStagingBuffer( const StagingBuffer &staging );
     void destroyStagingPool();
+    void destroyBufferFreePool();
 
     // Everything the submit thread needs to submit and present a frame
     struct FrameSubmission {

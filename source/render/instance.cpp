@@ -425,7 +425,8 @@ bool InstanceRenderer::initialize() {
         desc.bDynamic = true;
         desc.Size = 0x1900;
 
-        pInstanceBuffer = gEdRender.pRenderDevice->createBuffer( &desc );
+        pInstanceBuffer =
+            gEdRender.pRenderDevice->createBuffer( &desc, "instance.buf" );
     }
 
     numInstances = 0;

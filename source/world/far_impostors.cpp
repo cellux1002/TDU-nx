@@ -430,20 +430,20 @@ bool FarImpostorField::createGPUResources() {
     quadDesc.BufferType = GPUBufferDesc::Type::BT_VertexBuffer;
     quadDesc.Size = sizeof( kQuadCorners );
     quadDesc.Stride = sizeof( kQuadCorners[0] );
-    pQuadVertexBuffer = pDevice->createBuffer( &quadDesc );
+    pQuadVertexBuffer = pDevice->createBuffer( &quadDesc, "imp.far.vb" );
 
     GPUBufferDesc indexDesc;
     indexDesc.BufferType = GPUBufferDesc::Type::BT_IndexBuffer;
     indexDesc.Size = sizeof( kQuadIndices );
     indexDesc.Stride = sizeof( uint16_t );
-    pQuadIndexBuffer = pDevice->createBuffer( &indexDesc );
+    pQuadIndexBuffer = pDevice->createBuffer( &indexDesc, "imp.far.ib" );
 
     GPUBufferDesc instanceDesc;
     instanceDesc.BufferType = GPUBufferDesc::Type::BT_VertexBuffer;
     instanceDesc.Size = pHeader->NumRecords * sizeof( Eigen::Vector4f );
     instanceDesc.Stride = sizeof( Eigen::Vector4f );
     instanceDesc.bStorage = true;
-    pInstanceBuffer = pDevice->createBuffer( &instanceDesc );
+    pInstanceBuffer = pDevice->createBuffer( &instanceDesc, "imp.far.inst" );
 
     if ( pQuadVertexBuffer == nullptr || pQuadIndexBuffer == nullptr ||
          pInstanceBuffer == nullptr ) {

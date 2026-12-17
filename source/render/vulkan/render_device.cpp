@@ -588,6 +588,7 @@ RenderDevice::~RenderDevice() {
     releaseRetireList( pendingRetire );
     releaseRetireList( nextFrameRetire );
     destroyStagingPool();
+    destroyBufferFreePool();
 
     vmaDestroyAllocator( allocator );
     vkDestroyDevice( device, nullptr );
@@ -1198,11 +1199,65 @@ RenderDevice::createRenderTarget( const uint32_t width,
     return renderTarget;
 }
 
-GPUBuffer *RenderDevice::createBuffer( const struct GPUBufferDesc *desc ) {
+GPUBuffer *RenderDevice::createBuffer( const struct GPUBufferDesc *desc,
+                                       const char *pCaller ) {
     AddHitchCount( gFrameHitchStats.NumBuffersCreated );
     if ( desc != nullptr && desc->Size >= 32768 ) {
-        HitchTrace( "gpu.buf", uint32_t( desc->Size ) );
+        if ( pCaller != nullptr ) {
+            HitchTrace( pCaller, uint32_t( desc->Size ) );
+        } else {
+            HitchTrace( "gpu.buf", uint32_t( desc->Size ) );
+        }
     }
+
+    const uint8_t poolFlags = static_cast<uint8_t>(
+        ( desc->bStorage ? 1u : 0u ) | ( desc->bIndirect ? 2u : 0u ) |
+        ( desc->bDeviceLocal ? 4u : 0u ) );
+    const uint32_t poolStride = desc->Stride;
+
+    // Static vertex/index buffers are eligible for the free-pool. Reuse an
+    // entry (its Vulkan resources were retired a frame ago) instead of calling
+    // vmaCreateBuffer, which turns the recurring per-sector-shift geometry
+    // alloc/destroy into a no-op.
+    if ( !desc->bDynamic ) {
+        const BufferPoolKey key{ static_cast<uint32_t>( desc->BufferType ),
+                                 desc->Size, poolStride, poolFlags };
+        GPUBuffer *pReused = nullptr;
+        {
+            std::lock_guard<std::mutex> lock( bufferFreePoolMutex );
+            auto bucket = bufferFreePool.find( key );
+            if ( bucket != bufferFreePool.end() && !bucket->second.empty() ) {
+                pReused = bucket->second.back();
+                bucket->second.pop_back();
+                bufferFreePoolCount--;
+            }
+        }
+        if ( pReused != nullptr ) {
+            GPUBuffer *pBuffer = pReused;
+            // Reset the runtime state; the VkBuffer/VmaAllocation and the
+            // static identity (PoolType/PoolFlags/PoolStride/ByteSize) are
+            // already correct and are re-set below for the other fields.
+            pBuffer->NumResources = 1;
+            pBuffer->ShadowCopy.clear();
+            pBuffer->LockStart = 0;
+            pBuffer->LockEnd = 0;
+            pBuffer->bDiscardLock = false;
+            pBuffer->DiscardSerial = 0ull;
+            pBuffer->TransientSerial = 0ull;
+            pBuffer->TransientBuffer = VK_NULL_HANDLE;
+            pBuffer->TransientOffset = 0ull;
+            if ( desc->BufferType == GPUBufferDesc::Type::BT_VertexBuffer ) {
+                pBuffer->Stride = desc->Stride;
+            } else if ( desc->BufferType ==
+                        GPUBufferDesc::Type::BT_IndexBuffer ) {
+                pBuffer->IndexType = ( desc->Stride == 2 )
+                                         ? VK_INDEX_TYPE_UINT16
+                                         : VK_INDEX_TYPE_UINT32;
+            }
+            return pBuffer;
+        }
+    }
+
     VkBufferCreateInfo bufferInfo = {};
     bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     bufferInfo.pNext = nullptr;
@@ -1250,6 +1305,9 @@ GPUBuffer *RenderDevice::createBuffer( const struct GPUBufferDesc *desc ) {
     VkResult opResult = VK_SUCCESS;
 
     GPUBuffer *pBuffer = new GPUBuffer();
+    pBuffer->PoolType = static_cast<uint8_t>( desc->BufferType );
+    pBuffer->PoolFlags = poolFlags;
+    pBuffer->PoolStride = poolStride;
 
     if ( desc->bDynamic ) {
         for ( uint32_t i = 0; i < PendingFrameCount; i++ ) {
@@ -1584,6 +1642,14 @@ void RenderDevice::destroyTexture( GPUTexture *pTexture ) {
 
 void RenderDevice::destroyBuffer( GPUBuffer *pBuffer ) {
     RetireList &retireList = getRetireList();
+    // Static (non-dynamic) vertex/index buffers go to the recycle list: the
+    // whole GPUBuffer is put back into the free pool once its submission
+    // retires, instead of being split and vmaDestroyBuffer'd. Dynamic buffers
+    // (per-frame resources + shadow copy) are not pooled.
+    if ( pBuffer->NumResources == 1 ) {
+        retireList.RecycledBuffers.push_back( pBuffer );
+        return;
+    }
     for ( uint32_t i = 0; i < pBuffer->NumResources; i++ ) {
         retireList.Buffers.push_back(
             { pBuffer->NativeBuffer[i], pBuffer->Allocation[i] } );
@@ -1622,6 +1688,27 @@ void RenderDevice::releaseRetireList( RetireList &list ) {
         recycleStagingBuffer( staging );
     }
     list.StagingBuffers.clear();
+
+    // Recycle retired static vertex/index buffers into the free pool (bounded,
+    // so a long play session cannot pin unbounded GPU memory). This runs once
+    // the owning submission has retired, so the GPUBuffer's Vulkan resources
+    // are no longer referenced by the GPU.
+    for ( GPUBuffer *pBuffer : list.RecycledBuffers ) {
+        std::lock_guard<std::mutex> lock( bufferFreePoolMutex );
+        if ( bufferFreePoolCount >= kBufferFreePoolMaxEntries ) {
+            for ( uint32_t i = 0; i < pBuffer->NumResources; i++ ) {
+                vmaDestroyBuffer( allocator, pBuffer->NativeBuffer[i],
+                                  pBuffer->Allocation[i] );
+            }
+            delete pBuffer;
+            continue;
+        }
+        const BufferPoolKey key{ pBuffer->PoolType, pBuffer->ByteSize,
+                                 pBuffer->PoolStride, pBuffer->PoolFlags };
+        bufferFreePool[key].push_back( pBuffer );
+        bufferFreePoolCount++;
+    }
+    list.RecycledBuffers.clear();
 }
 
 RenderDevice::StagingBuffer
@@ -1690,6 +1777,21 @@ void RenderDevice::destroyStagingPool() {
     }
     stagingPool.clear();
     stagingPoolBytes = 0ull;
+}
+
+void RenderDevice::destroyBufferFreePool() {
+    std::lock_guard<std::mutex> lock( bufferFreePoolMutex );
+    for ( auto &bucket : bufferFreePool ) {
+        for ( GPUBuffer *pBuffer : bucket.second ) {
+            for ( uint32_t i = 0; i < pBuffer->NumResources; i++ ) {
+                vmaDestroyBuffer( allocator, pBuffer->NativeBuffer[i],
+                                  pBuffer->Allocation[i] );
+            }
+            delete pBuffer;
+        }
+    }
+    bufferFreePool.clear();
+    bufferFreePoolCount = 0;
 }
 
 bool RenderDevice::resize( uint32_t width, uint32_t height ) {

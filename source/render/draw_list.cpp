@@ -832,7 +832,7 @@ bool DrawList::allocateBuffers( bool bImmediateUpload ) {
     vertexBufferDesc.bDynamic = bDynamic;
 
     GPUBuffer *pGPUVertexBuffer =
-        gEdRender.pRenderDevice->createBuffer( &vertexBufferDesc );
+        gEdRender.pRenderDevice->createBuffer( &vertexBufferDesc, "drawlist.vb" );
     OTDU_ASSERT( pGPUVertexBuffer );
     if ( pGPUVertexBuffer == nullptr ) {
         return false;
@@ -862,7 +862,7 @@ bool DrawList::allocateBuffers( bool bImmediateUpload ) {
     indexBufferDesc.bDynamic = bDynamic;
 
     GPUBuffer *pGPUIndexBuffer =
-        gEdRender.pRenderDevice->createBuffer( &indexBufferDesc );
+        gEdRender.pRenderDevice->createBuffer( &indexBufferDesc, "drawlist.ib" );
     OTDU_ASSERT( pGPUIndexBuffer );
     if ( pGPUIndexBuffer == nullptr ) {
         return false;

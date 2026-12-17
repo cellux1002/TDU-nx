@@ -263,7 +263,7 @@ bool Render3DG::UploadPrimitiveToGPU( Primitive *param_1,
 
         uint32_t uVar8 = uVar2;
         GPUBuffer *pVertexBuffer =
-            gEdRender.pRenderDevice->createBuffer( &vboDesc );
+            gEdRender.pRenderDevice->createBuffer( &vboDesc, "geo.vb" );
         if ( pVertexBuffer != nullptr ) {
             GeometryBuffer *pStreamingHeader =
                 (GeometryBuffer *)( peVar1Header + 0x10 );
@@ -302,7 +302,7 @@ bool Render3DG::UploadPrimitiveToGPU( Primitive *param_1,
             iboDesc.Stride = eStack_18;
 
             GPUBuffer *pIndexBuffer =
-                gEdRender.pRenderDevice->createBuffer( &iboDesc );
+                gEdRender.pRenderDevice->createBuffer( &iboDesc, "geo.ib" );
             if ( pIndexBuffer != nullptr ) {
                 GeometryBuffer *pStreamingHeader =
                     (GeometryBuffer *)( peVar3 + 0x10 );
@@ -348,7 +348,7 @@ bool Render3DG::UploadHeightmapToGPU( Primitive *param_1,
     desc.bDynamic = false;
 
     pHeightmapBuffer->pGPUBuffer =
-        gEdRender.pRenderDevice->createBuffer( &desc );
+        gEdRender.pRenderDevice->createBuffer( &desc, "geo.hmap" );
     if ( pHeightmapBuffer->pGPUBuffer != nullptr ) {
         void *pVertices = gEdRender.pRenderDevice->lockBuffer(
             pHeightmapBuffer->pGPUBuffer, 0, 0, true );
