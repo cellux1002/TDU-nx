@@ -6155,6 +6155,9 @@ namespace {
                 TestDrive::Free( pBytes );
             }
 
+            SwDbg( "prebuild: worker 0x%llX parsed=%d shk=%d roadshk=%d\n",
+                   (unsigned long long)job.CellKey, (int)result.bParsed,
+                   (int)result.Shk.bValid, (int)result.RoadShk.bValid );
             {
                 std::lock_guard<std::mutex> lock( gPrebuild.Mutex );
                 if ( result.bParsed ) {
@@ -6206,6 +6209,8 @@ void GSPhysics::requestSectorPhysicsPrebuild( uint64_t cellKey,
     job.CellKey = cellKey;
     job.BankPath = pBankPath;
     gPrebuild.Jobs.push_back( std::move( job ) );
+    SwDbg( "prebuild: queued 0x%llX %s\n", (unsigned long long)cellKey,
+           pBankPath );
     if ( gPrebuild.Jobs.size() > 16 ) {
         // Drop the oldest finished ones to bound the queue.
         for ( size_t i = 0; i < gPrebuild.Jobs.size(); ) {
@@ -6238,6 +6243,11 @@ bool GSPhysics::tryAddPrebuiltSectorCollision( uint64_t cellKey,
         std::lock_guard<std::mutex> lock( gPrebuild.Mutex );
         auto it = gPrebuild.Cache.find( cellKey );
         if ( it == gPrebuild.Cache.end() || !it->second.bParsed ) {
+            static int sMissLog = 0;
+            if ( sMissLog++ < 8 ) {
+                SwDbg( "prebuild: MISS 0x%llX (cache size %zu)\n",
+                       (unsigned long long)cellKey, gPrebuild.Cache.size() );
+            }
             return false;
         }
         prebuilt = it->second; // copies the body vectors (shapes are refcounted)
