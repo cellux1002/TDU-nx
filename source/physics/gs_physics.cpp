@@ -6643,22 +6643,19 @@ bool GSPhysics::isPropCollisionType( uint64_t hashcode ) const {
     if ( hashcode == 0 ) {
         return false;
     }
-    std::vector<const PhysFactory *> factories( propFactories.begin(),
-                                                propFactories.end() );
-    factories.push_back( pSceneryFactory );
-    for ( const PhysFactory *pF : factories ) {
+    auto hasMecha = [hashcode]( const PhysFactory *pF ) {
         if ( pF == nullptr ) {
-            continue;
+            return false;
         }
         HavokFactoryData *pData = pF->getHavokData();
-        if ( pData == nullptr ) {
-            continue;
-        }
-        if ( pData->findMecha( hashcode ) != nullptr ) {
+        return pData != nullptr && pData->findMecha( hashcode ) != nullptr;
+    };
+    for ( const PhysFactory *pF : propFactories ) {
+        if ( hasMecha( pF ) ) {
             return true;
         }
     }
-    return false;
+    return hasMecha( pSceneryFactory );
 }
 
 void GSPhysics::buildProcessPendingProps() {
@@ -6798,21 +6795,23 @@ void GSPhysics::placeProp(
 
     HavokFactoryData *pData = nullptr;
     {
-        std::vector<PhysFactory *> factories( propFactories.begin(),
-                                              propFactories.end() );
-        factories.push_back( pSceneryFactory );
-        for ( PhysFactory *pF : factories ) {
-            if ( pF == nullptr ) {
-                continue;
+        auto findIn = [hashcode, &pData]( PhysFactory *pF ) {
+            if ( pF == nullptr || pData != nullptr ) {
+                return;
             }
             HavokFactoryData *pd = pF->getHavokData();
-            if ( pd == nullptr ) {
-                continue;
-            }
-            if ( pd->hasHashcode( hashcode ) ) {
+            if ( pd != nullptr && pd->hasHashcode( hashcode ) ) {
                 pData = pd;
+            }
+        };
+        for ( PhysFactory *pF : propFactories ) {
+            findIn( pF );
+            if ( pData != nullptr ) {
                 break;
             }
+        }
+        if ( pData == nullptr ) {
+            findIn( pSceneryFactory );
         }
     }
     if ( pData == nullptr ) {
@@ -6834,27 +6833,49 @@ void GSPhysics::placeProp(
         const HavokToJolt::RigidBody *pBody;
         uint64_t RenderKey;
     };
+    // Single-member props (the common scenery case) avoid the vector
+    // allocation: placeProp runs thousands of times per sector.
+    GatheredMember singleMember{};
     std::vector<GatheredMember> members;
-    members.reserve( count );
-    for ( size_t i = 0; i < count; i++ ) {
+    const GatheredMember *pMemberData = nullptr;
+    size_t numMembers = 0;
+    if ( count == 1 ) {
         const HavokToJolt::RigidBody *pFound =
-            pData->findBody( pList[i].BodyHashcode );
-        if ( pFound == nullptr && bDynamic ) {
-            for ( const HavokToJolt::RigidBody &b : pData->Anchors ) {
-                if ( b.Hashcode == pList[i].BodyHashcode ) {
-                    pFound = &b;
-                    break;
+            pData->findBody( pList[0].BodyHashcode );
+        if ( pFound != nullptr ) {
+            singleMember.pBody = pFound;
+            singleMember.RenderKey = pList[0].LogicIDs.empty()
+                                         ? pFound->Hashcode
+                                         : pList[0].LogicIDs.front();
+            pMemberData = &singleMember;
+            numMembers = 1;
+        }
+    } else {
+        members.reserve( count );
+        for ( size_t i = 0; i < count; i++ ) {
+            const HavokToJolt::RigidBody *pFound =
+                pData->findBody( pList[i].BodyHashcode );
+            if ( pFound == nullptr && bDynamic ) {
+                for ( const HavokToJolt::RigidBody &b : pData->Anchors ) {
+                    if ( b.Hashcode == pList[i].BodyHashcode ) {
+                        pFound = &b;
+                        break;
+                    }
                 }
             }
+            if ( pFound != nullptr ) {
+                const uint64_t renderKey = pList[i].LogicIDs.empty()
+                                               ? pFound->Hashcode
+                                               : pList[i].LogicIDs.front();
+                members.push_back( { pFound, renderKey } );
+            }
         }
-        if ( pFound != nullptr ) {
-            const uint64_t renderKey = pList[i].LogicIDs.empty()
-                                           ? pFound->Hashcode
-                                           : pList[i].LogicIDs.front();
-            members.push_back( { pFound, renderKey } );
-        }
+        pMemberData = members.data();
+        numMembers = members.size();
     }
-    if ( members.empty() ) {
+    const size_t memberCount = numMembers;
+    const GatheredMember *pMembersArr = pMemberData;
+    if ( memberCount == 0 ) {
         return;
     }
 
@@ -6883,9 +6904,9 @@ void GSPhysics::placeProp(
         JPH::GroupFilterTable *pFilter = GetPropGroupFilter();
 
         bool bPrimarySet = false;
-        std::vector<JPH::Body *> placed( members.size(), nullptr );
-        for ( size_t i = 0; i < members.size(); i++ ) {
-            const HavokToJolt::RigidBody *m = members[i].pBody;
+        std::vector<JPH::Body *> placed( memberCount, nullptr );
+        for ( size_t i = 0; i < memberCount; i++ ) {
+            const HavokToJolt::RigidBody *m = pMembersArr[i].pBody;
             const JPH::Mat44 local =
                 JPH::Mat44::sRotationTranslation( m->Rotation, m->Position );
             const JPH::Mat44 placedM = world * local;
@@ -6923,7 +6944,7 @@ void GSPhysics::placeProp(
                 bodyInterface.AddBody( pBody->GetID(),
                                        JPH::EActivation::DontActivate );
                 placed[i] = pBody;
-                outBodies.emplace_back( members[i].RenderKey, pBody );
+                outBodies.emplace_back( pMembersArr[i].RenderKey, pBody );
 
                 if ( !bPrimarySet && outPrimaryLocalInv != nullptr ) {
                     Matrix4x4f_t localRow;
@@ -6943,14 +6964,14 @@ void GSPhysics::placeProp(
         for ( const HavokToJolt::Constraint &jc : pData->Constraints ) {
             JPH::Body *bA = nullptr;
             JPH::Body *bB = nullptr;
-            for ( size_t i = 0; i < members.size(); i++ ) {
+            for ( size_t i = 0; i < memberCount; i++ ) {
                 if ( placed[i] == nullptr ) {
                     continue;
                 }
-                if ( members[i].pBody->Hashcode == jc.BodyAHashcode ) {
+                if ( pMembersArr[i].pBody->Hashcode == jc.BodyAHashcode ) {
                     bA = placed[i];
                 }
-                if ( members[i].pBody->Hashcode == jc.BodyBHashcode ) {
+                if ( pMembersArr[i].pBody->Hashcode == jc.BodyBHashcode ) {
                     bB = placed[i];
                 }
             }
@@ -7000,7 +7021,8 @@ void GSPhysics::placeProp(
             bSceneryInstance && !posScale.IsClose( kUnitScale );
         const bool bScaleShape =
             bSceneryInstance && !shpScale.IsClose( kUnitScale );
-        for ( const GatheredMember &gm : members ) {
+        for ( size_t mi = 0; mi < memberCount; mi++ ) {
+            const GatheredMember &gm = pMembersArr[mi];
             const HavokToJolt::RigidBody *m = gm.pBody;
             JPH::Vec3 memberPos =
                 bSceneryInstance ? ( m->Position - base ) : m->Position;

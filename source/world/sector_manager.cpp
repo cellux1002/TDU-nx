@@ -787,7 +787,12 @@ static void BuildImpostorGrid( SectorGeometry &geometry,
     grid.instances.reserve( Min<uint32_t>( declared, kImpostorPoolCap ) );
 
 #if defined( OTDU_SWITCH )
-    // OTDU_ADDITION: accumulated per-step cost of the instance loop.
+    // OTDU_ADDITION: batch the scenery body adds of this grid into a single
+    // Jolt AddBodies (per-body AddBody is ~30+ us on the Switch).
+    if ( gpPhysics != nullptr ) {
+        gpPhysics->beginBodyAddBatch();
+    }
+    // accumulated per-step cost of the instance loop.
     uint64_t traceInstantiateNs = 0;
     uint64_t tracePhysicsNs = 0;
     uint64_t traceMaterialNs = 0;

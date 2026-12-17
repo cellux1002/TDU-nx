@@ -71,9 +71,6 @@ void Spot::unload() {
     status = SS_None;
 }
 
-void Spot::loadContent() {
-    // NOP
-}
 
 void Spot::instanciate() {
     // FUN_006fd220
@@ -251,6 +248,11 @@ bool Spot::onWorldStreamed( Eigen::Vector4f *param_1,
     return true;
 }
 
+void Spot::loadContent() {
+    // OTDU_ADDITION: called from Bank::loadContentAsync. The Switch reads the
+    // spot bank asynchronously; loadFromSource left the status at SS_Loading.
+}
+
 bool Spot::loadFromSource( const char *pSourceName ) {
     // FUN_006fd160
     std::string bankPath = gpConfig->getResRootPath();
@@ -262,17 +264,33 @@ bool Spot::loadFromSource( const char *pSourceName ) {
 
     if ( !isLoaded() ) {
         ScopedHitchTrace traceLoad( "spot.loadbank", 2.0 );
+#if defined( OTDU_SWITCH )
+        // OTDU_ADDITION: the spot bank read (1.5-3 MB) is the single biggest
+        // synchronous stall left in spot streaming (~60-80 ms from the SD
+        // card). Load it asynchronously; updateCenter gates on SS_Loading
+        // until loadContentAsync -> loadContent (<= 3.5 MB memcpy) completes.
+        bool bInstalled = loadBankWithMemory( gpFile, bankPath.c_str(),
+                                              pSpotPool, kSpotPoolSize, true );
+        if ( !bInstalled ) {
+            status = SS_None;
+            return false;
+        }
+        status = SS_Loading;
+        return true;
+#else
         bool bInstalled = loadBankWithMemory( gpFile, bankPath.c_str(),
                                               pSpotPool, kSpotPoolSize, false );
         if ( !bInstalled ) {
             status = SS_None;
             return false;
         }
+#endif
     }
 
     status = SS_Loading;
     return true;
 }
+
 
 void Spot::destroy() {
     // FUN_006fd0d0
@@ -546,7 +564,16 @@ bool SpotStream::loadIntoCell( const Candidate &nearby, SpotCell &cell ) {
         cell.spot.pSector = pOwningSector;
         cell.spot.pSpotSector = nearby.pSpot;
 
+#if defined( OTDU_SWITCH )
+        // OTDU_ADDITION: async bank loads leave the spot in SS_Loading; the
+        // instanciation is deferred until the bank content is ready (see
+        // updateCenter).
+        if ( cell.spot.status != SS_Loading ) {
+            cell.spot.instanciate();
+        }
+#else
         cell.spot.instanciate();
+#endif
         return true;
     }
     return false;
@@ -562,6 +589,22 @@ void SpotStream::updateCenter( const Eigen::Vector4f &position ) {
     if ( !bStream ) {
         return;
     }
+
+#if defined( OTDU_SWITCH )
+    // OTDU_ADDITION: finish the asynchronous spot loads that became ready.
+    // (A spot waiting for its bank is SS_Loading and holds up updateCenter
+    // until it completes, so nothing else can start meanwhile.)
+    for ( SpotCell &cell : cells ) {
+        Spot &spot = cell.spot;
+        if ( spot.status != SS_Loading || spot.pSpotSector == nullptr ) {
+            continue;
+        }
+        if ( !spot.isLoaded() ) {
+            return; // still reading from the SD card
+        }
+        cell.spot.instanciate();
+    }
+#endif
 
     // Do not re-evaluate while a cell is still loading.
     for ( SpotCell &cell : cells ) {
