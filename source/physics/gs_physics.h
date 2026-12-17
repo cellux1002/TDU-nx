@@ -233,8 +233,10 @@ public:
                              float baseZ,
                              bool bRoadBlob );
     void removeSectorCollision( const void *pKey );
-    void
-    addSectorRoadGround( const void *pKey, void *pBlob, uint32_t blobSize );
+    void addSectorRoadGround( const void *pKey,
+                              void *pBlob,
+                              uint32_t blobSize,
+                              uint64_t cellKey = 0 );
 
     // OTDU_ADDITION (Switch): the per-cell collision build (Havok->Jolt for
     // .shk / -R.shk, road-ground MeshShape) costs 60-200 ms and used to run in
@@ -252,7 +254,6 @@ public:
                                         float baseX,
                                         float baseZ,
                                         bool bRoadBlob );
-    bool tryAddPrebuiltRoadGround( uint64_t cellKey, const void *pKey );
 
     PhysFactory *installStaticCollision( void *pBlob,
                                          uint32_t blobSize,

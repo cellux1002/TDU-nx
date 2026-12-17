@@ -1439,7 +1439,8 @@ void SectorBank::instanciate() {
                     if ( pRoadGround != nullptr ) {
                         ScopedHitchTrace traceRd( "bank.physics.rd", 2.0 );
                         gpPhysics->addSectorRoadGround( pSector, pRoadGround,
-                                                        roadGroundSize );
+                                                        roadGroundSize,
+                                                        cellKey );
                     }
                     if ( bHasHeightfield ) {
                         ScopedHitchTrace traceHf( "bank.physics.hf", 2.0 );

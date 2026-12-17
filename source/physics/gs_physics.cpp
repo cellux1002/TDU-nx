@@ -5987,6 +5987,181 @@ static uint32_t PhysTypeForShape( bool bBvTreeShape, bool bRoad ) {
     return bRoad ? TDUSurface::RoadMesh : TDUSurface::Paved;
 }
 
+// OTDU_ADDITION: pure-CPU parse of an SR20 road-ground blob into Jolt
+// triangles + phantom/curve records + the built MeshShape. Shared by the
+// synchronous path and the background prebuild.
+struct RoadGroundPhantom {
+    Eigen::Vector3f BoundsMin;
+    Eigen::Vector3f BoundsMax;
+    int32_t RoadID;
+    int32_t EntityIndex;
+    int32_t CurveIndex;
+};
+struct RoadGroundBuild {
+    bool bValid = false;
+    JPH::Vec3 OriginRef = JPH::Vec3::sZero();
+    JPH::RefConst<JPH::Shape> pShape;
+    std::vector<RoadGroundPhantom> Phantoms;
+    struct Curve {
+        Eigen::Vector4f ControlPoints[4];
+        bool bCubic = false;
+        uint16_t RoadID = 0;
+        uint8_t CurveIndex = 0;
+        uint8_t EntityIndex = 0;
+    };
+    std::vector<Curve> Curves;
+};
+
+static bool BuildRoadGround( const void *pBlob,
+                             uint32_t blobSize,
+                             RoadGroundBuild &out ) {
+    out = RoadGroundBuild();
+    if ( pBlob == nullptr || blobSize < 0x124u ) {
+        return false;
+    }
+    const uint8_t *blob = static_cast<const uint8_t *>( pBlob );
+    auto readF = []( const uint8_t *p ) -> float {
+        float v;
+        memcpy( &v, p, 4 );
+        return v;
+    };
+    auto readU = []( const uint8_t *p ) -> uint32_t {
+        uint32_t v;
+        memcpy( &v, p, 4 );
+        return v;
+    };
+    auto readVec3 = [&]( const uint8_t *p ) -> JPH::Vec3 {
+        return JPH::Vec3( readF( p ), readF( p + 4 ), readF( p + 8 ) );
+    };
+
+    JPH::TriangleList triangles;
+    JPH::Vec3 originRef = JPH::Vec3::sZero();
+    bool bHaveOrigin = false;
+    JPH::Vec3 prevLat( 0, 0, 1 );
+
+    bool bDummy = false;
+    (void)bDummy;
+    // (The parse loop below mirrors the code in addSectorRoadGround.)
+    uint32_t off = 0;
+    while ( off + 0x124u <= blobSize ) {
+        const uint8_t *rec = blob + off;
+        if ( readU( rec ) != kSR20Magic )
+            break;
+        const int32_t N = static_cast<int32_t>( readU( rec + 0xac ) );
+        if ( N < 2 || N > 256 )
+            break;
+        const uint32_t e0Off = readU( rec + 0xe0 );
+        const uint32_t e4Off = readU( rec + 0xe4 );
+        const uint32_t footer = off + e4Off + static_cast<uint32_t>( N ) * 4u;
+        if ( off + e0Off + static_cast<uint32_t>( N ) * 4u > blobSize ||
+             footer + 4u > blobSize )
+            break;
+        if ( readU( blob + footer ) != kER20Magic )
+            break;
+
+        const JPH::Vec3 P0 = readVec3( rec + 0x10 );
+        const JPH::Vec3 P1 = readVec3( rec + 0x20 );
+        const JPH::Vec3 P2 = readVec3( rec + 0x30 );
+        const JPH::Vec3 P3 = readVec3( rec + 0x40 );
+        const float *heights = reinterpret_cast<const float *>( rec + e0Off );
+        const float *lateral = reinterpret_cast<const float *>( rec + e4Off );
+        if ( !bHaveOrigin ) {
+            originRef = P0;
+            bHaveOrigin = true;
+        }
+
+        std::vector<JPH::Vec3> grid;
+        grid.reserve( static_cast<size_t>( kLongSteps + 1 ) * N );
+        for ( int32_t j = 0; j <= kLongSteps; ++j ) {
+            const float u = static_cast<float>( j ) / kLongSteps;
+            const float iu = 1.0f - u;
+            const JPH::Vec3 S = P0 * ( iu * iu * iu ) +
+                                P1 * ( 3.0f * u * iu * iu ) +
+                                P2 * ( 3.0f * u * u * iu ) + P3 * ( u * u * u );
+            const JPH::Vec3 T = ( P1 - P0 ) * ( 3.0f * iu * iu ) +
+                                ( P2 - P1 ) * ( 6.0f * u * iu ) +
+                                ( P3 - P2 ) * ( 3.0f * u * u );
+            JPH::Vec3 latDir( -T.GetZ(), 0.0f, T.GetX() );
+            const float latLen = latDir.Length();
+            if ( latLen > 1.0e-4f )
+                prevLat = latDir / latLen;
+            for ( int32_t k = 0; k < N; ++k ) {
+                grid.push_back( ( S + prevLat * lateral[k] +
+                                  JPH::Vec3( 0.0f, heights[k], 0.0f ) ) -
+                                originRef );
+            }
+        }
+
+        auto pushTri = [&]( const JPH::Vec3 &v0, const JPH::Vec3 &v1,
+                            const JPH::Vec3 &v2 ) {
+            const JPH::Vec3 n = ( v1 - v0 ).Cross( v2 - v0 );
+            if ( n.LengthSq() < 1.0e-8f )
+                return;
+            if ( n.GetY() < 0.0f )
+                triangles.push_back( JPH::Triangle( v0, v2, v1 ) );
+            else
+                triangles.push_back( JPH::Triangle( v0, v1, v2 ) );
+        };
+        for ( int32_t j = 0; j < kLongSteps; ++j ) {
+            for ( int32_t k = 0; k < N - 1; ++k ) {
+                const JPH::Vec3 &a = grid[j * N + k];
+                const JPH::Vec3 &b = grid[( j + 1 ) * N + k];
+                const JPH::Vec3 &c = grid[( j + 1 ) * N + k + 1];
+                const JPH::Vec3 &d = grid[j * N + k + 1];
+                pushTri( a, b, c );
+                pushTri( a, c, d );
+            }
+        }
+        static constexpr float kRoadPhantomMargin = 5.0f;
+        RoadGroundPhantom phantom;
+        phantom.BoundsMin =
+            Eigen::Vector3f( readF( rec + 0xb0 ), readF( rec + 0xb4 ),
+                             readF( rec + 0xb8 ) ) -
+            Eigen::Vector3f::Constant( kRoadPhantomMargin );
+        phantom.BoundsMax =
+            Eigen::Vector3f( readF( rec + 0xc0 ), readF( rec + 0xc4 ),
+                             readF( rec + 0xc8 ) ) +
+            Eigen::Vector3f::Constant( kRoadPhantomMargin );
+        phantom.RoadID = rec[0xd0] | ( rec[0xd1] << 8 );
+        phantom.CurveIndex = rec[0xd2];
+        phantom.EntityIndex = rec[0xd3];
+        out.Phantoms.push_back( phantom );
+
+        RoadGroundBuild::Curve curve;
+        const JPH::Vec3 controlPoints[4] = { P0, P1, P2, P3 };
+        for ( int32_t i = 0; i < 4; i++ ) {
+            curve.ControlPoints[i] = Eigen::Vector4f(
+                controlPoints[i].GetX(), controlPoints[i].GetY(),
+                controlPoints[i].GetZ(), 1.0f );
+        }
+        curve.bCubic = ( readU( rec + 0xc ) != 0u );
+        curve.RoadID = static_cast<uint16_t>( phantom.RoadID );
+        curve.CurveIndex = rec[0xd2];
+        curve.EntityIndex = rec[0xd3];
+        out.Curves.push_back( curve );
+
+        off = ( footer + 4u + 0xfu ) & ~0xfu;
+    }
+
+    if ( triangles.empty() ) {
+        return false;
+    }
+    JPH::MeshShapeSettings meshSettings( triangles );
+    meshSettings.Sanitize();
+    JPH::ShapeSettings::ShapeResult meshResult;
+    {
+        ScopedHitchTrace traceMesh( "road.meshbuild", 2.0 );
+        meshResult = meshSettings.Create();
+    }
+    if ( !meshResult.IsValid() ) {
+        return false;
+    }
+    out.OriginRef = originRef;
+    out.pShape = meshResult.Get();
+    out.bValid = true;
+    return true;
+}
+
 #if defined( OTDU_SWITCH )
 // ---------------------------------------------------------------------------
 // OTDU_ADDITION: sector physics prebuild cache.
@@ -6008,6 +6183,7 @@ namespace {
     struct PrebuiltSectorPhysics {
         PrebuiltCollisionSet Shk;
         PrebuiltCollisionSet RoadShk;
+        RoadGroundBuild RoadGround;
         bool bParsed = false; // whether the bank has been inspected
     };
 
@@ -6148,6 +6324,11 @@ namespace {
                                 entry.pData, static_cast<uint32_t>( entry.Size ),
                                 result.RoadShk.Bodies );
                             result.RoadShk.bRoad = true;
+                        } else if ( entry.SubType == 5 ) {
+                            // SR20 road-ground blob (MeshShape build ~240-350 ms)
+                            BuildRoadGround( entry.pData,
+                                             static_cast<uint32_t>( entry.Size ),
+                                             result.RoadGround );
                         }
                     }
                     result.bParsed = true;
@@ -6317,11 +6498,6 @@ bool GSPhysics::tryAddPrebuiltSectorCollision( uint64_t cellKey,
 #endif
 }
 
-bool GSPhysics::tryAddPrebuiltRoadGround( uint64_t cellKey, const void *pKey ) {
-    (void)cellKey;
-    (void)pKey;
-    return false;
-}
 
 void GSPhysics::addSectorCollision( const void *pKey,
                                     void *pBlob,
@@ -6637,226 +6813,37 @@ GSPhysics::installStaticCollision( void *pBlob,
 
 void GSPhysics::addSectorRoadGround( const void *pKey,
                                      void *pBlob,
-                                     uint32_t blobSize ) {
+                                     uint32_t blobSize,
+                                     uint64_t cellKey ) {
     // FUN_00848530
     if ( pPhysicsSystem == nullptr || pBlob == nullptr || pKey == nullptr ||
          blobSize < 0x124u )
         return;
 
-    const uint8_t *blob = static_cast<const uint8_t *>( pBlob );
-    auto readF = []( const uint8_t *p ) -> float {
-        float v;
-        memcpy( &v, p, 4 );
-        return v;
-    };
-    auto readU = []( const uint8_t *p ) -> uint32_t {
-        uint32_t v;
-        memcpy( &v, p, 4 );
-        return v;
-    };
-    auto readVec3 = [&]( const uint8_t *p ) -> JPH::Vec3 {
-        return JPH::Vec3( readF( p ), readF( p + 4 ), readF( p + 8 ) );
-    };
-
-    struct RoadPhantomRecord {
-        Eigen::Vector3f BoundsMin;
-        Eigen::Vector3f BoundsMax;
-        int32_t RoadID;
-        int32_t EntityIndex;
-        int32_t CurveIndex;
-    };
-    std::vector<RoadPhantomRecord> phantomRecords;
-    std::vector<PhysicsRoadCurve> curveRecords;
-
-    JPH::TriangleList triangles;
-    JPH::Vec3 originRef = JPH::Vec3::sZero(); // rebase for float precision
-    bool bHaveOrigin = false;
-    JPH::Vec3 prevLat( 0, 0, 1 ); // fallback lateral if the tangent degenerates
-    int32_t recordCount = 0;
-
-    uint32_t off = 0;
-    while ( off + 0x124u <= blobSize ) {
-        const uint8_t *rec = blob + off;
-        if ( readU( rec ) != kSR20Magic )
-            break;
-        const int32_t N = static_cast<int32_t>( readU( rec + 0xac ) );
-        if ( N < 2 || N > 256 )
-            break;
-        const uint32_t e0Off = readU( rec + 0xe0 ); // heights[N]
-        const uint32_t e4Off = readU( rec + 0xe4 ); // lateral[N]
-        const uint32_t footer = off + e4Off + static_cast<uint32_t>( N ) * 4u;
-        if ( off + e0Off + static_cast<uint32_t>( N ) * 4u > blobSize ||
-             footer + 4u > blobSize )
-            break;
-        if ( readU( blob + footer ) != kER20Magic )
-            break;
-
-        const JPH::Vec3 P0 = readVec3( rec + 0x10 );
-        const JPH::Vec3 P1 = readVec3( rec + 0x20 );
-        const JPH::Vec3 P2 = readVec3( rec + 0x30 );
-        const JPH::Vec3 P3 = readVec3( rec + 0x40 );
-        const float *heights = reinterpret_cast<const float *>( rec + e0Off );
-        const float *lateral = reinterpret_cast<const float *>( rec + e4Off );
-        if ( !bHaveOrigin ) {
-            originRef = P0;
-            bHaveOrigin = true;
-        }
-
-        std::vector<JPH::Vec3> grid;
-        grid.reserve( static_cast<size_t>( kLongSteps + 1 ) * N );
-        for ( int32_t j = 0; j <= kLongSteps; ++j ) {
-            const float u = static_cast<float>( j ) / kLongSteps;
-            const float iu = 1.0f - u;
-            const JPH::Vec3 S = P0 * ( iu * iu * iu ) +
-                                P1 * ( 3.0f * u * iu * iu ) +
-                                P2 * ( 3.0f * u * u * iu ) + P3 * ( u * u * u );
-            const JPH::Vec3 T = ( P1 - P0 ) * ( 3.0f * iu * iu ) +
-                                ( P2 - P1 ) * ( 6.0f * u * iu ) +
-                                ( P3 - P2 ) * ( 3.0f * u * u );
-            JPH::Vec3 latDir( -T.GetZ(), 0.0f, T.GetX() );
-            const float latLen = latDir.Length();
-            if ( latLen > 1.0e-4f )
-                prevLat = latDir / latLen;
-            for ( int32_t k = 0; k < N; ++k ) {
-                grid.push_back( ( S + prevLat * lateral[k] +
-                                  JPH::Vec3( 0.0f, heights[k], 0.0f ) ) -
-                                originRef );
-            }
-        }
-
-        auto pushTri = [&]( const JPH::Vec3 &v0, const JPH::Vec3 &v1,
-                            const JPH::Vec3 &v2 ) {
-            const JPH::Vec3 n = ( v1 - v0 ).Cross( v2 - v0 );
-            if ( n.LengthSq() < 1.0e-8f )
-                return;
-            if ( n.GetY() < 0.0f )
-                triangles.push_back( JPH::Triangle( v0, v2, v1 ) );
-            else
-                triangles.push_back( JPH::Triangle( v0, v1, v2 ) );
-        };
-        for ( int32_t j = 0; j < kLongSteps; ++j ) {
-            for ( int32_t k = 0; k < N - 1; ++k ) {
-                const JPH::Vec3 &a = grid[j * N + k];
-                const JPH::Vec3 &b = grid[( j + 1 ) * N + k];
-                const JPH::Vec3 &c = grid[( j + 1 ) * N + k + 1];
-                const JPH::Vec3 &d = grid[j * N + k + 1];
-                pushTri( a, b, c );
-                pushTri( a, c, d );
-            }
-        }
-        // FUN_00820cd0
-        static constexpr float kRoadPhantomMargin = 5.0f;
-        RoadPhantomRecord phantom;
-        phantom.BoundsMin =
-            Eigen::Vector3f( readF( rec + 0xb0 ), readF( rec + 0xb4 ),
-                             readF( rec + 0xb8 ) ) -
-            Eigen::Vector3f::Constant( kRoadPhantomMargin );
-        phantom.BoundsMax =
-            Eigen::Vector3f( readF( rec + 0xc0 ), readF( rec + 0xc4 ),
-                             readF( rec + 0xc8 ) ) +
-            Eigen::Vector3f::Constant( kRoadPhantomMargin );
-        phantom.RoadID = rec[0xd0] | ( rec[0xd1] << 8 );
-        phantom.CurveIndex = rec[0xd2];
-        phantom.EntityIndex = rec[0xd3];
-        phantomRecords.push_back( phantom );
-
-        PhysicsRoadCurve curve;
-        curve.pKey = pKey;
-        const JPH::Vec3 controlPoints[4] = { P0, P1, P2, P3 };
-        for ( int32_t i = 0; i < 4; i++ ) {
-            curve.ControlPoints[i] = Eigen::Vector4f(
-                controlPoints[i].GetX(), controlPoints[i].GetY(),
-                controlPoints[i].GetZ(), 1.0f );
-        }
-        curve.bCubic = ( readU( rec + 0xc ) != 0u );
-        curve.RoadID = static_cast<uint16_t>( phantom.RoadID );
-        curve.CurveIndex = rec[0xd2];
-        curve.EntityIndex = rec[0xd3];
-        curveRecords.push_back( curve );
-
-        recordCount++;
-        off = ( footer + 4u + 0xfu ) & ~0xfu;
-    }
-
-    if ( triangles.empty() ) {
-        OTDU_LOG_WARN( "SR20 road ground: no triangles produced (size=%u)\n",
-                       blobSize );
-        return;
-    }
-
-    JPH::RefConst<JPH::Shape> pRoadShape;
+    RoadGroundBuild build;
 #if defined( OTDU_SWITCH )
-    // OTDU_ADDITION: cache the built road-ground MeshShape (14-47 ms
-    // MeshShapeSettings::Create per sector shift) keyed by the road start
-    // point + triangle count.
     {
-        struct RoadMeshCacheEntry {
-            float X = 0.0f, Y = 0.0f, Z = 0.0f;
-            uint32_t Triangles = 0;
-            JPH::RefConst<JPH::Shape> pShape;
-            uint64_t LastUsed = 0;
-        };
-        static std::vector<RoadMeshCacheEntry> sCache;
-        static uint64_t sSerial = 0;
-        const uint32_t numTri = (uint32_t)triangles.size();
-        for ( RoadMeshCacheEntry &entry : sCache ) {
-            if ( entry.Triangles == numTri && entry.X == originRef.GetX() &&
-                 entry.Y == originRef.GetY() &&
-                 entry.Z == originRef.GetZ() &&
-                 entry.pShape.GetPtr() != nullptr ) {
-                entry.LastUsed = ++sSerial;
-                pRoadShape = entry.pShape;
-                SwDbg( "SR20 road ground: shape cache hit (%u tris)\n", numTri );
-                break;
-            }
+        std::lock_guard<std::mutex> lock( gPrebuild.Mutex );
+        auto it = gPrebuild.Cache.find( cellKey );
+        if ( it != gPrebuild.Cache.end() && it->second.RoadGround.bValid ) {
+            build = it->second.RoadGround;
+            HitchTrace( "prebuilt.rd" );
         }
-        if ( !pRoadShape.GetPtr() ) {
-            ScopedHitchTrace traceMesh( "road.meshbuild", 2.0 );
-            JPH::MeshShapeSettings meshSettings( triangles );
-            meshSettings.Sanitize();
-            JPH::ShapeSettings::ShapeResult meshResult = meshSettings.Create();
-            if ( !meshResult.IsValid() ) {
-                OTDU_LOG_WARN( "SR20 road ground: mesh build failed: %s\n",
-                               meshResult.GetError().c_str() );
-                return;
-            }
-            pRoadShape = meshResult.Get();
-            SwDbg( "SR20 road ground: %d records, %u triangles, shape ok\n",
-                   recordCount, numTri );
-            constexpr size_t kRoadMeshCacheSize = 16;
-            if ( sCache.size() >= kRoadMeshCacheSize ) {
-                size_t oldest = 0;
-                for ( size_t i = 1; i < sCache.size(); i++ ) {
-                    if ( sCache[i].LastUsed < sCache[oldest].LastUsed ) {
-                        oldest = i;
-                    }
-                }
-                sCache.erase( sCache.begin() + oldest );
-            }
-            RoadMeshCacheEntry entry;
-            entry.X = originRef.GetX();
-            entry.Y = originRef.GetY();
-            entry.Z = originRef.GetZ();
-            entry.Triangles = numTri;
-            entry.pShape = pRoadShape;
-            entry.LastUsed = ++sSerial;
-            sCache.push_back( entry );
-        }
-    }
-#else
-    {
-        ScopedHitchTrace traceMesh( "road.meshbuild", 2.0 );
-        JPH::MeshShapeSettings meshSettings( triangles );
-        meshSettings.Sanitize();
-        JPH::ShapeSettings::ShapeResult meshResult = meshSettings.Create();
-        if ( !meshResult.IsValid() ) {
-            OTDU_LOG_WARN( "SR20 road ground: mesh build failed: %s\n",
-                           meshResult.GetError().c_str() );
-            return;
-        }
-        pRoadShape = meshResult.Get();
     }
 #endif
+    if ( !build.bValid ) {
+        ScopedHitchTrace traceBuild( "road.build", 2.0 );
+        if ( !BuildRoadGround( pBlob, blobSize, build ) ) {
+            OTDU_LOG_WARN( "SR20 road ground: no triangles produced (size=%u)\n",
+                           blobSize );
+            return;
+        }
+    }
+
+    const JPH::Vec3 originRef = build.OriginRef;
+    const JPH::RefConst<JPH::Shape> &pRoadShape = build.pShape;
+    const std::vector<RoadGroundPhantom> &phantomRecords = build.Phantoms;
+    const std::vector<RoadGroundBuild::Curve> &curveRecords = build.Curves;
 
     const Eigen::Vector4f shiftOrigin = GetShiftOrigin();
     JPH::BodyInterface &bodyInterface = pPhysicsSystem->GetBodyInterface();
@@ -6898,19 +6885,32 @@ void GSPhysics::addSectorRoadGround( const void *pKey,
     const Eigen::Vector3f shift = shiftOrigin.head<3>();
     {
         ScopedHitchTrace tracePhantoms( "road.phantoms", 2.0 );
-        for ( const RoadPhantomRecord &phantom : phantomRecords ) {
+        for ( const RoadGroundPhantom &phantom : phantomRecords ) {
             roadPhantomManager.createRoadPhantom(
                 pPhysicsSystem, pKey, phantom.BoundsMin - shift,
                 phantom.BoundsMax - shift, phantom.RoadID, phantom.EntityIndex,
                 phantom.CurveIndex );
         }
     }
-    roadCurves.insert( roadCurves.end(), curveRecords.begin(),
-                       curveRecords.end() );
+    std::vector<PhysicsRoadCurve> curves;
+    curves.reserve( curveRecords.size() );
+    for ( const RoadGroundBuild::Curve &src : curveRecords ) {
+        PhysicsRoadCurve curve;
+        curve.pKey = pKey;
+        for ( int32_t i = 0; i < 4; i++ ) {
+            curve.ControlPoints[i] = src.ControlPoints[i];
+        }
+        curve.bCubic = src.bCubic;
+        curve.RoadID = src.RoadID;
+        curve.CurveIndex = src.CurveIndex;
+        curve.EntityIndex = src.EntityIndex;
+        curves.push_back( curve );
+    }
+    roadCurves.insert( roadCurves.end(), curves.begin(), curves.end() );
     unlockMutex();
 
-    OTDU_LOG_DEBUG( "SR20 road ground: %d records, %u triangles\n", recordCount,
-                    (uint32_t)triangles.size() );
+    OTDU_LOG_DEBUG( "SR20 road ground: %u records\n",
+                    (uint32_t)phantomRecords.size() );
 }
 
 void GSPhysics::queuePropCollisionFactory( const void *pBlob,
@@ -7221,8 +7221,10 @@ void GSPhysics::processPendingBodyDestroys() {
     if ( pPhysicsSystem == nullptr || pendingBodyDestroys.empty() ) {
         return;
     }
-    // About 3-4 ms worth of bodies per frame.
-    static constexpr size_t kMaxPerFrame = 128;
+    // Measured on the Switch: ~0.2 ms per body destroyed (Jolt
+    // DestroyBodies). 32/frame keeps the per-frame cost <= ~6 ms while a
+    // post-shift burst drains in the background.
+    static constexpr size_t kMaxPerFrame = 32;
     const size_t count =
         std::min(pendingBodyDestroys.size(), kMaxPerFrame );
     lockMutex();
