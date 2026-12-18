@@ -331,3 +331,35 @@ Note: `$HOME` is unset on Horizon, so `RetrieveUserDataFolder` returns false →
   unsafe; needs a scratch-instantiate warm-up (warms global allocator slabs +
   3DD parse + lookup caches) at template-load time, or a deeper shared-resource
   refactor.
+
+## 2026-12-18 — upstream stutter fixes merged + spawn profiler
+
+- Fetched upstream OpenTestDriveUnlimited `main` (fork point `b343b0f3`,
+  ~4 days behind) and cherry-picked the post-fork stutter/hitch fixes:
+  * `a55161f2` World/File — mismatched blocking/async streaming p-code.
+  * `26b23f4b` File — bad p-code for file streaming (memory padding).
+  * `b99c5b25` File — removed exception throws in file lookup.
+  * `e42f006f` Core — audio-thread lock contention + mutex-wait instrumentation
+    (`gMutexWaitCallback`, `file_collection_3d` gCollectionMutex).
+  Conflicts resolved keeping both our Switch optimizations (prefetch/prebuild/
+  deferral/hip) and upstream's correctness fixes.
+- Added a Switch-only traffic-spawn micro-profiler (`source/switch/
+  spawn_profiler.{h,cpp}`) + `SpawnProfiler car=...` SwDbg line: breaks the
+  cold-spawn `display` phase into cacheBuild/findHash/init/alloc/lockWait.
+  On-device it showed findHash/init/alloc/lockWait are all ~0 us on the cold
+  spawn — the cost is NOT the hierarchy instantiate nor mutex contention.
+- Merged-build comparison (before ~/tmp/fr5.txt vs after ~/tmp/fr_merge.txt):
+  * worst frame 1672 -> 1289 ms; worst flush.record 6136 -> 4047 ms;
+    cold traffic spawn 1617 -> 555 ms (car 2034), 412 ms (car 2032).
+  * upstream's new `lock wait` metric: 0.0 ms almost everywhere (max 26.9 once)
+    -> lock contention is no longer a factor.
+  * Remaining stutter now: `flush.prepare` up to 961 ms (new #1 spike, the
+    `prepareForNextFrame` path — likely the hitch log write over nxlink
+    blocking, needs confirmation), single-thread blocking file reads (437 ms,
+    async 184 ms), residual `flush.record`.
+- Open items (maintainer hints):
+  * Jolt worker threads: Switch uses 0 workers (hardware_concurrency()==0).
+    `-jolt_threads N` knob exists; enabling crashed LOGIN attract per comment.
+  * Parallel async I/O: blocked by `ThreadRoutine` holding `gpFilemapMutex`
+    for the whole read + `gUnknownMutex` around it — adding workers alone
+    would serialize on those mutexes; needs lock-scope restructure.
