@@ -39,6 +39,7 @@
 #include "render/render_context.h"
 #include "core/frame_hitch_tracker.h"
 #include "switch_dbg.h"
+#include "switch/thread_affinity.h"
 #include "core/cpu_report.h"
 #include "world/gs_world.h"
 #include "world/gs_world_streaming.h"
@@ -1462,6 +1463,10 @@ bool GSPhysics::initialize( TestDriveGameInstance *param_2 ) {
     FUN_00607370();
     if ( !simulationThread.isValid() && gPhysicsThreadPriority != PTM_Off ) {
         simulationThread.setName( "PhysThread" );
+#ifdef OTDU_SWITCH
+        // Dedicated core for the 100 Hz sim + Jolt workers
+        simulationThread.setSwitchCore( 1 );
+#endif
         simulationThread.initialize(
             (TestDriveThread::StartRoutine_t)&FUN_0081f0b0, this, 0x40000, 0 );
 
@@ -6723,7 +6728,13 @@ void GSPhysics::requestSectorPhysicsPrebuild( uint64_t cellKey,
     }
     if ( !gPrebuild.bStarted ) {
         gPrebuild.bStarted = true;
+#ifdef OTDU_SWITCH
+        SwitchSetNewThreadAffinity( 0 );
+#endif
         gPrebuild.Worker = std::thread( PrebuildWorkerMain );
+#ifdef OTDU_SWITCH
+        SwitchSetNewThreadAffinity( -1 );
+#endif
     }
     PrebuildJob job;
     job.CellKey = cellKey;
@@ -8625,8 +8636,15 @@ void GSPhysics::initializeJolt() {
                    kThreadPriorityNames[gPhysicsThreadOSPriority] );
 #endif
 
+#ifdef OTDU_SWITCH
+    // Jolt workers share core 1 with the physics simulation thread
+    SwitchSetNewThreadAffinity( 1 );
+#endif
     pJobSystem = new JPH::JobSystemThreadPool(
         JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, numJoltWorkers );
+#ifdef OTDU_SWITCH
+    SwitchSetNewThreadAffinity( -1 );
+#endif
 
     JPH::Factory::sInstance = new JPH::Factory();
     JPH::RegisterTypes();

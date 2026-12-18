@@ -21,12 +21,15 @@ extern "C" {
 #endif
 #include <switch/arm/thread_context.h>
 #include <switch/kernel/svc.h>
+#include <switch/kernel/thread.h>
 #include <switch/services/fatal.h>
 #include <switch/services/fs.h>
 #ifdef __cplusplus
 }
 #endif
 #include <stdio.h>
+#include <stdlib.h>
+#include "thread_affinity.h"
 
 // For the crash handler's anchor log (&main).
 int main(int argc, char *argv[]);
@@ -379,6 +382,55 @@ void __wrap___assert_func( const char *file, int line, const char *func,
 // we use for TestDriveThread (kPosixStackReserve in core/thread.cpp).
 static constexpr size_t kSwitchDefaultThreadStackSize = 1024u * 1024u;
 
+// Per-creating-thread affinity hint for new threads (see thread_affinity.h).
+// Default: pin new threads to core 0 (off the main thread's core 2; core 1 is
+// reserved for physics/Jolt).
+static thread_local int gSwitchNewThreadCore = 0;
+static thread_local int gSwitchNewThreadPriority = -1;
+
+using SwitchThreadFunc = void *( * )( void * );
+struct SwitchThreadStartInfo {
+    SwitchThreadFunc pFunc;
+    void *pArg;
+    int core;
+    int priority;
+};
+
+static void *SwitchThreadTrampoline( void *pParam ) {
+    SwitchThreadStartInfo *pStart = static_cast<SwitchThreadStartInfo *>( pParam );
+    const SwitchThreadFunc pFunc = pStart->pFunc;
+    void *pArg = pStart->pArg;
+    const int core = pStart->core;
+    const int priority = pStart->priority;
+    free( pStart );
+
+    const Handle self = threadGetCurHandle();
+    if ( core >= 0 && core <= 2 ) {
+        svcSetThreadCoreMask( self, core, 1u << core );
+    }
+    if ( priority >= 0 ) {
+        svcSetThreadPriority( self, static_cast<u32>( priority ) );
+    }
+    return pFunc( pArg );
+}
+
+void SwitchPinCurrentThread( int core, int priority ) {
+    if ( core < 0 || core > 2 ) {
+        return;
+    }
+    const Handle self = threadGetCurHandle();
+    svcSetThreadCoreMask( self, core, 1u << core );
+    if ( priority >= 0 ) {
+        svcSetThreadPriority( self, static_cast<u32>( priority ) );
+    }
+}
+
+void SwitchSetNewThreadAffinity( int core, int priority ) {
+    // -1 = back to the default policy (core 0)
+    gSwitchNewThreadCore = ( core >= 0 ) ? core : 0;
+    gSwitchNewThreadPriority = priority;
+}
+
 int __real___syscall_thread_create( void **ppThread, void *(*pFunc)( void * ),
                                      void *pArg, void *pStackAddr,
                                      size_t stackSize );
@@ -387,6 +439,19 @@ int __wrap___syscall_thread_create( void **ppThread, void *(*pFunc)( void * ),
                                      size_t stackSize ) {
     if ( stackSize == 0 ) {
         stackSize = kSwitchDefaultThreadStackSize;
+    }
+    if ( gSwitchNewThreadCore >= 0 || gSwitchNewThreadPriority >= 0 ) {
+        SwitchThreadStartInfo *pStart = static_cast<SwitchThreadStartInfo *>(
+            malloc( sizeof( SwitchThreadStartInfo ) ) );
+        if ( pStart != nullptr ) {
+            pStart->pFunc = pFunc;
+            pStart->pArg = pArg;
+            pStart->core = gSwitchNewThreadCore;
+            pStart->priority = gSwitchNewThreadPriority;
+            return __real___syscall_thread_create(
+                ppThread, &SwitchThreadTrampoline, pStart, pStackAddr,
+                stackSize );
+        }
     }
     return __real___syscall_thread_create( ppThread, pFunc, pArg, pStackAddr,
                                            stackSize );

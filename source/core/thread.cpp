@@ -2,6 +2,9 @@
 #include "thread.h"
 
 #include "event.h"
+#ifdef OTDU_SWITCH
+#include "switch/thread_affinity.h"
+#endif
 
 static constexpr const char *kThreadDefaultName = "UNAMED THREAD";
 
@@ -84,8 +87,14 @@ bool TestDriveThread::initialize( StartRoutine_t pThreadStartRoutine,
         ( stackSize < kPosixStackReserve ) ? kPosixStackReserve : stackSize;
     pthread_attr_setstacksize( &attributes, posixStackSize );
 
+#ifdef OTDU_SWITCH
+    SwitchSetNewThreadAffinity( switchCore, -1 );
+#endif
     int result = pthread_create( &threadHandle, &attributes,
                                  pThreadStartRoutine, lpParameter );
+#ifdef OTDU_SWITCH
+    SwitchSetNewThreadAffinity( -1, -1 );
+#endif
     OTDU_ASSERT( result == 0 );
 
     pthread_attr_destroy( &attributes );

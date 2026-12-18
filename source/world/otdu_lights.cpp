@@ -39,6 +39,8 @@
 #include <thread>
 #include <unordered_map>
 
+#include "switch/thread_affinity.h"
+
 // Lights further than this from the camera are never sent to the shaders.
 static constexpr float kMaxLightDistance = 150.0f;
 // Lights fade out over this distance before the selection cutoff (the max
@@ -336,9 +338,11 @@ static void UpdateWorldLightScan() {
 
     gpWorldLights = new OTDUWorldLights();
     gpWorldLights->levelName = pLevelName;
+    SwitchSetNewThreadAffinity( 0 );
     gpWorldLights->worker = std::thread(
         ScanWorldLights, gpWorldLights, levelFolder, sectorManager.numSectors,
         sectorManager.numSubSectors, gLightModels );
+    SwitchSetNewThreadAffinity( -1 );
 }
 
 template <typename Callback>

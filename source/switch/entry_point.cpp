@@ -12,6 +12,8 @@
 #include <fcntl.h>
 #include <exception>
 
+#include "thread_affinity.h"
+
 #ifdef OTDU_SWITCH
 
 extern "C" int chdir(const char *path);
@@ -88,6 +90,9 @@ static void watchdogThread(void *) {
 }
 
 int main(int argc, char *argv[]) {
+    // Keep the engine main loop alone on core 2; worker threads go to 0/1
+    // (see thread_affinity.h / posix_compat.cpp).
+    SwitchPinCurrentThread( 2, -1 );
     // 1. Raw-fs boot log (no devoptab). Don't gate on fsInitialize's result —
     // the engine/SDL3 static init may already have the fs service up with a
     // result code that isn't "success" or "already initialized".
@@ -206,7 +211,7 @@ int main(int argc, char *argv[]) {
 
     // Start the watchdog BEFORE the engine takes over.
     Thread wdThread;
-    threadCreate(&wdThread, watchdogThread, nullptr, nullptr, 0x10000, 0x3E, -2);
+    threadCreate(&wdThread, watchdogThread, nullptr, nullptr, 0x10000, 0x3E, 0);
     threadStart(&wdThread);
 
     // 3. Run the engine.

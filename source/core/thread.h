@@ -40,6 +40,11 @@ public:
                      const uint32_t dwCreationFlags );
     void setName( const char *pThreadName );
     bool setPriority( const eThreadPriority threadPriority );
+#ifdef OTDU_SWITCH
+    // Horizon core to pin the thread to (0..2), -1 = default (see
+    // switch/thread_affinity.h). Must be called before initialize().
+    void setSwitchCore( const int core ) { switchCore = core; }
+#endif
 
     // Cooperative shutdown. The original game relied on TerminateThread (Win32)
     // which has no safe POSIX equivalent, so instead we ask the worker routine
@@ -54,6 +59,9 @@ public:
 
 private:
     size_t stackSize;
+#ifdef OTDU_SWITCH
+    int switchCore = -1;
+#endif
 
 #if defined( OTDU_WIN32 )
     DWORD threadID;

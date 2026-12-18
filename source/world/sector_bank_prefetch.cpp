@@ -6,6 +6,7 @@
 
 #include "filesystem/file_handle.h"
 #include "system/system_shared.h"
+#include "switch/thread_affinity.h"
 
 #include <condition_variable>
 #include <fstream>
@@ -210,7 +211,9 @@ void SectorBankPrefetcher::requestGroup(
 
     if ( !gState.bStarted ) {
         gState.bStarted = true;
+        SwitchSetNewThreadAffinity( 0 );
         gPrefetchThread = std::thread( PrefetchWorkerMain );
+        SwitchSetNewThreadAffinity( -1 );
     }
     gState.lastRequestedGroup = group;
 
