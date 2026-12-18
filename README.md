@@ -136,7 +136,7 @@ labels.
 ## Known limitations
 
 - Performance varies (≈20–30 fps in FreeRide; the first world load is slow
-  as sectors stream from the SD card).
+  as sectors stream from the SD card). Max overclock does achieve stable 60fps at native handheld resolution.
 - Flash UI still shows **PC keyboard glyphs** — native Switch button glyphs
   are not in yet.
 - Some audio banks are missing (`CarVSTConfig.xmb`) — some cars are silent.
