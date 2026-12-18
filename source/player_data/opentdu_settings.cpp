@@ -27,6 +27,7 @@
 static constexpr const char *kSettingsFilename = "OpenTDU.ini";
 
 static int32_t gProfileMaxVisiblePlayers = kP2PMaxPlayers;
+static bool gbSwapGearButtons = false;
 
 // Profile value kept while -maxfps overrides it, so saving does not persist the
 // command line value
@@ -101,6 +102,8 @@ static void ApplySetting( const std::string &key, const std::string &value ) {
             std::clamp( atoi( value.c_str() ), 0, kP2PMaxPlayers );
     } else if ( StringCmpI( key.c_str(), "AlwaysWalkInInteriors" ) == 0 ) {
         FirstPersonMode::bAlwaysWalk = atoi( value.c_str() ) != 0;
+    } else if ( StringCmpI( key.c_str(), "SwapGearButtons" ) == 0 ) {
+        gbSwapGearButtons = atoi( value.c_str() ) != 0;
     } else if ( StringCmpI( key.c_str(), "SoftHighlights" ) == 0 ) {
         gbSoftHighlights = atoi( value.c_str() ) != 0;
     } else if ( StringCmpI( key.c_str(), "HDRHighlights" ) == 0 ) {
@@ -155,6 +158,7 @@ namespace OpenTDUSettings {
         SetDrawDistance( DD_Low );
         VehicleBase::bCalibratedDeluxePaint = false;
         FirstPersonMode::bAlwaysWalk = false;
+        gbSwapGearButtons = false;
         gProfileMaxVisiblePlayers = kP2PMaxPlayers;
         InputTemplates::ResetSettings();
         gbHDROutput = false;
@@ -280,6 +284,8 @@ namespace OpenTDUSettings {
         stream << "[Gameplay]\n";
         stream << "AlwaysWalkInInteriors = "
                << ( FirstPersonMode::bAlwaysWalk ? 1 : 0 ) << "\n";
+        stream << "SwapGearButtons = " << ( gbSwapGearButtons ? 1 : 0 )
+               << "\n";
 
         stream << "[Online]\n";
         stream << "MaxVisiblePlayers = " << gProfileMaxVisiblePlayers << "\n";
@@ -327,4 +333,8 @@ namespace OpenTDUSettings {
     void SetMaxVisiblePlayers( const int32_t value ) {
         gProfileMaxVisiblePlayers = std::clamp( value, 0, kP2PMaxPlayers );
     }
+
+    bool GetSwapGearButtons() { return gbSwapGearButtons; }
+
+    void SetSwapGearButtons( const bool bSwap ) { gbSwapGearButtons = bSwap; }
 } // namespace OpenTDUSettings

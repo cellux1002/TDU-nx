@@ -1232,15 +1232,33 @@ uint32_t GSFlash::getInputMask() {
         return 0;
     }
 
-    bool bVar13 = IsActionPressed( pPVar12->pMenuUp );
-    bool bVar8 = IsActionPressed( pPVar12->pMenuDown );
-    bool bVar9 = IsActionPressed( pPVar12->pMenuLeft );
-    bool bVar10 = IsActionPressed( pPVar12->pMenuRight );
+#ifdef OTDU_SWITCH
+    // On the map the left stick drives the free cursor, so the Flash UI only
+    // takes the D-pad directions there
+    const bool bSwitchMapMode =
+        gpTestDriveInstance != nullptr &&
+        gpTestDriveInstance->getActiveGameMode() == GM_Map;
+#else
+    const bool bSwitchMapMode = false;
+#endif
+    DeviceAction *pDirUp =
+        bSwitchMapMode ? pPVar12->pInGameMenuUp : pPVar12->pMenuUp;
+    DeviceAction *pDirDown =
+        bSwitchMapMode ? pPVar12->pInGameMenuDown : pPVar12->pMenuDown;
+    DeviceAction *pDirLeft =
+        bSwitchMapMode ? pPVar12->pInGameMenuLeft : pPVar12->pMenuLeft;
+    DeviceAction *pDirRight =
+        bSwitchMapMode ? pPVar12->pInGameMenuRight : pPVar12->pMenuRight;
 
-    bool bVar11 = IsActionDown( pPVar12->pMenuUp );
-    bool bVar5 = IsActionDown( pPVar12->pMenuDown );
-    bool bVar6 = IsActionDown( pPVar12->pMenuLeft );
-    bool bVar7 = IsActionDown( pPVar12->pMenuRight );
+    bool bVar13 = IsActionPressed( pDirUp );
+    bool bVar8 = IsActionPressed( pDirDown );
+    bool bVar9 = IsActionPressed( pDirLeft );
+    bool bVar10 = IsActionPressed( pDirRight );
+
+    bool bVar11 = IsActionDown( pDirUp );
+    bool bVar5 = IsActionDown( pDirDown );
+    bool bVar6 = IsActionDown( pDirLeft );
+    bool bVar7 = IsActionDown( pDirRight );
 
     if ( bUnknownBoolean ) {
         bVar13 |= IsActionPressed( pPVar12->pMapCursorUp );

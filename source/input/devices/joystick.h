@@ -21,6 +21,10 @@ public:
     // enabled flag (used by the debug overlay toggle while input is suppressed)
     bool isGamepadButtonDown( const SDL_GamepadButton button ) const;
 
+    // OTDU_ADDITION: raw SDL gamepad axis value (-1..1), independent of the
+    // device's enabled flag
+    float getGamepadAxis( const SDL_GamepadAxis axis ) const;
+
     // OTDU_ADDITION: hot unplug
     void shutdown();
 

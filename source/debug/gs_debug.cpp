@@ -8,6 +8,7 @@
 #include "input/ed_dev.h"
 #include "input/devices/joystick.h"
 #include "player_data/gs_playerdata.h"
+#include "player_data/opentdu_settings.h"
 #include "player_data/user_profile.h"
 #include "tdu_instance.h"
 #include "switch/spawn_profiler.h"
@@ -338,6 +339,16 @@ void GSDebug::drawOverlay( float deltaTime ) {
             ImGui::Checkbox( "FPS counter / frame time graph", &bShowFPSGraph );
 
             ImGui::SeparatorText( "Input" );
+            {
+#ifdef OTDU_SWITCH
+                bool bSwapGearButtons = OpenTDUSettings::GetSwapGearButtons();
+                if ( ImGui::Checkbox( "Swap LB/RB gear shift (driving)",
+                                      &bSwapGearButtons ) ) {
+                    OpenTDUSettings::SetSwapGearButtons( bSwapGearButtons );
+                    OpenTDUSettings::Save();
+                }
+#endif
+            }
             if ( ImGui::Button( "Reapply input template" ) ) {
                 if ( gpPlayerData != nullptr ) {
                     gpPlayerData->reapplyInputBindings();

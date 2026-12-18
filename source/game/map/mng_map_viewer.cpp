@@ -20,6 +20,11 @@
 #include "tdu_instance.h"
 #include "input/gs_device.h"
 #include "input/input_device.h"
+#ifdef OTDU_SWITCH
+#include "input/ed_dev.h"
+#include "input/devices/joystick.h"
+#include <cmath>
+#endif
 #include "render/camera/camera_gps.h"
 #include "render/camera/gs_camera.h"
 #include "render/mng_cam_gps.h"
@@ -49,6 +54,38 @@ static constexpr float kPanCloseMaxX = 67200.0f;           // DAT_00f41b1c
 static constexpr float kPanMaxZ = 54912.0f;                // DAT_00f41b28
 static constexpr float kPanDefaultMaxXSectorScale = 10.5f; // DAT_00f41b2c
 static constexpr float kPanDefaultMaxZSectorScale = 8.5f;  // DAT_00f41b24
+
+#ifdef OTDU_SWITCH
+static constexpr float kSwitchMapPanDeadZone = 0.2f;
+
+static bool ReadSwitchMapRightStick( float &outX, float &outY ) {
+    outX = 0.0f;
+    outY = 0.0f;
+    for ( uint32_t i = 0; i < gEdDev.MaxNumJoystick; i++ ) {
+        DeviceJoystick *pJoystick = gEdDev.getConnectedJoystick( i );
+        if ( pJoystick == nullptr || !pJoystick->isGamepad() ) {
+            continue;
+        }
+
+        const float x = pJoystick->getGamepadAxis( SDL_GAMEPAD_AXIS_RIGHTX );
+        const float y = pJoystick->getGamepadAxis( SDL_GAMEPAD_AXIS_RIGHTY );
+        const float magnitude = std::sqrt( x * x + y * y );
+        if ( magnitude <= kSwitchMapPanDeadZone ) {
+            return false;
+        }
+
+        const float scale =
+            std::min( ( magnitude - kSwitchMapPanDeadZone ) /
+                          ( 1.0f - kSwitchMapPanDeadZone ),
+                      1.0f ) /
+            magnitude;
+        outX = x * scale;
+        outY = y * scale;
+        return true;
+    }
+    return false;
+}
+#endif
 
 static constexpr float kFadeDuration = 0.5f;         // FLOAT_00f41674
 static constexpr float kCameraTransitionTime = 1.0f; // FLOAT_00f4165c
@@ -218,6 +255,21 @@ void MapView::update( const float deltaTime ) {
             }
         }
     }
+
+#ifdef OTDU_SWITCH
+    // Right stick pans the map (Switch)
+    if ( !IsMapCursorCaptured() ) {
+        const int32_t zoom = pCameraGPS->getZoom();
+        if ( zoom != CameraGPS::GZL_Island && zoom != CameraGPS::GZL_Space ) {
+            float stickX = 0.0f;
+            float stickY = 0.0f;
+            if ( ReadSwitchMapRightStick( stickX, stickY ) ) {
+                offsetX += stickX * MaxSpeed;
+                offsetZ += stickY * MaxSpeed;
+            }
+        }
+    }
+#endif
 
     const float speedRange = MaxSpeed - MinSpeed;
     const float moveX = InputX * speedRange * kPanInputRangeScale + offsetX;

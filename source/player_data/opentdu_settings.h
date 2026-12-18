@@ -18,4 +18,8 @@ namespace OpenTDUSettings {
     // boot value until a restart)
     int32_t GetMaxVisiblePlayers();
     void SetMaxVisiblePlayers( const int32_t value );
+
+    // Swap the LB/RB gear shift buttons while driving (Switch)
+    bool GetSwapGearButtons();
+    void SetSwapGearButtons( const bool bSwap );
 } // namespace OpenTDUSettings

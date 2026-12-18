@@ -1818,13 +1818,36 @@ void MngSpots::updatePadNavigation( const float deltaTime ) {
     }
 
     const PlayerConfiguration *pPlayerConfig = gpConfig->pPlayerConfig;
+#ifdef OTDU_SWITCH
+    // On the map the left stick drives the free cursor, so only the D-pad
+    // (IN_GAME_MENU_*) is used for spot navigation
+    const bool bSwitchMapMode =
+        gpTestDriveInstance != nullptr &&
+        gpTestDriveInstance->getActiveGameMode() == GM_Map;
+    const DeviceAction *pNavLeft =
+        bSwitchMapMode ? pPlayerConfig->pInGameMenuLeft
+                       : pPlayerConfig->pMenuLeft;
+    const DeviceAction *pNavRight =
+        bSwitchMapMode ? pPlayerConfig->pInGameMenuRight
+                       : pPlayerConfig->pMenuRight;
+    const DeviceAction *pNavUp =
+        bSwitchMapMode ? pPlayerConfig->pInGameMenuUp : pPlayerConfig->pMenuUp;
+    const DeviceAction *pNavDown = bSwitchMapMode
+                                       ? pPlayerConfig->pInGameMenuDown
+                                       : pPlayerConfig->pMenuDown;
+#else
+    const DeviceAction *pNavLeft = pPlayerConfig->pMenuLeft;
+    const DeviceAction *pNavRight = pPlayerConfig->pMenuRight;
+    const DeviceAction *pNavUp = pPlayerConfig->pMenuUp;
+    const DeviceAction *pNavDown = pPlayerConfig->pMenuDown;
+#endif
     int32_t direction = PD_Right;
-    if ( ( pPlayerConfig->pMenuLeft->Flags & 1 ) != 0 ) {
+    if ( pNavLeft != nullptr && ( pNavLeft->Flags & 1 ) != 0 ) {
         direction = PD_Left;
-    } else if ( ( pPlayerConfig->pMenuRight->Flags & 1 ) == 0 ) {
-        if ( ( pPlayerConfig->pMenuUp->Flags & 1 ) != 0 ) {
+    } else if ( pNavRight == nullptr || ( pNavRight->Flags & 1 ) == 0 ) {
+        if ( pNavUp != nullptr && ( pNavUp->Flags & 1 ) != 0 ) {
             direction = PD_Up;
-        } else if ( ( pPlayerConfig->pMenuDown->Flags & 1 ) != 0 ) {
+        } else if ( pNavDown != nullptr && ( pNavDown->Flags & 1 ) != 0 ) {
             direction = PD_Down;
         } else {
             padRepeatElapsed = 0.0f;

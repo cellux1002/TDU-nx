@@ -377,6 +377,13 @@ bool DeviceJoystick::isGamepadButtonDown(
     return SDL_GetGamepadButton( pGamepad, button );
 }
 
+float DeviceJoystick::getGamepadAxis( const SDL_GamepadAxis axis ) const {
+    if ( pGamepad == nullptr ) {
+        return 0.0f;
+    }
+    return SDL_GetGamepadAxis( pGamepad, axis ) / 32767.0f;
+}
+
 int16_t DeviceJoystick::readAxis( const int32_t axisIndex ) const {
     if ( pGamepad != nullptr ) {
         return SDL_GetGamepadAxis( pGamepad, SDL_GamepadAxis( axisIndex ) );

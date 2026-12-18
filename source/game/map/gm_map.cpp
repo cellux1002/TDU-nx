@@ -45,6 +45,11 @@
 #include "world/gs_boat.h"
 #include "world/gs_world.h"
 #include "world/streaming_manager.h"
+#ifdef OTDU_SWITCH
+#include "input/ed_dev.h"
+#include "input/devices/joystick.h"
+#include <cmath>
+#endif
 
 GMMap *gpGMMap = nullptr;         // DAT_010e7d1c
 bool gbMapResetGPSCamera = false; // BOOL_010e7d19
@@ -110,6 +115,60 @@ static constexpr FlashMessage kMsgTarget = FlashMessage( "targ" );
 static constexpr FlashMessage kMsgTargetOff = FlashMessage( "tgfo" );
 static constexpr FlashMessage kMsgZoomIn = FlashMessage( "zoin" );
 static constexpr FlashMessage kMsgZoomOut = FlashMessage( "zoou" );
+
+#ifdef OTDU_SWITCH
+// Left stick cursor speed (screen fraction per second at full deflection)
+static constexpr float kSwitchMapCursorSpeed = 0.9f;
+static constexpr float kSwitchMapStickDeadZone = 0.25f;
+static constexpr float kSwitchMapTriggerThreshold = 0.5f;
+
+static bool ReadSwitchMapLeftStick( float &outX, float &outY ) {
+    outX = 0.0f;
+    outY = 0.0f;
+    for ( uint32_t i = 0; i < gEdDev.MaxNumJoystick; i++ ) {
+        DeviceJoystick *pJoystick = gEdDev.getConnectedJoystick( i );
+        if ( pJoystick == nullptr || !pJoystick->isGamepad() ) {
+            continue;
+        }
+
+        const float x = pJoystick->getGamepadAxis( SDL_GAMEPAD_AXIS_LEFTX );
+        const float y = pJoystick->getGamepadAxis( SDL_GAMEPAD_AXIS_LEFTY );
+        const float magnitude = std::sqrt( x * x + y * y );
+        if ( magnitude <= kSwitchMapStickDeadZone ) {
+            return false;
+        }
+
+        // Rescale outside the dead zone so small deflections stay usable
+        const float scale =
+            std::min( ( magnitude - kSwitchMapStickDeadZone ) /
+                          ( 1.0f - kSwitchMapStickDeadZone ),
+                      1.0f ) /
+            magnitude;
+        outX = x * scale;
+        outY = y * scale;
+        return true;
+    }
+    return false;
+}
+
+static bool ReadSwitchMapTriggers( float &outZL, float &outZR ) {
+    outZL = 0.0f;
+    outZR = 0.0f;
+    bool bFound = false;
+    for ( uint32_t i = 0; i < gEdDev.MaxNumJoystick; i++ ) {
+        DeviceJoystick *pJoystick = gEdDev.getConnectedJoystick( i );
+        if ( pJoystick == nullptr || !pJoystick->isGamepad() ) {
+            continue;
+        }
+        outZL = std::max(
+            outZL, pJoystick->getGamepadAxis( SDL_GAMEPAD_AXIS_LEFT_TRIGGER ) );
+        outZR = std::max(
+            outZR, pJoystick->getGamepadAxis( SDL_GAMEPAD_AXIS_RIGHT_TRIGGER ) );
+        bFound = true;
+    }
+    return bFound;
+}
+#endif
 
 static void SetLocalPlayerCarPaused( PhysicsVehicle *pPhysicsVehicle,
                                      const bool bPaused ) {
@@ -435,7 +494,13 @@ GMMap::GMMap()
       exitState( 0 ),
       field_0xde500( false ),
       field_0xde501( false ),
-      pTargetSpot( nullptr ) {
+      pTargetSpot( nullptr )
+#ifdef OTDU_SWITCH
+      ,
+      bSwitchZoomInHeld( false ),
+      bSwitchZoomOutHeld( false )
+#endif
+{
     // FUN_009c0340
     registerManager( &mngFontPlayers );
     registerManager( &mngSpots );
@@ -579,6 +644,27 @@ void GMMap::tick( float deltaTime, float totalTime ) {
     if ( exitState != 0 ) {
         updateExit();
     }
+
+#ifdef OTDU_SWITCH
+    // ZL / ZR zoom out / in
+    {
+        float zl = 0.0f;
+        float zr = 0.0f;
+        const bool bHasPad = ReadSwitchMapTriggers( zl, zr );
+        const bool bZoomOut = bHasPad && zl >= kSwitchMapTriggerThreshold;
+        const bool bZoomIn = bHasPad && zr >= kSwitchMapTriggerThreshold;
+        if ( exitState == 0 && pCameraGPS != nullptr ) {
+            if ( bZoomIn && !bSwitchZoomInHeld ) {
+                zoomIn();
+            }
+            if ( bZoomOut && !bSwitchZoomOutHeld ) {
+                zoomOut();
+            }
+        }
+        bSwitchZoomInHeld = bZoomIn;
+        bSwitchZoomOutHeld = bZoomOut;
+    }
+#endif
 
     drawDemoDebug();
 }
@@ -1584,16 +1670,46 @@ void GMMap::updateCursor( const float deltaTime ) {
     }
 
     PlayerConfiguration *pPlayerConfig = gpConfig->pPlayerConfig;
+#ifdef OTDU_SWITCH
+    // The left stick drives the free cursor (and IN_GAME_MENU_* is the D-pad),
+    // so only the D-pad counts as a "menu pad" press on the map.
+    const DeviceAction *pPadLeft = pPlayerConfig->pInGameMenuLeft;
+    const DeviceAction *pPadRight = pPlayerConfig->pInGameMenuRight;
+    const DeviceAction *pPadUp = pPlayerConfig->pInGameMenuUp;
+    const DeviceAction *pPadDown = pPlayerConfig->pInGameMenuDown;
+#else
+    const DeviceAction *pPadLeft = pPlayerConfig->pMenuLeft;
+    const DeviceAction *pPadRight = pPlayerConfig->pMenuRight;
+    const DeviceAction *pPadUp = pPlayerConfig->pMenuUp;
+    const DeviceAction *pPadDown = pPlayerConfig->pMenuDown;
+#endif
     const bool bMenuPadPressed =
-        ( pPlayerConfig->pMenuLeft->Flags & 1 ) != 0 ||
-        ( pPlayerConfig->pMenuRight->Flags & 1 ) != 0 ||
-        ( pPlayerConfig->pMenuUp->Flags & 1 ) != 0 ||
-        ( pPlayerConfig->pMenuDown->Flags & 1 ) != 0;
+        ( pPadLeft != nullptr && ( pPadLeft->Flags & 1 ) != 0 ) ||
+        ( pPadRight != nullptr && ( pPadRight->Flags & 1 ) != 0 ) ||
+        ( pPadUp != nullptr && ( pPadUp->Flags & 1 ) != 0 ) ||
+        ( pPadDown != nullptr && ( pPadDown->Flags & 1 ) != 0 );
 
     const float inputLeft = ReadActionCursor( pPlayerConfig->pMapCursorLeft );
     const float inputRight = ReadActionCursor( pPlayerConfig->pMapCursorRight );
     const float inputUp = ReadActionCursor( pPlayerConfig->pMapCursorUp );
     const float inputDown = ReadActionCursor( pPlayerConfig->pMapCursorDown );
+
+#ifdef OTDU_SWITCH
+    float stickX = 0.0f;
+    float stickY = 0.0f;
+    const bool bStickMoved = ReadSwitchMapLeftStick( stickX, stickY );
+    if ( bStickMoved && pCameraGPS != nullptr &&
+         !pCameraGPS->isInTransition() &&
+         ( gpMapView == nullptr || !gpMapView->isMoving() ) &&
+         gpConfig->NbMaxPlayers >= 1 ) {
+        cursorX = cursorX + kSwitchMapCursorSpeed * stickX * deltaTime;
+        cursorY = cursorY + kSwitchMapCursorSpeed * stickY * deltaTime;
+        cursorX = std::max( cursorX, rect.X );
+        cursorY = std::max( cursorY, rect.Y );
+        cursorX = std::min( cursorX, rect.Width + rect.X );
+        cursorY = std::min( cursorY, rect.Height + rect.Y );
+    }
+#endif
 
     const bool bMouseMoved = gpDevice->getMouseState().FUN_00980000();
     const Eigen::Vector2f mouse( gEdFlash.Input.MouseCoordinates[0],
@@ -1622,6 +1738,31 @@ void GMMap::updateCursor( const float deltaTime ) {
                     leaveFreeMode( pHoveredRecord );
                 }
             }
+#ifdef OTDU_SWITCH
+            else if ( bStickMoved ) {
+                // Left stick acts like the mouse: hovering a spot selects it,
+                // moving over empty map enters free cursor mode
+                MapSpotRecord *pHoveredRecord = nullptr;
+                const Eigen::Vector2f cursor2D( cursorX, cursorY );
+                const bool bHovered = mngSpots.findRecordUnderCursor(
+                    &cursor2D, &pHoveredRecord );
+                if ( !bHovered ) {
+                    const float keptX = cursorX;
+                    const float keptY = cursorY;
+                    enterFreeMode();
+                    cursorX = keptX;
+                    cursorY = keptY;
+                } else if ( pHoveredRecord != nullptr &&
+                            mngSpots.getSelectedRecord() != pHoveredRecord ) {
+                    const float keptX = cursorX;
+                    const float keptY = cursorY;
+                    enterFreeMode();
+                    cursorX = keptX;
+                    cursorY = keptY;
+                    leaveFreeMode( pHoveredRecord );
+                }
+            }
+#endif
         } else {
             enterFreeMode();
         }
@@ -1667,6 +1808,22 @@ void GMMap::updateCursor( const float deltaTime ) {
             } else {
                 panZ = 0.0f - inputUp;
             }
+#ifdef OTDU_SWITCH
+            if ( bStickMoved ) {
+                // Edge-scroll the map when the stick pushes the cursor against
+                // the map rect edge
+                if ( stickX > 0.0f && rect.Width + rect.X <= cursorX ) {
+                    panX = stickX;
+                } else if ( stickX < 0.0f && rect.X >= cursorX ) {
+                    panX = stickX;
+                }
+                if ( stickY > 0.0f && rect.Height + rect.Y <= cursorY ) {
+                    panZ = stickY;
+                } else if ( stickY < 0.0f && rect.Y >= cursorY ) {
+                    panZ = stickY;
+                }
+            }
+#endif
             gpMapView->InputX = panX;
             gpMapView->InputZ = panZ;
 

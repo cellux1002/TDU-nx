@@ -70,6 +70,7 @@
 #include "online/p2p_game_service.h"
 #include "audio/gs_audio.h"
 #include "core/time.h"
+#include "player_data/opentdu_settings.h"
 
 float gFXPFadeInDelay = 0.5f;   // DAT_00f9c0f4
 float gFXPFadeOutDelay = 0.5f;  // DAT_00f9c0f8
@@ -745,6 +746,11 @@ void GameModeWorld::updateLocalPlayerDrivingInput( float deltaTime ) {
         bIsBike ? pCfg->pBikeGearUp : pCfg->pCarGearUp;
     DeviceAction *pGearDownAction =
         bIsBike ? pCfg->pBikeGearDown : pCfg->pCarGearDown;
+#ifdef OTDU_SWITCH
+    if ( OpenTDUSettings::GetSwapGearButtons() ) {
+        std::swap( pGearUpAction, pGearDownAction );
+    }
+#endif
     pBody->bGearUpEdge = ( gearbox.Gear < gearbox.NumGears - 1 ) &&
                          IsActionPressed( pGearUpAction );
     pBody->bGearDownEdge =

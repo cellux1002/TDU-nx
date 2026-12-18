@@ -126,6 +126,10 @@ private:
     bool field_0xde500;
     bool field_0xde501;
     const SpotMap *pTargetSpot;
+#ifdef OTDU_SWITCH
+    bool bSwitchZoomInHeld;
+    bool bSwitchZoomOutHeld;
+#endif
 };
 
 extern bool gbMapResetGPSCamera;
