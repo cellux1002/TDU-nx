@@ -28,6 +28,8 @@ private:
 
 #ifdef OTDU_USE_IMGUI
     void drawOverlay( float deltaTime );
+    void updateFPSGraph( float deltaTime );
+    void drawFPSGraph();
 #endif
 
 private:
@@ -49,4 +51,11 @@ private:
 
     // Gamepad combo (D-Pad Up + R3 press edge) toggles the overlay
     bool bComboLatch = false;
+
+    // FPS counter & frame-time graph (toggleable from the overlay)
+    bool bShowFPSGraph = false;
+    static constexpr int32_t kFPSGraphHistory = 120;
+    float fpsFrameTimesMs[kFPSGraphHistory] = {};
+    int32_t fpsFrameWriteIndex = 0;
+    int32_t fpsFrameCount = 0;
 };

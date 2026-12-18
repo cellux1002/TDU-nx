@@ -185,10 +185,93 @@ void GSDebug::tick( float totalTime, float deltaTime ) {
     } else if ( bLegacyDebugVisible ) {
         gpTestDriveInstance->drawDebugMenu( deltaTime );
     }
+
+    if ( bShowFPSGraph ) {
+        updateFPSGraph( deltaTime );
+        gpImgui->requestOverlayFrame();
+        drawFPSGraph();
+    }
 #endif
 }
 
 #ifdef OTDU_USE_IMGUI
+void GSDebug::updateFPSGraph( float /*deltaTime*/ ) {
+    if ( gpTimer == nullptr ) {
+        return;
+    }
+
+    // Real (unscaled by GameSpeed) frame time, in milliseconds
+    const float frameMs = gpTimer->SystemDeltaTime * 1000.0f;
+    fpsFrameTimesMs[fpsFrameWriteIndex] = frameMs;
+    fpsFrameWriteIndex = ( fpsFrameWriteIndex + 1 ) % kFPSGraphHistory;
+    if ( fpsFrameCount < kFPSGraphHistory ) {
+        fpsFrameCount++;
+    }
+}
+
+void GSDebug::drawFPSGraph() {
+    if ( fpsFrameCount <= 0 || gpImgui == nullptr ) {
+        return;
+    }
+
+    float worstMs = 0.0f;
+    float sumMs = 0.0f;
+    for ( int32_t i = 0; i < fpsFrameCount; i++ ) {
+        const float ms = fpsFrameTimesMs[i];
+        sumMs += ms;
+        if ( ms > worstMs ) {
+            worstMs = ms;
+        }
+    }
+    const float avgMs = sumMs / static_cast<float>( fpsFrameCount );
+    const float avgFps = ( avgMs > 0.0f ) ? ( 1000.0f / avgMs ) : 0.0f;
+
+    const ImGuiViewport *pViewport = ImGui::GetMainViewport();
+    if ( bOverlayVisible ) {
+        // Keep the overlay's header (top-left) readable
+        ImGui::SetNextWindowPos(
+            ImVec2( pViewport->WorkPos.x + pViewport->WorkSize.x - 12.0f,
+                    pViewport->WorkPos.y + 12.0f ),
+            ImGuiCond_Always, ImVec2( 1.0f, 0.0f ) );
+    } else {
+        ImGui::SetNextWindowPos(
+            ImVec2( pViewport->WorkPos.x + 12.0f,
+                    pViewport->WorkPos.y + 12.0f ),
+            ImGuiCond_Always, ImVec2( 0.0f, 0.0f ) );
+    }
+    ImGui::SetNextWindowBgAlpha( 0.35f );
+
+    const ImGuiWindowFlags flags =
+        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
+        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+        ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_AlwaysAutoResize;
+    ImGui::PushStyleVar( ImGuiStyleVar_WindowPadding, ImVec2( 6.0f, 4.0f ) );
+    ImGui::PushStyleVar( ImGuiStyleVar_ItemSpacing, ImVec2( 4.0f, 2.0f ) );
+
+    char text[64];
+    snprintf( text, sizeof( text ), "%.0f FPS   %.1f ms", avgFps, avgMs );
+    if ( ImGui::Begin( "##fps_graph", nullptr, flags ) ) {
+        ImGui::TextUnformatted( text );
+
+        // 60 FPS line as baseline; expand when frames are worse than 30 FPS
+        const float scaleMax = std::max( 20.0f, std::min( worstMs, 200.0f ) );
+        ImGui::PushStyleColor( ImGuiCol_FrameBg, ImVec4( 0.0f, 0.0f, 0.0f, 0.25f ) );
+        ImGui::PushStyleColor(
+            ImGuiCol_PlotLines,
+            ( avgFps >= 55.0f ) ? ImVec4( 0.30f, 0.90f, 0.40f, 1.0f )
+                                : ( ( avgFps >= 28.0f )
+                                        ? ImVec4( 0.95f, 0.80f, 0.25f, 1.0f )
+                                        : ImVec4( 0.95f, 0.30f, 0.25f, 1.0f ) ) );
+        ImGui::PlotLines( "##fps_lines", fpsFrameTimesMs, fpsFrameCount,
+                          fpsFrameWriteIndex % kFPSGraphHistory, nullptr, 0.0f,
+                          scaleMax, ImVec2( 150.0f, 36.0f ) );
+        ImGui::PopStyleColor( 2 );
+    }
+    ImGui::End();
+
+    ImGui::PopStyleVar( 2 );
+}
+
 void GSDebug::drawOverlay( float deltaTime ) {
     const ImGuiViewport *pViewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos( pViewport->Pos );
@@ -252,6 +335,7 @@ void GSDebug::drawOverlay( float deltaTime ) {
                     gpTimer->GameSpeed = bGamePaused ? 0.0f : 1.0f;
                 }
             }
+            ImGui::Checkbox( "FPS counter / frame time graph", &bShowFPSGraph );
 
             ImGui::SeparatorText( "Input" );
             if ( ImGui::Button( "Reapply input template" ) ) {

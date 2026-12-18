@@ -160,7 +160,14 @@ GSDevice::GSDevice()
       bUseNaturalPointHeadTracking( false ),
       field14_0x54( true ),
       headTrackingReceiver(),
-      headTrackingIdleTime( 0.0f ) {
+      headTrackingIdleTime( 0.0f )
+#ifdef OTDU_SWITCH
+      ,
+      bStartButtonHeld( false ),
+      startButtonHoldTime( 0.0f ),
+      bStartComboTriggered( false )
+#endif
+{
     gpDevice = this;
 }
 
@@ -276,6 +283,64 @@ void GSDevice::processJoystickHotplug() {
     InputTemplates::TickPrompt();
 }
 
+#ifdef OTDU_SWITCH
+// Switch "+" (Start) is the pause menu button (MENU_PAUSE). Holding it for
+// ~0.35 s opens the options/main menu instead (MENU_QUIT, the ESC overlay); a
+// quick tap still opens the pause menu (fired on release).
+static constexpr float kStartButtonMenuHoldTime = 0.35f;
+
+void GSDevice::applyStartButtonMenuCombo( const float deltaTime ) {
+    if ( gpConfig == nullptr || gpConfig->pPlayerConfig == nullptr ) {
+        return;
+    }
+
+    PlayerConfiguration &player = gpConfig->pPlayerConfig[0];
+    DeviceAction *pMenuPause = player.pMenuPause;
+    DeviceAction *pMenuQuit = player.pMenuQuit;
+
+    bool bStartDown = false;
+    for ( uint32_t i = 0; i < gEdDev.MaxNumJoystick; i++ ) {
+        DeviceJoystick *pJoystick = gEdDev.getConnectedJoystick( i );
+        if ( pJoystick != nullptr &&
+             pJoystick->isGamepadButtonDown( SDL_GAMEPAD_BUTTON_START ) ) {
+            bStartDown = true;
+            break;
+        }
+    }
+
+    if ( bStartDown ) {
+        if ( !bStartButtonHeld ) {
+            bStartButtonHeld = true;
+            startButtonHoldTime = 0.0f;
+            bStartComboTriggered = false;
+        }
+        startButtonHoldTime += deltaTime;
+
+        // Suppress the pause-menu rising edge while the button is held
+        if ( pMenuPause != nullptr ) {
+            pMenuPause->Flags &= uint8_t( ~0x08u );
+        }
+
+        if ( !bStartComboTriggered &&
+             startButtonHoldTime >= kStartButtonMenuHoldTime ) {
+            bStartComboTriggered = true;
+            if ( pMenuQuit != nullptr ) {
+                pMenuQuit->Flags |= 0x08u;
+            }
+        }
+    } else if ( bStartButtonHeld ) {
+        bStartButtonHeld = false;
+        startButtonHoldTime = 0.0f;
+
+        if ( !bStartComboTriggered && pMenuPause != nullptr ) {
+            // Quick tap: open the pause menu on release
+            pMenuPause->Flags |= 0x08u;
+        }
+        bStartComboTriggered = false;
+    }
+}
+#endif
+
 void GSDevice::tick( float totalTime, float deltaTime ) {
     // FUN_00980700
     processJoystickHotplug();
@@ -330,6 +395,10 @@ void GSDevice::tick( float totalTime, float deltaTime ) {
             }
         }
     }
+
+#ifdef OTDU_SWITCH
+    applyStartButtonMenuCombo( deltaTime );
+#endif
 
     CarState *pCarState = gpScenaric != nullptr
                               ? gpScenaric->getLocalPlayer().getCarState()

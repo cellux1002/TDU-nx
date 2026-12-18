@@ -109,6 +109,9 @@ public:
 
 private:
     void processJoystickHotplug();
+#ifdef OTDU_SWITCH
+    void applyStartButtonMenuCombo( const float deltaTime );
+#endif
     void createForceFeedbackEffects( DeviceJoystick *pDevice );
     void updateForceFeedbackEffects();
     void releaseForceFeedbackEffects();
@@ -128,6 +131,12 @@ private:
 
     HeadTrackingReceiver headTrackingReceiver;
     float headTrackingIdleTime;
+
+#ifdef OTDU_SWITCH
+    bool bStartButtonHeld;
+    float startButtonHoldTime;
+    bool bStartComboTriggered;
+#endif
 };
 
 extern GSDevice gDevice;
