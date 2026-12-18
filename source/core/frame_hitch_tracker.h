@@ -67,6 +67,29 @@ struct FrameHitchStats {
     std::atomic<uint32_t> NumAudioMixBlocks{ 0u };
     std::atomic<uint64_t> AudioMixUs{ 0ull };
     std::atomic<uint64_t> AudioMixMaxUs{ 0ull };
+
+    // Audio thread mixing one stream entry (sound instance)
+    std::atomic<uint32_t> NumAudioEntryMixes{ 0u };
+    std::atomic<uint32_t> NumAudioEntryAdvances{ 0u };
+    std::atomic<uint32_t> NumAudioEntryCapHits{ 0u };
+};
+
+// Slowest stream entry mixed since the last hitch log
+struct HitchAudioEntry {
+    uint64_t ElapsedUs = 0ull;
+    float PlaybackRatio = 0.0f;
+    int32_t FrameCount = 0;
+    int32_t WrittenFrames = 0;
+    int32_t Advances = 0;
+    int32_t SourceSampleRate = 0;
+    int32_t SourceChannelCount = 0;
+    int32_t EndSample = 0;
+    int32_t LoopStartSample = 0;
+    int32_t LoopEndSample = 0;
+    int32_t LoopCount = 0;
+    int32_t MarkerCount = 0;
+    int32_t PlayingState = 0;
+    bool bSample = false;
 };
 
 extern FrameHitchStats gFrameHitchStats;
@@ -118,6 +141,9 @@ inline void AddHitchBytes( std::atomic<uint64_t> &counter,
     counter.fetch_add( value, std::memory_order_relaxed );
 #endif
 }
+
+// Audio thread: keeps the entry if it is the slowest one so far (never blocks)
+void RecordHitchAudioEntry( const HitchAudioEntry &entry );
 
 // Set on the thread ending the frames (the main thread).
 extern thread_local bool gbHitchMainThread;

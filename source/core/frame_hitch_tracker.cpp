@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -21,6 +22,24 @@
 
 FrameHitchStats gFrameHitchStats;
 thread_local bool gbHitchMainThread = false;
+
+static std::mutex gSlowestAudioEntryMutex;
+static HitchAudioEntry gSlowestAudioEntry;
+
+void RecordHitchAudioEntry( const HitchAudioEntry &entry ) {
+    std::unique_lock<std::mutex> lock( gSlowestAudioEntryMutex,
+                                       std::try_to_lock );
+    if ( lock.owns_lock() && entry.ElapsedUs > gSlowestAudioEntry.ElapsedUs ) {
+        gSlowestAudioEntry = entry;
+    }
+}
+
+static HitchAudioEntry TakeSlowestAudioEntry() {
+    std::lock_guard<std::mutex> lock( gSlowestAudioEntryMutex );
+    const HitchAudioEntry entry = gSlowestAudioEntry;
+    gSlowestAudioEntry = HitchAudioEntry();
+    return entry;
+}
 
 static int32_t gHitchThresholdMs = 50;
 static CmdLineArg CmdLineArgHitchThreshold( "hitch_ms", []( const char *pArg ) {
@@ -169,6 +188,10 @@ static void ResetHitchStats() {
     TakeCount( stats.NumAudioMixBlocks );
     TakeMs( stats.AudioMixUs );
     TakeMs( stats.AudioMixMaxUs );
+    TakeCount( stats.NumAudioEntryMixes );
+    TakeCount( stats.NumAudioEntryAdvances );
+    TakeCount( stats.NumAudioEntryCapHits );
+    TakeSlowestAudioEntry();
 #endif
 }
 
@@ -366,6 +389,12 @@ void FrameHitchTrackerOnFrameEnd() {
     const uint32_t numAudioMixBlocks = TakeCount( stats.NumAudioMixBlocks );
     const double audioMixMs = TakeMs( stats.AudioMixUs );
     const double audioMixMaxMs = TakeMs( stats.AudioMixMaxUs );
+    const uint32_t numAudioEntryMixes = TakeCount( stats.NumAudioEntryMixes );
+    const uint32_t numAudioEntryAdvances =
+        TakeCount( stats.NumAudioEntryAdvances );
+    const uint32_t numAudioEntryCapHits =
+        TakeCount( stats.NumAudioEntryCapHits );
+    const HitchAudioEntry slowestEntry = TakeSlowestAudioEntry();
 
     OTDU_LOG_INFO(
         "Hitch: frame %.1f ms (+%u suppressed) | main waited on submit %.1f ms "
@@ -377,7 +406,10 @@ void FrameHitchTrackerOnFrameEnd() {
         "instanciation %.1f ms, on physics lock %.1f ms | instanciated %u "
         "(%.1f ms, max %.1f ms) | blocking file reads %u (%.1f ms), async %u "
         "(%.1f ms, max %.1f ms), file flush %.1f ms | audio mix %u blocks "
-        "(%.1f ms, max %.1f ms) | main thread CPU %.1f "
+        "(%.1f ms, max %.1f ms), entries %u, advances %u, cap hits %u, "
+        "slowest entry %.2f ms (%s, ratio %.3f, frames %d/%d, advances %d, "
+        "%d Hz x%d, end %d, loop %d-%d x%d, markers %d, state %d) | main "
+        "thread CPU %.1f "
         "ms, page faults %llu, working set %.0f MB | sections %.1f ms: %s\n",
         frameMs, numSuppressedHitches, submitWaitMs, numPSOBuilds, psoBuildMs,
         numAllocations, allocationMB, allocationMs, numFrees, freeMs,
@@ -386,7 +418,16 @@ void FrameHitchTrackerOnFrameEnd() {
         physicsStepMaxMs, stepLockWaitMs, instWaitMs, mainLockWaitMs, numInst,
         instMs, instMaxMs, numBlockingReads, blockingReadMs, numAsyncReads,
         asyncReadMs, asyncReadMaxMs, fileFlushMs, numAudioMixBlocks, audioMixMs,
-        audioMixMaxMs, mainCPUMs,
+        audioMixMaxMs, numAudioEntryMixes, numAudioEntryAdvances,
+        numAudioEntryCapHits,
+        static_cast<double>( slowestEntry.ElapsedUs ) / 1000.0,
+        slowestEntry.bSample ? "sample" : "stream", slowestEntry.PlaybackRatio,
+        slowestEntry.WrittenFrames, slowestEntry.FrameCount,
+        slowestEntry.Advances, slowestEntry.SourceSampleRate,
+        slowestEntry.SourceChannelCount, slowestEntry.EndSample,
+        slowestEntry.LoopStartSample, slowestEntry.LoopEndSample,
+        slowestEntry.LoopCount, slowestEntry.MarkerCount,
+        slowestEntry.PlayingState, mainCPUMs,
         static_cast<unsigned long long>( numPageFaults ), workingSetMB,
         static_cast<double>( sectionsUs ) / 1000.0, sectionsText );
     numSuppressedHitches = 0u;
