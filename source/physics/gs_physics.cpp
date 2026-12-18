@@ -8575,16 +8575,24 @@ void GSPhysics::initializeJolt() {
 
     pTempAllocator = new JPH::TempAllocatorImpl( 32 * 1024 * 1024 );
     // NOTE: hardware_concurrency() reports 0 on Switch (newlib has no
-    // sysconf), so no Jolt workers are spawned there. Enabling them on Switch
-    // crashes in the LOGIN attract scene (the upstream issue #613 knob
-    // above), so keep the default at 0 and use -jolt_threads N to experiment.
+    // sysconf). The crash seen when enabling Jolt workers there was a thread
+    // stack overflow: libnx's __syscall_thread_create defaults std::thread to
+    // a 128 KB stack, and Jolt's collision recursion (34 KB EPA frame) blew
+    // past it. posix_compat.cpp now uses 1 MB for default-size threads, so
+    // keep a conservative Switch default of 1 Jolt worker (4 A57 cores are
+    // shared with audio/render-submit/async-IO/instanciation); -jolt_threads N
+    // overrides it. Elsewhere: hardware_concurrency - 1.
     const int32_t numJoltWorkers =
         gJoltWorkerThreads >= 0
             ? gJoltWorkerThreads
+#if defined( OTDU_SWITCH )
+            : 1;
+#else
             : std::max(
                   static_cast<int32_t>( std::thread::hardware_concurrency() ) -
                       1,
                   0 );
+#endif
 #ifdef OTDU_DEVBUILD
     LogCPUString();
     static constexpr const char *kThreadPriorityNames[] = { "highest", "normal",

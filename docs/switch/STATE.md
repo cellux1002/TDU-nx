@@ -363,3 +363,70 @@ Note: `$HOME` is unset on Horizon, so `RetrieveUserDataFolder` returns false →
   * Parallel async I/O: blocked by `ThreadRoutine` holding `gpFilemapMutex`
     for the whole read + `gUnknownMutex` around it — adding workers alone
     would serialize on those mutexes; needs lock-scope restructure.
+
+## 2026-12-18 — Jolt-worker crash: stronger Switch crash dump
+
+- Atmosphere's crash reports don't capture NRO homebrew faults: the reports on
+  the SD card were `nim` (`0100000000000025`) and `hbloader`
+  (`0100a00019de0000`, zero registers/stack) — the homebrew host process, not
+  `tdu-nx`. No report exists with our PC/LR.
+- `OTDU_CRASH_REPORTER` (desktop crash reporter) can't be enabled on Switch:
+  libnx/devkitA64 has no `sigaction()`/`sigaltstack`/`backtrace`/`ucontext_t`/
+  `dladdr`. The Switch path is the libnx weak hook
+  `__libnx_exception_handler(ThreadExceptionDump*)` in
+  `source/switch/posix_compat.cpp` (already present, writes raw fs).
+- Strengthened it (for Jolt-worker crash diagnosis):
+  * override `__nx_exception_stack`/`_size` to 32 KB (libnx default 1 KB);
+  * dump all 29 GPRs + pc/lr/fp/sp/far/esr/pstate + crash thread id
+    (`svcGetThreadId(CUR_THREAD_HANDLE)`) + `handler`/`main` anchors;
+  * frame-pointer backtrace (up to 32 frames, guarded by `svcQueryMemory`) —
+    the build has no `-fomit-frame-pointer`, so x29 chains are intact;
+  * single `fsFileWrite` (append) to `sdmc:/switch/tdu-nx/crash.log`.
+  * `mainTid` is logged in the boot log for comparison with the crash tid.
+- How to symbolize a report (ELF = `build/bin/tdu-nx.elf`, PIE):
+  `base = main_runtime(from report) - main_symbol(nm)`;
+  `addr2line -e tdu-nx.elf -f -C -a <addr - base>` (subtract 4 from return
+  addresses for exact call sites, or just accept function-level names).
+
+### 2026-12-18 — Jolt-worker crash ROOT CAUSE: stack overflow, fixed
+
+- Crash dump (new handler) showed: faulting tid != mainTid (Jolt worker),
+  data abort at `EPAPenetrationDepth::GetPenetrationDepthStepEPA<AddConvexRadius,
+  TriangleConvexSupport>` prologue: `sub sp, sp, #0x8560` (34 KB frame), then
+  `stp x29, x30, [sp]` faults with `far == sp` (translation fault, level 3).
+  Backtrace: ProcessBodyPair -> JobFindCollisions -> CollideConvexVsTriangles ->
+  MeshShape -> RotatedTranslated/StaticCompound/MutableCompound ->
+  OffsetCenterOfMass -> InternalEdgeRemovingCollector -> TDUSimCollideBodyVsBody
+  -> JobSystemThreadPool::ThreadMain.
+- Cause: libnx's `__syscall_thread_create` default thread stack is 128 KB
+  (`if (!stack_size) stack_size = 128*1024;`). `std::thread` (used by Jolt's
+  `JobSystemThreadPool`) passes stack_size 0, so the worker got a 128 KB stack,
+  and Jolt's deep collision recursion + 34 KB EPA frame overflows it. The main
+  physics thread doesn't crash because the main stack is much larger.
+- Fix: `-Wl,--wrap=__syscall_thread_create` (CMake Switch link options) +
+  `__wrap___syscall_thread_create` in `source/switch/posix_compat.cpp`: when
+  stack_size == 0, use 1 MB (same as `kPosixStackReserve` in core/thread.cpp).
+  Verified in ELF: `pthread_create` -> `bl __wrap___syscall_thread_create`
+  (mov x5, #0x100000; csel x4; b __syscall_thread_create).
+
+## 2026-12-18 — maintainer recommendations: Jolt default 1 worker + parallel async I/O
+
+- Jolt workers now default to 1 on Switch (`gs_physics.cpp`, `#if OTDU_SWITCH : 1`),
+  now that the stack-overflow crash is fixed (1 MB default std::thread stack via
+  `--wrap=__syscall_thread_create`). `-jolt_threads N` still overrides.
+  Verified on hardware: with the 1-worker default (`-jolt_threads 1`) the game
+  goes LOGIN -> LIVING -> GARAGE -> FREE RIDE and stays there.
+- Parallel async file I/O (gs_file.h/.cpp):
+  * single `pWorkerThread`/`workerThreadContext` replaced by a pool
+    (`workerContexts` + `workerThreads`), `kNumAsyncWorkers` = 2 on Switch
+    (1 elsewhere). `syncAsyncWorkerThread()` now reaps all finished workers,
+    then dispatches queued requests to every idle worker (`bDispatched` bit
+    on AsyncFileOpen prevents double dispatch).
+  * `ThreadRoutine`: narrowed `gpFilemapMutex` to copying the FileMap fields
+    (bNeedName, Context) before the read; dropped the `gUnknownMutex` around
+    the read (only the compressed path had shared state, and that already has
+    its own DAT_00feaef8.Mutex) — otherwise every worker serialized on one lock.
+  * `hasPendingAsyncRequests`/`isAsyncDeviceBusy`/`cancelAsyncRequest` updated
+    for the pool; `flushPendingAsync` now `ThreadYield()`s in its wait loop.
+  * `~GSFile` leaks worker contexts (like the old worker pointer) so a parked
+    thread never touches freed memory at exit.

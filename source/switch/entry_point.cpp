@@ -96,6 +96,14 @@ int main(int argc, char *argv[]) {
     }
     bootlog("TDU-nx Switch boot\n");
     bootlogHex("fsInitialize", (unsigned)rc_fs);
+    {
+        u64 mainTid = 0;
+        svcGetThreadId(&mainTid, CUR_THREAD_HANDLE);
+        char tidBuf[64];
+        snprintf(tidBuf, sizeof(tidBuf), "mainTid=0x%llX\n",
+                 (unsigned long long)mainTid);
+        bootlog(tidBuf);
+    }
 
     // Diagnostic: applet type (0=Application/title-takeover, 2=LibraryApplet/album)
     // and heap region size + max allocatable block probes.

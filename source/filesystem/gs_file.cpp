@@ -59,23 +59,37 @@ static TestDriveThread::ThreadReturnType_t ThreadRoutine( void *in_param_1 ) {
 
     do {
         param_1->pEvent->waitForEvent();
-        gpFilemapMutex->lock();
-        if ( param_1->pAsyncData->pFilemap == nullptr ) {
-            local_c48.bNeedName = true;
-        } else {
-            local_c48.bNeedName = param_1->pAsyncData->pFilemap->bNeedName;
+        AsyncFileOpen *pRequest = param_1->pAsyncData;
 
-            if ( param_1->pAsyncData->pFilemap->Context.bIsValid ) {
-                bool bVar3 = local_c48.openContext(
-                    0ull,
-                    param_1->pAsyncData->pFilemap->Context.Filename.c_str(),
-                    param_1->pAsyncData->pFilemap->Context.Source );
+        // Copy the few FileMap fields we need under the lock, then release it
+        // before the actual read: the read only touches this worker's local
+        // FileDirectAccess, so multiple workers can read in parallel (holding
+        // gpFilemapMutex across the read serialized every worker on one lock).
+        bool bUseContext = false;
+        std::string contextFilename;
+        eContextSource contextSource = eContextSource::CS_None;
+        {
+            ScopedMutexLock filemapLock( gpFilemapMutex );
+            if ( pRequest->pFilemap == nullptr ) {
+                local_c48.bNeedName = true;
+            } else {
+                local_c48.bNeedName = pRequest->pFilemap->bNeedName;
 
-                if ( !bVar3 ) {
-                    param_1->bJobDone = true;
-                    gpFilemapMutex->unlock();
-                    continue;
+                if ( pRequest->pFilemap->Context.bIsValid ) {
+                    bUseContext = true;
+                    contextFilename = pRequest->pFilemap->Context.Filename;
+                    contextSource = pRequest->pFilemap->Context.Source;
                 }
+            }
+        }
+
+        if ( bUseContext ) {
+            bool bVar3 = local_c48.openContext( 0ull, contextFilename.c_str(),
+                                                contextSource );
+
+            if ( !bVar3 ) {
+                param_1->bJobDone = true;
+                continue;
             }
         }
 
@@ -84,40 +98,48 @@ static TestDriveThread::ThreadReturnType_t ThreadRoutine( void *in_param_1 ) {
             ScopedHitchTimer hitchTimer( gFrameHitchStats.AsyncReadUs,
                                          &gFrameHitchStats.AsyncReadMaxUs );
             AddHitchCount( gFrameHitchStats.NumAsyncReads );
-            ScopedMutexLock unknownLock( &gUnknownMutex );
-
-            if ( param_1->pAsyncData->bCompressed ) {
+            // gUnknownMutex is deliberately NOT taken here: the uncompressed
+            // read path has no shared state (per-worker ifstream); the
+            // compressed path already locks its own static inflate state
+            // (DAT_00feaef8.Mutex in FileDirectAccess). Keeping it would
+            // serialize every worker's read on one lock.
+            if ( pRequest->bCompressed ) {
                 bVar4 = local_c48.loadzCompressFileInMem(
-                    param_1->pAsyncData->Filename.c_str(),
-                    param_1->pAsyncData->Size, param_1->pAsyncData->Offset,
-                    &param_1->pAsyncData->pBuffer, nullptr );
+                    pRequest->Filename.c_str(), pRequest->Size,
+                    pRequest->Offset, &pRequest->pBuffer, nullptr );
             } else {
                 bVar4 = local_c48.loadContentIntoMemory(
-                    param_1->pAsyncData->Filename.c_str(),
-                    param_1->pAsyncData->Size, param_1->pAsyncData->Offset,
-                    &param_1->pAsyncData->pBuffer, nullptr );
+                    pRequest->Filename.c_str(), pRequest->Size,
+                    pRequest->Offset, &pRequest->pBuffer, nullptr );
             }
         }
 
-        if ( !bVar4 && param_1->pAsyncData->pFilemap != nullptr ) {
+        if ( !bVar4 && pRequest->pFilemap != nullptr ) {
             gpDirtyDisk->onDataLoadFailure();
         }
 
-        if ( param_1->pAsyncData->pFilemap != nullptr &&
-             param_1->pAsyncData->pFilemap->Context.bIsValid ) {
+        if ( bUseContext ) {
             local_c48.reset();
         }
 
-        gpFilemapMutex->unlock();
         param_1->bJobDone = true;
     } while ( true );
 
     return (TestDriveThread::ThreadReturnType_t)0;
 }
 
+// Number of parallel async file-read workers. Previously this was a single
+// worker, so a sector's batch of independent bank loads serialized on one
+// thread (each read is several ms on SD). The Switch has 4 A57 cores shared
+// with audio/render-submit/physics/instanciation, so keep the pool small.
+#if defined( OTDU_SWITCH )
+static constexpr int32_t kNumAsyncWorkers = 2;
+#else
+static constexpr int32_t kNumAsyncWorkers = 1;
+#endif
+
 GSFile::GSFile()
     : pFilemapMutex( new TestDriveMutex( "Filemap" ) ),
-      pWorkerThread( new TestDriveThread() ),
       initStep( 0 ),
       bFilemapActive( false ),
       bTaskInProgress( false ),
@@ -133,12 +155,26 @@ GSFile::GSFile()
 
     gpFilemapMutex = pFilemapMutex;
 
-    workerThreadContext.pEvent = new TestDriveEvent();
-    pWorkerThread->initialize( (TestDriveThread::StartRoutine_t)ThreadRoutine,
-                               &workerThreadContext, 0, 0 );
+    for ( int32_t i = 0; i < kNumAsyncWorkers; i++ ) {
+        std::unique_ptr<WorkerThreadContext> pContext(
+            new WorkerThreadContext() );
+        pContext->pEvent = new TestDriveEvent();
+        TestDriveThread *pThread = new TestDriveThread();
+        pThread->initialize( (TestDriveThread::StartRoutine_t)ThreadRoutine,
+                             pContext.get(), 0, 0 );
+        workerContexts.push_back( std::move( pContext ) );
+        workerThreads.push_back( pThread );
+    }
 }
 
 GSFile::~GSFile() {
+    // The worker threads park on their events for the lifetime of the process
+    // (the original code leaked its single worker the same way); do not join
+    // them here — the game has usually already exited its request loop. Leak
+    // the contexts too so a still-blocked worker never touches freed memory.
+    for ( std::unique_ptr<WorkerThreadContext> &pContext : workerContexts ) {
+        pContext.release();
+    }
     for ( FileMap &filemap : filemaps ) {
         filemap.releaseMap();
     }
@@ -955,11 +991,24 @@ bool GSFile::deleteProfileSaveFolder( const uint64_t profileHashcode,
 }
 
 bool GSFile::hasPendingAsyncRequests() {
-    if ( workerThreadContext.bRunning ) {
-        return true;
+    for ( const std::unique_ptr<WorkerThreadContext> &pContext :
+          workerContexts ) {
+        if ( pContext->bRunning ) {
+            return true;
+        }
     }
     for ( AsyncFileOpen *pRequest : asyncData ) {
         if ( pRequest->bInUse && !pRequest->bCanceled ) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool GSFile::isAsyncDeviceBusy() {
+    for ( const std::unique_ptr<WorkerThreadContext> &pContext :
+          workerContexts ) {
+        if ( pContext->bRunning ) {
             return true;
         }
     }
@@ -974,9 +1023,11 @@ bool GSFile::cancelAsyncRequest( void *pUserData ) {
         }
 
         pRequest->bCanceled = true;
-        if ( workerThreadContext.bRunning &&
-             workerThreadContext.pAsyncData == pRequest ) {
-            return false;
+        for ( const std::unique_ptr<WorkerThreadContext> &pContext :
+              workerContexts ) {
+            if ( pContext->bRunning && pContext->pAsyncData == pRequest ) {
+                return false;
+            }
         }
 
         asyncData.erase( pRequest );
@@ -991,6 +1042,7 @@ void GSFile::flushPendingAsync() {
     ScopedHitchTimer hitchTimer( gFrameHitchStats.FileFlushUs );
     while ( hasPendingAsyncRequests() ) {
         syncAsyncWorkerThread();
+        ThreadYield();
     }
 
     gpTestDriveInstance->flushPendingFileInstanciation( false );
@@ -1643,32 +1695,20 @@ bool GSFile::loadFileFromContext( const char *pContextName,
 }
 
 void GSFile::syncAsyncWorkerThread() {
-    if ( !workerThreadContext.bRunning ) {
-        // Pick the next queued request and signal the worker to load it.
-        AsyncFileOpen *pNext = nullptr;
-        for ( AsyncFileOpen *pRequest : asyncData ) {
-            if ( pRequest->bInUse && !pRequest->bCanceled ) {
-                pNext = pRequest;
-                break;
-            }
+    // Phase 1: reap completed jobs (each callback runs on the main thread, as
+    // before). A worker is free once we collect its result.
+    for ( std::unique_ptr<WorkerThreadContext> &pContext :
+          workerContexts ) {
+        if ( !pContext->bRunning || !pContext->bJobDone ) {
+            continue;
         }
+        AsyncFileOpen *pDone = pContext->pAsyncData;
+        pContext->bRunning = false;
+        pContext->bJobDone = false;
 
-        if ( pNext == nullptr ) {
-            return;
-        }
-
-        workerThreadContext.bRunning = true;
-        workerThreadContext.bJobDone = false;
-        workerThreadContext.pAsyncData = pNext;
-        workerThreadContext.pEvent->reset(); // wake the worker (semaphore post)
-    } else if ( workerThreadContext.bJobDone ) {
-        AsyncFileOpen *pDone = workerThreadContext.pAsyncData;
-        workerThreadContext.bRunning = false;
-        workerThreadContext.bJobDone = false;
-        bTaskInProgress = false;
-
-        // The worker is back on waitForEvent(); fire the completion callback
         if ( pDone != nullptr ) {
+            pDone->bDispatched = false;
+
             // Acquire-release pairing with the worker's filemap unlock so the
             // loaded buffer is fully visible before the callback parses it (the
             // original ran on x86; this matters on weak memory models).
@@ -1680,9 +1720,37 @@ void GSFile::syncAsyncWorkerThread() {
             }
             pDone->bInUse = false;
             asyncData.erase( pDone );
-            workerThreadContext.pAsyncData = nullptr;
+            pContext->pAsyncData = nullptr;
             delete pDone;
         }
+        bTaskInProgress = hasPendingAsyncRequests();
+    }
+
+    // Phase 2: hand queued requests to idle workers.
+    for ( std::unique_ptr<WorkerThreadContext> &pContext :
+          workerContexts ) {
+        if ( pContext->bRunning ) {
+            continue;
+        }
+
+        AsyncFileOpen *pNext = nullptr;
+        for ( AsyncFileOpen *pRequest : asyncData ) {
+            if ( pRequest->bInUse && !pRequest->bCanceled &&
+                 !pRequest->bDispatched ) {
+                pNext = pRequest;
+                break;
+            }
+        }
+
+        if ( pNext == nullptr ) {
+            break;
+        }
+
+        pNext->bDispatched = true;
+        pContext->bRunning = true;
+        pContext->bJobDone = false;
+        pContext->pAsyncData = pNext;
+        pContext->pEvent->reset(); // wake the worker (semaphore post)
     }
 }
 
@@ -1698,6 +1766,7 @@ AsyncFileOpen::AsyncFileOpen()
       bCanceled( false ),
       bCompressed( false ),
       bHighPriority( false ),
+      bDispatched( false ),
       pFilemap( nullptr ) {}
 
 SaveQueue::SaveQueue()

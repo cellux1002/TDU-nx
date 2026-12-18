@@ -1691,7 +1691,8 @@ if (${OTDU_GFX_API} STREQUAL "OTDU_VULKAN")
         # EGL is only pulled in by SDL3's GL path, which this Vulkan-only build never
         # calls, so first-definition-wins (NVK's Mesa 26.3.1) is safe.
         target_link_options( opentdu PRIVATE "-Wl,--allow-multiple-definition"
-                            "-Wl,--wrap=abort" "-Wl,--wrap=__assert_func" )
+                            "-Wl,--wrap=abort" "-Wl,--wrap=__assert_func"
+                            "-Wl,--wrap=__syscall_thread_create" )
         target_link_libraries( opentdu vulkan expat z zstd m stdc++ pthread rt dl util )
     else()
         find_package(Vulkan REQUIRED)

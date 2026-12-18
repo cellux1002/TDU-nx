@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <memory>
 
 #include "file_direct_access.h"
 #include "file_handle.h"
@@ -29,6 +30,7 @@ struct AsyncFileOpen {
     uint8_t bCanceled : 1;
     uint8_t bCompressed : 1;
     uint8_t bHighPriority : 1;
+    uint8_t bDispatched : 1;
 
     FileMap *pFilemap;
 
@@ -175,9 +177,7 @@ public:
                                   const eContextSource source );
 
     bool hasPendingAsyncRequests();
-    inline bool isAsyncDeviceBusy() const {
-        return workerThreadContext.bRunning;
-    }
+    bool isAsyncDeviceBusy();
     bool cancelAsyncRequest( void *pUserData );
     void flushPendingAsync();
 
@@ -247,8 +247,8 @@ private:
     std::set<AsyncFileOpen *> asyncData;
     std::vector<FileMap> filemaps;
     TestDriveMutex *pFilemapMutex;
-    TestDriveThread *pWorkerThread;
-    WorkerThreadContext workerThreadContext;
+    std::vector<std::unique_ptr<WorkerThreadContext>> workerContexts;
+    std::vector<TestDriveThread *> workerThreads;
     FileDirectAccess directAccess;
     FileDirectAccess currentContextDirectAccess;
     SaveQueue saveQueue;
