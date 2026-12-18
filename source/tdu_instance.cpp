@@ -502,11 +502,12 @@ int32_t TestDrive::InitAndRun( const char **pCmdLineArgs,
     return 1;
 }
 
-// TDU-nx port version (independent from the upstream OpenTDU version).
+// OpenTDU version (shown on the main screen and in the top-left debug text).
 // Keep in sync with TDU_NX_NACP_VERSION in scripts/in-container-build.sh (NACP).
-#define TDU_NX_VERSION "v0.1"
-const char *TestDrive::GetVersion() { return "TDU-nx " TDU_NX_VERSION; }
-const char *TestDrive::GetVersionID() { return TDU_NX_VERSION; }
+#define OTDU_VERSION "v0.2"
+#define OTDU_VERSION_ID OTDU_VERSION "." OTDU_BUILD_NUMBER " " OTDU_COMMIT_HASH
+const char *TestDrive::GetVersion() { return "OpenTDU " OTDU_VERSION_ID; }
+const char *TestDrive::GetVersionID() { return OTDU_VERSION_ID; }
 
 bool TestDrive::IsBetaVersion() { return false; }
 

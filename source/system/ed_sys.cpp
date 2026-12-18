@@ -72,7 +72,7 @@ int32_t edSys::initialize() {
 #endif
     if ( bCreateWindow ) {
         // OTDU_ADDITION: render at native resolution on HiDPI displays
-        pWindow = SDL_CreateWindow( "TDU-nx", 1280, 720,
+        pWindow = SDL_CreateWindow( "OpenTDU", 1280, 720,
                                     SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE |
                                         SDL_WINDOW_HIGH_PIXEL_DENSITY );
         if ( pWindow == nullptr ) {

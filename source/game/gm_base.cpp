@@ -297,6 +297,12 @@ void GameMode::mainLoop( TestDriveGameInstance *param_1 ) {
 
     static bool sbDrawOnce = false;
     if ( gpMngChat != nullptr && !sbDrawOnce ) {
+#if defined( OTDU_SWITCH )
+        gpMngChat->addLine( "Work In Progress Build", TestDrive::GetVersion(),
+                            0 );
+        gpMngChat->addLine( "(D-Pad Up + R3) Debug Menu", "Switch shortcuts",
+                            2 );
+#else
         gpMngChat->addLine( "Work In Progress Build", TestDrive::GetVersion(),
                             0 );
 #ifdef OTDU_DEVBUILD
@@ -304,6 +310,7 @@ void GameMode::mainLoop( TestDriveGameInstance *param_1 ) {
             "(F1 or L3+R3) Debug Overlay / (F2) Freeze Time / (F3) GM "
             "Debug Menu / (F11) Full Debug Menu",
             "Devbuild shortcuts", 2 );
+#endif
 #endif
         sbDrawOnce = true;
     }

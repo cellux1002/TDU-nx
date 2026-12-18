@@ -5,8 +5,8 @@
 **Test Drive Unlimited on the Nintendo Switch — native AArch64 port**
 
 [![Platform](https://img.shields.io/badge/platform-Nintendo%20Switch%201-e60012?style=flat-square&logo=nintendoswitch&logoColor=white)](#requirements)
-[![Status](https://img.shields.io/badge/status-playable-2ea44f?style=flat-square)](#status)
-[![Version](https://img.shields.io/badge/version-v0.1-1f6feb?style=flat-square)](#status)
+[![Status](https://img.shields.io/badge/status-fully%20playable-2ea44f?style=flat-square)](#status)
+[![Version](https://img.shields.io/badge/version-v0.2-1f6feb?style=flat-square)](#status)
 [![Graphics](https://img.shields.io/badge/graphics-Vulkan%20NVK-5c2d91?style=flat-square&logo=vulkan&logoColor=white)](#how-it-works)
 
 </div>
@@ -21,29 +21,14 @@
 
 ## Status
 
-> **Playable — New Game works end to end**
+> **Fully playable — the entire game works end to end**
 >
 > - Boots, plays the intro videos, opens the main menu (touch + `swkbd` work)
 > - **New Game**: intro cinematics → character select → tutorial → shop /
 >   house / car → first race → home screen — everything renders, interiors included
-> - **FreeRide** drives with the Switch controller at ~20–30 fps on Switch 1
+> - **FreeRide** drives with the Switch controller at ~20–30 fps on Switch 1 (on stock clocks)
 > - Saves: standard TDU `ProfileList.dat` + per-profile folders (PC saves can be
 >   copied over)
-
----
-
-## Features
-
-- Native Switch NRO (`tdu-nx.nro`) — devkitA64 toolchain, libnx, statically
-  linked **NVK** Vulkan driver
-- Vendored SDL3 fork with Horizon video/audio/Vulkan-surface drivers
-- Reads your own TDU 1.66A install from the SD card (banks, Flash UI, videos,
-  audio, cars, world)
-- Switch controller mapped to driving controls (OpenTDU `Gamepad` template) +
-  touch input for the Flash UI
-- Switch software keyboard (`swkbd`) for text fields
-- Controller-driven in-game debug overlay (hold **L3+R3**)
-- Detailed on-device logging over nxlink
 
 ---
 
@@ -51,61 +36,40 @@
 
 - A modded **Nintendo Switch 1** with Atmosphère — launch the NRO in
   **title takeover** (hold **R** while launching hbmenu) for a 3+ GB heap.
-- Your own legal copy of **Test Drive Unlimited (PC, MC 1.66A)** copied to the SD card.
-- To build: **Docker Desktop** — see [BUILD.md](BUILD.md).
+- Your own legal copy of **Test Drive Unlimited (PC, MC 1.66A)**.
+- The **latest OpenTDU release** — grab the Windows x64 Vulkan zip from
+  [OpenTDU releases](https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited/releases)
+  (it contains the `opentdu_data` folder the port needs).
 
 ---
 
 ## Quick start
 
-Prebuilt `tdu-nx.nro` builds are attached to the
-[GitHub releases](https://github.com/cellux1002/TDU-nx/releases); the game
-data is never included — copy your own TDU 1.66A install to the SD card.
+1. Download the latest `tdu-nx.nro` from the
+   [GitHub releases](https://github.com/cellux1002/TDU-nx/releases) and copy it
+   to `sdmc:/switch/tdu-nx.nro`.
+2. Create the folder `sdmc:/switch/tdu-nx/` on the SD card.
+3. Copy your **Test Drive Unlimited 1.66A** installation into
+   `sdmc:/switch/tdu-nx/`.
+4. Extract the latest OpenTDU release into `sdmc:/switch/tdu-nx/` as well, so
+   its `opentdu_data/` folder sits next to the TDU data.
+5. Launch `tdu-nx.nro` from hbmenu in **title takeover mode** (hold **R**).
 
-```bash
-# 1. Build (Docker only — nothing installed on the host)
-./scripts/build.sh                 # -> build/bin/tdu-nx.nro
+> **Don't panic:** on boot the screen stays black for around 30 seconds while
+> the shader cache and game data load — it is not frozen.
 
-# 2. Copy build/bin/tdu-nx.nro to sdmc:/switch/tdu-nx.nro and
-#    your TDU 1.66A install to sdmc:/switch/tdu-nx/   (see layout below)
-
-# 3. Launch from hbmenu in title takeover mode
-```
-
-To push straight to a Switch in hbmenu's netloader (hbmenu → **B** → **Y**):
-
-```bash
-./scripts/push.sh                  # default IP 192.168.0.28
-./scripts/push.sh 192.168.0.29     # or pass the IP
-```
-
-### Optional: boot overrides
-
-Skip the menus and start a mode (and optionally a profile) directly:
-
-```bash
-PUSH_ARGS="-gm 1 -profile KSAYWOOD" ./scripts/push.sh
-```
-
-- `-gm <N>` — game-mode override (`1` = FreeRide, `11` = Living, `24` = Login,
-  `26` = Intro)
-- `-profile <name>` — load this profile from `savegame/ProfileList.dat`
-  directly (names are listed in the log if the profile isn't found)
-
----
-
-## SD card layout
+### SD card layout
 
 ```
-sdmc:/switch/tdu-nx.nro                                  the build output
-sdmc:/switch/tdu-nx/                                     TDU 1.66A install (your files)
-sdmc:/switch/tdu-nx/opentdu_data/shader_cache.bin        prebuilt shader cache
-sdmc:/switch/tdu-nx/opentdu_data/controllers/default_gamepad.ini
+sdmc:/switch/tdu-nx.nro                                  the NRO
+sdmc:/switch/tdu-nx/                                     TDU 1.66A install + opentdu_data
 sdmc:/switch/tdu-nx/Test Drive Unlimited/savegame/       profiles and saves
-    ProfileList.dat
+    ProfileList.dat                                      copy your PC saves here
     <profileName>/                                        per-profile save data
-sdmc:/switch/tdu-nx/boot.log  crash.log                   written by the app
 ```
+
+> The game data is never included — copy your own TDU 1.66A install and the
+> `opentdu_data` folder.
 
 ---
 
@@ -136,22 +100,21 @@ The bindings come from `opentdu_data/controllers/default_gamepad.ini`
 
 ## In-game debug overlay
 
-Hold **L3 + R3** (both stick clicks) for ~0.35 s — or press **F1** — to open
-a controller-driven overlay. Navigate with the D-pad / left stick, **A** to
-select, **B** (or Resume) to close. The game pauses while the overlay is open
-(toggleable).
+Hold **D-Pad Up + R3** (right stick click) to open a controller-driven overlay.
+Navigate with the D-pad / left stick, **A** to select, **B** (or Resume) to
+close. The game pauses while the overlay is open (toggleable).
 
-| Overlay item | Keyboard shortcut |
+| Overlay item | Notes |
 |---|---|
 | Switch game mode (FreeRide, Garage, Living, …) | — |
-| Pause while overlay is open | — |
-| Freeze time | F2 |
-| Game mode debug tools (free-ride car picker, teleport) | F3 |
-| Full debug menu (services, timers, …) | F11 |
+| Pause while overlay is open | toggleable |
+| Freeze time | — |
+| Game mode debug tools (free-ride car picker, teleport) | — |
+| Full debug menu (services, timers, …) | — |
 | Reapply input template | — |
 
-The keyboard shortcuts still work when a keyboard is attached. The overlay
-navigates with **A = confirm, B = cancel**, matching the Switch labels.
+The overlay navigates with **A = confirm, B = cancel**, matching the Switch
+labels.
 
 ---
 
@@ -172,12 +135,11 @@ navigates with **A = confirm, B = cancel**, matching the Switch labels.
 
 ## Known limitations
 
-- Flash UI still shows **PC keyboard glyphs** (replacing them with Switch
-  button glyphs is planned).
-- Touch input stops responding after closing the Switch software keyboard.
-- Some audio banks are missing (`CarVSTConfig.xmb`) — some cars are silent.
 - Performance varies (≈20–30 fps in FreeRide; the first world load is slow
   as sectors stream from the SD card).
+- Flash UI still shows **PC keyboard glyphs** — native Switch button glyphs
+  are not in yet.
+- Some audio banks are missing (`CarVSTConfig.xmb`) — some cars are silent.
 
 ---
 
@@ -194,16 +156,18 @@ navigates with **A = confirm, B = cancel**, matching the Switch labels.
 | `scripts/` | `build.sh`, `push.sh`, `lan-relay.py`, in-container build |
 | `docker/` | build container image |
 | `docs/switch/` | Switch port state (`STATE.md`) and plan (`PORT-PLAN.md`) |
-| `tools/` | asset extractor, shader packer, … (host-only) |
+| `tools/` | host-only tools (asset extractor, shader packer, vmf tools, …) |
+| `BUILD.md` | build and push instructions |
 
 ---
 
 ## Credits & legal
 
-- **OpenTDU** — the community source port this project builds on
-  ([opentestdriveunlimited/OpenTestDriveUnlimited](https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited)).
-  This is an independent fork; it is **not** affiliated with, endorsed by or
-  supported by the OpenTDU team.
+- A huge thank you to the **OpenTDU team and contributors**
+  ([opentestdriveunlimited/OpenTestDriveUnlimited](https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited)) —
+  this port would not exist without their reverse-engineering and source port
+  of Test Drive Unlimited. This is an independent fork; it is **not**
+  affiliated with, endorsed by or supported by the OpenTDU team.
 - **Test Drive Unlimited** is a trademark of its respective owners (Atari /
   Eden Games). This project is a non-commercial fan port.
 - **No game assets are included.** You need your own legal copy of Test Drive
