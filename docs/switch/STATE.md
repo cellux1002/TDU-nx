@@ -430,3 +430,69 @@ Note: `$HOME` is unset on Horizon, so `RetrieveUserDataFolder` returns false →
     for the pool; `flushPendingAsync` now `ThreadYield()`s in its wait loop.
   * `~GSFile` leaks worker contexts (like the old worker pointer) so a parked
     thread never touches freed memory at exit.
+
+## 2026-12-18 — deep dive: async I/O + remaining big stutter (after Jolt/async commit 329cf0e3)
+
+### Findings from the two Free Ride logs (/tmp/push_default.log, /tmp/push_jolt3.log)
+- **The dedicated physics thread is running** (`gPhysicsThreadPriority != PTM_Off`
+  from config): the trace shows `phys.update/phys.step` marks every ~11 ms
+  (100 Hz) interleaved with main-thread work, and `GSPhysics::tick` is cheap
+  (only `phys.deferred`), i.e. the sub-step loop is skipped.
+- **HitchTrace was not main-thread-filtered**: the physics thread's
+  `phys.update`/`phys.step` marks filled the 256-slot frame trace ring, pushing
+  out the main-thread marks (e.g. the 5942 ms frame's trace ends at ~1.3 s with
+  only phys marks → can't see what consumed the 6 s `flush.record`).
+  `HitchTrace` now checks `gbHitchMainThread` (set in `HitchTraceBeginFrame`).
+- **`physics steps N (X ms, max Y ms)` in the hitch line counts the physics
+  thread's steps during the frame window**, not main-thread work (535 steps x
+  ~2.3 ms in the 5942 ms frame is just the physics thread ticking at 90 Hz).
+  Don't read it as main-thread physics cost.
+- **Biggest Free Ride frame is `flush.record`** (`pFrameGraph->submitDrawCommands`):
+  5942 ms frame = record 6059 ms; 5124 ms frame = prepare 5044 ms; 1403 ms frame
+  = record 4808 ms + blocking reads 440 ms. PSO builds/uploads/buffers were 0
+  in the big frame. No per-node / PostFX / removeDynamicDrawCommands tracing
+  existed there → added `ScopedHitchTrace` per render node + removeDynamic.
+- The 1403 ms frame trace shows ~40 repeated `sector.tick`/`world.tick`/
+  `Service : World`/`Service : Device` at ~6-7 ms each without `begin`/`tick.end`
+  marks — a tight loop of `stepLogic` outside `GameMode::mainLoop` (the
+  transition/loading loops in gm_base.cpp call stepLogic+flushDrawCommands).
+- Async I/O: blocking reads only in one frame (3 reads / 440 ms); async total
+  ~288-399 ms in the same frame; `flushPendingAsync` marks 60-353 ms (it busy-
+  waits for the worker pool; now yields).
+
+### Next instrumentation to add (this commit)
+- `HitchTrace` main-thread filter (done).
+- FrameGraph: trace each render node by name + removeDynamicDrawCommands (done).
+- Still to check: whether the 6 s `flush.record` is inside a specific node
+  (PostFX vs RenderScene vs env-map/reflection) once the next session logs.
+
+### 2026-12-18 — instrumented Free Ride session (main-thread HitchTrace filter + per-node traces)
+
+- HitchTrace is now main-thread-only (`gbHitchMainThread`); the trace ring is no
+  longer flooded by the physics thread (~100 Hz `phys.update/phys.step`).
+- Traces from this session (Free Ride, 64 hitch frames):
+  * **573 ms frame**: `spawn.display.begin` 7.6 -> `traf.hier.findchild` 513.6 ms
+    -> `spawn.display.end` 522.6 -> `spawn.physics` 36.6 ms. Same spawn logged by
+    SpawnProfiler: `car=2003 total 551.7 | display 515.0 | cacheBuild 36 us`.
+    `traf.hier.instantiate`/`mapbuild` were <2 ms; the 513 ms is in the
+    `setupHiearchy` loop: 42 `FindNodeInHierarchyMap` lookups + `OTDU_LOG_WARN`
+    for 7 missing nodes ("Failed to find node ..."), each logged twice (nxlink
+    tee + stdout-as-nxlink). The same warnings in a fast spawn (car=2012, 15 ms
+    display) cost nothing -> the cost is the blocking nxlink write (Wi-Fi), not
+    the lookups. Slow spawns in this session: 551, 444, 345, 315, 312, 282,
+    248, 183, 182, 173, 95, 85 ms total — all display phase.
+  * **1361 ms frame**: `blocking file reads 3 (417.8 ms)` + `async 5 (254.9 ms)`.
+    Trace gap 150.4 -> 597.5 ms (447 ms) with no marks = the blocking reads
+    (inside `bank.content` -> `GSFile::loadFileRaw`).
+  * **1020 ms frame**: `instanciated 1 (288.8 ms)` + `flush.prepare 635.2 ms`.
+    Note `prepare` is `RenderContext::prepareForNextFrame()` which includes
+    `FrameHitchTrackerOnFrameEnd()` -- i.e. the hitch log lines (multi-KB trace
+    line) are written *inside* the prepare timer, over blocking nxlink writes.
+    -> `flush.prepare` spikes are very likely nxlink log-write stalls.
+  * flush.record: 501/591 ms in some frames; per-node traces (`pNode->getName()`
+    / removeDynamicDrawCommands, 2 ms threshold) did not show a dominant node in
+    those traces.
+- Logging is blocking: `WriteImpl` does `write(g_nxlinkFd)` + `printf` (stdout is
+  nxlink too -> duplicated on the wire) + `fprintf+fflush` to the SD log file.
+  A single log line can stall 10-40 ms on Wi-Fi. Hits during spawn (warnings)
+  and hitch trace lines.

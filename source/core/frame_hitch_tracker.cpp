@@ -36,6 +36,10 @@ namespace {
 } // namespace
 
 void HitchTraceBeginFrame() {
+    // Called from the main thread only (frame end / main loop start): mark
+    // this thread as the frame owner so worker threads (physics, async I/O)
+    // don't pollute the per-frame trace ring with their own marks.
+    gbHitchMainThread = true;
     gFrameTraceStartUs = HitchTraceNowUs();
     gFrameTraceCount.store( 0, std::memory_order_relaxed );
     gFrameTraceTotal.store( 0, std::memory_order_relaxed );
@@ -43,6 +47,12 @@ void HitchTraceBeginFrame() {
 
 void HitchTrace( const char *pTag, uint32_t arg ) {
     if ( pTag == nullptr || gFrameTraceStartUs == 0 ) {
+        return;
+    }
+    // The trace ring marks belong to the frame-driving (main) thread. Worker
+    // threads (the dedicated physics thread ticks every ~10 ms) would
+    // otherwise fill the 256-slot ring and push out the main-thread marks.
+    if ( !gbHitchMainThread ) {
         return;
     }
     const uint64_t atUs = HitchTraceNowUs() - gFrameTraceStartUs;

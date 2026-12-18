@@ -14,6 +14,7 @@
 #include "render/scene_renderer.h"
 
 #include "render/render_target.h"
+#include "core/frame_hitch_tracker.h"
 
 FrameGraph gFrameGraph = {}; // DAT_00facb90
 
@@ -150,6 +151,11 @@ void FrameGraph::submitDrawCommands( bool param_2 ) {
         for ( RenderObjectBase *pNode : renderNodes ) {
             if ( pNode->isEnabled() ) {
                 uint32_t puVar2 = pNode->getObjectType();
+#ifdef OTDU_SWITCH
+                ScopedHitchTrace traceNode( pNode->getName() ? pNode->getName()
+                                                             : "node",
+                                            2.0 );
+#endif
                 if ( puVar2 == 0 ) {
                     RenderScene *peVar1 = (RenderScene *)pNode;
                     gSceneRenderer.pActiveScene = peVar1;
@@ -176,6 +182,9 @@ void FrameGraph::submitDrawCommands( bool param_2 ) {
     }
 
     if ( bRemoveDynamicDrawCmds ) {
+#ifdef OTDU_SWITCH
+        ScopedHitchTrace traceRemove( "removeDynamicDrawCommands", 2.0 );
+#endif
         removeDynamicDrawCommands();
     }
 }
