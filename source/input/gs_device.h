@@ -109,6 +109,9 @@ public:
 
 private:
     void processJoystickHotplug();
+    DeviceJoystick *connectJoystickDevice( const uint32_t joystickID );
+    void disconnectJoystickDevice( DeviceJoystick *pJoystick );
+    void sortSiblingCollectionSlots( const DeviceJoystick &joystick );
     void createForceFeedbackEffects( DeviceJoystick *pDevice );
     void updateForceFeedbackEffects();
     void releaseForceFeedbackEffects();

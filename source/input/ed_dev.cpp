@@ -192,6 +192,10 @@ int32_t edDev::createDevices() {
         if ( numJoysticksConnected != 0 ) {
             OTDU_ASSERT( pConnectedJoysticks );
 
+            // OTDU_ADDITION
+            SortSiblingJoystickCollections( pConnectedJoysticks,
+                                            numJoysticksConnected );
+
             if ( numJoysticksConnected > int32_t( MaxNumJoystick ) ) {
                 numJoysticksConnected = int32_t( MaxNumJoystick );
             }
