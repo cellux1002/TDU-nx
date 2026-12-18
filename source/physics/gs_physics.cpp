@@ -8575,16 +8575,22 @@ void GSPhysics::initializeJolt() {
 
     pTempAllocator = new JPH::TempAllocatorImpl( 32 * 1024 * 1024 );
     // NOTE: hardware_concurrency() reports 0 on Switch (newlib has no
-    // sysconf), so no Jolt workers are spawned there. Enabling them on Switch
-    // crashes in the LOGIN attract scene (the upstream issue #613 knob
-    // above), so keep the default at 0 and use -jolt_threads N to experiment.
+    // sysconf). The maintainer's guidance: NumCores-1 is too much for the
+    // Switch (T210 = 4 A57 cores, already shared with audio / render-submit /
+    // async-IO / instanciation), so use a conservative default of 1 Jolt
+    // worker to offload physics off the main thread without oversubscribing.
+    // -jolt_threads N still overrides for experimentation.
     const int32_t numJoltWorkers =
         gJoltWorkerThreads >= 0
             ? gJoltWorkerThreads
+#ifdef OTDU_SWITCH
+            : 1;
+#else
             : std::max(
                   static_cast<int32_t>( std::thread::hardware_concurrency() ) -
                       1,
                   0 );
+#endif
 #ifdef OTDU_DEVBUILD
     LogCPUString();
     static constexpr const char *kThreadPriorityNames[] = { "highest", "normal",
