@@ -140,6 +140,9 @@ GSRender::GSRender()
       layerBits( 0 ),
       renderWidth( 0 ),
       renderHeight( 0 ),
+      sceneWidth( 0 ),
+      sceneHeight( 0 ),
+      sceneScale( 1.0f ),
       frameIndex( 0 ),
       activeRenderLayers( 0 ),
       aspectRatio( 0.0f ),
@@ -1515,11 +1518,31 @@ void GSRender::updateFovVsLOD( float param_2 ) {
     }
 }
 
+void GSRender::updateSceneDimensions() {
+    sceneWidth = Max( 256u, uint32_t( renderWidth * sceneScale ) & ~1u );
+    sceneHeight = Max( 256u, uint32_t( renderHeight * sceneScale ) & ~1u );
+}
+
+void GSRender::setRenderScale( const float scale ) {
+    const float clamped = Clamp( scale, 0.5f, 1.0f );
+    if ( sceneScale == clamped ) {
+        return;
+    }
+    sceneScale = clamped;
+    if ( !bInitialized ) {
+        return;
+    }
+    gEdRender.pRenderDevice->waitForIdle();
+    resize( renderWidth, renderHeight, uint32_t( gPickedRefreshRate ),
+            activeAA, bHDREnabled );
+}
+
 bool GSRender::allocateRenderTargets() {
     // FUN_00994490
     bTargetsForHDROutput = gEdRender.pRenderDevice->isHDROutputRequested();
-    uint32_t height = renderHeight;
-    uint32_t width = renderWidth;
+    updateSceneDimensions();
+    uint32_t height = sceneHeight;
+    uint32_t width = sceneWidth;
 
     bool bSDR = !bHDREnabled;
     uint32_t uVar6 = height >> 0x1f;

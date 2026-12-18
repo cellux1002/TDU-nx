@@ -28,6 +28,7 @@ static constexpr const char *kSettingsFilename = "OpenTDU.ini";
 
 static int32_t gProfileMaxVisiblePlayers = kP2PMaxPlayers;
 static bool gbSwapGearButtons = false;
+static float gRenderScale = 1.0f;
 
 // Profile value kept while -maxfps overrides it, so saving does not persist the
 // command line value
@@ -104,6 +105,8 @@ static void ApplySetting( const std::string &key, const std::string &value ) {
         FirstPersonMode::bAlwaysWalk = atoi( value.c_str() ) != 0;
     } else if ( StringCmpI( key.c_str(), "SwapGearButtons" ) == 0 ) {
         gbSwapGearButtons = atoi( value.c_str() ) != 0;
+    } else if ( StringCmpI( key.c_str(), "RenderScale" ) == 0 ) {
+        gRenderScale = std::clamp( float( atof( value.c_str() ) ), 0.5f, 1.0f );
     } else if ( StringCmpI( key.c_str(), "SoftHighlights" ) == 0 ) {
         gbSoftHighlights = atoi( value.c_str() ) != 0;
     } else if ( StringCmpI( key.c_str(), "HDRHighlights" ) == 0 ) {
@@ -159,6 +162,7 @@ namespace OpenTDUSettings {
         VehicleBase::bCalibratedDeluxePaint = false;
         FirstPersonMode::bAlwaysWalk = false;
         gbSwapGearButtons = false;
+        gRenderScale = 1.0f;
         gProfileMaxVisiblePlayers = kP2PMaxPlayers;
         InputTemplates::ResetSettings();
         gbHDROutput = false;
@@ -203,6 +207,10 @@ namespace OpenTDUSettings {
         gEdRender.pRenderDevice->setHDRPeakNits( gHDRPeakNits );
         gEdRender.pRenderDevice->setHDRHighlightStrength(
             gHDRHighlightStrength );
+
+        if ( gpRender != nullptr && gpRender->isInitialized() ) {
+            gpRender->setRenderScale( gRenderScale );
+        }
 
         if ( bGraphicsReset ) {
             gbGraphicsResetPending = false;
@@ -280,6 +288,7 @@ namespace OpenTDUSettings {
         stream << "HDRHighlights = "
                << gEdRender.pRenderDevice->getHDRHighlightStrength() << "\n";
         stream << "SoftHighlights = " << ( gbSoftHighlights ? 1 : 0 ) << "\n";
+        stream << "RenderScale = " << gRenderScale << "\n";
 
         stream << "[Gameplay]\n";
         stream << "AlwaysWalkInInteriors = "
@@ -337,4 +346,13 @@ namespace OpenTDUSettings {
     bool GetSwapGearButtons() { return gbSwapGearButtons; }
 
     void SetSwapGearButtons( const bool bSwap ) { gbSwapGearButtons = bSwap; }
+
+    float GetRenderScale() { return gRenderScale; }
+
+    void SetRenderScale( const float scale ) {
+        gRenderScale = std::clamp( scale, 0.5f, 1.0f );
+        if ( gpRender != nullptr && gpRender->isInitialized() ) {
+            gpRender->setRenderScale( gRenderScale );
+        }
+    }
 } // namespace OpenTDUSettings

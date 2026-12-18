@@ -130,8 +130,9 @@ bool PostFXStepFakeDOF::allocateResources() {
                                .pScene->getFramebuffer()
                                ->pAttachments[0];
     pImpl->setTextureToSample( peVar1 );
-    uint32_t width = gWindowWidth / 2;
-    uint32_t height = gWindowHeight / 2;
+    // Follows the (possibly scaled) scene render target size
+    uint32_t width = gpRender->getSceneWidth() / 2;
+    uint32_t height = gpRender->getSceneHeight() / 2;
     eViewFormat eVar3 =
         gpRender->isHDREnabled() ? VF_A16B16G16R16F : VF_X8R8G8B8;
 

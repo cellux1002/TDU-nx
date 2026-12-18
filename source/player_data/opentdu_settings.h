@@ -22,4 +22,8 @@ namespace OpenTDUSettings {
     // Swap the LB/RB gear shift buttons while driving (Switch)
     bool GetSwapGearButtons();
     void SetSwapGearButtons( const bool bSwap );
+
+    // 3D scene render scale (1.0 = full native resolution, UI stays native)
+    float GetRenderScale();
+    void SetRenderScale( const float scale );
 } // namespace OpenTDUSettings

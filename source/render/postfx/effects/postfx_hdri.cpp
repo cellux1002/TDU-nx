@@ -709,8 +709,11 @@ void PostFXStepHDRI::connectNodes() {
 
 bool PostFXStepHDRI::allocateRenderTargets() {
     // FUN_006d5fc0
-    uint32_t height = ( gWindowHeight + ( gWindowHeight >> 0x1f & 3U ) ) >> 2;
-    uint32_t width = ( gWindowWidth + ( gWindowWidth >> 0x1f & 3U ) ) >> 2;
+    // Follows the (possibly scaled) scene render target size
+    const uint32_t sceneWidth = gpRender->getSceneWidth();
+    const uint32_t sceneHeight = gpRender->getSceneHeight();
+    uint32_t height = ( sceneHeight + ( sceneHeight >> 0x1f & 3U ) ) >> 2;
+    uint32_t width = ( sceneWidth + ( sceneWidth >> 0x1f & 3U ) ) >> 2;
 
     bool bVar1 = sceneDownsampleQuarter.allocateAndCreate(
         width, height, 1, 1, VF_A16B16G16R16F, 0x600,

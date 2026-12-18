@@ -162,6 +162,13 @@ public:
     inline uint32_t getWidth() const { return renderWidth; }
     inline uint32_t getHeight() const { return renderHeight; }
 
+    // 3D scene render scale (1.0 = native). UI passes stay at native size.
+    inline float getRenderScale() const { return sceneScale; }
+    void setRenderScale( const float scale );
+    inline uint32_t getSceneWidth() const { return sceneWidth; }
+    inline uint32_t getSceneHeight() const { return sceneHeight; }
+    inline RenderTarget *getMainRT() const { return pMainRT; }
+
     inline eAntiAliasingMethod getAAMethod() const { return activeAA; }
 
     inline bool isHDREnabled() const { return bHDREnabled; }
@@ -289,6 +296,11 @@ private:
     uint32_t layerBits;
     uint32_t renderWidth;
     uint32_t renderHeight;
+    // 3D scene render targets (mainRT/postfx chain) size; renderWidth/Height
+    // stay native for UI/cameras.
+    uint32_t sceneWidth;
+    uint32_t sceneHeight;
+    float sceneScale;
     uint32_t frameIndex;
     uint32_t activeRenderLayers;
 
@@ -529,6 +541,10 @@ private:
     void FUN_00994330();
 
     bool linkPostFXNodes();
+
+    void updateSceneDimensions();
+    bool allocateUpscalePass();
+    void drawUpscalePass();
 };
 
 extern GSRender *gpRender;
