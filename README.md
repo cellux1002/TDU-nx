@@ -166,8 +166,7 @@ labels.
 - A huge thank you to the **OpenTDU team and contributors**
   ([opentestdriveunlimited/OpenTestDriveUnlimited](https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited)) —
   this port would not exist without their reverse-engineering and source port
-  of Test Drive Unlimited. This is an independent fork; it is **not**
-  affiliated with, endorsed by or supported by the OpenTDU team.
+  of Test Drive Unlimited.
 - **Test Drive Unlimited** is a trademark of its respective owners (Atari /
   Eden Games). This project is a non-commercial fan port.
 - **No game assets are included.** You need your own legal copy of Test Drive
