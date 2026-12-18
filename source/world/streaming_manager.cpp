@@ -10,6 +10,28 @@
 #include "core/maths_helper.h"
 #include "filesystem/gs_file.h"
 #include "game/gm_scene.h"
+#include "game/gm_base.h"
+
+#if defined( OTDU_SWITCH )
+#include <chrono>
+static inline uint64_t SwitchWorldNowUs() {
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now().time_since_epoch() )
+            .count() );
+}
+#define SWITCH_WORLD_TIMER( name, code )                                       \
+    do {                                                                       \
+        const uint64_t switchT0 = SwitchWorldNowUs();                          \
+        code;                                                                  \
+        gGameTickPhaseAccum.name += SwitchWorldNowUs() - switchT0;            \
+    } while ( 0 )
+#else
+#define SWITCH_WORLD_TIMER( name, code )                                       \
+    do {                                                                       \
+        code;                                                                  \
+    } while ( 0 )
+#endif
 #include "game/scenaric/gs_scenaric.h"
 #include "mng_impostor.h"
 #include "mng_panel.h"
@@ -791,11 +813,11 @@ void StreamingManager::tick( Eigen::Vector4f *pStreamPosition,
 
     {
         ScopedHitchTrace traceCenter( "center.update" );
-        centerUpdate( pStreamPosition );
+        SWITCH_WORLD_TIMER( WorldCenterUs, centerUpdate( pStreamPosition ) );
     }
     {
         ScopedHitchTrace traceExtra( "extra.areas" );
-        updateExtraAreas();
+        SWITCH_WORLD_TIMER( WorldCenterUs, updateExtraAreas() );
     }
 
     // Feed the impostor manager the active render camera so it can pre-compute
@@ -812,22 +834,26 @@ void StreamingManager::tick( Eigen::Vector4f *pStreamPosition,
 
     {
         ScopedHitchTrace traceSpot( "spot.tick" );
-        spotStream.tick();
+        SWITCH_WORLD_TIMER( WorldSpotUs, spotStream.tick() );
     }
     {
         ScopedHitchTrace traceSectors( "sector.tick" );
-        tickSectors( totalTime, deltaTime );
+        SWITCH_WORLD_TIMER( WorldSectorsUs,
+                            tickSectors( totalTime, deltaTime ) );
     }
     {
         ScopedHitchTrace traceFar( "far.tick" );
-        farImpostors.tick( sectorManager );
+        SWITCH_WORLD_TIMER( WorldGatherUs,
+                            farImpostors.tick( sectorManager ) );
     }
 
     {
         ScopedHitchTrace traceMaps( "maps.submit" );
-        submitAreaHeightmaps();
-        submitLevelHeightmap();
-        resetHeightmapTileMasks();
+        SWITCH_WORLD_TIMER( WorldMapsUs, {
+            submitAreaHeightmaps();
+            submitLevelHeightmap();
+            resetHeightmapTileMasks();
+        } );
     }
     const bool bExtraAreas = !areaGrid.extraAreas.empty();
     if ( !bExtraAreas ) {
@@ -835,19 +861,23 @@ void StreamingManager::tick( Eigen::Vector4f *pStreamPosition,
     }
     {
         ScopedHitchTrace traceSeams( "seams" );
-        updateHeightmapExclusionMasks();
-        stitchSectorToSectorSeams();
-        stitchSectorsToArea();
-        stitchAreaToAreaSeams();
-        if ( bExtraAreas ) {
-            stitchAreaEdgesToLevel();
-        } else {
-            stitchActiveAreaSeams();
-        }
+        SWITCH_WORLD_TIMER( WorldSeamsUs, {
+            updateHeightmapExclusionMasks();
+            stitchSectorToSectorSeams();
+            stitchSectorsToArea();
+            stitchAreaToAreaSeams();
+            if ( bExtraAreas ) {
+                stitchAreaEdgesToLevel();
+            } else {
+                stitchActiveAreaSeams();
+            }
+        } );
     }
     {
         ScopedHitchTrace traceGather( "far.gather" );
-        farImpostors.gatherTerrain( areaGrid, level.getHeightmapGeometry() );
+        SWITCH_WORLD_TIMER( WorldGatherUs,
+                            farImpostors.gatherTerrain(
+                                areaGrid, level.getHeightmapGeometry() ) );
     }
 }
 
@@ -869,15 +899,32 @@ void StreamingManager::tickSector( Sector &sector,
     if ( sector.state != 1 ) {
         return;
     }
-    submitSectorHeightmap( sector );
+#if defined( OTDU_SWITCH )
+    const uint64_t sectorTickStart = SwitchWorldNowUs();
+#endif
+    SWITCH_WORLD_TIMER( WorldSectorHeightmapUs,
+                        submitSectorHeightmap( sector ) );
     const Eigen::Vector4f streamOrigin = gpWorldStreaming->isEnabled()
                                              ? gpWorldStreaming->getPosition()
                                              : Eigen::Vector4f::Zero();
-    sector.geometry.rebaseImpostors( streamOrigin );
-    sector.geometry.rebaseObjectNodes( streamOrigin );
-    sector.geometry.rebaseDetail2Materials( streamOrigin );
+    SWITCH_WORLD_TIMER( WorldSectorRebaseUs, {
+        // OTDU_ADDITION: the stream origin only changes on a sector shift;
+        // skip the rebase loops while it stays the same (the impostor
+        // billboard matrix resets/updates happen in updateSectorImpostors).
+        if ( sector.geometry.needsRebase( streamOrigin ) ) {
+            sector.geometry.rebaseImpostors( streamOrigin );
+            sector.geometry.rebaseObjectNodes( streamOrigin );
+            sector.geometry.rebaseDetail2Materials( streamOrigin );
+            sector.geometry.markRebased( streamOrigin );
+        }
+    } );
 
-    updateSectorImpostors( sector, totalTime, deltaTime );
+    SWITCH_WORLD_TIMER( WorldSectorImpostorUs,
+                        updateSectorImpostors( sector, totalTime, deltaTime ) );
+#if defined( OTDU_SWITCH )
+    gGameTickPhaseAccum.WorldSectorTickUs +=
+        SwitchWorldNowUs() - sectorTickStart;
+#endif
 
     if ( !sector.bAreaBound ) {
         Area *pEntry = sector.pBoundArea;

@@ -131,6 +131,17 @@ public:
                                      const Eigen::Vector4f &streamOrigin );
     void rebaseDetail2Materials( const Eigen::Vector4f &streamOrigin );
 
+    // OTDU_ADDITION: the stream origin only changes on a sector shift; the
+    // per-frame rebase loops (impostors/object nodes/detail materials) are
+    // skipped while it stays the same.
+    bool needsRebase( const Eigen::Vector4f &streamOrigin ) const {
+        return !bHasRebasedOrigin || rebasedOrigin != streamOrigin;
+    }
+    void markRebased( const Eigen::Vector4f &streamOrigin ) {
+        rebasedOrigin = streamOrigin;
+        bHasRebasedOrigin = true;
+    }
+
     void registerRoadType4( void *pResource,
                             uint32_t size,
                             void *pCtxA,
@@ -215,4 +226,7 @@ public:
     FileCollection2D *pGroundBitmapCollection = nullptr;
     FileCollection2D *pCommonBitmapCollection = nullptr;
     const RenderPST *pImpostorTable = nullptr;
+
+    Eigen::Vector4f rebasedOrigin = Eigen::Vector4f::Zero();
+    bool bHasRebasedOrigin = false;
 };

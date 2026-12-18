@@ -1,6 +1,9 @@
 #include "shared.h"
 #include "render_context.h"
 
+#include <vector>
+#include "game/gm_base.h"
+
 #ifdef OTDU_USE_IMGUI
 #include "debug/debug_object_picker.h"
 #endif
@@ -1212,13 +1215,15 @@ void RenderContext::drawIndexedPrimitive( Primitive *param_1 ) {
     }
 }
 
-static void DrawHmapPatch( const uint8_t *pLODValue,
-                           int32_t numRealTileX,
-                           uint8_t thisLOD,
-                           int32_t baseVertexIndex,
-                           int32_t edgeType,
-                           int32_t nCol,
-                           int32_t nRow ) {
+static void DrawHmapPatch(
+    std::vector<RenderDevice::IndexedDrawBatchCommand> &patchCommands,
+    const uint8_t *pLODValue,
+    int32_t numRealTileX,
+    uint8_t thisLOD,
+    int32_t baseVertexIndex,
+    int32_t edgeType,
+    int32_t nCol,
+    int32_t nRow ) {
     // FUN_005fed70
     uint8_t nLOD = pLODValue[( nCol + 1 ) + numRealTileX * ( nRow + 1 )];
     if ( nLOD == 0xff || nLOD == 0xfe || (int32_t)nLOD < (int32_t)thisLOD ) {
@@ -1228,9 +1233,10 @@ static void DrawHmapPatch( const uint8_t *pLODValue,
         gHeightmapTileRenderer.getDrawCommand( edgeType, thisLOD, nLOD );
     int32_t primCount = (uint16_t)cmd.PrimitiveCount / 3;
     if ( primCount > 0 ) {
-        gEdRender.pRenderDevice->drawIndexedPrimitive(
-            ePrimitiveType::PT_Triangle, baseVertexIndex, cmd.MinVertexIndex,
-            cmd.NumVertices, cmd.StartIndex, primCount );
+        patchCommands.push_back(
+            RenderDevice::IndexedDrawBatchCommand{ baseVertexIndex,
+                                                   cmd.StartIndex,
+                                                   uint32_t( primCount ) } );
     }
 }
 
@@ -1560,6 +1566,12 @@ void UpdateHeightmapLODCache( Instance *pInstance, RenderScene *pScene ) {
 void RenderContext::drawHeightmap( Primitive *param_1, InstanceLOD *param_2 ) {
     // FUN_00515810
     // FUN_005ff060 (inlined)
+#if defined( OTDU_SWITCH )
+    const uint64_t heightmapStart = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now().time_since_epoch() )
+            .count() );
+#endif
     GPUBuffer *pGridBuffer = gHeightmapRenderer.getVertexBuffer();
     GPUBuffer *pHeightBuffer =
         ( (GeometryBuffer *)Render3DG::GetContentAfterOffsets( param_1 ) )
@@ -1641,6 +1653,14 @@ void RenderContext::drawHeightmap( Primitive *param_1, InstanceLOD *param_2 ) {
     }
 
     gStateCache.bindIndexBuffer( gHeightmapTileRenderer.getTileIndexBuffer() );
+    // OTDU_ADDITION (Switch): the heightmap is a 16x16 grid of tiny tile
+    // draws plus seam patches (hundreds of draws repeating the same pipeline
+    // state). Collect them into two batches (one per primitive topology) and
+    // prepare the draw state once per batch instead of once per draw.
+    std::vector<RenderDevice::IndexedDrawBatchCommand> stripCommands;
+    std::vector<RenderDevice::IndexedDrawBatchCommand> patchCommands;
+    stripCommands.reserve( kNumTile * kNumTile );
+    patchCommands.reserve( kNumTile * kNumTile * 4 );
     for ( int32_t row = 0; row < kNumTile; row++ ) {
         for ( int32_t col = 0; col < kNumTile; col++ ) {
             // Tile (col,row) starts at grid vertex (row*16, col*16): base index
@@ -1656,22 +1676,47 @@ void RenderContext::drawHeightmap( Primitive *param_1, InstanceLOD *param_2 ) {
                 gHeightmapTileRenderer.getDrawCommand( 0, lod, 0 );
             int32_t primCount = (uint16_t)cmd.PrimitiveCount - 2;
             if ( primCount > 0 ) {
-                gEdRender.pRenderDevice->drawIndexedPrimitive(
-                    ePrimitiveType::PT_TriangleStrip, baseVertexIndex,
-                    cmd.MinVertexIndex, cmd.NumVertices, cmd.StartIndex,
-                    primCount );
+                stripCommands.push_back(
+                    RenderDevice::IndexedDrawBatchCommand{
+                        baseVertexIndex, cmd.StartIndex,
+                        uint32_t( primCount ) } );
             }
 
             if ( !gbDebugHmapDisableSeams ) {
-                DrawHmapPatch( lodGrid, kNumRealTile, lod, baseVertexIndex, 1,
-                               col - 1, row );
-                DrawHmapPatch( lodGrid, kNumRealTile, lod, baseVertexIndex, 2,
-                               col + 1, row );
-                DrawHmapPatch( lodGrid, kNumRealTile, lod, baseVertexIndex, 3,
-                               col, row - 1 );
-                DrawHmapPatch( lodGrid, kNumRealTile, lod, baseVertexIndex, 4,
-                               col, row + 1 );
+                DrawHmapPatch( patchCommands, lodGrid, kNumRealTile, lod,
+                               baseVertexIndex, 1, col - 1, row );
+                DrawHmapPatch( patchCommands, lodGrid, kNumRealTile, lod,
+                               baseVertexIndex, 2, col + 1, row );
+                DrawHmapPatch( patchCommands, lodGrid, kNumRealTile, lod,
+                               baseVertexIndex, 3, col, row - 1 );
+                DrawHmapPatch( patchCommands, lodGrid, kNumRealTile, lod,
+                               baseVertexIndex, 4, col, row + 1 );
             }
+        }
+    }
+
+#if defined( OTDU_SWITCH )
+    gGameFlushPhaseAccum.ExecHeightmapUs +=
+        static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now().time_since_epoch() )
+                .count() ) -
+        heightmapStart;
+#endif
+    RenderDevice *pRenderDevice = gEdRender.pRenderDevice;
+    if ( !stripCommands.empty() &&
+         pRenderDevice->beginIndexedDrawBatch(
+             ePrimitiveType::PT_TriangleStrip ) ) {
+        for ( const RenderDevice::IndexedDrawBatchCommand &command :
+              stripCommands ) {
+            pRenderDevice->drawIndexedBatchCommand( command );
+        }
+    }
+    if ( !patchCommands.empty() &&
+         pRenderDevice->beginIndexedDrawBatch( ePrimitiveType::PT_Triangle ) ) {
+        for ( const RenderDevice::IndexedDrawBatchCommand &command :
+              patchCommands ) {
+            pRenderDevice->drawIndexedBatchCommand( command );
         }
     }
 }

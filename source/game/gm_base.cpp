@@ -35,6 +35,16 @@
 #include "physics/vehicle/physics_vehicle.h"
 #include "render/render_device.h"
 
+GameFramePhaseTimes gGameFramePhaseTimes;
+GameTickPhaseAccum gGameTickPhaseAccum;
+GameFlushPhaseAccum gGameFlushPhaseAccum;
+GameServiceTimeEntry gGameServiceTimes[kMaxGameServiceTimes];
+int32_t gNumGameServiceTimes = 0;
+GameSceneTimeEntry gGameSceneTimes[kMaxGameSceneTimes];
+int32_t gNumGameSceneTimes = 0;
+GameManagerTimeEntry gGameManagerTimes[kMaxGameServiceTimes];
+int32_t gNumGameManagerTimes = 0;
+
 #if defined( OTDU_SWITCH )
 #include <chrono>
 namespace {
@@ -49,6 +59,7 @@ namespace {
         uint64_t windowStartUs = 0;
     };
     FramePhaseTimes gFramePhaseTimes;
+    bool gbGameFramePhaseTimesReset = false;
 
     inline uint64_t NowSteadyUs() {
         return static_cast<uint64_t>(
@@ -60,46 +71,215 @@ namespace {
     void LogFramePhaseTimes() {
         const uint64_t now = NowSteadyUs();
         FramePhaseTimes &t = gFramePhaseTimes;
+        if ( !gbGameFramePhaseTimesReset ) {
+            gbGameFramePhaseTimesReset = true;
+            gGameFramePhaseTimes = GameFramePhaseTimes();
+        }
         if ( t.windowStartUs == 0 ) {
             t.windowStartUs = now;
             return;
         }
-        if ( now - t.windowStartUs < 2000000ull ) {
+        if ( now - t.windowStartUs < 500000ull ) {
             return;
         }
         const double numFrames =
             t.frames != 0 ? static_cast<double>( t.frames ) : 1.0;
         const double windowS =
             static_cast<double>( now - t.windowStartUs ) / 1e6;
-        // Peek (do not drain) the counters: the periodic phase log and the
-        // hitch report both read them; draining here left the hitch report
-        // with only the few frames since the last phase log.
-        auto peekMs = [numFrames]( const std::atomic<uint64_t> &counter ) {
-            return static_cast<double>(
-                       counter.load( std::memory_order_relaxed ) ) /
-                   numFrames / 1000.0;
+        // Publish the averaged main-thread phase split (debug overlay).
+        gGameFramePhaseTimes.TickMs =
+            static_cast<float>( double( t.tickUs ) / numFrames / 1000.0 );
+        gGameFramePhaseTimes.DrawMs =
+            static_cast<float>( double( t.drawUs ) / numFrames / 1000.0 );
+        gGameFramePhaseTimes.FlushMs =
+            static_cast<float>( double( t.flushUs ) / numFrames / 1000.0 );
+        auto avgMs = [numFrames]( const uint64_t us ) {
+            return static_cast<float>( double( us ) / numFrames / 1000.0 );
         };
-        const double svcMs = peekMs( gFrameHitchStats.TickServicesUs );
-        const double gmMs = peekMs( gFrameHitchStats.TickGameModeUs );
-        const double mgrTickMs = peekMs( gFrameHitchStats.TickManagersUs );
-        // The flush counters are drained by the hitch report; the phase log
-        // only peeks them (see FrameHitchTrackerOnFrameEnd for the latest
-        // frame's flush timings).
-        const double beginMs = peekMs( gFrameHitchStats.FlushBeginUs );
-        const double recordMs = peekMs( gFrameHitchStats.FlushRecordUs );
-        const double endMs = peekMs( gFrameHitchStats.FlushEndUs );
-        const double presentMs = peekMs( gFrameHitchStats.FlushPresentUs );
-        const double prepMs = peekMs( gFrameHitchStats.FlushPrepareUs );
-        SwDbg( "Frame phases (%.1fs, %u frames, %.1f fps): tick %.1f "
-               "[svc %.1f gm %.1f mgr %.1f], draw %.1f, flush %.1f [begin %.1f "
-               "record %.1f end %.1f present %.1f prep %.1f], inst %.1f ms\n",
-               windowS, t.frames,
-               windowS > 0.0 ? static_cast<double>( t.frames ) / windowS
-                             : 0.0,
-               t.tickUs / numFrames / 1000.0, svcMs, gmMs, mgrTickMs,
-               t.drawUs / numFrames / 1000.0, t.flushUs / numFrames / 1000.0,
-               beginMs, recordMs, endMs, presentMs, prepMs,
-               t.instUs / numFrames / 1000.0 );
+        gGameFramePhaseTimes.ServicesMs = avgMs( gGameTickPhaseAccum.ServicesUs );
+        gGameFramePhaseTimes.GameModeMs = avgMs( gGameTickPhaseAccum.GameModeUs );
+        gGameFramePhaseTimes.ManagersMs = avgMs( gGameTickPhaseAccum.ManagersUs );
+        gGameFramePhaseTimes.WorldCenterMs = avgMs( gGameTickPhaseAccum.WorldCenterUs );
+        gGameFramePhaseTimes.WorldSpotMs = avgMs( gGameTickPhaseAccum.WorldSpotUs );
+        gGameFramePhaseTimes.WorldSectorsMs = avgMs( gGameTickPhaseAccum.WorldSectorsUs );
+        gGameFramePhaseTimes.WorldMapsMs = avgMs( gGameTickPhaseAccum.WorldMapsUs );
+        gGameFramePhaseTimes.WorldSeamsMs = avgMs( gGameTickPhaseAccum.WorldSeamsUs );
+        gGameFramePhaseTimes.WorldGatherMs = avgMs( gGameTickPhaseAccum.WorldGatherUs );
+        gGameFramePhaseTimes.WorldSectorTickMs = avgMs( gGameTickPhaseAccum.WorldSectorTickUs );
+        gGameFramePhaseTimes.WorldSectorHeightmapMs = avgMs( gGameTickPhaseAccum.WorldSectorHeightmapUs );
+        gGameFramePhaseTimes.WorldSectorImpostorMs = avgMs( gGameTickPhaseAccum.WorldSectorImpostorUs );
+        gGameFramePhaseTimes.WorldSectorRebaseMs = avgMs( gGameTickPhaseAccum.WorldSectorRebaseUs );
+        gGameFramePhaseTimes.FlushBeginMs = avgMs( gGameFlushPhaseAccum.BeginUs );
+        gGameFramePhaseTimes.FlushRecordMs = avgMs( gGameFlushPhaseAccum.RecordUs );
+        gGameFramePhaseTimes.FlushEndMs = avgMs( gGameFlushPhaseAccum.EndUs );
+        gGameFramePhaseTimes.FlushPresentMs = avgMs( gGameFlushPhaseAccum.PresentUs );
+        gGameFramePhaseTimes.FlushPrepareMs = avgMs( gGameFlushPhaseAccum.PrepareUs );
+        gGameFramePhaseTimes.RecordFillMs = avgMs( gGameFlushPhaseAccum.SceneFillUs );
+        gGameFramePhaseTimes.RecordExecMs = avgMs( gGameFlushPhaseAccum.SceneExecUs );
+        gGameFramePhaseTimes.RecordMipMs = avgMs( gGameFlushPhaseAccum.SceneMipUs );
+        gGameFramePhaseTimes.RecordPostFxMs = avgMs( gGameFlushPhaseAccum.PostFxUs );
+        gGameFramePhaseTimes.DrawCalls =
+            static_cast<float>( double( gGameFlushPhaseAccum.DrawCalls ) /
+                                numFrames );
+        gGameFramePhaseTimes.MaterialBinds =
+            static_cast<float>( double( gGameFlushPhaseAccum.MaterialBinds ) /
+                                numFrames );
+        gGameFramePhaseTimes.ExecMatBindMs =
+            avgMs( gGameFlushPhaseAccum.ExecMatBindUs );
+        gGameFramePhaseTimes.ExecSetupBindMs =
+            avgMs( gGameFlushPhaseAccum.ExecSetupBindUs );
+        gGameFramePhaseTimes.ExecInstBindMs =
+            avgMs( gGameFlushPhaseAccum.ExecInstBindUs );
+        gGameFramePhaseTimes.ExecDrawCmdMs =
+            avgMs( gGameFlushPhaseAccum.ExecDrawCmdUs );
+        gGameFramePhaseTimes.ExecInstancedDraws =
+            static_cast<float>( double( gGameFlushPhaseAccum.ExecInstancedDraws ) /
+                                numFrames );
+        gGameFramePhaseTimes.ExecMatrixDraws =
+            static_cast<float>( double( gGameFlushPhaseAccum.ExecMatrixDraws ) /
+                                numFrames );
+        gGameFramePhaseTimes.ExecPrepareMs =
+            avgMs( gGameFlushPhaseAccum.ExecPrepareUs );
+        gGameFramePhaseTimes.ExecHeightmapMs =
+            avgMs( gGameFlushPhaseAccum.ExecHeightmapUs );
+        gGameFramePhaseTimes.ExecRecordMs =
+            avgMs( gGameFlushPhaseAccum.ExecRecordUs );
+        gGameFramePhaseTimes.PrepCpuMs = avgMs( gGameFlushPhaseAccum.PrepCpuUs );
+        gGameFramePhaseTimes.PrepPipeMs = avgMs( gGameFlushPhaseAccum.PrepPipeUs );
+        gGameFramePhaseTimes.PrepVbMs = avgMs( gGameFlushPhaseAccum.PrepVbUs );
+        gGameFramePhaseTimes.PrepDescMs = avgMs( gGameFlushPhaseAccum.PrepDescUs );
+        gGameFramePhaseTimes.PrepPushMs = avgMs( gGameFlushPhaseAccum.PrepPushUs );
+        auto avgCount = [numFrames]( const uint32_t count ) {
+            return static_cast<float>( double( count ) / numFrames );
+        };
+        gGameFramePhaseTimes.PrepPipeBinds = avgCount( gGameFlushPhaseAccum.PrepPipeBinds );
+        gGameFramePhaseTimes.PrepVbBinds = avgCount( gGameFlushPhaseAccum.PrepVbBinds );
+        gGameFramePhaseTimes.PrepDescBinds = avgCount( gGameFlushPhaseAccum.PrepDescBinds );
+        gGameFramePhaseTimes.PrepPushBinds = avgCount( gGameFlushPhaseAccum.PrepPushBinds );
+        gGameTickPhaseAccum = GameTickPhaseAccum();
+        gGameFlushPhaseAccum = GameFlushPhaseAccum();
+        {
+            // Top per-service tick times for this window
+            int32_t topIdx[GameFramePhaseTimes::kNumTopServices];
+            for ( int32_t k = 0; k < GameFramePhaseTimes::kNumTopServices;
+                  k++ ) {
+                topIdx[k] = -1;
+            }
+            for ( int32_t i = 0; i < gNumGameServiceTimes; i++ ) {
+                for ( int32_t k = 0; k < GameFramePhaseTimes::kNumTopServices;
+                      k++ ) {
+                    if ( topIdx[k] < 0 ||
+                         gGameServiceTimes[i].Us >
+                             gGameServiceTimes[topIdx[k]].Us ) {
+                        for ( int32_t j =
+                                  GameFramePhaseTimes::kNumTopServices - 1;
+                              j > k; j-- ) {
+                            topIdx[j] = topIdx[j - 1];
+                        }
+                        topIdx[k] = i;
+                        break;
+                    }
+                }
+            }
+            for ( int32_t k = 0; k < GameFramePhaseTimes::kNumTopServices;
+                  k++ ) {
+                if ( topIdx[k] < 0 || gGameServiceTimes[topIdx[k]].Us == 0 ) {
+                    gGameFramePhaseTimes.TopServiceName[k][0] = '\0';
+                    gGameFramePhaseTimes.TopServiceMs[k] = 0.0f;
+                    continue;
+                }
+                const GameServiceTimeEntry &e = gGameServiceTimes[topIdx[k]];
+                snprintf( gGameFramePhaseTimes.TopServiceName[k],
+                          sizeof( gGameFramePhaseTimes.TopServiceName[k] ),
+                          "%s", e.pName ? e.pName : "?" );
+                gGameFramePhaseTimes.TopServiceMs[k] = avgMs( e.Us );
+            }
+            gNumGameServiceTimes = 0;
+        }
+        {
+            // Top per-scene execute times for this window
+            int32_t topIdx[GameFramePhaseTimes::kNumTopScenes];
+            for ( int32_t k = 0; k < GameFramePhaseTimes::kNumTopScenes;
+                  k++ ) {
+                topIdx[k] = -1;
+            }
+            for ( int32_t i = 0; i < gNumGameSceneTimes; i++ ) {
+                for ( int32_t k = 0; k < GameFramePhaseTimes::kNumTopScenes;
+                      k++ ) {
+                    if ( topIdx[k] < 0 ||
+                         gGameSceneTimes[i].ExecUs >
+                             gGameSceneTimes[topIdx[k]].ExecUs ) {
+                        for ( int32_t j =
+                                  GameFramePhaseTimes::kNumTopScenes - 1;
+                              j > k; j-- ) {
+                            topIdx[j] = topIdx[j - 1];
+                        }
+                        topIdx[k] = i;
+                        break;
+                    }
+                }
+            }
+            for ( int32_t k = 0; k < GameFramePhaseTimes::kNumTopScenes;
+                  k++ ) {
+                if ( topIdx[k] < 0 || gGameSceneTimes[topIdx[k]].ExecUs == 0 ) {
+                    gGameFramePhaseTimes.TopSceneName[k][0] = '\0';
+                    gGameFramePhaseTimes.TopSceneMs[k] = 0.0f;
+                    continue;
+                }
+                const GameSceneTimeEntry &e = gGameSceneTimes[topIdx[k]];
+                snprintf( gGameFramePhaseTimes.TopSceneName[k],
+                          sizeof( gGameFramePhaseTimes.TopSceneName[k] ),
+                          "%s", e.pName ? e.pName : "?" );
+                gGameFramePhaseTimes.TopSceneMs[k] = avgMs( e.ExecUs );
+            }
+            gNumGameSceneTimes = 0;
+        }
+        {
+            // Top per-manager tick times for this window
+            int32_t topIdx[GameFramePhaseTimes::kNumTopManagers];
+            for ( int32_t k = 0; k < GameFramePhaseTimes::kNumTopManagers;
+                  k++ ) {
+                topIdx[k] = -1;
+            }
+            for ( int32_t i = 0; i < gNumGameManagerTimes; i++ ) {
+                for ( int32_t k = 0; k < GameFramePhaseTimes::kNumTopManagers;
+                      k++ ) {
+                    if ( topIdx[k] < 0 ||
+                         gGameManagerTimes[i].Us >
+                             gGameManagerTimes[topIdx[k]].Us ) {
+                        for ( int32_t j =
+                                  GameFramePhaseTimes::kNumTopManagers - 1;
+                              j > k; j-- ) {
+                            topIdx[j] = topIdx[j - 1];
+                        }
+                        topIdx[k] = i;
+                        break;
+                    }
+                }
+            }
+            for ( int32_t k = 0; k < GameFramePhaseTimes::kNumTopManagers;
+                  k++ ) {
+                if ( topIdx[k] < 0 ||
+                     gGameManagerTimes[topIdx[k]].Us == 0 ) {
+                    gGameFramePhaseTimes.TopManagerName[k][0] = '\0';
+                    gGameFramePhaseTimes.TopManagerMs[k] = 0.0f;
+                    continue;
+                }
+                const GameManagerTimeEntry &e =
+                    gGameManagerTimes[topIdx[k]];
+                snprintf( gGameFramePhaseTimes.TopManagerName[k],
+                          sizeof( gGameFramePhaseTimes.TopManagerName[k] ),
+                          "%s", e.pName ? e.pName : "?" );
+                gGameFramePhaseTimes.TopManagerMs[k] = avgMs( e.Us );
+            }
+            gNumGameManagerTimes = 0;
+        }
+        gGameFramePhaseTimes.InstMs =
+            static_cast<float>( double( t.instUs ) / numFrames / 1000.0 );
+        gGameFramePhaseTimes.WindowFps =
+            static_cast<float>( windowS > 0.0
+                                    ? static_cast<double>( t.frames ) / windowS
+                                    : 0.0 );
         t = FramePhaseTimes();
         t.windowStartUs = now;
     }
@@ -795,7 +975,34 @@ void GameMode::tickManagers( float param_2,
     (void)param_5;
     for ( Manager *manager : registeredManagers ) {
         if ( manager->getIndex() == param_4 ) {
+#if defined( OTDU_SWITCH )
+            const auto traceStart = std::chrono::steady_clock::now();
             manager->tick( param_2, param_3 );
+            const double traceMs =
+                std::chrono::duration<double, std::milli>(
+                    std::chrono::steady_clock::now() - traceStart )
+                    .count();
+            const uint64_t ticksUs =
+                static_cast<uint64_t>( traceMs * 1000.0 );
+            int32_t slot = -1;
+            for ( int32_t i = 0; i < gNumGameManagerTimes; i++ ) {
+                if ( gGameManagerTimes[i].pManager == manager ) {
+                    slot = i;
+                    break;
+                }
+            }
+            if ( slot < 0 && gNumGameManagerTimes < kMaxGameServiceTimes ) {
+                slot = gNumGameManagerTimes++;
+                gGameManagerTimes[slot].pManager = manager;
+                gGameManagerTimes[slot].pName = manager->getName();
+                gGameManagerTimes[slot].Us = 0;
+            }
+            if ( slot >= 0 ) {
+                gGameManagerTimes[slot].Us += ticksUs;
+            }
+#else
+            manager->tick( param_2, param_3 );
+#endif
         }
     }
 }

@@ -2111,6 +2111,7 @@ void Sector::reset() {
     installedSector = { -1, -1 };
     pBoundArea = nullptr;
     bAreaBound = false;
+    geometry.bHasRebasedOrigin = false;
 }
 
 bool Sector::onWorldStreamed( Eigen::Vector4f *param_1,
@@ -2124,6 +2125,7 @@ bool Sector::onWorldStreamed( Eigen::Vector4f *param_1,
     geometry.rebaseDetail2Materials( *param_3 );
     bool bImpostorShifted = true;
     geometry.shiftImpostors( *param_1, *param_3 );
+    geometry.markRebased( *param_3 );
 
     return bGeometryShifted && bImpostorShifted;
 }

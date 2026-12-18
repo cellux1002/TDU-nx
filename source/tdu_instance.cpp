@@ -29,6 +29,7 @@
 #include "filesystem/gs_dirty_disk.h"
 #include "filesystem/gs_file.h"
 #include "flash/gs_flash.h"
+#include "game/gm_base.h"
 #include "game/avatar/gs_avatar.h"
 #include "game/game_cheats.h"
 #include "physics/gs_cloth_system.h"
@@ -1353,6 +1354,29 @@ void TestDriveGameInstance::tickServices( float param_2,
                     HitchTrace( pService->getName(),
                                 uint32_t( traceMs * 10.0 ) );
                 }
+#if defined( OTDU_SWITCH )
+                {
+                    const uint64_t ticksUs =
+                        static_cast<uint64_t>( traceMs * 1000.0 );
+                    int32_t slot = -1;
+                    for ( int32_t i = 0; i < gNumGameServiceTimes; i++ ) {
+                        if ( gGameServiceTimes[i].pService == pService ) {
+                            slot = i;
+                            break;
+                        }
+                    }
+                    if ( slot < 0 &&
+                         gNumGameServiceTimes < kMaxGameServiceTimes ) {
+                        slot = gNumGameServiceTimes++;
+                        gGameServiceTimes[slot].pService = pService;
+                        gGameServiceTimes[slot].pName = pService->getName();
+                        gGameServiceTimes[slot].Us = 0;
+                    }
+                    if ( slot >= 0 ) {
+                        gGameServiceTimes[slot].Us += ticksUs;
+                    }
+                }
+#endif
                 // FUN_009b4000() // TODO: Some weird memory check (most likely
                 // debug leftover)
             }
@@ -1389,6 +1413,15 @@ void TestDriveGameInstance::tickGameMode( float param_1,
                                           float deltaTime,
                                           float totalTime ) {
     // FUN_009b4ac0
+#if defined( OTDU_SWITCH )
+    auto switchNowUs = []() {
+        return static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now().time_since_epoch() )
+                .count() );
+    };
+    uint64_t switchPhaseStart = switchNowUs();
+#endif
     FUN_0097c8b0();
     {
         ScopedHitchTimer timer( gFrameHitchStats.TickServicesUs );
@@ -1404,11 +1437,25 @@ void TestDriveGameInstance::tickGameMode( float param_1,
     tickServices( deltaTime, totalTime, mainLoopInfos.CoreIndex, DAT_010e723d );
     mainLoopInfos.bDone = true;
 
+#if defined( OTDU_SWITCH )
+    {
+        const uint64_t t = switchNowUs();
+        gGameTickPhaseAccum.ServicesUs += t - switchPhaseStart;
+        switchPhaseStart = t;
+    }
+#endif
     FUN_009b4650();
     {
         ScopedHitchTimer timer( gFrameHitchStats.TickGameModeUs );
         gpActiveGameMode->tick( deltaTime, totalTime );
     }
+#if defined( OTDU_SWITCH )
+    {
+        const uint64_t t = switchNowUs();
+        gGameTickPhaseAccum.GameModeUs += t - switchPhaseStart;
+        switchPhaseStart = t;
+    }
+#endif
 
     mainLoopInfos.DeltaTime = deltaTime;
     mainLoopInfos.bDone = false;
@@ -1421,6 +1468,13 @@ void TestDriveGameInstance::tickGameMode( float param_1,
         gpActiveGameMode->tickManagers( deltaTime, totalTime,
                                         mainLoopInfos.CoreIndex, DAT_010e723d );
     }
+#if defined( OTDU_SWITCH )
+    {
+        const uint64_t t = switchNowUs();
+        gGameTickPhaseAccum.ManagersUs += t - switchPhaseStart;
+        switchPhaseStart = t;
+    }
+#endif
     mainLoopInfos.bDone = true;
     FUN_009b4650();
 }

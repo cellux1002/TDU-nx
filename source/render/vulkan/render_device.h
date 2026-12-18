@@ -374,6 +374,17 @@ public:
                                uint32_t startIndex,
                                uint32_t primitiveCount );
 
+    // Indexed-draw batch sharing one prepared pipeline/framebuffer state
+    // (called once, then N commands). Used by the heightmap tile loops, where
+    // hundreds of tiny draws per heightmap repeat the same state.
+    struct IndexedDrawBatchCommand {
+        int32_t BaseVertexIndex;
+        uint32_t StartIndex;
+        uint32_t PrimitiveCount;
+    };
+    bool beginIndexedDrawBatch( ePrimitiveType primitiveType );
+    void drawIndexedBatchCommand( const IndexedDrawBatchCommand &command );
+
     void drawIndexedIndirectBuffer( ePrimitiveType primitiveType,
                                     GPUBuffer *pArguments,
                                     uint32_t offset,
@@ -722,6 +733,7 @@ private:
     };
     TransientRing transientRings[PendingFrameCount];
     bool bDrawBatching = false;
+    ePrimitiveType indexedDrawBatchPrimitive = ePrimitiveType::PT_Count;
 
     static constexpr uint32_t kMaxComputeSetsPerFrame = 64u;
     static constexpr uint32_t kMaxComputeBuffersPerSet = 8u;

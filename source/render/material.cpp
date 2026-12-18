@@ -15,6 +15,7 @@
 #include "world/gs_mng_resources.h"
 
 #include "core/mutex.h"
+#include "game/gm_base.h"
 
 #include <unordered_set>
 
@@ -375,6 +376,9 @@ uint16_t Material::getOTForParameter( MaterialParameter *param_2 ) {
 
 bool Material::bind() {
     // FUN_00602100
+#if defined( OTDU_SWITCH )
+    gGameFlushPhaseAccum.MaterialBinds++;
+#endif
     gStateCache.setFillMode( FillMode );
     gpRenderContext->bindDepthTest( DepthTest );
 

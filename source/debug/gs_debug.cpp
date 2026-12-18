@@ -10,6 +10,7 @@
 #include "player_data/gs_playerdata.h"
 #include "player_data/opentdu_settings.h"
 #include "player_data/user_profile.h"
+#include "render/gs_render.h"
 #include "tdu_instance.h"
 #include "switch/spawn_profiler.h"
 
@@ -253,6 +254,89 @@ void GSDebug::drawFPSGraph() {
     snprintf( text, sizeof( text ), "%.0f FPS   %.1f ms", avgFps, avgMs );
     if ( ImGui::Begin( "##fps_graph", nullptr, flags ) ) {
         ImGui::TextUnformatted( text );
+        if ( gGameFramePhaseTimes.WindowFps > 0.0f ) {
+            ImGui::Text( "tick %.1f  draw %.1f  flush %.1f  inst %.1f ms",
+                         gGameFramePhaseTimes.TickMs,
+                         gGameFramePhaseTimes.DrawMs,
+                         gGameFramePhaseTimes.FlushMs,
+                         gGameFramePhaseTimes.InstMs );
+            ImGui::Text( "  tick: svc %.1f  gm %.1f  mgr %.1f",
+                         gGameFramePhaseTimes.ServicesMs,
+                         gGameFramePhaseTimes.GameModeMs,
+                         gGameFramePhaseTimes.ManagersMs );
+            ImGui::Text( "  world: center %.1f  spot %.1f  sectors %.1f  maps %.1f  seams %.1f  gather %.1f",
+                         gGameFramePhaseTimes.WorldCenterMs,
+                         gGameFramePhaseTimes.WorldSpotMs,
+                         gGameFramePhaseTimes.WorldSectorsMs,
+                         gGameFramePhaseTimes.WorldMapsMs,
+                         gGameFramePhaseTimes.WorldSeamsMs,
+                         gGameFramePhaseTimes.WorldGatherMs );
+            ImGui::Text( "         sector: hmap %.1f  impostor %.1f  rebase %.1f  total %.1f",
+                         gGameFramePhaseTimes.WorldSectorHeightmapMs,
+                         gGameFramePhaseTimes.WorldSectorImpostorMs,
+                         gGameFramePhaseTimes.WorldSectorRebaseMs,
+                         gGameFramePhaseTimes.WorldSectorTickMs );
+            ImGui::Text( "  flush: begin %.1f  record %.1f  end %.1f",
+                         gGameFramePhaseTimes.FlushBeginMs,
+                         gGameFramePhaseTimes.FlushRecordMs,
+                         gGameFramePhaseTimes.FlushEndMs );
+            ImGui::Text( "         present %.1f  prep %.1f",
+                         gGameFramePhaseTimes.FlushPresentMs,
+                         gGameFramePhaseTimes.FlushPrepareMs );
+            ImGui::Text( "  record: fill %.1f  exec %.1f  mip %.1f  postfx %.1f",
+                         gGameFramePhaseTimes.RecordFillMs,
+                         gGameFramePhaseTimes.RecordExecMs,
+                         gGameFramePhaseTimes.RecordMipMs,
+                         gGameFramePhaseTimes.RecordPostFxMs );
+            ImGui::Text( "  draws %.0f  matbinds %.0f (per frame)",
+                         gGameFramePhaseTimes.DrawCalls,
+                         gGameFramePhaseTimes.MaterialBinds );
+            ImGui::Text( "  exec: mat %.1f  setup %.1f  instbind %.1f  drawcmd %.1f",
+                         gGameFramePhaseTimes.ExecMatBindMs,
+                         gGameFramePhaseTimes.ExecSetupBindMs,
+                         gGameFramePhaseTimes.ExecInstBindMs,
+                         gGameFramePhaseTimes.ExecDrawCmdMs );
+            ImGui::Text( "        instanced %.0f  matrix %.0f draws",
+                         gGameFramePhaseTimes.ExecInstancedDraws,
+                         gGameFramePhaseTimes.ExecMatrixDraws );
+            ImGui::Text( "  drawcmd: prepare %.1f  heightmap %.1f  record %.1f",
+                         gGameFramePhaseTimes.ExecPrepareMs,
+                         gGameFramePhaseTimes.ExecHeightmapMs,
+                         gGameFramePhaseTimes.ExecRecordMs );
+            ImGui::Text( "  prep: cpu %.1f  pipe %.1f(%0.f)  vb %.1f(%.0f)  desc %.1f(%0.f)  push %.1f(%.0f)",
+                         gGameFramePhaseTimes.PrepCpuMs,
+                         gGameFramePhaseTimes.PrepPipeMs,
+                         gGameFramePhaseTimes.PrepPipeBinds,
+                         gGameFramePhaseTimes.PrepVbMs,
+                         gGameFramePhaseTimes.PrepVbBinds,
+                         gGameFramePhaseTimes.PrepDescMs,
+                         gGameFramePhaseTimes.PrepDescBinds,
+                         gGameFramePhaseTimes.PrepPushMs,
+                         gGameFramePhaseTimes.PrepPushBinds );
+            for ( int32_t i = 0;
+                  i < GameFramePhaseTimes::kNumTopServices; i++ ) {
+                if ( gGameFramePhaseTimes.TopServiceName[i][0] != '\0' ) {
+                    ImGui::Text( "  svc%d %.1f %s", i,
+                                 gGameFramePhaseTimes.TopServiceMs[i],
+                                 gGameFramePhaseTimes.TopServiceName[i] );
+                }
+            }
+            for ( int32_t i = 0; i < GameFramePhaseTimes::kNumTopScenes; i++ ) {
+                if ( gGameFramePhaseTimes.TopSceneName[i][0] != '\0' ) {
+                    ImGui::Text( "  scene%d %.1f %s", i,
+                                 gGameFramePhaseTimes.TopSceneMs[i],
+                                 gGameFramePhaseTimes.TopSceneName[i] );
+                }
+            }
+            for ( int32_t i = 0;
+                  i < GameFramePhaseTimes::kNumTopManagers; i++ ) {
+                if ( gGameFramePhaseTimes.TopManagerName[i][0] != '\0' ) {
+                    ImGui::Text( "  mgr%d %.1f %s", i,
+                                 gGameFramePhaseTimes.TopManagerMs[i],
+                                 gGameFramePhaseTimes.TopManagerName[i] );
+                }
+            }
+        }
 
         // 60 FPS line as baseline; expand when frames are worse than 30 FPS
         const float scaleMax = std::max( 20.0f, std::min( worstMs, 200.0f ) );
@@ -337,6 +421,27 @@ void GSDebug::drawOverlay( float deltaTime ) {
                 }
             }
             ImGui::Checkbox( "FPS counter / frame time graph", &bShowFPSGraph );
+
+            ImGui::SeparatorText( "Rendering" );
+            {
+                float renderScale = OpenTDUSettings::GetRenderScale();
+                if ( ImGui::SliderFloat( "3D render scale", &renderScale, 0.5f,
+                                         1.0f, "%.2f" ) ) {
+                    OpenTDUSettings::SetRenderScale( renderScale );
+                    OpenTDUSettings::Save();
+                }
+                ImGui::SameLine();
+                if ( ImGui::SmallButton( "1.0" ) ) {
+                    OpenTDUSettings::SetRenderScale( 1.0f );
+                    OpenTDUSettings::Save();
+                }
+                if ( gpRender != nullptr && gpRender->isInitialized() ) {
+                    ImGui::Text( "Scene: %ux%u (UI %ux%u)",
+                                 gpRender->getSceneWidth(),
+                                 gpRender->getSceneHeight(), gWindowWidth,
+                                 gWindowHeight );
+                }
+            }
 
             ImGui::SeparatorText( "Input" );
             {

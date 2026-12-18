@@ -15,6 +15,25 @@
 #include "render/shaders/shader_table_entry.h"
 #include "render/state_cache.h"
 #include "system/ed_sys.h"
+#include "switch/thread_affinity.h"
+#include "game/gm_base.h"
+
+#if defined( OTDU_SWITCH )
+#include <chrono>
+static inline uint64_t SwitchDevNowUs() {
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now().time_since_epoch() )
+            .count() );
+}
+struct ScopedExecTimer {
+    uint64_t Start;
+    uint64_t *pCounter;
+    ScopedExecTimer( uint64_t *pCounter_ )
+        : Start( SwitchDevNowUs() ), pCounter( pCounter_ ) {}
+    ~ScopedExecTimer() { *pCounter += SwitchDevNowUs() - Start; }
+};
+#endif
 
 #if defined( OTDU_USE_SDL )
 #include <SDL3/SDL.h>
@@ -2332,6 +2351,10 @@ void RenderDevice::bindVertexBuffer( GPUBuffer *pBuffer,
 
 void RenderDevice::recordIndexedDraw(
     const VkDrawIndexedIndirectCommand &command ) {
+#if defined( OTDU_SWITCH )
+    gGameFlushPhaseAccum.DrawCalls++;
+    ScopedExecTimer recordTimer( &gGameFlushPhaseAccum.ExecRecordUs );
+#endif
     if ( !bDrawBatching || command.instanceCount > 1 ||
          isInstanceRateLayoutBound() ) {
         vkCmdDrawIndexed( getCommandBuffer(), command.indexCount,
@@ -2647,6 +2670,45 @@ void RenderDevice::drawIndexedPrimitive( ePrimitiveType primitiveType,
     command.vertexOffset = baseVertexIndex;
     command.firstInstance = firstInstance;
     recordIndexedDraw( command );
+}
+
+bool RenderDevice::beginIndexedDrawBatch( ePrimitiveType primitiveType ) {
+    if ( !prepareDrawCall( primitiveType ) ) {
+        indexedDrawBatchPrimitive = ePrimitiveType::PT_Count;
+        return false;
+    }
+
+    OTDU_ASSERT( pIndexBuffer != nullptr );
+
+    VkBuffer indexBuffer = VK_NULL_HANDLE;
+    VkDeviceSize indexBufferOffset = 0ull;
+    resolveBuffer( pIndexBuffer, indexBuffer, indexBufferOffset );
+    bindIndexBufferToCmdBuffer( indexBuffer, indexBufferOffset,
+                                pIndexBuffer->IndexType );
+
+    indexedDrawBatchPrimitive = primitiveType;
+    return true;
+}
+
+void RenderDevice::drawIndexedBatchCommand(
+    const IndexedDrawBatchCommand &command ) {
+    if ( indexedDrawBatchPrimitive == ePrimitiveType::PT_Count ) {
+        return;
+    }
+
+    uint32_t indexCount =
+        GetVertexCount( indexedDrawBatchPrimitive, command.PrimitiveCount );
+    uint32_t instanceCount = activeInstanceCount;
+    activeInstanceCount = 1; // reset to 1 (non-instanced default)
+    const uint32_t firstInstance = getDrawFirstInstance( instanceCount );
+
+    VkDrawIndexedIndirectCommand drawCommand;
+    drawCommand.indexCount = indexCount;
+    drawCommand.instanceCount = instanceCount;
+    drawCommand.firstIndex = command.StartIndex;
+    drawCommand.vertexOffset = command.BaseVertexIndex;
+    drawCommand.firstInstance = firstInstance;
+    recordIndexedDraw( drawCommand );
 }
 
 void RenderDevice::drawIndexedIndirectBuffer( ePrimitiveType primitiveType,
@@ -4760,12 +4822,14 @@ void RenderDevice::savePipelineCache() {
 void RenderDevice::savePipelineCacheAsync() {
     waitForPipelineCacheSave();
     const size_t numPSOs = psoFactory.getNumCachedPSOs();
+    SwitchSetNewThreadAffinity( 0 );
     pipelineCacheSaveThread = std::thread( [this, numPSOs]() {
         writePipelineCache( numPSOs );
         // PSO library save writes a large blob to the SD card; keep it off
         // the main thread as well.
         savePSOLibrary();
     } );
+    SwitchSetNewThreadAffinity( -1 );
 }
 
 void RenderDevice::waitForPipelineCacheSave() {
@@ -5452,7 +5516,9 @@ void RenderDevice::recordPresentPass( VkCommandBuffer cmdBuffer,
 
 void RenderDevice::startSubmitThread() {
     bStopSubmitThread = false;
+    SwitchSetNewThreadAffinity( 0 );
     submitThread = std::thread( [this]() { submitThreadMain(); } );
+    SwitchSetNewThreadAffinity( -1 );
 }
 
 void RenderDevice::stopSubmitThread() {
@@ -5851,6 +5917,10 @@ bool RenderDevice::prepareDrawCall( ePrimitiveType primitiveType ) {
     if ( !bRecordingCommands ) {
         return false;
     }
+#if defined( OTDU_SWITCH )
+    ScopedExecTimer prepareTimer( &gGameFlushPhaseAccum.ExecPrepareUs );
+    const uint64_t prepFnStart = SwitchDevNowUs();
+#endif
 
 #if 0
     uint32_t vbMask = psoFactory.pGraphicsShaderStages[0]->pMetadata->InputMask;
@@ -6198,6 +6268,16 @@ bool RenderDevice::prepareDrawCall( ePrimitiveType primitiveType ) {
 
     bool bDirtyDescriptorSets = bNeedRestartRenderPass;
 
+#if defined( OTDU_SWITCH )
+    uint64_t prepT = SwitchDevNowUs();
+    auto prepLap = [&prepT]( uint64_t *pCounter ) {
+        const uint64_t now = SwitchDevNowUs();
+        *pCounter += now - prepT;
+        prepT = now;
+    };
+    gGameFlushPhaseAccum.PrepCpuUs += prepT - prepFnStart;
+#endif
+
     const size_t numCachedPSOs = psoFactory.getNumCachedPSOs();
     CachedPSO &pso = psoFactory.getOrBuildPSO( device, psoCache );
     if ( psoFactory.getNumCachedPSOs() != numCachedPSOs ) {
@@ -6213,6 +6293,9 @@ bool RenderDevice::prepareDrawCall( ePrimitiveType primitiveType ) {
         bDirtyDescriptorSets = true;
         psoFactory.bDirtyStencilDynamicState = true;
         psoFactory.bDirtyExtendedDynamicState = true;
+#if defined( OTDU_SWITCH )
+        gGameFlushPhaseAccum.PrepPipeBinds++;
+#endif
     }
 
     if ( psoFactory.bDirtyStencilDynamicState ) {
@@ -6222,6 +6305,9 @@ bool RenderDevice::prepareDrawCall( ePrimitiveType primitiveType ) {
          deviceCaps.bExtendedDynamicState ) {
         bindExtendedDynamicState();
     }
+#if defined( OTDU_SWITCH )
+    prepLap( &gGameFlushPhaseAccum.PrepPipeUs );
+#endif
 
     if ( recordedBindings.NumVertexBuffers != numVertexBuffers ||
          memcmp( recordedBindings.VertexBuffers, vertexBuffers,
@@ -6235,7 +6321,13 @@ bool RenderDevice::prepareDrawCall( ePrimitiveType primitiveType ) {
         memcpy( recordedBindings.VertexBufferOffsets, vertexBufferOffsets,
                 sizeof( VkDeviceSize ) * numVertexBuffers );
         recordedBindings.NumVertexBuffers = numVertexBuffers;
+#if defined( OTDU_SWITCH )
+        gGameFlushPhaseAccum.PrepVbBinds++;
+#endif
     }
+#if defined( OTDU_SWITCH )
+    prepLap( &gGameFlushPhaseAccum.PrepVbUs );
+#endif
 
     VkDescriptorSet activeSet = resourceBinder.DescriptorSet;
 #ifdef OTDU_DEVBUILD
@@ -6260,7 +6352,13 @@ bool RenderDevice::prepareDrawCall( ePrimitiveType primitiveType ) {
                                  psoFactory.PipelineLayout, 0, 2, pBoundSet,
                                  (uint32_t)resourceBinder.uboOffsets.size(),
                                  resourceBinder.uboOffsets.data() );
+#if defined( OTDU_SWITCH )
+        gGameFlushPhaseAccum.PrepDescBinds++;
+#endif
     }
+#if defined( OTDU_SWITCH )
+    prepLap( &gGameFlushPhaseAccum.PrepDescUs );
+#endif
 
     renderStates.instancedDrawIndex =
         isInstanceRateLayoutBound()
@@ -6275,6 +6373,9 @@ bool RenderDevice::prepareDrawCall( ePrimitiveType primitiveType ) {
                             0, sizeof( D3D9RenderStateInfo ), &renderStates );
         recordedBindings.RenderStates = renderStates;
         recordedBindings.bRenderStatesValid = true;
+#if defined( OTDU_SWITCH )
+        gGameFlushPhaseAccum.PrepPushBinds++;
+#endif
     }
 
     uint32_t samplerIndexes = psoFactory.pGraphicsShaderStages[0]
@@ -6299,7 +6400,13 @@ bool RenderDevice::prepareDrawCall( ePrimitiveType primitiveType ) {
         memcpy( recordedBindings.Samplers, boundSamplers, samplerIndexes );
         recordedBindings.SamplersSize =
             Max( recordedBindings.SamplersSize, samplerIndexes );
+#if defined( OTDU_SWITCH )
+        gGameFlushPhaseAccum.PrepPushBinds++;
+#endif
     }
+#if defined( OTDU_SWITCH )
+    prepLap( &gGameFlushPhaseAccum.PrepPushUs );
+#endif
 
     return true;
 }

@@ -17,6 +17,17 @@
 #include "render/setup_node.h"
 #include "render/shaders/shader_binary_cache.h"
 #include "world/otdu_lights.h"
+#include "game/gm_base.h"
+
+#if defined( OTDU_SWITCH )
+#include <chrono>
+static inline uint64_t SwitchExecNowUs() {
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now().time_since_epoch() )
+            .count() );
+}
+#endif
 
 // Default (or global) Light Setup?
 LightSetupNode DAT_00fe89f8; // DAT_00fe89f8
@@ -363,6 +374,10 @@ void DrawCommand::execute( bool param_2, uint32_t param_3 ) {
 
         if ( !Matrices.empty() ) {
             if ( ( param_3 & 4 ) != 0 ) {
+#if defined( OTDU_SWITCH )
+                const uint64_t instStart = SwitchExecNowUs();
+                gGameFlushPhaseAccum.ExecInstancedDraws++;
+#endif
                 gSceneRenderer.bindPrimitiveInstance( pPrimitive,
                                                       &Matrices.front() );
 
@@ -379,6 +394,10 @@ void DrawCommand::execute( bool param_2, uint32_t param_3 ) {
 
                 gInstanceRenderer.unbind();
                 SetupGraph::Unbind( 1 );
+#if defined( OTDU_SWITCH )
+                gGameFlushPhaseAccum.ExecInstBindUs +=
+                    SwitchExecNowUs() - instStart;
+#endif
             } else {
                 for ( TransformMatrixCommand &cmd : Matrices ) {
                     cmd.execute( IsHeightmap, pPrimitive, pActiveLOD );
@@ -391,9 +410,17 @@ void DrawCommand::execute( bool param_2, uint32_t param_3 ) {
 
 void DrawCommandMaterial::execute() {
     // FUN_005f1e60
+#if defined( OTDU_SWITCH )
+    const uint64_t matStart = SwitchExecNowUs();
+#else
+    const uint64_t matStart = 0;
+#endif
     gSceneRenderer.reset();
     const bool bMaterialBound = gpRenderContext->bindMaterial( pMaterial );
     gSceneRenderer.bindMaterial( pMaterial );
+#if defined( OTDU_SWITCH )
+    gGameFlushPhaseAccum.ExecMatBindUs += SwitchExecNowUs() - matStart;
+#endif
 
     for ( DrawCommand &drawCmd : DrawCommands ) {
         drawCmd.execute( bMaterialBound, pMaterial->FXFlags );
@@ -438,15 +465,30 @@ void TransformMatrixCommand::execute( uint32_t isHeightmap,
                                       Primitive *param_3,
                                       InstanceLOD *param_4 ) {
     // FUN_005f17d0
+#if defined( OTDU_SWITCH )
+    const uint64_t execStart = SwitchExecNowUs();
+    gGameFlushPhaseAccum.ExecMatrixDraws++;
+#endif
     gSceneRenderer.pActiveInstance = pInstance;
     gSceneRenderer.pActiveDrawList = pDrawList;
     gSceneRenderer.pActiveTransform = this;
     gSceneRenderer.ActiveLODOverride = Crossfade.LODIndex; // OTDU_ADDITION
 
     pSetup->bind( 1 );
+#if defined( OTDU_SWITCH )
+    uint64_t execT = SwitchExecNowUs();
+    gGameFlushPhaseAccum.ExecSetupBindUs += execT - execStart;
+#endif
     if ( -1 < NumInstances && NumInstances < 2 ) {
         gpRenderContext->bindInstance( this, this->pInstance );
     }
+#if defined( OTDU_SWITCH )
+    {
+        const uint64_t t = SwitchExecNowUs();
+        gGameFlushPhaseAccum.ExecInstBindUs += t - execT;
+        execT = t;
+    }
+#endif
 
     // Apply scissor override (if any)
     gpScissorOverride = nullptr;
@@ -477,6 +519,13 @@ void TransformMatrixCommand::execute( uint32_t isHeightmap,
     } else if ( isHeightmap == 1 ) {
         gpRenderContext->drawHeightmap( param_3, param_4 );
     }
+#if defined( OTDU_SWITCH )
+    {
+        const uint64_t t = SwitchExecNowUs();
+        gGameFlushPhaseAccum.ExecDrawCmdUs += t - execT;
+        execT = t;
+    }
+#endif
     UnbindOTDUEmissiveConstants();
     if ( Crossfade.Flags != 0u ) {
         gEdRender.pRenderDevice->setLODDither( 0.0f, 0u );
