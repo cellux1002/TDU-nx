@@ -178,6 +178,11 @@ void FlashMouse::tick() {
             }
             FStack_8.goToLabelAndPlay( pcVar20, false );
             bool bVar11 = field12_0x30;
+#ifdef OTDU_SWITCH
+            // Touch still drives the pointer (clicks/hover), but the pointer
+            // glyph stays hidden: the port is controller-operated
+            bVar11 = true;
+#endif
             {
                 ScopedMutexLock lock = gpFlash->scopedLock();
                 gpPreviousActiveFlashResource = gpActiveFlashResource;
