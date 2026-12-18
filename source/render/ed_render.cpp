@@ -475,6 +475,11 @@ int32_t edRender::flushDrawCommands( bool param_1 ) {
             gpRenderContext->prepareForNextFrame();
         }
         HitchTrace( "flush.prepare.end" );
+        // Frame-end diagnostics (hitch log lines = synchronous log writes) are
+        // emitted outside the FlushPrepareUs timer: they were measured as
+        // 'flush.prepare' time, showing multi-100 ms prepare spikes that were
+        // really the log write itself.
+        FrameHitchTrackerOnFrameEnd();
 
         pRenderDevice->resetCachedStates();
         if ( gEdRender.pCallbackAfterPresent != nullptr ) {

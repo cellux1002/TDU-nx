@@ -591,20 +591,7 @@ bool FileDirectAccess::fileExists( const char *pFilename ) {
     std::error_code errorCode;
     return std::filesystem::exists( fullPath, errorCode );
 #ifdef OTDU_SWITCH
-    } catch ( const std::exception &e ) {
-        extern int g_nxlinkFd;
-        char dbg[512];
-        snprintf( dbg, sizeof( dbg ),
-                  "fileExists EXCEPTION: %s | bIsOpen=%d FolderName.len=%zu pFilename=[%s]\n",
-                  e.what(), (int)bIsOpen, FolderName.size(),
-                  pFilename ? pFilename : "(null)" );
-        dbg[sizeof(dbg)-1] = 0;
-        if ( g_nxlinkFd >= 0 ) write( g_nxlinkFd, dbg, strlen(dbg) );
-        for ( size_t i = 0; i < FolderName.size() && i < 32; i++ ) {
-            char wbuf[64];
-            int wn = snprintf( wbuf, sizeof(wbuf), "  wchar[%zu]=0x%X\n", i, (unsigned)FolderName[i] );
-            if ( g_nxlinkFd >= 0 && wn > 0 ) write( g_nxlinkFd, wbuf, (size_t)wn );
-        }
+    } catch ( const std::exception & ) {
         return false; // degrade gracefully instead of crashing during unwind
     }
 #endif

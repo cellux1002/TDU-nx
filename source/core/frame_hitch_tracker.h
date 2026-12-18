@@ -85,11 +85,20 @@ class ScopedHitchTimer {
 public:
     explicit ScopedHitchTimer( std::atomic<uint64_t> &counter,
                                std::atomic<uint64_t> *pMaxCounter = nullptr )
+#if !defined( OTDU_SWITCH )
         : counter( counter ),
           pMaxCounter( pMaxCounter ),
-          start( std::chrono::steady_clock::now() ) {}
+          start( std::chrono::steady_clock::now() )
+#endif
+    {
+#if defined( OTDU_SWITCH )
+        (void)counter;
+        (void)pMaxCounter;
+#endif
+    }
 
     ~ScopedHitchTimer() {
+#if !defined( OTDU_SWITCH )
         const uint64_t elapsedUs = static_cast<uint64_t>(
             std::chrono::duration_cast<std::chrono::microseconds>(
                 std::chrono::steady_clock::now() - start )
@@ -104,28 +113,37 @@ public:
                         currentMax, elapsedUs, std::memory_order_relaxed ) ) {
             }
         }
+#endif
     }
 
     ScopedHitchTimer( const ScopedHitchTimer & ) = delete;
     ScopedHitchTimer &operator=( const ScopedHitchTimer & ) = delete;
 
 private:
+#if !defined( OTDU_SWITCH )
     std::atomic<uint64_t> &counter;
     std::atomic<uint64_t> *pMaxCounter;
     std::chrono::steady_clock::time_point start;
+#endif
 };
 
 inline void AddHitchCount( std::atomic<uint32_t> &counter,
                            const uint32_t value = 1u ) {
-#ifdef OTDU_DEVBUILD
+#if defined( OTDU_DEVBUILD ) && !defined( OTDU_SWITCH )
     counter.fetch_add( value, std::memory_order_relaxed );
+#else
+    (void)counter;
+    (void)value;
 #endif
 }
 
 inline void AddHitchBytes( std::atomic<uint64_t> &counter,
                            const uint64_t value ) {
-#ifdef OTDU_DEVBUILD
+#if defined( OTDU_DEVBUILD ) && !defined( OTDU_SWITCH )
     counter.fetch_add( value, std::memory_order_relaxed );
+#else
+    (void)counter;
+    (void)value;
 #endif
 }
 
@@ -197,12 +215,19 @@ private:
 class ScopedHitchTrace {
 public:
     explicit ScopedHitchTrace( const char *pTag, double minMs = 2.0 )
+#if !defined( OTDU_SWITCH )
         : pTag( pTag ),
           minUs( uint64_t( minMs * 1000.0 ) ),
           startUs( std::chrono::duration_cast<std::chrono::microseconds>(
                        std::chrono::steady_clock::now().time_since_epoch() )
-                       .count() ) {}
+                       .count() )
+#endif
+    {
+        (void)pTag;
+        (void)minMs;
+    }
     ~ScopedHitchTrace() {
+#if !defined( OTDU_SWITCH )
         const uint64_t elapsedUs =
             uint64_t( std::chrono::duration_cast<std::chrono::microseconds>(
                           std::chrono::steady_clock::now().time_since_epoch() )
@@ -211,12 +236,15 @@ public:
         if ( elapsedUs >= minUs ) {
             HitchTrace( pTag, uint32_t( elapsedUs / 100 ) );
         }
+#endif
     }
     ScopedHitchTrace( const ScopedHitchTrace & ) = delete;
     ScopedHitchTrace &operator=( const ScopedHitchTrace & ) = delete;
 
 private:
+#if !defined( OTDU_SWITCH )
     const char *pTag;
     uint64_t minUs;
     uint64_t startUs;
+#endif
 };

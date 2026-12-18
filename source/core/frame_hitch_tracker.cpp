@@ -36,6 +36,9 @@ namespace {
 } // namespace
 
 void HitchTraceBeginFrame() {
+#if defined( OTDU_SWITCH )
+    return;
+#endif
     // Called from the main thread only (frame end / main loop start): mark
     // this thread as the frame owner so worker threads (physics, async I/O)
     // don't pollute the per-frame trace ring with their own marks.
@@ -46,6 +49,9 @@ void HitchTraceBeginFrame() {
 }
 
 void HitchTrace( const char *pTag, uint32_t arg ) {
+#if defined( OTDU_SWITCH )
+    return;
+#else
     if ( pTag == nullptr || gFrameTraceStartUs == 0 ) {
         return;
     }
@@ -64,6 +70,7 @@ void HitchTrace( const char *pTag, uint32_t arg ) {
         gFrameTraceMarks[index].pTag = pTag;
         gFrameTraceMarks[index].Arg = arg;
     }
+#endif
 }
 
 static int32_t gHitchThresholdMs = 50;
@@ -235,6 +242,9 @@ static void LogFrameStats( FrameStatsWindow &window,
 }
 
 void FrameHitchTrackerOnFrameEnd() {
+#if defined( OTDU_SWITCH )
+    return;
+#endif
 #ifdef OTDU_DEVBUILD
     using Clock = std::chrono::steady_clock;
     static Clock::time_point lastFrameEnd = Clock::now();

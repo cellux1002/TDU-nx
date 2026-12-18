@@ -2885,7 +2885,6 @@ void RenderContext::bindTexture( Texture *pTexture, uint32_t bindIndex ) {
 void RenderContext::prepareForNextFrame() {
     frameIndex++;
     gEdRender.pRenderDevice->bumpInternalFrameIndex();
-    FrameHitchTrackerOnFrameEnd();
 }
 
 void ShaderHashTable::insert( uint64_t param_2, Shader *param_3 ) {

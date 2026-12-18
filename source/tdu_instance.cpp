@@ -298,6 +298,10 @@ static std::filesystem::path RetrieveUserDataFolder() {
 }
 
 static void StartLogFile() {
+#if defined( OTDU_SWITCH )
+    // Logging disabled on Switch (SD log file writes on every line).
+    return;
+#endif
     if ( !GlobalLogger::OpenLogFile( gLogFilePath ) ) {
         return;
     }
@@ -582,9 +586,6 @@ void TestDriveGameInstance::terminate() {
 
 void TestDriveGameInstance::mainLoop() {
     // FUN_0097cde0
-#ifdef OTDU_SWITCH
-    { extern int g_nxlinkFd; if ( g_nxlinkFd >= 0 ) write( g_nxlinkFd, "MARK: mainLoop entered\n", 22 ); }
-#endif
     bool bInitialized = initialize();
     if ( !bInitialized ) {
         TestDrive::DisplayMessageBox(
@@ -811,15 +812,6 @@ void TestDriveGameInstance::setGameMode( eGameMode newGameMode ) {
 
 bool TestDriveGameInstance::initialize() {
     // FUN_0097c8f0
-#ifdef OTDU_SWITCH
-    { extern int g_nxlinkFd;
-      if ( g_nxlinkFd >= 0 ) {
-        char mark[128];
-        int n = snprintf( mark, sizeof(mark), "MARK: initialize entered (bSilent=%d bVerbose=%d)\n",
-                          (int)GlobalLogger::bSilent, (int)GlobalLogger::bVerbose );
-        write( g_nxlinkFd, mark, (size_t)n );
-      } }
-#endif
     OTDU_LOG_INFO( "Initializing %s (build %s %s)...\n",
                    TestDrive::GetVersion(), OTDU_BUILD_NUMBER,
                    OTDU_COMMIT_HASH );

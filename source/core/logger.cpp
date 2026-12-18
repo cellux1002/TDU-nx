@@ -109,29 +109,16 @@ void GlobalLogger::CloseLogFile() {
 
 static void
 WriteImpl( const bool bWriteToDisk, const char *pFormat, va_list argList ) {
-    thread_local char pBuffer[MaxLogSize];
-
 #ifdef OTDU_SWITCH
-    // Unconditional live tee to the nxlink socket — immune to bSilent, stdout
-    // hijacking and buffering. Re-format with a COPY of the va_list.
-    {
-        extern int g_nxlinkFd;
-        if ( g_nxlinkFd >= 0 ) {
-            va_list argCopy;
-            va_copy( argCopy, argList );
-            char nxBuf[MaxLogSize];
-            int nxN = vsnprintf( nxBuf, sizeof( nxBuf ), pFormat, argCopy );
-            va_end( argCopy );
-            // vsnprintf returns the WOULD-BE length — clamp to the buffer!
-            if ( nxN > 0 ) {
-                size_t nxLen = (size_t)nxN < sizeof( nxBuf )
-                                   ? (size_t)nxN
-                                   : sizeof( nxBuf ) - 1;
-                write( g_nxlinkFd, nxBuf, nxLen );
-            }
-        }
-    }
-#endif
+    // Logging on Switch is disabled on purpose: the synchronous nxlink socket
+    // write (and the SD log file flush) per line were measurable stutter
+    // sources on the main thread.
+    (void)bWriteToDisk;
+    (void)pFormat;
+    (void)argList;
+    return;
+#else
+    thread_local char pBuffer[MaxLogSize];
 
     if (GlobalLogger::bSilent) {
         return;
@@ -157,6 +144,7 @@ WriteImpl( const bool bWriteToDisk, const char *pFormat, va_list argList ) {
     }
 
     OTDU_ASSERT( bufferOutputSize < static_cast<int32_t>( sizeof( pBuffer ) ) );
+#endif
 }
 
 void GlobalLogger::Write( const char *pFormat, ... ) {

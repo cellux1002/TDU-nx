@@ -692,6 +692,7 @@ bool GSFile::loadFileRaw( const char *pFilename,
         ScopedHitchTimer hitchTimer( gFrameHitchStats.BlockingReadUs );
         AddHitchCount( gFrameHitchStats.NumBlockingReads );
         ScopedMutexLock unknownMutexLock( &gUnknownMutex );
+        const auto readStart = std::chrono::steady_clock::now();
         if ( bVar1 ) {
             if ( bCompressed ) {
                 bVar1 = local_c48.loadzCompressFileInMem(
@@ -702,6 +703,15 @@ bool GSFile::loadFileRaw( const char *pFilename,
                     filename.c_str(), size + 0x7ffU & 0xfffff800, offset,
                     ppOutContent, nullptr );
             }
+        }
+        const double readMs =
+            std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - readStart )
+                .count();
+        if ( readMs >= 30.0 ) {
+            OTDU_LOG_INFO( "Blocking read %.1f ms: '%s' (size %u, "
+                           "compressed %d)\n",
+                           readMs, pFilename, size, (int)bCompressed );
         }
     }
     if ( !bVar1 ) {

@@ -579,6 +579,10 @@ void VehicleTraffic::setupHiearchy() {
 #endif
 
     displayInstances.resize( numHiearchyNodes );
+    // Log each missing primitive only once per process: traffic spawns happen
+    // every few seconds and a warning per spawn means a synchronous log line
+    // (nxlink/SD) per missing node per spawn — on Switch that's a hitch.
+    static bool sbMissingPrimitiveLogged[kTrafficNumPrimitives] = {};
     for ( int32_t i = 0; i < kTrafficNumPrimitives; i++ ) {
         uVar12 = GetIdentifier64bit( kTrafficPrimitiveNames[i] );
 
@@ -589,7 +593,8 @@ void VehicleTraffic::setupHiearchy() {
                 displayInstances[i].pNode->TransformMatrix;
             displayInstances[i].pInstance =
                 displayInstances[i].pNode->pInstance;
-        } else {
+        } else if ( !sbMissingPrimitiveLogged[i] ) {
+            sbMissingPrimitiveLogged[i] = true;
             OTDU_LOG_WARN( "Failed to find node '%s' (hashcode %llu)\n",
                            kTrafficPrimitiveNames[i], uVar12 );
         }

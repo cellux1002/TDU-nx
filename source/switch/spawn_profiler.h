@@ -95,16 +95,13 @@ void SpawnProfilerComplete( uint64_t displayTotalUs, uint64_t spawnTotalUs );
 const SpawnProfilerSnapshot &SpawnProfilerLast();
 
 // Convenience macros so call sites stay one line and nothing happens on non-
-// Switch builds.
-#define SPAWN_PROFILE_BEGIN( carId ) SpawnProfilerBeginSpawn( carId )
-#define SPAWN_PROFILE_COMPLETE( displayUs, spawnUs )                            \
-    SpawnProfilerComplete( displayUs, spawnUs )
-#define SPAWN_PROFILE_NODE() SpawnProfilerCurrent().snap.numNodes += 1
+// Switch builds. Disabled on Switch: all diagnostics logging is off.
+#define SPAWN_PROFILE_BEGIN( carId ) ( (void)0 )
+#define SPAWN_PROFILE_COMPLETE( displayUs, spawnUs ) ( (void)0 )
+#define SPAWN_PROFILE_NODE() ( (void)0 )
 #define SPAWN_PROFILE_UNIQ2( a, b ) a##b
 #define SPAWN_PROFILE_UNIQ( a ) SPAWN_PROFILE_UNIQ2( a, __LINE__ )
-#define SPAWN_PROFILE_TIMER( cumulative, max, calls )                           \
-    SpawnProfilerTimer SPAWN_PROFILE_UNIQ( timer )                              \
-    ( ( cumulative ), ( max ), ( calls ) )
+#define SPAWN_PROFILE_TIMER( cumulative, max, calls ) ( (void)0 )
 
 #else // !OTDU_SWITCH
 

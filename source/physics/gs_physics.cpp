@@ -3998,7 +3998,12 @@ PhysicsVehicle *GSPhysics::createVehicle( PhysFactory *pFactory,
                     eMaterialType::MT_Chassis );
         }
     }
-    shapeResult = hull.Create();
+    {
+#ifdef OTDU_SWITCH
+        ScopedHitchTrace traceVehHull( "veh.hull", 2.0 );
+#endif
+        shapeResult = hull.Create();
+    }
     if ( shapeResult.IsValid() ) {
         chassisShape = shapeResult.Get();
     }
@@ -4094,7 +4099,13 @@ PhysicsVehicle *GSPhysics::createVehicle( PhysFactory *pFactory,
 
     JPH::BodyInterface &bodyInterface = pPhysicsSystem->GetBodyInterface();
     lockMutex();
-    JPH::Body *pChassis = bodyInterface.CreateBody( settings );
+    JPH::Body *pChassis = nullptr;
+    {
+#ifdef OTDU_SWITCH
+        ScopedHitchTrace traceVehBody( "veh.body", 2.0 );
+#endif
+        pChassis = bodyInterface.CreateBody( settings );
+    }
     PhysicsVehicle *pCar = nullptr;
     if ( pChassis != nullptr ) {
         bodyInterface.AddBody( pChassis->GetID(), JPH::EActivation::Activate );
@@ -4105,13 +4116,24 @@ PhysicsVehicle *GSPhysics::createVehicle( PhysFactory *pFactory,
                 break;
             }
         }
-        if ( pCar == nullptr ||
-             !pCar->create( pPhysicsSystem, pChassis, db, pTorqueBinary,
-                            bHasFactoryShape, pPack, bIsAI, bIsNetwork ) ) {
+        bool bCreated = false;
+        {
+#ifdef OTDU_SWITCH
+            ScopedHitchTrace traceVehCreate( "veh.create", 2.0 );
+#endif
+            bCreated = pCar != nullptr &&
+                       pCar->create( pPhysicsSystem, pChassis, db,
+                                     pTorqueBinary, bHasFactoryShape, pPack,
+                                     bIsAI, bIsNetwork );
+        }
+        if ( !bCreated ) {
             bodyInterface.RemoveBody( pChassis->GetID() );
             bodyInterface.DestroyBody( pChassis->GetID() );
             pCar = nullptr;
         } else if ( pChassisMember != nullptr ) {
+#ifdef OTDU_SWITCH
+            ScopedHitchTrace traceVehParts( "veh.parts", 2.0 );
+#endif
             createVehicleParts( *pCar, *pChassis, *pData, *pChassisMember,
                                 world * toChassis, partGroupID );
         }

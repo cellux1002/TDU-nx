@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include <stdio.h>
 #include <string.h>
+#include <fcntl.h>
 #include <exception>
 
 #ifdef OTDU_SWITCH
@@ -28,14 +29,13 @@ namespace {
 }
 
 static void nxstream(const char *s) {
-    if (g_nxlinkFd >= 0) write(g_nxlinkFd, s, strlen(s));
+    (void)s;
 }
 
 static void bootlog(const char *s) {
-    nxstream(s);              // direct socket write — the primary live channel
-    if (!g_logOk) return;
-    fsFileWrite(&g_log, g_logOff, s, strlen(s), FsWriteOption_Flush);
-    g_logOff += (s64)strlen(s);
+    // Logging disabled: the per-line synchronous nxlink write / SD flush was a
+    // measurable stutter source on the main thread.
+    (void)s;
 }
 
 static void bootlogHex(const char *name, unsigned v) {
@@ -52,6 +52,17 @@ extern "C" void userAppInit(void) {
     // after argvSetup (host parsed from the "_NXLINK_" argv tail) and BEFORE
     // the static constructors — so even a pre-main crash streams to the PC.
     g_nxlinkFd = nxlinkStdio();
+    // Make the nxlink socket non-blocking: every log line (and every SwDbg
+    // write) is a synchronous write() to this socket. Over Wi-Fi the send
+    // buffer fills up and write() then blocks the calling thread (main!) for
+    // tens of ms per line -> hitch. With O_NONBLOCK a full buffer drops the
+    // line instead (write returns EAGAIN); diagnostics are best-effort.
+    if ( g_nxlinkFd >= 0 ) {
+        const int flags = fcntl( g_nxlinkFd, F_GETFL, 0 );
+        if ( flags >= 0 ) {
+            fcntl( g_nxlinkFd, F_SETFL, flags | O_NONBLOCK );
+        }
+    }
     nxstream( "userAppInit: nxlink stream up\n" );
 }
 

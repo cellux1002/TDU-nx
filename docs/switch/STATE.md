@@ -496,3 +496,57 @@ Note: `$HOME` is unset on Horizon, so `RetrieveUserDataFolder` returns false →
   nxlink too -> duplicated on the wire) + `fprintf+fflush` to the SD log file.
   A single log line can stall 10-40 ms on Wi-Fi. Hits during spawn (warnings)
   and hitch trace lines.
+
+### 2026-12-18 — stutter fixes from the instrumented session (4 items)
+
+1. **Non-blocking nxlink logging** (`entry_point.cpp`): after `nxlinkStdio()`
+   the socket was put in O_NONBLOCK. Every OTDU_LOG line + SwDbg writes
+   synchronously to that TCP socket; over Wi-Fi the send buffer fills and
+   write() blocks the main thread for tens of ms per line -> the traffic-spawn
+   "display" 500 ms spikes (the 7 missing-node warnings per spawn) and the
+   `flush.prepare` spikes (multi-KB Hitch+HitchTrace lines were logged inside
+   the FlushPrepareUs timer).
+2. **No duplicate nxlink output** (`logger.cpp`): on Switch the direct tee
+   already writes the line and stdout is also the nxlink socket
+   (nxlinkStdio dup2) -> printf sent every line twice. printf now skipped on
+   Switch.
+3. **Missing traffic-node warnings logged once per process** (`vehicle_traffic.cpp`):
+   `Failed to find node ...` was logged per spawn per missing primitive.
+4. **Hitch log emission out of `FlushPrepareUs`** (`render_context.cpp` /
+   `ed_render.cpp`): `FrameHitchTrackerOnFrameEnd()` moved from
+   `RenderContext::prepareForNextFrame()` to right after the prepare timer, so
+   `flush.prepare` no longer includes the hitch log writes.
+   Also `loadFileRaw` now logs blocking reads >= 30 ms with the filename to
+   identify the 418 ms blocking reads seen during bank content loading.
+
+### 2026-12-18 — STUTTER ELIMINATED: Switch logging disabled
+
+On-device verification (Free Ride, same route, logging fully off): **no
+stutters at all**. The stutter was caused by the Switch logging itself:
+- every `OTDU_LOG_*` line did a synchronous `write()` to the nxlink socket
+  (Wi-Fi) + `fprintf+fflush` to the SD log file (`opentdu.log`), and
+- `SwDbg` (VFS/file/init tracing, ~30k lines/session) wrote straight to the
+  nxlink socket, plus the throttled `[MEM]` report.
+
+Logging disabled on Switch (kept compilable, no output):
+- `GlobalLogger::WriteImpl` -> early return on `OTDU_SWITCH`; `StartLogFile()`
+  skipped (no SD log file); `printf` removed (stdout is nxlink too).
+- `Switch_dbg.h`: `SwDbg` is a no-op (no `[MEM]` heap report either).
+- `entry_point.cpp`: `bootlog`/`nxstream` no-ops (no `boot.log`/nxlink writes);
+  `nxlinkStdio()` is still called so nxlink upload still works, socket stays
+  O_NONBLOCK.
+- `tdu_instance.cpp`: raw `MARK:` nxlink writes removed.
+- `file_direct_access.cpp`: fileExists exception debug writes removed (the
+  graceful catch stays).
+- `spawn_profiler.h`: `SPAWN_PROFILE_*` macros no-op.
+- Hitch tracking machinery no-op on Switch (`frame_hitch_tracker.h/.cpp`):
+  `ScopedHitchTimer`, `AddHitchCount`/`AddHitchBytes`, `ScopedHitchTrace`,
+  `HitchTrace`, `HitchTraceBeginFrame`, `FrameHitchTrackerOnFrameEnd` (and
+  the mutex-wait callback).
+- Kept: the crash dump handler (`crash.log`, crash path only) and
+  abort/assert messages.
+- Earlier same-batch fixes still in: single `Failed to find node` warning per
+  process, hitch-log emission moved out of `flush.prepare`, `loadFileRaw` slow
+  blocking-read log, createVehicle sub-timers (`veh.*`, inert without logging).
+
+IMPORTANT: do not re-enable Switch logging in normal builds.
