@@ -963,20 +963,24 @@ void VehicleCar::setupHiearchy() {
     setModelMatrix( identity );
 
     peVar5 = ( !bNeedToUnstream ) ? displayInstances[0].pNode : nullptr;
+    if ( peVar5 != nullptr ) {
+        if ( peVar5->pInstance != nullptr ) {
+            if ( peVar5->pParent != nullptr &&
+                 peVar5->pParent->pInstance != nullptr ) {
+                Instance *peVar3 = peVar5->pParent->pInstance;
 
-    if ( peVar5->pParent != nullptr ) {
-        Instance *peVar3 = peVar5->pParent->pInstance;
+                Matrix4x4f_t local_50 =
+                    peVar5->TransformMatrix * peVar3->getModelMatrix();
+                peVar5->pInstance->setModelMatrix( local_50 );
+            } else {
+                peVar5->pInstance->setModelMatrix( peVar5->TransformMatrix );
+            }
 
-        Matrix4x4f_t local_50 =
-            peVar5->TransformMatrix * peVar3->getModelMatrix();
-        peVar5->pInstance->setModelMatrix( local_50 );
-    } else {
-        peVar5->pInstance->setModelMatrix( peVar5->TransformMatrix );
+            peVar5->pInstance->calculateBiggestScale();
+            peVar5->pInstance->calculateDeterminant();
+        }
+        peVar5->propagateTransformMatrices();
     }
-
-    peVar5->pInstance->calculateBiggestScale();
-    peVar5->pInstance->calculateDeterminant();
-    peVar5->propagateTransformMatrices();
 
     for ( peVar5 = pParentNode; peVar5 != nullptr; peVar5 = peVar5->pNext ) {
         if ( peVar5->pInstance != nullptr ) {
@@ -1063,33 +1067,41 @@ void VehicleCar::setupHiearchy() {
         peVar4 = displayInstances[0].pNode;
     }
 
-    Matrix4x4f_t pTVar12 = peVar4->TransformMatrix;
-    if ( peVar4->pParent != nullptr ) {
-        pTVar12 = peVar4->TransformMatrix *
-                  peVar4->pParent->pInstance->getModelMatrix();
-    }
-    peVar4->pInstance->setModelMatrix( pTVar12 );
+    if ( peVar4 != nullptr ) {
+        if ( peVar4->pInstance != nullptr ) {
+            Matrix4x4f_t pTVar12 = peVar4->TransformMatrix;
+            if ( peVar4->pParent != nullptr &&
+                 peVar4->pParent->pInstance != nullptr ) {
+                pTVar12 = peVar4->TransformMatrix *
+                          peVar4->pParent->pInstance->getModelMatrix();
+            }
+            peVar4->pInstance->setModelMatrix( pTVar12 );
 
-    peVar4->pInstance->calculateBiggestScale();
-    peVar4->pInstance->calculateDeterminant();
-    peVar4->propagateTransformMatrices();
+            peVar4->pInstance->calculateBiggestScale();
+            peVar4->pInstance->calculateDeterminant();
+        }
+        peVar4->propagateTransformMatrices();
+    }
 
     instantiateShadowPlane();
     setupWheels();
 
+    HiearchyNode *pCarRoot = displayInstances[0].pNode;
     uVar17 = GetIdentifier64bit( "LGT_FL" );
-    headlights[0] = displayInstances[0].pNode->findChild( uVar17 );
+    headlights[0] =
+        ( pCarRoot != nullptr ) ? pCarRoot->findChild( uVar17 ) : nullptr;
 
     uVar17 = GetIdentifier64bit( "LGT_FR" );
-    headlights[1] = displayInstances[0].pNode->findChild( uVar17 );
+    headlights[1] =
+        ( pCarRoot != nullptr ) ? pCarRoot->findChild( uVar17 ) : nullptr;
 
     uVar17 = GetIdentifier64bit( "LGT_FL_O" );
     HiearchyNode *pHeadlightFL0 =
-        displayInstances[0].pNode->findChild( uVar17 );
+        ( pCarRoot != nullptr ) ? pCarRoot->findChild( uVar17 ) : nullptr;
 
     uVar17 = GetIdentifier64bit( "LGT_FR_O" );
     HiearchyNode *pHeadlightFR0 =
-        displayInstances[0].pNode->findChild( uVar17 );
+        ( pCarRoot != nullptr ) ? pCarRoot->findChild( uVar17 ) : nullptr;
 
     if ( headlights[0] != nullptr && headlights[1] != nullptr &&
          pHeadlightFL0 != nullptr && pHeadlightFR0 != nullptr ) {
@@ -1109,10 +1121,14 @@ void VehicleCar::setupHiearchy() {
     }
     uVar17 = GetIdentifier64bit( "RV_L" );
 
-    Instance *peVar8 = displayInstances[0x14].pNode->findInstance( uVar17 );
+    Instance *peVar8 =
+        ( displayInstances[0x14].pNode != nullptr )
+            ? displayInstances[0x14].pNode->findInstance( uVar17 )
+            : nullptr;
     if ( peVar8 == nullptr ) {
         uVar17 = GetIdentifier64bit( "RV_L" );
-        peVar8 = displayInstances[0].pNode->findInstance( uVar17 );
+        peVar8 = ( pCarRoot != nullptr ) ? pCarRoot->findInstance( uVar17 )
+                                         : nullptr;
 
         if ( peVar8 != nullptr ) {
             if ( peVar8->getNumLODs() == 2 ) {
@@ -1125,10 +1141,13 @@ void VehicleCar::setupHiearchy() {
         }
     }
     uVar17 = GetIdentifier64bit( "RV_R" );
-    peVar8 = displayInstances[0x15].pNode->findInstance( uVar17 );
+    peVar8 = ( displayInstances[0x15].pNode != nullptr )
+                 ? displayInstances[0x15].pNode->findInstance( uVar17 )
+                 : nullptr;
     if ( peVar8 == nullptr ) {
         uVar17 = GetIdentifier64bit( "RV_R" );
-        peVar8 = displayInstances[0].pNode->findInstance( uVar17 );
+        peVar8 = ( pCarRoot != nullptr ) ? pCarRoot->findInstance( uVar17 )
+                                         : nullptr;
         if ( peVar8 == nullptr ) {
             goto LAB_008c7829;
         }
