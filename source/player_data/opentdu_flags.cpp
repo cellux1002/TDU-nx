@@ -93,6 +93,8 @@ namespace OpenTDUFlags {
             { "hitch_ms", "50", 0, 500, "Hitch log threshold (ms)" },
             { "vk_auto_buffer_placement", nullptr, 0, 0,
               "Vulkan auto buffer memory placement" },
+            { "vanilla_loginscreen", nullptr, 0, 0,
+              "Use the original stock login screen" },
         };
         return kFlags;
     }
