@@ -1,4 +1,7 @@
 #include "shared.h"
+#ifdef OTDU_SWITCH
+#include "switch/showroom_input.h"
+#endif
 #include "camera_vehicle.h"
 
 #include "config/gs_config.h"
@@ -625,6 +628,28 @@ bool CameraVehicle::tick( float deltaTime, bool param_1, bool param_2 ) {
 
     setFOV( fovRad );
 
+#ifdef OTDU_SWITCH
+    if ( SwitchShowroom::view == SwitchShowroom::View::Interior ) {
+        // Preserve the seat transform. Rotate only the local viewing basis.
+        const float dt = std::clamp( deltaTime, 0.f, 0.05f );
+        auto &zoom = SwitchShowroom::magnification;
+        zoom = std::clamp( zoom + SwitchShowroom::zoom * dt, 0.8f, 1.65f );
+        setFOV( fovRad / zoom );
+        float &yaw = SwitchShowroom::yaw;
+        float &pitch = SwitchShowroom::pitch;
+        yaw += SwitchShowroom::horizontal * 2.15f * dt;
+        pitch = std::clamp( pitch - SwitchShowroom::vertical * 1.4f * dt,
+                            -1.1f, 1.1f );
+        const Eigen::Vector4f forward = Normalize( outTarget - outPos );
+        const Eigen::Vector4f right = Normalize( Vector4DCross( forward, upVector ) );
+        const Eigen::Vector4f up = Vector4DCross( right, forward );
+        const Eigen::Vector4f flat = forward * std::cos( yaw ) + right * std::sin( yaw );
+        upVector = up * std::cos( pitch ) - flat * std::sin( pitch );
+        Eigen::Vector4f look = outPos + flat * std::cos( pitch ) + up * std::sin( pitch );
+        look.w() = 1.f;
+        setTargetOffseted( look );
+    } else
+#endif
     if ( ( vehicleFlags & 0x20 ) != 0 ) {
         applyFreeLook( carMatrix, bFixed, deltaTime );
     }

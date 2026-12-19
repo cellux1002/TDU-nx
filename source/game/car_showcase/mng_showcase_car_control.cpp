@@ -1,6 +1,11 @@
 #include "shared.h"
 #include "mng_showcase_car_control.h"
 
+#ifdef OTDU_SWITCH
+#include "switch/menu_navigation.h"
+#include "switch/showroom_input.h"
+#endif
+
 #include "config/gs_config.h"
 #include "database/gs_database.h"
 #include "game/vehicle/car_state.h"
@@ -222,14 +227,34 @@ void MngShowCaseCarControl::tick( float deltaTime, float ) {
         DeviceAction *pLeft = pCfg->pMenuLeft;
         DeviceAction *pRight = pCfg->pMenuRight;
 
+        auto flags = []( DeviceAction *action ) -> unsigned {
+            return action ? action->Flags : 0u;
+        };
+        unsigned up = flags( pUp ), down = flags( pDown );
+        unsigned left = flags( pLeft ), right = flags( pRight );
+#ifdef OTDU_SWITCH
+        if ( SwitchShowroom::view != SwitchShowroom::View::None ) {
+            // Reserve the sticks for the camera. Consume the door edge once.
+            auto dpad = []( SwitchMenu::Key k ) {
+                unsigned bit = 1u << k;
+                return ( SwitchShowroom::held & bit ? 1u : 0u ) |
+                       ( SwitchShowroom::pressed & bit ? 8u : 0u );
+            };
+            up = dpad( SwitchMenu::Up );
+            down = dpad( SwitchMenu::Down );
+            left = dpad( SwitchMenu::Left );
+            right = dpad( SwitchMenu::Right );
+            SwitchShowroom::pressed = 0;
+        }
+#endif
         // Roll windows up / down on key press (edge).
-        if ( pUp != nullptr && ( pUp->Flags & 8u ) ) {
+        if ( up & 8u ) {
             TimePressUp = 0.0f;
             if ( bHasWindows ) {
                 MoveWindow( LeftWindow, false, kAnimDuration );
                 MoveWindow( RightWindow, false, kAnimDuration );
             }
-        } else if ( pDown != nullptr && ( pDown->Flags & 8u ) ) {
+        } else if ( down & 8u ) {
             TimePressDown = 0.0f;
             if ( bHasWindows ) {
                 MoveWindow( LeftWindow, true, kAnimDuration );
@@ -238,14 +263,14 @@ void MngShowCaseCarControl::tick( float deltaTime, float ) {
         }
 
         // Hold-to-stop: a long enough press pauses the windows on release.
-        if ( pUp != nullptr && ( pUp->Flags & 1u ) ) {
+        if ( up & 1u ) {
             TimePressUp += deltaTime;
         } else if ( kWindowHoldThreshold < TimePressUp ) {
             LeftWindow.bPaused = true;
             RightWindow.bPaused = true;
             TimePressUp = 0.0f;
         }
-        if ( pDown != nullptr && ( pDown->Flags & 1u ) ) {
+        if ( down & 1u ) {
             TimePressDown += deltaTime;
         } else if ( kWindowHoldThreshold < TimePressDown ) {
             LeftWindow.bPaused = true;
@@ -254,9 +279,9 @@ void MngShowCaseCarControl::tick( float deltaTime, float ) {
         }
 
         // Toggle the left / right door on key press (edge).
-        if ( pLeft != nullptr && ( pLeft->Flags & 8u ) ) {
+        if ( left & 8u ) {
             moveDoor( true, !LeftDoor.bIsOpening, true, kAnimDuration );
-        } else if ( pRight != nullptr && ( pRight->Flags & 8u ) ) {
+        } else if ( right & 8u ) {
             moveDoor( false, !RightDoor.bIsOpening, true, kAnimDuration );
         }
     }
