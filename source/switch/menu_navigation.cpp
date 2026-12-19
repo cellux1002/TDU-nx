@@ -1095,6 +1095,38 @@ namespace SwitchMenu {
 
     } // namespace
 
+    bool mapDialog( FlashSprite &root, FlashPlayer &player, uint32_t &key,
+                    bool x, bool y ) {
+        auto *msg = VisibleChild( root, "msg" );
+        if ( !msg || !HasButton( *msg, 347 ) ) {
+            auto *panel = VisibleChild( root, "popup_in_out" );
+            auto *popup = panel ? VisibleChild( *panel, "popup" ) : nullptr;
+            if ( !popup || ( !HasButton( *popup, 307 ) &&
+                             !HasButton( *popup, 308 ) &&
+                             !HasButton( *popup, 313 ) ) )
+                return false;
+            // Keep the popup's own target and travel actions. Do not
+            // also run the map-wide GPS toggle or category switch.
+            if ( !key && x != y )
+                key = x ? FK_Option1 : FK_Option2;
+            if ( key == FK_SortLeft || key == FK_SortRight )
+                key = 0;
+            return true;
+        }
+        // MAP/delete_bm has an empty Back action. Submit the native No
+        // branch instead, without allowing the map to receive Back too.
+        if ( key == FK_Back ) {
+            player.setVariableValue( "/:Choice", "no" );
+            key = FK_Validate;
+        } else if ( key == FK_InGameLeft )
+            key = FK_Left;
+        else if ( key == FK_InGameRight )
+            key = FK_Right;
+        else if ( key != FK_Left && key != FK_Right && key != FK_Validate )
+            key = 0;
+        return true;
+    }
+
     // Resolve against the updated display list. Only identity persists between
     // frames. Reacquire the live owner and action before dispatching a key.
     void process( FlashSprite &root, FlashResource &flash, float time ) {

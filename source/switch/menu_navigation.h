@@ -52,6 +52,8 @@ namespace SwitchMenu {
     inline FlashSprite *dialog = nullptr;
     inline bool canMoveCar = false;
 
+    bool mapDialog( FlashSprite &root, FlashPlayer &player, uint32_t &key,
+                    bool x, bool y );
     void process( FlashSprite &root, FlashResource &flash, float time );
     void hover( FlashResource &flash,
                 FlashDisplayListEntry &entry,

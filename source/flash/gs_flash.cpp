@@ -69,13 +69,15 @@ namespace {
         float lookX = 0, lookY = 0, zoom = 0;
         unsigned dpad = 0, edge = 0, cabin = 0;
         float stickX = 0, stickY = 0, speed = 0;
+        unsigned shoulders = 0, shoulderEdge = 0;
         Key held = Idle, direction = Idle;
         uint64_t repeatAt = 0;
 
         void sample() {
             bool x = false, y = false;
             const unsigned previous = dpad;
-            dpad = cabin = 0;
+            const unsigned lastShoulders = shoulders;
+            dpad = cabin = shoulders = 0;
             Key current = Idle;
             lookX = lookY = zoom = stickX = stickY = speed = 0;
             connected = false;
@@ -110,8 +112,10 @@ namespace {
                     stickX = dx * scale;
                     stickY = dy * scale;
                 }
-                speed = int( button( SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER ) ) -
-                        int( button( SDL_GAMEPAD_BUTTON_LEFT_SHOULDER ) );
+                const bool l = button( SDL_GAMEPAD_BUTTON_LEFT_SHOULDER );
+                const bool r = button( SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER );
+                shoulders = unsigned( l ) | ( unsigned( r ) << 1 );
+                speed = int( r ) - int( l );
                 const float threshold = held == Idle ? .52f : .36f;
                 if ( dpad ) {
                     for ( Key k : { Left, Right, Up, Down } )
@@ -145,6 +149,7 @@ namespace {
             heldX = x;
             heldY = y;
             edge = dpad & ~previous;
+            shoulderEdge = shoulders == 3 ? 0 : shoulders & ~lastShoulders;
             const auto now = SDL_GetTicks();
             direction = Idle;
             if ( current != Idle && ( held != current || now >= repeatAt ) ) {
@@ -581,14 +586,28 @@ void GSFlash::tick( float totalTime, float deltaTime ) {
                     }
                 } else if ( crc == 0xb568be44 && gpGMMap ) {
                     menuPad.sample();
-                    if ( !uVar6 && !SwitchMenuBlocked() ) {
+                    if ( !uVar6 && !pActiveMoviePlayer->field5_0xad0 &&
+                         !nav.touch && !SwitchMenuBlocked() &&
+                         !SwitchMenu::mapDialog(
+                             *peVar5->getBoundFlashResource()->getRoot(), *peVar5,
+                             movieKey, menuPad.pressX, menuPad.pressY ) ) {
                         const bool editor = gpGMMap->isSwitchMapFilterPanelOpen();
+                        const bool ready = editor || gpGMMap->acceptsSwitchMapShortcut( peVar5 );
                         const bool sort = movieKey == FK_SortLeft || movieKey == FK_SortRight;
-                        if ( editor && sort ) {
+                        if ( ready && menuPad.connected && ( !movieKey || sort ) ) {
+                            // Only one edge, even if a shoulder is also bound to a menu key.
+                            movieKey = menuPad.shoulderEdge == 1 ? FK_SortLeft
+                                       : menuPad.shoulderEdge == 2 ? FK_SortRight : 0;
+                        }
+                        if ( editor && ( movieKey == FK_SortLeft || movieKey == FK_SortRight ) ) {
                             // Refresh the checkboxes after the native map1..4 action,
                             // before drawing the new category in this same frame.
                             const int before = peVar5->getVariableAsInt( "/:num_menu" );
+                            // Button 619 gates the normal category action on
+                            // filters_opened == 0. Keep the editor clip alive.
+                            peVar5->setVariableValue( "/menu:filters_opened", 0 );
                             peVar5->tick( movieKey, pActiveMoviePlayer->field3_0xac8 != 0, false );
+                            peVar5->setVariableValue( "/menu:filters_opened", 1 );
                             const int after = peVar5->getVariableAsInt( "/:num_menu" );
                             if ( after != before && after >= 1 && after <= 4 )
                                 gpGMMap->updateSwitchMapFilterRows( after );
@@ -596,13 +615,16 @@ void GSFlash::tick( float totalTime, float deltaTime ) {
                                 peVar5->getBoundFlashResource()->draw();
                             continue;
                         }
-                        if ( !movieKey && menuPad.pressX != menuPad.pressY &&
-                             ( editor || gpGMMap->acceptsSwitchMapShortcut( peVar5 ) ) ) {
-                            const int tab = peVar5->getVariableAsInt( "/:num_menu" );
-                            // Option1 deletes bookmarks in tab 4.
-                            if ( menuPad.pressX && tab >= 1 && tab <= 3 )
+                        if ( ready && ( !movieKey || movieKey == FK_Option1 ||
+                                        movieKey == FK_Option2 ) && menuPad.connected ) {
+                            movieKey = 0;
+                            const int tab = menuPad.pressX && !menuPad.pressY
+                                                ? peVar5->getVariableAsInt( "/:num_menu" ) : 0;
+                            // Button 619 opens the delete dialog only on the bookmarks tab.
+                            if ( ( tab >= 1 && tab <= 3 ) ||
+                                 ( tab == 4 && !editor && gpGMMap->hasSwitchMapBookmark() ) )
                                 movieKey = FK_Option1;
-                            else if ( menuPad.pressY && !editor )
+                            else if ( menuPad.pressY && !menuPad.pressX && !editor )
                                 gpGMMap->toggleSwitchMapGpsTarget();
                         }
                     }

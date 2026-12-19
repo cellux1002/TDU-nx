@@ -50,6 +50,7 @@ public:
     bool acceptsSwitchMapShortcut( const FlashPlayer *player ) const;
     bool isSwitchMapFilterPanelOpen() const;
     void updateSwitchMapFilterRows( int32_t category );
+    bool hasSwitchMapBookmark() const;
     void toggleSwitchMapGpsTarget();
 #endif
 

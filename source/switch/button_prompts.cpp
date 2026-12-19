@@ -110,6 +110,7 @@ namespace SwitchPrompts {
         Config = 775,
         Map = 722,
         MapTabs = 620,
+        MapPopup = 315,
         Shop = 732,
         Clothes = 1364,
         Home = 597,
@@ -128,7 +129,7 @@ namespace SwitchPrompts {
         case 0x60d7c77b:
             return { Config };
         case 0xb568be44:
-            return { Map, MapTabs };
+            return { Map, MapTabs, MapPopup };
         case 0x1b149915:
             return { Shop, Clothes };
         case 0xec962954:
@@ -223,14 +224,24 @@ namespace SwitchPrompts {
                 if ( shape == 138 && holder == 140 )
                     return back();
                 break;
+            case MapPopup:
+                if ( depth == 4 && slot == 314 && shape == 302 ) {
+                    if ( holder == 304 )
+                        return accept();
+                    if ( holder == 305 )
+                        return { X };
+                    if ( holder == 306 )
+                        return { Y };
+                }
+                break;
             case MapTabs:
                 // /menu/selector/help_cursor/arr_l and arr_r share their shape.
                 if ( depth == 5 && slot == 573 && path[2]->Index == 572 &&
                      path[4]->Index == 303 && shape == 302 ) {
                     if ( holder == 570 )
-                        return { BoundButton( cfg.pMenuSortLeft ) };
+                        return { L };
                     if ( holder == 571 )
-                        return { BoundButton( cfg.pMenuSortRight ) };
+                        return { R };
                 }
                 break;
             case Map:
@@ -244,7 +255,9 @@ namespace SwitchPrompts {
                     if ( slot == 305 && Has( help, 709 ) )
                         return { Y };
                     if ( slot == 305 && Has( help, 700 ) )
-                        return { BoundButton( cfg.pMenuOption1 ) };
+                        return { X };
+                    if ( slot == 306 && Has( help, 708 ) )
+                        return { Horizontal };
                     if ( slot == 706 )
                         return { ZL };
                     if ( slot == 707 )
@@ -255,8 +268,13 @@ namespace SwitchPrompts {
                         return accept();
                     if ( slot == 676 && shape == 675 && Has( help, 670 ) )
                         return { X };
-                    if ( slot == 676 && shape == 675 && Has( help, 684 ) )
+                    if ( slot == 676 && shape == 675 &&
+                         ( Has( help, 684 ) || Has( help, 702 ) ) )
                         return { Y };
+                    if ( slot == 690 && shape == 689 && Has( help, 687 ) )
+                        return { LeftStick };
+                    if ( slot == 693 && shape == 692 && Has( help, 686 ) )
+                        return { Horizontal };
                     // GMMap reads the triggers directly; MngMapViewer pans with
                     // RS.
                     if ( slot == 679 && shape == 678 )

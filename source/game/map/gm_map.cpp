@@ -649,7 +649,10 @@ void GMMap::updateSwitchMapFilterRows( int32_t category ) {
     // Refresh the open editor after the action finishes updating num_menu.
     mngSpots.refreshFilterCheckboxes();
     if ( category == 4 ) {
-        // The native bookmarks tab has no filter rows.
+        // The native bookmarks tab has no filter rows. Restore the
+        // camera as the editor's normal "ston" close action would.
+        if ( gpMapView )
+            gpMapView->bEnabled = true;
         mngSpots.setPadNavigationEnabled( mngSpots.areIconsEnabled() );
         field_0xde501 = false;
         pMapPlayer->setVariableValue( "/menu:filters_opened", 0 );
@@ -659,6 +662,12 @@ void GMMap::updateSwitchMapFilterRows( int32_t category ) {
     static constexpr const char *kRowLabels[]{ "filters_1", "filters_2", "filters_3" };
     pMapPlayer->showFrame( kRowLabels[category - 1], "/menu/filters/filters_down", true );
     pMapPlayer->showFrame( category == 1 ? "close" : "filters", "/help", true );
+}
+
+bool GMMap::hasSwitchMapBookmark() const {
+    const auto *spot = mngSpots.getSelectedRecord();
+    return gMapActiveFilterMode != kMapFilterFreeMode && spot &&
+           spot->Info.Kind == MapSpotRecord::kKindBookmark;
 }
 
 void GMMap::toggleSwitchMapGpsTarget() {
