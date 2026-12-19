@@ -3,6 +3,11 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
+#include <cctype>
+#include <cstdlib>
+#include <vector>
+
 // DInput8 to SDL3 helpers (would be nice to make those constants instead of
 // macros...)
 #define OTDU_CHANNEL_KIND_MASK 0x3u
@@ -130,7 +135,9 @@ DeviceJoystick::DeviceJoystick()
       pHaptic( nullptr ),
       vendorID( 0 ),
       productID( 0 ),
-      productName{} {
+      productName{},
+      collectionIndex( 0 ),
+      collectionParentPath() {
     resetInputCache();
 }
 
@@ -169,6 +176,9 @@ bool DeviceJoystick::initialize( SDL_JoystickID param_1 ) {
     strncpy( productName, ( pProductName != nullptr ) ? pProductName : "",
              sizeof( productName ) - 1 );
     productName[sizeof( productName ) - 1] = '\0';
+
+    collectionIndex =
+        GetJoystickCollectionIndex( joystickID, &collectionParentPath );
 
     if ( SDL_IsGamepad( joystickID ) ) {
         pGamepad = SDL_OpenGamepad( joystickID );
@@ -253,6 +263,8 @@ void DeviceJoystick::shutdown() {
     vendorID = 0;
     productID = 0;
     productName[0] = '\0';
+    collectionIndex = 0;
+    collectionParentPath.clear();
     flags = 2;
 }
 
@@ -534,8 +546,18 @@ edGUID DeviceJoystick::getInstanceGUID() const {
     }
 
     static_assert( sizeof( SDL_GUID ) == sizeof( edGUID ) );
+    SDL_GUID instanceGUID = sdlGUID;
+
+    // OTDU_ADDITION: the collections of a device share the same SDL GUID, so a
+    // saved binding would resolve to whichever collection enumerates first.
+    // Bytes 10-11 are always 0 when the GUID embeds a vendor ID; the first
+    // collection keeps the SDL GUID (bindings saved before stay valid).
+    if ( collectionIndex > 1 && vendorID != 0 ) {
+        instanceGUID.data[11] = uint8_t( collectionIndex );
+    }
+
     edGUID guid;
-    memcpy( &guid, &sdlGUID, sizeof( edGUID ) );
+    memcpy( &guid, &instanceGUID, sizeof( edGUID ) );
     return guid;
 }
 
@@ -553,4 +575,158 @@ void DeviceJoystick::getChannelDisplayName( const InputChannel &channel,
     }
 
     Device::getChannelDisplayName( channel, pOutName, outNameLength );
+}
+
+int32_t GetJoystickCollectionIndex( SDL_JoystickID joystickID,
+                                    std::string *pOutParentPath ) {
+    // e.g. \\?\HID#VID_0EB7&PID_0020&COL02#6&2A3765DB&0&0001#{...}
+    static constexpr const char *kCollectionTag = "&COL";
+    static constexpr size_t kCollectionTagLength = 4;
+
+    if ( pOutParentPath != nullptr ) {
+        pOutParentPath->clear();
+    }
+
+    const char *pPath = SDL_GetJoystickPathForID( joystickID );
+    if ( pPath == nullptr ) {
+        return 0;
+    }
+
+    std::string path( pPath );
+    std::string upperPath( path );
+    std::transform( upperPath.begin(), upperPath.end(), upperPath.begin(),
+                    []( unsigned char c ) { return char( toupper( c ) ); } );
+
+    const size_t tagPos = upperPath.find( kCollectionTag );
+    if ( tagPos == std::string::npos ) {
+        return 0;
+    }
+
+    const size_t digitsPos = tagPos + kCollectionTagLength;
+    size_t digitsEnd = digitsPos;
+    while ( digitsEnd < path.size() &&
+            isxdigit( (unsigned char)path[digitsEnd] ) ) {
+        digitsEnd++;
+    }
+    if ( digitsEnd == digitsPos ) {
+        return 0;
+    }
+
+    const int32_t collectionIndex = int32_t(
+        strtol( path.substr( digitsPos, digitsEnd - digitsPos ).c_str(),
+                nullptr, 16 ) );
+
+    if ( pOutParentPath != nullptr ) {
+        *pOutParentPath = upperPath.erase( tagPos, digitsEnd - tagPos );
+
+        const size_t instanceBegin = pOutParentPath->find( '#', tagPos );
+        if ( instanceBegin != std::string::npos ) {
+            size_t instanceEnd = pOutParentPath->find( '#', instanceBegin + 1 );
+            if ( instanceEnd == std::string::npos ) {
+                instanceEnd = pOutParentPath->size();
+            }
+            const size_t instanceSuffix =
+                pOutParentPath->rfind( '&', instanceEnd - 1 );
+            if ( instanceSuffix != std::string::npos &&
+                 instanceSuffix > instanceBegin ) {
+                pOutParentPath->erase( instanceSuffix,
+                                       instanceEnd - instanceSuffix );
+            }
+        }
+    }
+
+    return collectionIndex;
+}
+
+bool AreSiblingJoystickCollections( SDL_JoystickID joystickA,
+                                    SDL_JoystickID joystickB ) {
+    if ( joystickA == joystickB ) {
+        return false;
+    }
+
+    std::string parentPathA;
+    std::string parentPathB;
+    return GetJoystickCollectionIndex( joystickA, &parentPathA ) != 0 &&
+           GetJoystickCollectionIndex( joystickB, &parentPathB ) != 0 &&
+           parentPathA == parentPathB;
+}
+
+int32_t GetJoystickCollectionRank( SDL_JoystickID joystickID ) {
+    SDL_Joystick *pJoystick = SDL_OpenJoystick( joystickID );
+    if ( pJoystick == nullptr ) {
+        return 0;
+    }
+
+    int32_t rank = 0;
+    if ( SDL_IsJoystickHaptic( pJoystick ) ) {
+        rank = 1;
+        SDL_Haptic *pHaptic = SDL_OpenHapticFromJoystick( pJoystick );
+        if ( pHaptic != nullptr ) {
+            if ( ( SDL_GetHapticFeatures( pHaptic ) & SDL_HAPTIC_CONSTANT ) !=
+                 0 ) {
+                rank = 2;
+            }
+            SDL_CloseHaptic( pHaptic );
+        }
+    }
+
+    SDL_CloseJoystick( pJoystick );
+    return rank;
+}
+
+void SortSiblingJoystickCollections( SDL_JoystickID *pJoystickIDs,
+                                     const int32_t numJoysticks ) {
+    struct Collection {
+        SDL_JoystickID ID;
+        int32_t Index;
+        int32_t Rank;
+    };
+
+    std::vector<bool> bSorted( size_t( numJoysticks ), false );
+    for ( int32_t i = 0; i < numJoysticks; i++ ) {
+        if ( bSorted[i] ) {
+            continue;
+        }
+
+        std::string parentPath;
+        if ( GetJoystickCollectionIndex( pJoystickIDs[i], &parentPath ) == 0 ) {
+            continue;
+        }
+
+        std::vector<int32_t> positions;
+        std::vector<Collection> collections;
+        for ( int32_t j = i; j < numJoysticks; j++ ) {
+            std::string siblingParentPath;
+            const int32_t collectionIndex = GetJoystickCollectionIndex(
+                pJoystickIDs[j], &siblingParentPath );
+            if ( collectionIndex == 0 || siblingParentPath != parentPath ) {
+                continue;
+            }
+
+            bSorted[j] = true;
+            positions.push_back( j );
+            collections.push_back(
+                { pJoystickIDs[j], collectionIndex,
+                  GetJoystickCollectionRank( pJoystickIDs[j] ) } );
+        }
+
+        if ( collections.size() < 2 ) {
+            continue;
+        }
+
+        std::stable_sort( collections.begin(), collections.end(),
+                          []( const Collection &a, const Collection &b ) {
+                              if ( a.Rank != b.Rank ) {
+                                  return a.Rank > b.Rank;
+                              }
+                              return a.Index < b.Index;
+                          } );
+
+        for ( size_t j = 0; j < positions.size(); j++ ) {
+            pJoystickIDs[positions[j]] = collections[j].ID;
+            OTDU_LOG_INFO( "Joystick '%s' collection %d (rank %d): order %zu\n",
+                           SDL_GetJoystickNameForID( collections[j].ID ),
+                           collections[j].Index, collections[j].Rank, j );
+        }
+    }
 }

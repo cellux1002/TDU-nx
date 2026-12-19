@@ -6,8 +6,19 @@
 
 #include <algorithm>
 #include <cstring>
+#include <mutex>
 #include <thread>
 #include <vector>
+
+#if OTDU_WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <psapi.h>
+#else
+#include <sys/resource.h>
+#include <time.h>
+#endif
 
 FrameHitchStats gFrameHitchStats;
 thread_local bool gbHitchMainThread = false;
@@ -73,10 +84,34 @@ void HitchTrace( const char *pTag, uint32_t arg ) {
 #endif
 }
 
+static std::mutex gSlowestAudioEntryMutex;
+static HitchAudioEntry gSlowestAudioEntry;
+
+void RecordHitchAudioEntry( const HitchAudioEntry &entry ) {
+    std::unique_lock<std::mutex> lock( gSlowestAudioEntryMutex,
+                                       std::try_to_lock );
+    if ( lock.owns_lock() && entry.ElapsedUs > gSlowestAudioEntry.ElapsedUs ) {
+        gSlowestAudioEntry = entry;
+    }
+}
+
+static HitchAudioEntry TakeSlowestAudioEntry() {
+    std::lock_guard<std::mutex> lock( gSlowestAudioEntryMutex );
+    const HitchAudioEntry entry = gSlowestAudioEntry;
+    gSlowestAudioEntry = HitchAudioEntry();
+    return entry;
+}
+
 static int32_t gHitchThresholdMs = 50;
 static CmdLineArg CmdLineArgHitchThreshold( "hitch_ms", []( const char *pArg ) {
     gHitchThresholdMs = atoi( pArg );
 } );
+
+static int32_t gFrameStatsIntervalS = 0;
+static CmdLineArg CmdLineArgFrameStats( "frame_stats_s",
+                                        []( const char *pArg ) {
+                                            gFrameStatsIntervalS = atoi( pArg );
+                                        } );
 
 static constexpr std::chrono::milliseconds kHitchLogInterval( 1000 );
 static constexpr size_t kMaxHitchSections = 512;
@@ -116,6 +151,52 @@ void RecordHitchSection( const char *pCategory,
 #endif
 }
 
+
+// CPU time consumed by the calling thread
+static uint64_t GetThreadCPUTimeUs() {
+#if OTDU_WIN32
+    FILETIME creationTime, exitTime, kernelTime, userTime;
+    if ( !GetThreadTimes( GetCurrentThread(), &creationTime, &exitTime,
+                          &kernelTime, &userTime ) ) {
+        return 0ull;
+    }
+    auto toUs = []( const FILETIME &time ) {
+        return ( ( static_cast<uint64_t>( time.dwHighDateTime ) << 32 ) |
+                 time.dwLowDateTime ) /
+               10ull;
+    };
+    return toUs( kernelTime ) + toUs( userTime );
+#else
+    timespec time = {};
+    if ( clock_gettime( CLOCK_THREAD_CPUTIME_ID, &time ) != 0 ) {
+        return 0ull;
+    }
+    return static_cast<uint64_t>( time.tv_sec ) * 1000000ull +
+           static_cast<uint64_t>( time.tv_nsec ) / 1000ull;
+#endif
+}
+
+// Windows: every page fault of the process (soft included). Elsewhere: major
+// faults only (read from disk).
+static uint64_t GetProcessPageFaults( double *pWorkingSetMB ) {
+#if OTDU_WIN32
+    PROCESS_MEMORY_COUNTERS counters = {};
+    counters.cb = sizeof( counters );
+    if ( !GetProcessMemoryInfo( GetCurrentProcess(), &counters,
+                                sizeof( counters ) ) ) {
+        *pWorkingSetMB = 0.0;
+        return 0ull;
+    }
+    *pWorkingSetMB =
+        static_cast<double>( counters.WorkingSetSize ) / ( 1024.0 * 1024.0 );
+    return counters.PageFaultCount;
+#else
+    rusage usage = {};
+    getrusage( RUSAGE_SELF, &usage );
+    *pWorkingSetMB = 0.0;
+    return static_cast<uint64_t>( usage.ru_majflt );
+#endif
+}
 static constexpr double kSlowFrameMs = 33.4;
 
 static double TakeMs( std::atomic<uint64_t> &counter ) {
@@ -156,6 +237,7 @@ static void ResetHitchStats() {
     TakeMs( stats.PipelineCacheSaveUs );
     // Flush phases: the Hitch report wants the last (hitch) frame only, the
     // periodic phase logger drains these itself every 2 s.
+
     TakeMs( stats.PhysicsStepLockWaitUs );
     TakeMs( stats.MainPhysicsLockWaitUs );
     TakeMs( stats.InstanciationWaitUs );
@@ -171,6 +253,11 @@ static void ResetHitchStats() {
     TakeCount( stats.NumAudioMixBlocks );
     TakeMs( stats.AudioMixUs );
     TakeMs( stats.AudioMixMaxUs );
+
+    TakeCount( stats.NumAudioEntryMixes );
+    TakeCount( stats.NumAudioEntryAdvances );
+    TakeCount( stats.NumAudioEntryCapHits );
+    TakeSlowestAudioEntry();
 #endif
 }
 
@@ -251,6 +338,11 @@ void FrameHitchTrackerOnFrameEnd() {
     static Clock::time_point lastLogTime;
     static Clock::time_point lastLogTimeStart = Clock::now();
     static uint32_t numSuppressedHitches = 0u;
+
+    static uint64_t lastThreadCPUUs = GetThreadCPUTimeUs();
+    static double workingSetMB = 0.0;
+    static uint64_t lastPageFaults = GetProcessPageFaults( &workingSetMB );
+    static FrameStatsWindow statsWindow = { {}, 0u, 0.0, 0.0, Clock::now() };
     gbHitchMainThread = true;
     gMutexWaitCallback = RecordHitchWait;
 
@@ -264,7 +356,38 @@ void FrameHitchTrackerOnFrameEnd() {
     const double physicsStepMs = TakeMs( stats.PhysicsStepUs );
     const double physicsStepMaxMs = TakeMs( stats.PhysicsStepMaxUs );
 
-    if ( gHitchThresholdMs <= 0 || frameMs < gHitchThresholdMs ) {
+    if ( gFrameStatsIntervalS > 0 ) {
+        statsWindow.FrameTimesMs.push_back( frameMs );
+        statsWindow.NumPhysicsSteps += numPhysicsSteps;
+        statsWindow.PhysicsStepMs += physicsStepMs;
+        statsWindow.PhysicsStepMaxMs =
+            std::max( statsWindow.PhysicsStepMaxMs, physicsStepMaxMs );
+        if ( now - statsWindow.Start >=
+             std::chrono::seconds( gFrameStatsIntervalS ) ) {
+            LogFrameStats( statsWindow, now );
+        }
+    }
+
+    if ( gHitchThresholdMs <= 0 ) {
+        ResetHitchStats();
+        return;
+    }
+
+    const uint64_t threadCPUUs = GetThreadCPUTimeUs();
+    const double mainCPUMs =
+        static_cast<double>( threadCPUUs - lastThreadCPUUs ) / 1000.0;
+    lastThreadCPUUs = threadCPUUs;
+
+    const uint64_t pageFaults = GetProcessPageFaults( &workingSetMB );
+    const uint64_t numPageFaults = pageFaults - lastPageFaults;
+    lastPageFaults = pageFaults;
+
+    const size_t numSections = gNumHitchSections;
+    const uint64_t droppedSectionsUs = gNumDroppedHitchSections;
+    gNumHitchSections = 0;
+    gNumDroppedHitchSections = 0ull;
+
+    if ( frameMs < gHitchThresholdMs ) {
         ResetHitchStats();
         HitchTraceBeginFrame();
         return;
@@ -286,6 +409,34 @@ void FrameHitchTrackerOnFrameEnd() {
             .count();
     const double accumAvgMs =
         accumTotalMs / static_cast<double>( std::max( numAccumFrames, 1u ) );
+    uint64_t sectionsUs = droppedSectionsUs;
+    for ( size_t i = 0; i < numSections; i++ ) {
+        if ( strcmp( gHitchSections[i].pCategory, "wait" ) != 0 ) {
+            sectionsUs += gHitchSections[i].ElapsedUs;
+        }
+    }
+    const size_t numLoggedSections =
+        std::min( numSections, kNumLoggedHitchSections );
+    std::partial_sort( gHitchSections, gHitchSections + numLoggedSections,
+                       gHitchSections + numSections,
+                       []( const HitchSection &a, const HitchSection &b ) {
+                           return a.ElapsedUs > b.ElapsedUs;
+                       } );
+
+    char sectionsText[512] = {};
+    size_t textLength = 0;
+    for ( size_t i = 0;
+          i < numLoggedSections && textLength < sizeof( sectionsText ); i++ ) {
+        const HitchSection &section = gHitchSections[i];
+        const int written = snprintf(
+            sectionsText + textLength, sizeof( sectionsText ) - textLength,
+            "%s%s:%s %.1f", ( i == 0 ) ? "" : ", ", section.pCategory,
+            section.pName, static_cast<double>( section.ElapsedUs ) / 1000.0 );
+        if ( written < 0 ) {
+            break;
+        }
+        textLength += static_cast<size_t>( written );
+    }
 
     const uint32_t numPSOBuilds = TakeCount( stats.NumPSOBuilds );
     const double psoBuildMs = TakeMs( stats.PSOBuildUs );
@@ -340,6 +491,12 @@ void FrameHitchTrackerOnFrameEnd() {
         static_cast<double>( stats.FlushPrepareUs.exchange(
             0ull, std::memory_order_relaxed ) ) /
         1000.0;
+    const uint32_t numAudioEntryMixes = TakeCount( stats.NumAudioEntryMixes );
+    const uint32_t numAudioEntryAdvances =
+        TakeCount( stats.NumAudioEntryAdvances );
+    const uint32_t numAudioEntryCapHits =
+        TakeCount( stats.NumAudioEntryCapHits );
+    const HitchAudioEntry slowestEntry = TakeSlowestAudioEntry();
 
     OTDU_LOG_INFO(
         "Hitch: frame %.1f ms (+%u suppressed) | main waited on submit %.1f ms "
@@ -352,6 +509,12 @@ void FrameHitchTrackerOnFrameEnd() {
         "(%.1f ms, max %.1f ms) | blocking file reads %u (%.1f ms), async %u "
         "(%.1f ms, max %.1f ms), file flush %.1f ms | flush begin %.1f, "
         "record %.1f, end %.1f, present %.1f, prepare %.1f ms\n",
+        "(%.1f ms, max %.1f ms), file flush %.1f ms | audio mix %u blocks "
+        "(%.1f ms, max %.1f ms), entries %u, advances %u, cap hits %u, "
+        "slowest entry %.2f ms (%s, ratio %.3f, frames %d/%d, advances %d, "
+        "%d Hz x%d, end %d, loop %d-%d x%d, markers %d, state %d) | main "
+        "thread CPU %.1f "
+        "ms, page faults %llu, working set %.0f MB | sections %.1f ms: %s\n",
         frameMs, numSuppressedHitches, submitWaitMs, numPSOBuilds, psoBuildMs,
         numAllocations, allocationMB, allocationMs, numFrees, freeMs,
         numBuffers, numUploads, uploadMB, queueSubmitMs, acquireMs, presentMs,
@@ -388,6 +551,19 @@ void FrameHitchTrackerOnFrameEnd() {
         }
         OTDU_LOG_INFO( "HitchTrace:%s\n", traceLine );
     }
+        asyncReadMs, asyncReadMaxMs, fileFlushMs, numAudioMixBlocks, audioMixMs,
+        audioMixMaxMs, numAudioEntryMixes, numAudioEntryAdvances,
+        numAudioEntryCapHits,
+        static_cast<double>( slowestEntry.ElapsedUs ) / 1000.0,
+        slowestEntry.bSample ? "sample" : "stream", slowestEntry.PlaybackRatio,
+        slowestEntry.WrittenFrames, slowestEntry.FrameCount,
+        slowestEntry.Advances, slowestEntry.SourceSampleRate,
+        slowestEntry.SourceChannelCount, slowestEntry.EndSample,
+        slowestEntry.LoopStartSample, slowestEntry.LoopEndSample,
+        slowestEntry.LoopCount, slowestEntry.MarkerCount,
+        slowestEntry.PlayingState, mainCPUMs,
+        static_cast<unsigned long long>( numPageFaults ), workingSetMB,
+        static_cast<double>( sectionsUs ) / 1000.0, sectionsText );
     numSuppressedHitches = 0u;
     HitchTraceBeginFrame();
 #endif

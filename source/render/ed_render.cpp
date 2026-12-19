@@ -1,6 +1,8 @@
 #include "shared.h"
 #include "ed_render.h"
 
+#include "core/frame_hitch_tracker.h"
+
 #include "2db.h"
 #include "2dm.h"
 #include "3dd.h"
@@ -458,6 +460,7 @@ int32_t edRender::flushDrawCommands( bool param_1 ) {
         }
         HitchTrace( "flush.record.end" );
         if ( gEdRender.pCallbackBeforePresent != nullptr ) {
+            ScopedHitchSection hitchSection( "render", "beforePresent" );
             gEdRender.pCallbackBeforePresent();
         }
         {

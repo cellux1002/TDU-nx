@@ -4,6 +4,7 @@
 #include "core/ed_store.h"
 #include "physics/vehicle/physics_driving_control.h"
 
+#include <atomic>
 #include <mutex>
 
 class CarState;
@@ -59,6 +60,22 @@ struct P2PMailbox {
     inline void bind( edStore &out ) {
         out.bindExternalBuffer( Buffer.data(), Size );
     }
+};
+
+// OTDU_ADDITION
+struct P2PTransitTracker {
+    static constexpr uint32_t kBucketLengthMs = 2000u;
+    static constexpr float kAverageWeight = 0.05f;
+
+    int32_t CurrentMinMs = 0;
+    int32_t PreviousMinMs = 0;
+    uint32_t BucketStartMs = 0u;
+    float AverageLateMs = 0.0f;
+    bool bValid = false;
+
+    inline void reset() { bValid = false; }
+    // How much later than usual this state arrived (negative when early)
+    float addSample( const int32_t sampleMs, const uint32_t nowMs );
 };
 
 // Correction record +0x110: last 30 extrapolated targets
@@ -177,6 +194,9 @@ struct P2PReplicationState {
     // OTDU_ADDITION
     uint32_t LastLightsSentMs = 0u;
     uint8_t LastLightSignalsSent = 0u;
+    // Written on the main thread, read by the physics thread
+    std::atomic<bool> bRelayed{ false };
+    P2PTransitTracker Transit;
 };
 
 void ClearReplicatedLeanWheeling( PhysicsVehicle &vehicle,

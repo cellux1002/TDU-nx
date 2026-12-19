@@ -3,6 +3,8 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <cstring>
+#include <typeinfo>
 
 struct FrameHitchStats {
     // PSOs compilation
@@ -77,6 +79,28 @@ struct FrameHitchStats {
     std::atomic<uint64_t> FlushEndUs{ 0ull };
     std::atomic<uint64_t> FlushPresentUs{ 0ull };
     std::atomic<uint64_t> FlushPrepareUs{ 0ull };
+    // Audio thread mixing one stream entry (sound instance)
+    std::atomic<uint32_t> NumAudioEntryMixes{ 0u };
+    std::atomic<uint32_t> NumAudioEntryAdvances{ 0u };
+    std::atomic<uint32_t> NumAudioEntryCapHits{ 0u };
+};
+
+// Slowest stream entry mixed since the last hitch log
+struct HitchAudioEntry {
+    uint64_t ElapsedUs = 0ull;
+    float PlaybackRatio = 0.0f;
+    int32_t FrameCount = 0;
+    int32_t WrittenFrames = 0;
+    int32_t Advances = 0;
+    int32_t SourceSampleRate = 0;
+    int32_t SourceChannelCount = 0;
+    int32_t EndSample = 0;
+    int32_t LoopStartSample = 0;
+    int32_t LoopEndSample = 0;
+    int32_t LoopCount = 0;
+    int32_t MarkerCount = 0;
+    int32_t PlayingState = 0;
+    bool bSample = false;
 };
 
 extern FrameHitchStats gFrameHitchStats;
@@ -147,6 +171,9 @@ inline void AddHitchBytes( std::atomic<uint64_t> &counter,
 #endif
 }
 
+// Audio thread: keeps the entry if it is the slowest one so far (never blocks)
+void RecordHitchAudioEntry( const HitchAudioEntry &entry );
+
 // Set on the thread ending the frames (the main thread).
 extern thread_local bool gbHitchMainThread;
 
@@ -158,9 +185,19 @@ void FrameHitchTrackerOnFrameEnd();
 void HitchTraceBeginFrame();
 void HitchTrace( const char *pTag, uint32_t arg = 0 );
 
+// Main thread only: named slices of the frame, the slowest of which are logged
+// with each hitch.
 void RecordHitchSection( const char *pCategory,
                          const char *pName,
-                         uint64_t durationUs );
+                         const uint64_t elapsedUs );
+
+// Services and managers without a name fall back to their type name
+template <typename T>
+inline const char *GetHitchSectionName( const T *pObject ) {
+    const char *pName = pObject->getName();
+    return ( strcmp( pName, "NoName" ) == 0 ) ? typeid( *pObject ).name()
+                                              : pName;
+}
 
 #ifdef OTDU_DEVBUILD
 // Main thread blocked on a contended lock (logged as a "wait" section, which is

@@ -4,6 +4,7 @@
 #include "core/logger.h"
 
 #include "filesystem/file_map.h"
+#include "filesystem/host_path.h"
 
 #include "big_endian.h"
 #include "xbox_camera.h"
@@ -146,9 +147,10 @@ FindResourceRoot( const std::filesystem::path &gamePath ) {
     std::error_code errorCode;
     for ( const std::filesystem::path &candidate :
           { gamePath / kResourceRoot, gamePath / "BNK", gamePath } ) {
-        if ( std::filesystem::is_regular_file( candidate / "Bnk1.map",
-                                               errorCode ) ) {
-            return candidate;
+        const std::filesystem::path mapPath =
+            ResolveHostPathCasing( candidate / "Bnk1.map" );
+        if ( std::filesystem::is_regular_file( mapPath, errorCode ) ) {
+            return mapPath.parent_path();
         }
     }
     return {};

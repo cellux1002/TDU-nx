@@ -1337,6 +1337,8 @@ void SectorBank::instanciate() {
 
         timer.endStage( SectorInstanciationTimer::SIS_Impostors );
 
+        timer.endStage( SectorInstanciationTimer::SIS_Impostors );
+
         uint32_t roadSize = 0;
         void *pRoadType4 =
             getFirstEntry( static_cast<eAssetGroup>( 5 ),
@@ -1566,6 +1568,32 @@ void SectorBank::instanciate() {
             }
             timer.endStage( SectorInstanciationTimer::SIS_RoadCollision );
 
+            // .rd (5,5) = SR20 road-corridor physics ground.
+            uint32_t rdSize = 0;
+            void *pRD = getFirstEntry( static_cast<eAssetGroup>( 5 ),
+                                       static_cast<eAssetType>( 5 ), &rdSize );
+            if ( pRD != nullptr ) {
+                gpPhysics->addSectorRoadGround( pOwner, pRD, rdSize );
+            }
+            timer.endStage( SectorInstanciationTimer::SIS_RoadGround );
+
+            if ( geometry.pHeightmapInstance != nullptr ) {
+                const float *pHeights = nullptr;
+                int32_t stride = 0;
+                float quadSize = 0.0f;
+                const float *pTileErrors = nullptr;
+                int32_t numTileX = 0;
+                int32_t numTileZ = 0;
+                if ( GetHeightmapSampleGrid(
+                         geometry.pHeightmapInstance, &pHeights, &stride,
+                         &quadSize, &pTileErrors, &numTileX, &numTileZ ) ) {
+                    gpPhysics->addHeightfield(
+                        geometry.pHeightmapInstance, pHeights, stride, quadSize,
+                        pOwner->heightmap.worldOriginX,
+                        pOwner->heightmap.worldOriginZ, pTileErrors, numTileX,
+                        numTileZ );
+                }
+            }
             timer.endStage( SectorInstanciationTimer::SIS_Heightfield );
 #endif
         }

@@ -7,6 +7,7 @@
 #include "gs_timer.h"
 #include "render/draw_list.h"
 #include "render/ed_render.h"
+#include "core/frame_hitch_tracker.h"
 #include "render/gs_render.h"
 #include "system/ed_sys.h"
 #include "tdu_instance.h"
@@ -375,11 +376,19 @@ void GameMode::stepLogic( float param_1, float deltaTime, float totalTime ) {
 void GameMode::submitDrawCommands( float deltaTime, float totalTime ) {
     // FUN_0097e7c0
     gpTestDriveInstance->drawServices( deltaTime );
-    this->draw( deltaTime, totalTime );
+    {
+        ScopedHitchSection hitchSection( "draw", "GameMode" );
+        this->draw( deltaTime, totalTime );
+    }
     for ( Manager *pMVar1 : registeredManagers ) {
+        ScopedHitchSection hitchSection( "draw",
+                                         GetHitchSectionName( pMVar1 ) );
         pMVar1->draw();
     }
-    gpTestDriveInstance->updateFileInstanciation();
+    {
+        ScopedHitchSection hitchSection( "file", "updateFileInstanciation" );
+        gpTestDriveInstance->updateFileInstanciation();
+    }
 }
 
 void GameMode::registerManager( Manager *pManager ) {
@@ -712,6 +721,8 @@ void GameMode::tickManagers( float param_2,
     (void)param_5;
     for ( Manager *manager : registeredManagers ) {
         if ( manager->getIndex() == param_4 ) {
+            ScopedHitchSection hitchSection( "tick",
+                                             GetHitchSectionName( manager ) );
             manager->tick( param_2, param_3 );
         }
     }

@@ -638,6 +638,7 @@ public:
     float getPeerRoundTripSeconds( const int32_t index ) const;
     float getPeerRoundTripDeviation( const int32_t index ) const;
     float getPeerRoundTripMean( const int32_t index ) const;
+    float getPeerRoundTripVariance( const int32_t index ) const;
 
     void sendPosToOthers( const bool bLobby );
     void attachLocalCar( CarState *pCarState );
@@ -942,6 +943,7 @@ private:
     void sendNewConfig();
     void splitQoSBandwidth();
     void tickDebugSession();
+    void refreshRelayedPeers();
 
     void clearCurrentSession();
     void resetSession();

@@ -63,6 +63,26 @@ static std::string GetDeviceKey( const DeviceJoystick &device ) {
     return vendorProductKey.empty() ? GetGUIDKey( device ) : vendorProductKey;
 }
 
+static bool IsSecondaryCollection( const DeviceJoystick &device ) {
+    if ( device.getCollectionIndex() == 0 ) {
+        return false;
+    }
+
+    for ( uint32_t i = 0; i < gEdDev.MaxNumJoystick; i++ ) {
+        const DeviceJoystick *pJoystick = gEdDev.getConnectedJoystick( i );
+        if ( pJoystick == &device ) {
+            return false;
+        }
+        if ( pJoystick != nullptr && pJoystick->getCollectionIndex() != 0 &&
+             pJoystick->getCollectionParentPath() ==
+                 device.getCollectionParentPath() ) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 static const InputTemplate *FindTemplate( const std::string &templateID ) {
     for ( const InputTemplate &inputTemplate : gTemplates ) {
         if ( StringCmpI( inputTemplate.ID.c_str(), templateID.c_str() ) == 0 ) {
@@ -421,7 +441,7 @@ namespace InputTemplates {
             }
 
             const InputTemplate *pTemplate = GetSelected( *pDevice );
-            if ( pTemplate == nullptr ) {
+            if ( pTemplate == nullptr || IsSecondaryCollection( *pDevice ) ) {
                 continue;
             }
 
@@ -460,9 +480,10 @@ namespace InputTemplates {
 
         const std::vector<const InputTemplate *> templates =
             FindMatching( device );
-        OTDU_LOG_INFO( "Joystick connected: '%s' (%s, %zu input template(s))\n",
+        OTDU_LOG_INFO( "Joystick connected: '%s' (%s, collection %d, %zu input "
+                       "template(s))\n",
                        device.getProductName(), GetDeviceKey( device ).c_str(),
-                       templates.size() );
+                       device.getCollectionIndex(), templates.size() );
     }
 
     void OnDeviceDisconnected( const DeviceJoystick &device ) {
@@ -489,7 +510,7 @@ namespace InputTemplates {
 
         for ( uint32_t i = 0; i < gEdDev.MaxNumJoystick; i++ ) {
             DeviceJoystick *pDevice = gEdDev.getConnectedJoystick( i );
-            if ( pDevice == nullptr ) {
+            if ( pDevice == nullptr || IsSecondaryCollection( *pDevice ) ) {
                 continue;
             }
 
@@ -520,7 +541,7 @@ namespace InputTemplates {
 
         for ( uint32_t i = 0; i < gEdDev.MaxNumJoystick; i++ ) {
             DeviceJoystick *pDevice = gEdDev.getConnectedJoystick( i );
-            if ( pDevice == nullptr ) {
+            if ( pDevice == nullptr || IsSecondaryCollection( *pDevice ) ) {
                 continue;
             }
 

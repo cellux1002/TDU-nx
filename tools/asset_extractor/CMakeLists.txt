@@ -4,6 +4,7 @@ file( GLOB OTDU_EXTRACTOR_CORE_SRC "${OTDU_BASE_FOLDER}/tools/asset_extractor/as
                                    "${OTDU_BASE_FOLDER}/tools/asset_extractor/car_table_builder.cpp"
                                    "${OTDU_SRC_FOLDER}/filesystem/bank_writer.cpp"
                                    "${OTDU_SRC_FOLDER}/filesystem/virtual_file_system.cpp"
+                                   "${OTDU_SRC_FOLDER}/filesystem/host_path.cpp"
                                    "${OTDU_SRC_FOLDER}/filesystem/file_path_register.cpp"
                                    "${OTDU_SRC_FOLDER}/flash/vmf/vmf_document.cpp"
                                    "${OTDU_SRC_FOLDER}/flash/vmf/vmf_movie_builder.cpp" )

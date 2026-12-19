@@ -2,6 +2,8 @@
 
 #include "input/input_device.h"
 
+#include <string>
+
 class DeviceJoystick : public Device {
 public:
     DeviceJoystick();
@@ -16,6 +18,10 @@ public:
     inline uint16_t getProductID() const { return productID; }
     inline const char *getProductName() const { return productName; }
     inline bool isGamepad() const { return pGamepad != nullptr; }
+    inline int32_t getCollectionIndex() const { return collectionIndex; }
+    inline const std::string &getCollectionParentPath() const {
+        return collectionParentPath;
+    }
 
     // OTDU_ADDITION: raw SDL gamepad button state, independent of the device's
     // enabled flag (used by the debug overlay toggle while input is suppressed)
@@ -70,4 +76,15 @@ private:
     uint16_t vendorID;
     uint16_t productID;
     char productName[64];
+
+    int32_t collectionIndex;
+    std::string collectionParentPath;
 };
+
+int32_t GetJoystickCollectionIndex( SDL_JoystickID joystickID,
+                                    std::string *pOutParentPath = nullptr );
+bool AreSiblingJoystickCollections( SDL_JoystickID joystickA,
+                                    SDL_JoystickID joystickB );
+int32_t GetJoystickCollectionRank( SDL_JoystickID joystickID );
+void SortSiblingJoystickCollections( SDL_JoystickID *pJoystickIDs,
+                                     const int32_t numJoysticks );

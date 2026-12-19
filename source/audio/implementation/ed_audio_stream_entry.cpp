@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "ed_audio_stream_entry.h"
 
+#include "core/frame_hitch_tracker.h"
 #include "core/time.h"
 #include "ed_audio_sample.h"
 #include "ed_audio_backend.h"
@@ -405,6 +406,13 @@ float edAudioStreamEntry::evaluateVolume( const edAudioDSPNode &node ) {
 void edAudioStreamEntry::internalProcess( edAudioDSPNode &node,
                                           const edAudioProcessInputs & ) {
     // FUN_00614ad0
+#ifdef OTDU_DEVBUILD
+    const auto hitchStart = std::chrono::steady_clock::now();
+    int32_t numAdvances = 0;
+    int32_t numWritten = 0;
+    bool bHitAdvanceCap = false;
+#endif
+
     const float volume = evaluateVolume( node );
 
     float ratio = float( SourceSampleRate ) * node.Pitch *
@@ -452,11 +460,48 @@ void edAudioStreamEntry::internalProcess( edAudioDSPNode &node,
                 break;
             }
 
+#ifdef OTDU_DEVBUILD
+            numAdvances++;
+            bHitAdvanceCap = ( refillsLeft == 0 );
+#endif
             if ( !advanceBlock() && PlayingState == APES_Stop ) {
                 break;
             }
         }
+
+#ifdef OTDU_DEVBUILD
+        numWritten = written;
+#endif
     }
+
+#ifdef OTDU_DEVBUILD
+    AddHitchCount( gFrameHitchStats.NumAudioEntryMixes );
+    AddHitchCount( gFrameHitchStats.NumAudioEntryAdvances,
+                   static_cast<uint32_t>( numAdvances ) );
+    if ( bHitAdvanceCap ) {
+        AddHitchCount( gFrameHitchStats.NumAudioEntryCapHits );
+    }
+
+    HitchAudioEntry hitchEntry;
+    hitchEntry.ElapsedUs = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now() - hitchStart )
+            .count() );
+    hitchEntry.PlaybackRatio = ratio;
+    hitchEntry.FrameCount = frameCount;
+    hitchEntry.WrittenFrames = numWritten;
+    hitchEntry.Advances = numAdvances;
+    hitchEntry.SourceSampleRate = SourceSampleRate;
+    hitchEntry.SourceChannelCount = SourceChannelCount;
+    hitchEntry.EndSample = EndSample;
+    hitchEntry.LoopStartSample = LoopStartSample;
+    hitchEntry.LoopEndSample = LoopEndSample;
+    hitchEntry.LoopCount = LoopCount;
+    hitchEntry.MarkerCount = MarkerCount;
+    hitchEntry.PlayingState = PlayingState;
+    hitchEntry.bSample = ( pSampleData != nullptr );
+    RecordHitchAudioEntry( hitchEntry );
+#endif
 
     if ( PlayingState == APES_Stop ) {
         releaseReader();

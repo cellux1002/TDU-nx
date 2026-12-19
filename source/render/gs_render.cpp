@@ -713,6 +713,8 @@ bool GSRender::resize( uint32_t width,
     gPickedRefreshRate = refreshRate;
 
     if ( bDisplayModeChanged && gpConfig != nullptr ) {
+
+        gEdRender.pRenderDevice->flushAndWaitForIdle();
         gEdSys.resizeGameWindow( width, height, gpConfig->FullscreenMode,
                                  gpConfig->bWindowed );
     }

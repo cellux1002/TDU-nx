@@ -601,6 +601,7 @@ file( GLOB OTDU_SRC "${OTDU_SRC_FOLDER}/tdu_instance.cpp"
                     "${OTDU_SRC_FOLDER}/online/game_session_online.cpp"
                     "${OTDU_SRC_FOLDER}/online/p2p_game_service.cpp"
                     "${OTDU_SRC_FOLDER}/online/p2p_net_stats.cpp"
+                    "${OTDU_SRC_FOLDER}/online/p2p_replication_stats.cpp"
                     "${OTDU_SRC_FOLDER}/online/p2p_news_popup.cpp"
                     "${OTDU_SRC_FOLDER}/online/replay_server_manager.cpp"
                     "${OTDU_SRC_FOLDER}/online/online_services.cpp"
@@ -745,6 +746,7 @@ file( GLOB OTDU_SRC "${OTDU_SRC_FOLDER}/tdu_instance.cpp"
                     "${OTDU_SRC_FOLDER}/filesystem/gs_dirty_disk.cpp"
                     "${OTDU_SRC_FOLDER}/filesystem/virtual_file_system.cpp"
                     "${OTDU_SRC_FOLDER}/filesystem/file_path_register.cpp"
+                    "${OTDU_SRC_FOLDER}/filesystem/host_path.cpp"
                     "${OTDU_SRC_FOLDER}/world/gs_world.cpp"
                     "${OTDU_SRC_FOLDER}/world/otdu_lights.cpp"
                     "${OTDU_SRC_FOLDER}/world/details/gs_details.cpp"
@@ -1273,6 +1275,7 @@ file( GLOB OTDU_INC "${OTDU_SRC_FOLDER}/tdu_instance.h"
                     "${OTDU_SRC_FOLDER}/online/p2p_transport.h"
                     "${OTDU_SRC_FOLDER}/online/p2p_game_service.h"
                     "${OTDU_SRC_FOLDER}/online/p2p_net_stats.h"
+                    "${OTDU_SRC_FOLDER}/online/p2p_replication_stats.h"
                     "${OTDU_SRC_FOLDER}/online/p2p_news_popup.h"
                     "${OTDU_SRC_FOLDER}/online/replay_server_manager.h"
                     "${OTDU_SRC_FOLDER}/online/online_services.h"
@@ -1393,6 +1396,7 @@ file( GLOB OTDU_INC "${OTDU_SRC_FOLDER}/tdu_instance.h"
                     "${OTDU_SRC_FOLDER}/filesystem/gs_boot_datas.h"
                     "${OTDU_SRC_FOLDER}/filesystem/gs_dirty_disk.h"
                     "${OTDU_SRC_FOLDER}/filesystem/virtual_file_system.h"
+                    "${OTDU_SRC_FOLDER}/filesystem/host_path.h"
                     "${OTDU_SRC_FOLDER}/filesystem/file_path_register.h" 
                     "${OTDU_SRC_FOLDER}/filesystem/streamed_resource.h" 
                     "${OTDU_SRC_FOLDER}/filesystem/file_handle.h"
@@ -1895,7 +1899,7 @@ endif()
 
 # System Options
 if ( WIN32 )
-    target_link_libraries( opentdu winmm Pathcch Shlwapi ole32 uuid ws2_32 mswsock )
+    target_link_libraries( opentdu winmm Pathcch Shlwapi ole32 uuid ws2_32 mswsock psapi )
     if ( OTDU_TARGET_WIN7 )
         set_target_properties( opentdu PROPERTIES LINK_FLAGS "/SUBSYSTEM:WINDOWS,6.01" )
     else()
@@ -1918,7 +1922,13 @@ if( MSVC )
 elseif( ${CMAKE_CXX_COMPILER_ID} STREQUAL "Clang" OR ${CMAKE_CXX_COMPILER_ID} STREQUAL "AppleClang" )
     target_compile_options( opentdu PRIVATE -Wall -Wextra -Werror )
     target_compile_options( opentdu PRIVATE "-fmacro-prefix-map=${OTDU_SRC_FOLDER}/=" )
-    target_compile_options( opentdu PUBLIC -Wno-unused-but-set-variable -Wno-unused-variable -Wno-unused-private-field -Wno-unused-function -Wno-unused-parameter -Wno-deprecated-declarations )
+    target_compile_options( opentdu PUBLIC -Wno-unused-variable -Wno-unused-private-field -Wno-unused-function -Wno-unused-parameter -Wno-deprecated-declarations )
+
+    include( CheckCXXCompilerFlag )
+    check_cxx_compiler_flag( -Wunused-but-set-variable OTDU_HAS_WUNUSED_BUT_SET_VARIABLE )
+    if( OTDU_HAS_WUNUSED_BUT_SET_VARIABLE )
+        target_compile_options( opentdu PUBLIC -Wno-unused-but-set-variable )
+    endif()
 endif()
 
 if ( ${OTDU_CRASH_REPORTER} )

@@ -94,10 +94,13 @@ static std::string GetDBRowKey( const std::string &line ) {
                                               : line.substr( 0, separator );
 }
 
-static int32_t ApplyDBRowReplacements( const ModDBInjection &injection,
+static int32_t ApplyDBRowReplacements( const uint32_t index,
+                                       const ModDBInjection &injection,
                                        std::vector<std::string> &lines ) {
     struct RowGroup {
         std::vector<const std::string *> Rows;
+        size_t OriginalCount = 0;
+        size_t NextRow = 0;
         bool bPlaced = false;
     };
 
@@ -112,9 +115,20 @@ static int32_t ApplyDBRowReplacements( const ModDBInjection &injection,
         groups[found.first->second].Rows.push_back( &row );
     }
 
-    // A group replaces every line sharing its key, at the first one; groups
-    // matching no line are appended in declaration order
-    int32_t delta = 0;
+    // Saves index achievement checks by position. An event can occur in
+    // separate achievement and reward rows, so keep one-for-one replacements
+    // in their original slots even when the same event recurs much later.
+    if ( index == AchievementsData::kAchievementDatabaseIndex ) {
+        for ( const std::string &line : lines ) {
+            const auto found = groupIndexes.find( GetDBRowKey( line ) );
+            if ( found != groupIndexes.end() ) {
+                groups[found->second].OriginalCount++;
+            }
+        }
+    }
+
+    // Other groups replace all occurrences at the first matching row.
+    // Unmatched groups are appended in declaration order.
     std::vector<std::string> output;
     output.reserve( lines.size() + injection.ReplacedRows.size() );
     for ( std::string &line : lines ) {
@@ -126,14 +140,15 @@ static int32_t ApplyDBRowReplacements( const ModDBInjection &injection,
             continue;
         }
 
-        delta--;
         RowGroup &group = groups[found->second];
-        if ( !group.bPlaced ) {
+        if ( group.OriginalCount == group.Rows.size() ) {
+            output.push_back( *group.Rows[group.NextRow++] );
+            group.bPlaced = true;
+        } else if ( !group.bPlaced ) {
             group.bPlaced = true;
             for ( const std::string *pRow : group.Rows ) {
                 output.push_back( *pRow );
             }
-            delta += (int32_t)group.Rows.size();
         }
     }
 
@@ -142,10 +157,10 @@ static int32_t ApplyDBRowReplacements( const ModDBInjection &injection,
             for ( const std::string *pRow : group.Rows ) {
                 output.push_back( *pRow );
             }
-            delta += (int32_t)group.Rows.size();
         }
     }
 
+    const int32_t delta = int32_t( output.size() ) - int32_t( lines.size() );
     lines = std::move( output );
     return delta;
 }
@@ -1551,7 +1566,7 @@ int32_t GSDatabase::buildInjectedBuffers(
         }
 
         for ( const ModDBInjection *pInjection : injections ) {
-            rowDelta += ApplyDBRowReplacements( *pInjection, lines );
+            rowDelta += ApplyDBRowReplacements( index, *pInjection, lines );
             lines.insert( lines.end(), pInjection->Rows.begin(),
                           pInjection->Rows.end() );
             rowDelta += (int32_t)pInjection->Rows.size();

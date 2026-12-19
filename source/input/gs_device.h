@@ -112,6 +112,9 @@ private:
 #ifdef OTDU_SWITCH
     void applyStartButtonMenuCombo( const float deltaTime );
 #endif
+    DeviceJoystick *connectJoystickDevice( const uint32_t joystickID );
+    void disconnectJoystickDevice( DeviceJoystick *pJoystick );
+    void sortSiblingCollectionSlots( const DeviceJoystick &joystick );
     void createForceFeedbackEffects( DeviceJoystick *pDevice );
     void updateForceFeedbackEffects();
     void releaseForceFeedbackEffects();

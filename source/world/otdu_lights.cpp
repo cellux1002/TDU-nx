@@ -14,6 +14,7 @@
 #include "render/instance.h"
 #include "core/maths_helper.h"
 #include "filesystem/gs_file.h"
+#include "filesystem/virtual_file_system.h"
 #include "render/2db.h"
 #include "render/2dm.h"
 #include "render/camera/camera_base.h"
@@ -335,6 +336,7 @@ static void UpdateWorldLightScan() {
     std::filesystem::path levelFolder = gpConfig->getResRootPath();
     levelFolder /= "Level";
     levelFolder /= pLevelName;
+    levelFolder = ResolveHostPathCasing( levelFolder );
 
     gpWorldLights = new OTDUWorldLights();
     gpWorldLights->levelName = pLevelName;

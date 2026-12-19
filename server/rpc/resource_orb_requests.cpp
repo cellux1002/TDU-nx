@@ -333,6 +333,26 @@ edNetConfig LoadServerNetConfig( const Server &server ) {
     }
     // The server's -relay setting wins over the file.
     config.setValue( "P2P_RELAY_MODE", double( server.getConfig().RelayMode ) );
+
+    static constexpr struct {
+        const char *pName;
+        double Value;
+    } kRelayLagThresholds[] = {
+        {"P2P_LAGGY_DT",       250.0},
+        {"P2P_LAGGY_DT_MAX",   600.0},
+        {"P2P_LAGGY_DT_GHOST", 400.0},
+    };
+    if ( server.getConfig().RelayMode != 0 ) {
+        for ( const auto &threshold : kRelayLagThresholds ) {
+            for ( const edNetConfig::Variable &variable :
+                  config.getVariables() ) {
+                if ( strcmp( variable.pName, threshold.pName ) == 0 &&
+                     variable.Value == variable.DefaultValue ) {
+                    config.setValue( threshold.pName, threshold.Value );
+                }
+            }
+        }
+    }
     return config;
 }
 

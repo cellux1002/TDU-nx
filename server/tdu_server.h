@@ -39,8 +39,9 @@ struct ServerConfig {
     uint32_t TeamMemberCap = 20u;
     // P2P relay (netconfig P2P_RELAY_MODE): 0 = off (retail direct P2P),
     // 1 = all peer traffic through the server, 2 = only unreachable pairs.
-    // Default 1: the probe bots relay (-relay 0 for retail direct P2P).
-    int32_t RelayMode = 1;
+    // Default 2: pairs that can reach each other skip the relay hop (the probe
+    // bots still relay, they pick their own mode).
+    int32_t RelayMode = 2;
     // Forwarded bytes per second per client (excess frames are dropped).
     uint32_t RelayRateLimit = 128u * 1024u;
     // Clients whose build number ("OpenTDU vX.Y.<build> <hash>") is below this

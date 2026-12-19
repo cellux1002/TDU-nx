@@ -612,6 +612,12 @@ bool GSFile::findMapEntriesForFile( const char *pEntryName,
         bool bFoundEntryInMap =
             filemap.findEntryInSet( pEntryName, &pFoundEntry );
         if ( bFoundEntryInMap ) {
+            // Local packs occupy consecutive slots in mods.ini order.
+            // The first local match in this reverse scan has precedence.
+            if ( pBestMap != nullptr && filemap.LocalPackFirstSlot >= 0 &&
+                 pBestMap->LocalPackFirstSlot > filemap.LocalPackFirstSlot ) {
+                continue;
+            }
             if ( pBestEntry != nullptr ) {
                 if ( pBestEntry->Version < pFoundEntry->Version ) {
                     OTDU_LOG_DEBUG( "(found best revision=>%08X on map %d)",
@@ -812,7 +818,8 @@ void GSFile::initCarPacks( bool bApplyContent ) {
                    packs.empty() ? "FALSE" : "TRUE", packs.size() );
 
     uint32_t numMounted = 0u;
-    for ( ModPack &pack : packs ) {
+    for ( auto it = packs.rbegin(); it != packs.rend(); ++it ) {
+        ModPack &pack = *it;
         OTDU_LOG_INFO( "  -Found Pack: Name:%s  Enabled:%d Conflicting:%d "
                        "Mandatory:%d\n",
                        WideToUtf8( pack.DisplayName.c_str() ).c_str(),
@@ -891,6 +898,11 @@ void GSFile::initCarPacks( bool bApplyContent ) {
 
             FileMap &filemap = filemaps[filemapIndex];
             filemap.bNeedName = false;
+            if ( !pack.bMandatory && !pack.Origin.bOfficial ) {
+                filemap.LocalPackFirstSlot = partFilemapIndexes.empty()
+                                                 ? filemapIndex
+                                                 : partFilemapIndexes.front();
+            }
             filemap.Context = item;
             filemap.Context.bIsValid = false;
             partFilemapIndexes.push_back( filemapIndex );

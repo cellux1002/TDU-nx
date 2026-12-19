@@ -26,6 +26,7 @@
 #include "tdu_instance.h"
 
 #include <cmath>
+#include <vector>
 
 #ifdef OTDU_USE_IMGUI
 #include "debug/gs_imgui.h"
@@ -247,32 +248,80 @@ bool GSDevice::initialize( TestDriveGameInstance *param_1 ) {
     return true;
 }
 
+DeviceJoystick *GSDevice::connectJoystickDevice( const uint32_t joystickID ) {
+    // OTDU_ADDITION
+    DeviceJoystick *pJoystick = gEdDev.connectJoystick( joystickID );
+    if ( pJoystick == nullptr ) {
+        return nullptr;
+    }
+
+    SetAxisChannelThresholds( pJoystick );
+    InputTemplates::OnDeviceConnected( *pJoystick );
+    return pJoystick;
+}
+
+void GSDevice::disconnectJoystickDevice( DeviceJoystick *pJoystick ) {
+    // OTDU_ADDITION
+    if ( gbFFBEffectsCreated && gpFFBDevice == pJoystick ) {
+        releaseForceFeedbackEffects();
+    }
+
+    UnbindDeviceChannels( pJoystick );
+    InputTemplates::OnDeviceDisconnected( *pJoystick );
+    gEdDev.disconnectJoystick( pJoystick );
+}
+
+void GSDevice::sortSiblingCollectionSlots( const DeviceJoystick &joystick ) {
+    // OTDU_ADDITION: the collections of a device are hotplugged one by one; as
+    // in edDev::createDevices the preferred one must get the lowest slot
+    if ( joystick.getCollectionIndex() == 0 ) {
+        return;
+    }
+
+    std::vector<SDL_JoystickID> slotOrder;
+    for ( uint32_t i = 0; i < gEdDev.MaxNumJoystick; i++ ) {
+        const DeviceJoystick *pJoystick = gEdDev.getConnectedJoystick( i );
+        if ( pJoystick != nullptr && pJoystick->getCollectionIndex() != 0 &&
+             pJoystick->getCollectionParentPath() ==
+                 joystick.getCollectionParentPath() ) {
+            slotOrder.push_back( pJoystick->getJoystickID() );
+        }
+    }
+
+    std::vector<SDL_JoystickID> preferredOrder = slotOrder;
+    SortSiblingJoystickCollections( preferredOrder.data(),
+                                    int32_t( preferredOrder.size() ) );
+    if ( preferredOrder == slotOrder ) {
+        return;
+    }
+
+    for ( const SDL_JoystickID joystickID : slotOrder ) {
+        disconnectJoystickDevice( gEdDev.findJoystick( joystickID ) );
+    }
+    for ( const SDL_JoystickID joystickID : preferredOrder ) {
+        connectJoystickDevice( joystickID );
+    }
+}
+
 void GSDevice::processJoystickHotplug() {
     // OTDU_ADDITION
     uint32_t joystickID = 0;
     bool bConnected = false;
     while ( gEdDev.popJoystickEvent( joystickID, bConnected ) ) {
         if ( bConnected ) {
-            DeviceJoystick *pJoystick = gEdDev.connectJoystick( joystickID );
+            DeviceJoystick *pJoystick = connectJoystickDevice( joystickID );
             if ( pJoystick == nullptr ) {
                 continue;
             }
 
-            SetAxisChannelThresholds( pJoystick );
-            InputTemplates::OnDeviceConnected( *pJoystick );
+            sortSiblingCollectionSlots( *pJoystick );
         } else {
             DeviceJoystick *pJoystick = gEdDev.findJoystick( joystickID );
             if ( pJoystick == nullptr ) {
                 continue;
             }
 
-            if ( gbFFBEffectsCreated && gpFFBDevice == pJoystick ) {
-                releaseForceFeedbackEffects();
-            }
-
-            UnbindDeviceChannels( pJoystick );
-            InputTemplates::OnDeviceDisconnected( *pJoystick );
-            gEdDev.disconnectJoystick( pJoystick );
+            disconnectJoystickDevice( pJoystick );
         }
 
         InputTemplates::RequestRebind();

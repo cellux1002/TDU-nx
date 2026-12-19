@@ -2,6 +2,7 @@
 #include "switch_dbg.h"
 #include "virtual_file_system.h"
 #include "file_path_register.h"
+#include "host_path.h"
 
 #include <mutex>
 #include <unordered_map>

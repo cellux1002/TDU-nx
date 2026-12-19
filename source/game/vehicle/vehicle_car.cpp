@@ -315,11 +315,14 @@ void VehicleCar::setupInterior() {
     instantiateInteriorGauges( 0x18 );
     instantiateSeatBelt();
 
+    HiearchyNode *pDoorL = displayInstances[0x14].pNode;
+    HiearchyNode *pDoorR = displayInstances[0x15].pNode;
+
     uint64_t uVar19 = GetIdentifier64bit( "INT_LR_L" );
-    pDoorsLR[0] = displayInstances[0x14].pNode->findChild( uVar19 );
+    pDoorsLR[0] = ( pDoorL != nullptr ) ? pDoorL->findChild( uVar19 ) : nullptr;
 
     uVar19 = GetIdentifier64bit( "INT_LR_R" );
-    pDoorsLR[1] = displayInstances[0x15].pNode->findChild( uVar19 );
+    pDoorsLR[1] = ( pDoorR != nullptr ) ? pDoorR->findChild( uVar19 ) : nullptr;
 
     pDoorsHR[0] = pDoorsExterior[0];
     pDoorsHR[1] = pDoorsExterior[1];
@@ -960,20 +963,24 @@ void VehicleCar::setupHiearchy() {
     setModelMatrix( identity );
 
     peVar5 = ( !bNeedToUnstream ) ? displayInstances[0].pNode : nullptr;
+    if ( peVar5 != nullptr ) {
+        if ( peVar5->pInstance != nullptr ) {
+            if ( peVar5->pParent != nullptr &&
+                 peVar5->pParent->pInstance != nullptr ) {
+                Instance *peVar3 = peVar5->pParent->pInstance;
 
-    if ( peVar5->pParent != nullptr ) {
-        Instance *peVar3 = peVar5->pParent->pInstance;
+                Matrix4x4f_t local_50 =
+                    peVar5->TransformMatrix * peVar3->getModelMatrix();
+                peVar5->pInstance->setModelMatrix( local_50 );
+            } else {
+                peVar5->pInstance->setModelMatrix( peVar5->TransformMatrix );
+            }
 
-        Matrix4x4f_t local_50 =
-            peVar5->TransformMatrix * peVar3->getModelMatrix();
-        peVar5->pInstance->setModelMatrix( local_50 );
-    } else {
-        peVar5->pInstance->setModelMatrix( peVar5->TransformMatrix );
+            peVar5->pInstance->calculateBiggestScale();
+            peVar5->pInstance->calculateDeterminant();
+        }
+        peVar5->propagateTransformMatrices();
     }
-
-    peVar5->pInstance->calculateBiggestScale();
-    peVar5->pInstance->calculateDeterminant();
-    peVar5->propagateTransformMatrices();
 
     for ( peVar5 = pParentNode; peVar5 != nullptr; peVar5 = peVar5->pNext ) {
         if ( peVar5->pInstance != nullptr ) {
@@ -1010,29 +1017,36 @@ void VehicleCar::setupHiearchy() {
         pWindowL1 = nullptr;
         pWindowR1 = nullptr;
     } else {
-        uVar16 = GetIdentifier64bit( "WND_L1" );
-        peVar5 = displayInstances[0x14].pNode->findChild( uVar16 );
+        HiearchyNode *pDoorL = displayInstances[0x14].pNode;
+        if ( pDoorL != nullptr ) {
+            uVar16 = GetIdentifier64bit( "WND_L1" );
+            peVar5 = pDoorL->findChild( uVar16 );
+            if ( peVar5 != nullptr ) {
+                pWindowL1 = peVar5;
+                windowLeft[0] = DecomposeMatrix( peVar5->TransformMatrix );
+            }
 
-        if ( peVar5 != nullptr ) {
-            pWindowL1 = peVar5;
-            windowLeft[0] = DecomposeMatrix( peVar5->TransformMatrix );
-        }
-        uVar16 = GetIdentifier64bit( "WND_L2" );
-        peVar5 = displayInstances[0x14].pNode->findChild( uVar16 );
-        if ( peVar5 != nullptr ) {
-            windowLeft[1] = DecomposeMatrix( peVar5->TransformMatrix );
+            uVar16 = GetIdentifier64bit( "WND_L2" );
+            peVar5 = pDoorL->findChild( uVar16 );
+            if ( peVar5 != nullptr ) {
+                windowLeft[1] = DecomposeMatrix( peVar5->TransformMatrix );
+            }
         }
 
-        uVar16 = GetIdentifier64bit( "WND_R1" );
-        peVar5 = displayInstances[0x15].pNode->findChild( uVar16 );
-        if ( peVar5 != nullptr ) {
-            pWindowR1 = peVar5;
-            windowRight[0] = DecomposeMatrix( peVar5->TransformMatrix );
-        }
-        uVar16 = GetIdentifier64bit( "WND_R2" );
-        peVar5 = displayInstances[0x15].pNode->findChild( uVar16 );
-        if ( peVar5 != nullptr ) {
-            windowRight[1] = DecomposeMatrix( peVar5->TransformMatrix );
+        HiearchyNode *pDoorR = displayInstances[0x15].pNode;
+        if ( pDoorR != nullptr ) {
+            uVar16 = GetIdentifier64bit( "WND_R1" );
+            peVar5 = pDoorR->findChild( uVar16 );
+            if ( peVar5 != nullptr ) {
+                pWindowR1 = peVar5;
+                windowRight[0] = DecomposeMatrix( peVar5->TransformMatrix );
+            }
+
+            uVar16 = GetIdentifier64bit( "WND_R2" );
+            peVar5 = pDoorR->findChild( uVar16 );
+            if ( peVar5 != nullptr ) {
+                windowRight[1] = DecomposeMatrix( peVar5->TransformMatrix );
+            }
         }
     }
 
@@ -1053,33 +1067,41 @@ void VehicleCar::setupHiearchy() {
         peVar4 = displayInstances[0].pNode;
     }
 
-    Matrix4x4f_t pTVar12 = peVar4->TransformMatrix;
-    if ( peVar4->pParent != nullptr ) {
-        pTVar12 = peVar4->TransformMatrix *
-                  peVar4->pParent->pInstance->getModelMatrix();
-    }
-    peVar4->pInstance->setModelMatrix( pTVar12 );
+    if ( peVar4 != nullptr ) {
+        if ( peVar4->pInstance != nullptr ) {
+            Matrix4x4f_t pTVar12 = peVar4->TransformMatrix;
+            if ( peVar4->pParent != nullptr &&
+                 peVar4->pParent->pInstance != nullptr ) {
+                pTVar12 = peVar4->TransformMatrix *
+                          peVar4->pParent->pInstance->getModelMatrix();
+            }
+            peVar4->pInstance->setModelMatrix( pTVar12 );
 
-    peVar4->pInstance->calculateBiggestScale();
-    peVar4->pInstance->calculateDeterminant();
-    peVar4->propagateTransformMatrices();
+            peVar4->pInstance->calculateBiggestScale();
+            peVar4->pInstance->calculateDeterminant();
+        }
+        peVar4->propagateTransformMatrices();
+    }
 
     instantiateShadowPlane();
     setupWheels();
 
+    HiearchyNode *pCarRoot = displayInstances[0].pNode;
     uVar17 = GetIdentifier64bit( "LGT_FL" );
-    headlights[0] = displayInstances[0].pNode->findChild( uVar17 );
+    headlights[0] =
+        ( pCarRoot != nullptr ) ? pCarRoot->findChild( uVar17 ) : nullptr;
 
     uVar17 = GetIdentifier64bit( "LGT_FR" );
-    headlights[1] = displayInstances[0].pNode->findChild( uVar17 );
+    headlights[1] =
+        ( pCarRoot != nullptr ) ? pCarRoot->findChild( uVar17 ) : nullptr;
 
     uVar17 = GetIdentifier64bit( "LGT_FL_O" );
     HiearchyNode *pHeadlightFL0 =
-        displayInstances[0].pNode->findChild( uVar17 );
+        ( pCarRoot != nullptr ) ? pCarRoot->findChild( uVar17 ) : nullptr;
 
     uVar17 = GetIdentifier64bit( "LGT_FR_O" );
     HiearchyNode *pHeadlightFR0 =
-        displayInstances[0].pNode->findChild( uVar17 );
+        ( pCarRoot != nullptr ) ? pCarRoot->findChild( uVar17 ) : nullptr;
 
     if ( headlights[0] != nullptr && headlights[1] != nullptr &&
          pHeadlightFL0 != nullptr && pHeadlightFR0 != nullptr ) {
@@ -1099,10 +1121,14 @@ void VehicleCar::setupHiearchy() {
     }
     uVar17 = GetIdentifier64bit( "RV_L" );
 
-    Instance *peVar8 = displayInstances[0x14].pNode->findInstance( uVar17 );
+    Instance *peVar8 =
+        ( displayInstances[0x14].pNode != nullptr )
+            ? displayInstances[0x14].pNode->findInstance( uVar17 )
+            : nullptr;
     if ( peVar8 == nullptr ) {
         uVar17 = GetIdentifier64bit( "RV_L" );
-        peVar8 = displayInstances[0].pNode->findInstance( uVar17 );
+        peVar8 = ( pCarRoot != nullptr ) ? pCarRoot->findInstance( uVar17 )
+                                         : nullptr;
 
         if ( peVar8 != nullptr ) {
             if ( peVar8->getNumLODs() == 2 ) {
@@ -1115,10 +1141,13 @@ void VehicleCar::setupHiearchy() {
         }
     }
     uVar17 = GetIdentifier64bit( "RV_R" );
-    peVar8 = displayInstances[0x15].pNode->findInstance( uVar17 );
+    peVar8 = ( displayInstances[0x15].pNode != nullptr )
+                 ? displayInstances[0x15].pNode->findInstance( uVar17 )
+                 : nullptr;
     if ( peVar8 == nullptr ) {
         uVar17 = GetIdentifier64bit( "RV_R" );
-        peVar8 = displayInstances[0].pNode->findInstance( uVar17 );
+        peVar8 = ( pCarRoot != nullptr ) ? pCarRoot->findInstance( uVar17 )
+                                         : nullptr;
         if ( peVar8 == nullptr ) {
             goto LAB_008c7829;
         }
