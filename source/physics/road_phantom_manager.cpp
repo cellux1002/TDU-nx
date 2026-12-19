@@ -155,17 +155,6 @@ void RoadPhantomManager::removeSectorRoadPhantoms(
                                          static_cast<int>( removeIds.size() ) );
         }
     }
-    if ( !roadPhantoms.empty() ) {
-        // O(n) compaction: thousands of dead slots used to stay in the vector
-        // and get scanned again on every subsequent removal.
-        size_t out = 0;
-        for ( size_t i = 0; i < roadPhantoms.size(); i++ ) {
-            if ( roadPhantoms[i] != nullptr ) {
-                roadPhantoms[out++] = roadPhantoms[i];
-            }
-        }
-        roadPhantoms.resize( out );
-    }
 }
 
 void RoadPhantomManager::onOverlapAdded( const JPH::BodyID &phantomID,

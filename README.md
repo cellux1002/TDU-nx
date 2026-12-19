@@ -21,15 +21,19 @@
 
 ## Status
 
-> **playable — the entire game works end to end**
+> **Playable — the entire game works end to end**
+>
 > **This project is still in development - expect bugs**
-> 
+>
 > - Boots, plays the intro videos, opens the main menu (touch + `swkbd` work)
 > - **New Game**: intro cinematics → character select → tutorial → shop /
 >   house / car → first race → home screen — everything renders, interiors included
 > - **FreeRide** drives with the Switch controller at ~20–30 fps on Switch 1 (on stock clocks)
 > - Saves: standard TDU `ProfileList.dat` + per-profile folders (PC saves can be
 >   copied over)
+>
+> **Recommendation:** a CPU and GPU overclock is recommended until performance
+> is improved further.
 
 ---
 
