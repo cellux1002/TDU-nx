@@ -8,7 +8,7 @@
 FROM devkitpro/devkita64:latest
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends cmake ninja-build python3 \
+    && apt-get install -y --no-install-recommends cmake ninja-build python3 python3-cairosvg \
     && rm -rf /var/lib/apt/lists/*
 
 # Horizon has no -lrt / -ldl / -lutil and devkitPro ships none; a few link

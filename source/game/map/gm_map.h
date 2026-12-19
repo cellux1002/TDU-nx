@@ -46,6 +46,14 @@ public:
     inline float getCursorY() const { return cursorY; }
 
 public:
+#ifdef OTDU_SWITCH
+    bool acceptsSwitchMapShortcut( const FlashPlayer *player ) const;
+    bool isSwitchMapFilterPanelOpen() const;
+    void updateSwitchMapFilterRows( int32_t category );
+    bool hasSwitchMapBookmark() const;
+    void toggleSwitchMapGpsTarget();
+#endif
+
     GMMap();
     ~GMMap();
 

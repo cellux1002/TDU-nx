@@ -9,6 +9,10 @@
 #include "input/gs_device.h"
 #include "input/input_device.h"
 
+#ifdef OTDU_SWITCH
+#include "switch/menu_navigation.h"
+#endif
+
 static constexpr float FLOAT_00fab984 = 1.0f; // DAT_00fab984
 
 FlashList::FlashList()
@@ -142,6 +146,24 @@ void FlashList::tick( float param_2, float param_3 ) {
     if ( field16_0x67 == false ) {
         return;
     }
+
+#ifdef OTDU_SWITCH
+    // These widgets also poll the D-pad outside the movie's key dispatch.
+    // The Switch router owns repeats and modal priority for these lists.
+    const auto &menu = SwitchMenu::input;
+    if ( menu.player && !menu.touch &&
+         ( menu.player == pMovie || menu.page == SwitchMenu::Screen::Popup ||
+           menu.page == SwitchMenu::Screen::Help ||
+           menu.page == SwitchMenu::Screen::Pause ) &&
+         ( movieName == "/ss_menu/array_list" ||
+           movieName == "/ss_menu/array_houses" ||
+           movieName == "/vehicles/array_list" ||
+           movieName == "/ss_menu/table/tables/buy_carbike" ||
+           movieName == "/ss_menu/table/tables/sell_carbike" ||
+           movieName == "ss_menu/table/tables/my_purch" ||
+           movieName == "ss_menu/table/tables/my_sells" ) )
+        return;
+#endif
 
     std::string local_100 = movieName;
     local_100 += "/change_line";

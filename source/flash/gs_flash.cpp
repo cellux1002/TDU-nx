@@ -32,6 +32,19 @@
 
 #include "flash/implementation/flash_resource.h"
 
+#ifdef OTDU_SWITCH
+#include "game/mng_hud.h"
+#include "game/game_mechanism.h"
+#include "switch/menu_navigation.h"
+#include "game/map/gm_map.h"
+#include "input/devices/joystick.h"
+#include "switch/button_prompts.h"
+#include "switch/showroom_input.h"
+#include <algorithm>
+#include <cmath>
+#include "system/gs_pc_options.h"
+#endif
+
 #ifdef OTDU_USE_IMGUI
 #include "imgui.h"
 #endif
@@ -47,6 +60,301 @@ GSFlash *gpFlash = nullptr;         // DAT_010e7284
 bool gbFlashServiceCreated = false; // DAT_010e7280
 
 #if defined( OTDU_SWITCH )
+namespace {
+    using namespace SwitchMenu;
+
+    struct MenuPad {
+        bool connected = false, heldX = false, heldY = false, pressX = false,
+             pressY = false;
+        float lookX = 0, lookY = 0, zoom = 0;
+        unsigned dpad = 0, edge = 0, cabin = 0;
+        float stickX = 0, stickY = 0, speed = 0;
+        unsigned shoulders = 0, shoulderEdge = 0;
+        Key held = Idle, direction = Idle;
+        uint64_t repeatAt = 0;
+
+        void sample() {
+            bool x = false, y = false;
+            const unsigned previous = dpad;
+            const unsigned lastShoulders = shoulders;
+            dpad = cabin = shoulders = 0;
+            Key current = Idle;
+            lookX = lookY = zoom = stickX = stickY = speed = 0;
+            connected = false;
+            for ( unsigned i = 0; i < gEdDev.MaxNumJoystick; ++i ) {
+                auto *pad = gEdDev.getConnectedJoystick( i );
+                if ( !pad || !pad->isGamepad() || !pad->isEnabled() )
+                    continue;
+                connected = true;
+                const auto button = [&]( SDL_GamepadButton b ) {
+                    return pad->isGamepadButtonDown( b );
+                };
+                x = button( SDL_GAMEPAD_BUTTON_NORTH );
+                y = button( SDL_GAMEPAD_BUTTON_WEST );
+                cabin =
+                    ( x ? 1u : 0u ) | ( y ? 2u : 0u ) |
+                    ( button( SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER ) ? 4u : 0u );
+                if ( button( SDL_GAMEPAD_BUTTON_DPAD_LEFT ) )
+                    dpad |= 1u << Left;
+                if ( button( SDL_GAMEPAD_BUTTON_DPAD_RIGHT ) )
+                    dpad |= 1u << Right;
+                if ( button( SDL_GAMEPAD_BUTTON_DPAD_UP ) )
+                    dpad |= 1u << Up;
+                if ( button( SDL_GAMEPAD_BUTTON_DPAD_DOWN ) )
+                    dpad |= 1u << Down;
+                const float dx = pad->getGamepadAxis( SDL_GAMEPAD_AXIS_LEFTX );
+                const float dy = pad->getGamepadAxis( SDL_GAMEPAD_AXIS_LEFTY );
+                const float ax = std::fabs( dx ), ay = std::fabs( dy );
+                const float radius = std::sqrt( dx * dx + dy * dy );
+                if ( radius > .2f ) {
+                    const float scale =
+                        ( std::min( radius, 1.f ) - .2f ) / ( .8f * radius );
+                    stickX = dx * scale;
+                    stickY = dy * scale;
+                }
+                const bool l = button( SDL_GAMEPAD_BUTTON_LEFT_SHOULDER );
+                const bool r = button( SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER );
+                shoulders = unsigned( l ) | ( unsigned( r ) << 1 );
+                speed = int( r ) - int( l );
+                const float threshold = held == Idle ? .52f : .36f;
+                if ( dpad ) {
+                    for ( Key k : { Left, Right, Up, Down } )
+                        if ( dpad == ( 1u << k ) )
+                            current = k;
+                } else if ( std::max( ax, ay ) >= threshold ) {
+                    const bool horizontal =
+                        held != Idle && std::fabs( ax - ay ) < .14f
+                            ? held == Left || held == Right
+                            : ax > ay;
+                    current = horizontal ? ( dx < 0 ? Left : Right )
+                                         : ( dy < 0 ? Up : Down );
+                }
+                const float rx = pad->getGamepadAxis( SDL_GAMEPAD_AXIS_RIGHTX );
+                const float ry = pad->getGamepadAxis( SDL_GAMEPAD_AXIS_RIGHTY );
+                const float len = std::sqrt( rx * rx + ry * ry );
+                if ( len > .2f ) {
+                    const float f =
+                        ( std::min( len, 1.f ) - .2f ) / ( .8f * len );
+                    lookX = rx * f;
+                    lookY = ry * f;
+                }
+                zoom = pad->getGamepadAxis( SDL_GAMEPAD_AXIS_RIGHT_TRIGGER ) -
+                       pad->getGamepadAxis( SDL_GAMEPAD_AXIS_LEFT_TRIGGER );
+                if ( std::fabs( zoom ) < .1f )
+                    zoom = 0;
+                break;
+            }
+            pressX = x && !heldX;
+            pressY = y && !heldY;
+            heldX = x;
+            heldY = y;
+            edge = dpad & ~previous;
+            shoulderEdge = shoulders == 3 ? 0 : shoulders & ~lastShoulders;
+            const auto now = SDL_GetTicks();
+            direction = Idle;
+            if ( current != Idle && ( held != current || now >= repeatAt ) ) {
+                direction = current;
+                repeatAt = now + ( held == current ? 132 : 355 );
+            }
+            held = current;
+        }
+    };
+    MenuPad menuPad;
+
+    bool SwitchMenuBlocked() {
+        return ( gpPCOptions && gpPCOptions->isMainMenuOpened() ) ||
+               ( gpTutorial && gpTutorial->bPopupDisplayed ) ||
+               ( gpActiveGameMode &&
+                 gpActiveGameMode->isMessageBoxVisible() ) ||
+               ( gpFlashMessageBox && ( gpFlashMessageBox->getDisplayState() !=
+                                            ModalMessageBox::MMBDS_Closed ||
+                                        gpFlashMessageBox->getNumOpenMsgBox() ||
+                                        gpFlashMessageBox->getUnknownFlag() ) );
+    }
+
+    // Select the top-level movie once. Paused and non-interactive movies never
+    // receive a second copy of the key when the first handler changes game
+    // mode.
+    void beginMenu( GSFlash &flash, float dt ) {
+        auto &nav = SwitchMenu::input;
+        const auto previous = nav.player;
+        const auto previousPage = nav.page;
+        nav.player = nullptr;
+        nav.page = Screen::General;
+        nav.routePreview = false;
+        ++nav.serial;
+        dialog = nullptr;
+        canMoveCar = false;
+        const auto mode = gpActiveGameMode
+                              ? gpActiveGameMode->getCurrentGameMode()
+                              : GM_Invalid;
+        const char *movie = nullptr;
+        if ( gpFlashMessageBox && ( gpFlashMessageBox->getDisplayState() !=
+                                        ModalMessageBox::MMBDS_Closed ||
+                                    gpFlashMessageBox->getNumOpenMsgBox() ||
+                                    gpFlashMessageBox->getUnknownFlag() ) ) {
+            nav.page = Screen::Popup;
+            nav.player = gpFlashMessageBox->getFlashPlayer();
+            movie = "GENERAL";
+        } else if ( gpTutorial && gpTutorial->bPopupDisplayed ) {
+            movie = "GENERAL";
+            nav.page = Screen::Help;
+        } else if ( gpOpenTDUOptions && gpOpenTDUOptions->isOpen() ) {
+            movie = "OPENTDU";
+        } else if ( gpPCOptions && gpPCOptions->isMainMenuOpened() ) {
+            movie = "CONFIGPC";
+        } else if ( gpActiveGM && gpActiveGM->isPauseMenuActive() ) {
+            nav.page = Screen::Pause;
+            nav.player = GetHudFlashPlayer();
+        } else if ( gpActiveGameMode &&
+                    !gpActiveGameMode->hasRequestedExit() ) {
+            switch ( mode ) {
+            case GM_Dressing:
+            case GM_Home:
+            case GM_Living:
+                movie = "HOME";
+                break;
+            case GM_Garage:
+                movie = "HOME";
+                nav.page = Screen::Garage;
+                break;
+            case GM_Estates:
+            case GM_AfterMarket:
+            case GM_Goodies:
+                movie = "SHOPS";
+                break;
+            case GM_Shop:
+                movie = "SHOPS";
+                nav.page = Screen::Dealer;
+                break;
+            case GM_Lobby:
+                if ( auto *lobby = GetActiveLobby();
+                     lobby && gpScenaric && !gpScenaric->isLobbyMapOpened() ) {
+                    if ( lobby->isSwitchCustomMenuOpen() )
+                        movie = "CUSTRACE";
+                    else {
+                        movie = "CHALLENG";
+                        nav.page = lobby->getMngLobby().isVehicleListOpen()
+                                       ? Screen::Vehicles
+                                       : Screen::Entry;
+                    }
+                }
+                break;
+            case GM_Mission:
+                if ( gpActiveGM && gpActiveGM->getGameMech() &&
+                     gpActiveGM->getGameMech()->getCurrentState() ==
+                         GameMechanism::MS_Ranking ) {
+                    nav.player = GetHudFlashPlayer();
+                    nav.page = Screen::Ranking;
+                }
+                break;
+            case GM_CarShowCase:
+                movie = "CAR_SHOW";
+                break;
+            case GM_AvatarShowcase:
+                movie = "AVATAR";
+                break;
+            case GM_CinViewer:
+                movie = "VIEWER";
+                break;
+            case GM_DriveIn:
+                movie = "DRIVE_IN";
+                break;
+            case GM_Club:
+                movie = "CLUB";
+                break;
+            case GM_InstantChallenge:
+                movie = "ICE";
+                break;
+            default:
+                break;
+            }
+        }
+        if ( !nav.player && movie )
+            nav.player = flash.getFlashPlayer( movie );
+        if ( nav.player && !nav.player->getBoundFlashResource() )
+            nav.player = nullptr;
+        if ( !nav.player ) {
+            // The map samples the pad in its existing movie path. Leave all
+            // in-car keys with the original input mask.
+            nav.cursor = false;
+            SwitchShowroom::view = SwitchShowroom::View::None;
+            return;
+        }
+        menuPad.sample();
+        if ( !menuPad.connected )
+            nav.player = nullptr;
+        if ( !nav.player || nav.player != previous ||
+             nav.page != previousPage ) {
+            nav.cursor = false;
+            SwitchShowroom::view = SwitchShowroom::View::None;
+            menuPad.pressX = menuPad.pressY = false;
+        }
+        if ( !nav.player )
+            return;
+        if ( nav.page == Screen::Entry ) {
+            nav.fromStick = !menuPad.dpad;
+            nav.routeX = menuPad.stickX;
+            nav.routeY = menuPad.stickY;
+            nav.routeZoom = menuPad.zoom;
+            nav.routeSpeed = menuPad.speed;
+        }
+        const float step = std::clamp( dt, 0.f, .05f );
+        if ( SwitchShowroom::view != SwitchShowroom::View::None ||
+             menuPad.direction != Idle ) {
+            nav.cursor = false;
+        } else if ( menuPad.lookX != 0.f || menuPad.lookY != 0.f ) {
+            nav.x =
+                std::clamp( nav.x + menuPad.lookX * step * .84f, .001f, .999f );
+            nav.y = std::clamp( nav.y + menuPad.lookY * step * 1.48f, .001f,
+                                .999f );
+            nav.cursor = true;
+        }
+        SwitchShowroom::view = SwitchShowroom::View::None;
+        SwitchShowroom::horizontal = menuPad.lookX;
+        SwitchShowroom::vertical = menuPad.lookY;
+        SwitchShowroom::zoom = menuPad.zoom;
+        SwitchShowroom::held = menuPad.dpad;
+        SwitchShowroom::pressed = menuPad.edge;
+        nav.inspectionHeld = menuPad.cabin;
+    }
+
+    Key command( uint32_t key ) {
+        if ( input.touch )
+            return Idle;
+        // A held axis must not swallow a simultaneous confirmation.
+        auto *cfg = gpConfig->pPlayerConfig;
+        if ( cfg && IsActionPressed( cfg->pMenuBack ) )
+            return Back;
+        if ( cfg && IsActionPressed( cfg->pMenuValidate ) )
+            return Accept;
+        if ( cfg && IsActionPressed( cfg->pMenuSortLeft ) &&
+             IsActionPressed( cfg->pMenuSortRight ) )
+            return Idle;
+        switch ( key ) {
+        case FK_Validate:
+            return Accept;
+        case FK_Back:
+            return Back;
+        case FK_Option1:
+            return X;
+        case FK_Option2:
+            return Y;
+        case FK_SortLeft:
+            return L;
+        case FK_SortRight:
+            return R;
+        case FK_SortInsert:
+            return Reverse;
+        default:
+            break;
+        }
+        if ( menuPad.pressX != menuPad.pressY )
+            return menuPad.pressX ? X : Y;
+        return menuPad.direction;
+    }
+} // namespace
+
 void SwitchFlashTextInputArm() {
     SDL_Window *pWin = (SDL_Window *)gEdSys.getWindow();
     if ( pWin != nullptr && !SDL_TextInputActive( pWin ) ) {
@@ -163,6 +471,9 @@ bool GSFlash::initialize( TestDriveGameInstance * ) {
 
     mouse.initialize();
 
+#ifdef OTDU_SWITCH
+    SwitchPrompts::Initialize();
+#endif
     bInitialized = true;
 
     gpRender->registerConfigListener( this );
@@ -174,12 +485,26 @@ void GSFlash::tick( float totalTime, float deltaTime ) {
     // FUN_0099c730
     unknown.tick( totalTime, deltaTime );
     gpFlashMessageBox->tick();
+#ifdef OTDU_SWITCH
+    beginMenu( *this, gpTimer ? gpTimer->SystemDeltaTime : deltaTime );
+#endif
     mouse.tick();
 
     audio.flushPendingSound();
 
     gEdFlash.Input.field6_0x10 = 0;
     uint32_t uVar8 = getInputMask();
+#ifdef OTDU_SWITCH
+    auto &nav = SwitchMenu::input;
+    const bool touching = gEdFlash.Input.bMouseButton0Down ||
+        gEdFlash.Input.bMouseButton1Down || gEdFlash.Input.bMouseButton2Down;
+    static bool lastTouch = false;
+    nav.touch = touching || lastTouch;
+    lastTouch = touching;
+    nav.nativeKey = uVar8;
+    nav.command = nav.player ? command( uVar8 ) : SwitchMenu::Idle;
+    bool dispatched = false;
+#endif
     bool bVar7 = false;
 
     for ( MoviePlayer &moviePlayer : moviePlayers ) {
@@ -249,13 +574,77 @@ void GSFlash::tick( float totalTime, float deltaTime ) {
                 } else if ( gEdFlash.Input.bMouseButton2Down != '\0' ) {
                     peVar5->setVariableValue( "/:WhatMouseButton", 2 );
                 }
-                peVar5->tick( ( uVar6 != 0 ) - 1 & uVar8,
+                uint32_t movieKey = ( uVar6 != 0 ) - 1 & uVar8;
+#ifdef OTDU_SWITCH
+                const auto crc = peVar5->getBoundFlashResource()->getHeader()->HeaderCRC;
+                if ( nav.player ) {
+                    movieKey = 0;
+                    if ( !dispatched && !uVar6 && !pActiveMoviePlayer->field5_0xad0 &&
+                         nav.player == peVar5 ) {
+                        dispatched = true;
+                        movieKey = SwitchMenu::kInputToken;
+                    }
+                } else if ( crc == 0xb568be44 && gpGMMap ) {
+                    menuPad.sample();
+                    if ( !uVar6 && !pActiveMoviePlayer->field5_0xad0 &&
+                         !nav.touch && !SwitchMenuBlocked() &&
+                         !SwitchMenu::mapDialog(
+                             *peVar5->getBoundFlashResource()->getRoot(), *peVar5,
+                             movieKey, menuPad.pressX, menuPad.pressY ) ) {
+                        const bool editor = gpGMMap->isSwitchMapFilterPanelOpen();
+                        const bool ready = editor || gpGMMap->acceptsSwitchMapShortcut( peVar5 );
+                        const bool sort = movieKey == FK_SortLeft || movieKey == FK_SortRight;
+                        if ( ready && menuPad.connected && ( !movieKey || sort ) ) {
+                            // Only one edge, even if a shoulder is also bound to a menu key.
+                            movieKey = menuPad.shoulderEdge == 1 ? FK_SortLeft
+                                       : menuPad.shoulderEdge == 2 ? FK_SortRight : 0;
+                        }
+                        if ( editor && ( movieKey == FK_SortLeft || movieKey == FK_SortRight ) ) {
+                            // Refresh the checkboxes after the native map1..4 action,
+                            // before drawing the new category in this same frame.
+                            const int before = peVar5->getVariableAsInt( "/:num_menu" );
+                            // Button 619 gates the normal category action on
+                            // filters_opened == 0. Keep the editor clip alive.
+                            peVar5->setVariableValue( "/menu:filters_opened", 0 );
+                            peVar5->tick( movieKey, pActiveMoviePlayer->field3_0xac8 != 0, false );
+                            peVar5->setVariableValue( "/menu:filters_opened", 1 );
+                            const int after = peVar5->getVariableAsInt( "/:num_menu" );
+                            if ( after != before && after >= 1 && after <= 4 )
+                                gpGMMap->updateSwitchMapFilterRows( after );
+                            if ( !pActiveMoviePlayer->field5_0xad0 )
+                                peVar5->getBoundFlashResource()->draw();
+                            continue;
+                        }
+                        if ( ready && ( !movieKey || movieKey == FK_Option1 ||
+                                        movieKey == FK_Option2 ) && menuPad.connected ) {
+                            movieKey = 0;
+                            const int tab = menuPad.pressX && !menuPad.pressY
+                                                ? peVar5->getVariableAsInt( "/:num_menu" ) : 0;
+                            // Button 619 opens the delete dialog only on the bookmarks tab.
+                            if ( ( tab >= 1 && tab <= 3 ) ||
+                                 ( tab == 4 && !editor && gpGMMap->hasSwitchMapBookmark() ) )
+                                movieKey = FK_Option1;
+                            else if ( menuPad.pressY && !menuPad.pressX && !editor )
+                                gpGMMap->toggleSwitchMapGpsTarget();
+                        }
+                    }
+                }
+#endif
+                peVar5->tick( movieKey,
                               pActiveMoviePlayer->field3_0xac8 != 0,
                               pActiveMoviePlayer->field5_0xad0 == 0 );
             }
         }
     }
 
+#ifdef OTDU_SWITCH
+    if ( SwitchShowroom::view != SwitchShowroom::View::Interior ) {
+        SwitchShowroom::yaw = SwitchShowroom::pitch = 0;
+        SwitchShowroom::magnification = 1.f;
+    }
+    if ( !dispatched )
+        nav.cursor = false;
+#endif
     pActiveMoviePlayer = nullptr;
     if ( !bVar7 && bLevelSetupInProgress ) {
         bLevelSetupInProgress = false;
@@ -273,6 +662,9 @@ void GSFlash::terminate() {
     }
 
     gpRender->unregisterConfigListener( this );
+#ifdef OTDU_SWITCH
+    SwitchPrompts::Shutdown();
+#endif
 
     while ( 0 < currentLevel ) {
         FUN_0099bd60();
