@@ -1131,9 +1131,18 @@ bool Spots::installSectorSpots( Sector *pSector, Bank *pSpotsBank ) {
         void *pData;
     };
     static const Bank *sCachedBank = nullptr;
+    static void *sCachedBankFile = nullptr;
+    static uint32_t sCachedBankFileSize = 0;
+    static int32_t sCachedNumEntries = -1;
     static std::vector<SpotCellEntry> sCachedCellEntries;
-    if ( sCachedBank != pSpotsBank ) {
+    if ( sCachedBank != pSpotsBank ||
+         sCachedBankFile != pSpotsBank->getBankFile() ||
+         sCachedBankFileSize != pSpotsBank->getBankFileSize() ||
+         sCachedNumEntries != numEntries ) {
         sCachedBank = pSpotsBank;
+        sCachedBankFile = pSpotsBank->getBankFile();
+        sCachedBankFileSize = pSpotsBank->getBankFileSize();
+        sCachedNumEntries = numEntries;
         sCachedCellEntries.clear();
         for ( int32_t i = 0; i < numEntries; i++ ) {
             ParsedBankEntry entry;

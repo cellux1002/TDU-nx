@@ -121,8 +121,18 @@ namespace {
     std::unordered_map<std::string, std::string> gResolveCache;
 
     bool IsStaticGameDataPath( const std::string &path ) {
-        return path.find( "/EURO/" ) != std::string::npos ||
-               path.find( "/opentdu_data/" ) != std::string::npos;
+        // Case-insensitive: the install folder is "Euro/" (not "EURO/") and
+        // paths may or may not carry a leading slash / root prefix.
+        std::string lower;
+        lower.reserve( path.size() );
+        for ( const char c : path ) {
+            lower.push_back( static_cast<char>(
+                std::tolower( static_cast<unsigned char>( c ) ) ) );
+        }
+        return lower.find( "/euro/" ) != std::string::npos ||
+               lower.find( "/opentdu_data/" ) != std::string::npos ||
+               lower.rfind( "euro/", 0 ) == 0 ||
+               lower.rfind( "opentdu_data/", 0 ) == 0;
     }
 } // namespace
 #endif
