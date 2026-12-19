@@ -8,6 +8,12 @@
 #include "render/frustum.h"
 #include "render/camera/camera_base.h"
 
+#ifdef OTDU_SWITCH
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+#endif
+
 class Sector;
 struct Material;
 
@@ -211,10 +217,25 @@ private:
     void releaseNodeRecursive( ElectricalNetwork &network,
                                ElectricalQTreeNode *pNode );
 
+    // Output context for the wire geometry build (allows building into a
+    // background buffer on another thread).
+    struct WireBuildContext {
+        Eigen::Vector3f *pVertices = nullptr;
+        uint16_t *pIndices = nullptr;
+        int32_t numVertices = 0;
+        int32_t numIndices = 0;
+        const class WeatherConfig *pWeather = nullptr;
+        Eigen::Vector4f CameraDirection = Eigen::Vector4f::Zero();
+        float streamShiftX = 0.0f;
+        float streamShiftZ = 0.0f;
+    };
+
     void buildVisibleWires( const Eigen::Vector4f &cameraPosition,
                             ElectricalNetwork &network,
-                            const Eigen::Vector4f *pPlanes );
-    void emitWire( const Eigen::Vector4f &start,
+                            const Eigen::Vector4f *pPlanes,
+                            WireBuildContext &ctx );
+    void emitWire( WireBuildContext &ctx,
+                   const Eigen::Vector4f &start,
                    const Eigen::Vector4f &end,
                    const Eigen::Vector4f &diagonal,
                    const ElectricalWireLink &link );
@@ -275,6 +296,42 @@ private:
     float *pFadeAlphaParams;
     float fadeAlphaNeutralDist;
     float fadeAlphaMinAlpha;
+
+#ifdef OTDU_SWITCH
+    // Wire geometry is built on a worker thread (core 1/0), one frame behind:
+    // the main thread only consumes the finished vertex/index scratch buffers
+    // and fills the draw list.
+    struct WireJob {
+        Eigen::Vector4f CameraPosition = Eigen::Vector4f::Zero();
+        Eigen::Vector4f CameraDirection = Eigen::Vector4f::Zero();
+        Eigen::Vector4f CameraUp = Eigen::Vector4f::Zero();
+        Frustum CameraFrustum;
+        Eigen::Vector4f StreamShift = Eigen::Vector4f::Zero();
+        bool bStreamingEnabled = false;
+        float FarPlane = 0.0f;
+    };
+
+    void switchStartWorker();
+    void switchStopWorker();
+    void switchWorkerMain();
+    void switchRunJob( const WireJob &job,
+                       int32_t &outNumVertices,
+                       int32_t &outNumIndices );
+
+    std::thread switchWorkerThread;
+    std::mutex switchWorkerMutex;
+    std::condition_variable switchWorkerCondition;
+    bool bSwitchWorkerStop = false;
+    bool bSwitchJobPending = false;
+    bool bSwitchJobRunning = false;
+    bool bSwitchResultReady = false;
+    WireJob switchPendingJob;
+    int32_t switchResultNumVertices = 0;
+    int32_t switchResultNumIndices = 0;
+    class WeatherConfig *pSwitchWeatherCopy = nullptr;
+    uint16_t *pScratchIndicesBack = nullptr;
+    Eigen::Vector3f *pScratchVerticesBack = nullptr;
+#endif
 };
 
 extern MngElectricalNetwork *gpMngElectricalNetwork;

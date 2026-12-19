@@ -20,6 +20,12 @@
 #include "system/system_shared.h"
 
 #include <cstring>
+#ifdef OTDU_SWITCH
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+#endif
 
 MngElectricalNetwork *gpMngElectricalNetwork = nullptr; // DAT_010e7fdc
 
@@ -407,6 +413,13 @@ MngElectricalNetwork::MngElectricalNetwork()
 
 MngElectricalNetwork::~MngElectricalNetwork() {
     // FUN_006d27d0
+#ifdef OTDU_SWITCH
+    switchStopWorker();
+    if ( pSwitchWeatherCopy != nullptr ) {
+        delete pSwitchWeatherCopy;
+        pSwitchWeatherCopy = nullptr;
+    }
+#endif
     gpMngElectricalNetwork = nullptr;
 }
 
@@ -449,6 +462,15 @@ bool MngElectricalNetwork::initResources() {
     pScratchIndices = static_cast<uint16_t *>( TestDrive::Alloc( 25000 ) );
     pScratchVertices = static_cast<Eigen::Vector3f *>(
         TestDrive::AllocAligned( 90000, 0x10 ) );
+#ifdef OTDU_SWITCH
+    pScratchIndicesBack = static_cast<uint16_t *>( TestDrive::Alloc( 25000 ) );
+    pScratchVerticesBack = static_cast<Eigen::Vector3f *>(
+        TestDrive::AllocAligned( 90000, 0x10 ) );
+    if ( pSwitchWeatherCopy == nullptr ) {
+        pSwitchWeatherCopy = new WeatherConfig();
+    }
+    switchStartWorker();
+#endif
 
     DrawStreams streams;
     streams.bIndex16 = 1;
@@ -500,6 +522,17 @@ bool MngElectricalNetwork::initResources() {
 
 void MngElectricalNetwork::unloadResources() {
     // FUN_006d1fc0
+#ifdef OTDU_SWITCH
+    switchStopWorker();
+    if ( pScratchIndicesBack != nullptr ) {
+        TestDrive::Free( pScratchIndicesBack );
+        pScratchIndicesBack = nullptr;
+    }
+    if ( pScratchVerticesBack != nullptr ) {
+        TestDrive::FreeAligned( pScratchVerticesBack );
+        pScratchVerticesBack = nullptr;
+    }
+#endif
     if ( pScratchIndices != nullptr ) {
         TestDrive::Free( pScratchIndices );
         pScratchIndices = nullptr;
@@ -608,6 +641,9 @@ int32_t MngElectricalNetwork::registerNetwork( const Sector *pSector,
     if ( pStream == nullptr || pSector == nullptr ) {
         return -1;
     }
+#ifdef OTDU_SWITCH
+    std::lock_guard<std::mutex> switchLock( switchWorkerMutex );
+#endif
 
     int32_t slotIndex = 0;
     while ( slotIndex < kNumNetworks && networks[slotIndex].bActive ) {
@@ -880,6 +916,95 @@ void MngElectricalNetwork::tick( float, float ) {
     // rebuilds the same projection terms the original patches by hand.
     frustum.setPlanes( frustum.getZLimits().x(), qtreeCamFarPlane );
 
+#ifdef OTDU_SWITCH
+    {
+        // Consume the worker result from an earlier frame (1 frame lag).
+        {
+            std::lock_guard<std::mutex> lock( switchWorkerMutex );
+            if ( bSwitchResultReady ) {
+                bSwitchResultReady = false;
+                // Swap scratch buffers: the worker's output becomes the front
+                // buffer consumed below.
+                std::swap( pScratchIndices, pScratchIndicesBack );
+                std::swap( pScratchVertices, pScratchVerticesBack );
+                numVertices = switchResultNumVertices;
+                numIndices = switchResultNumIndices;
+            }
+        }
+        {
+            // Hand the (now free) old front buffer to the worker for the next
+            // job, snapshotting the camera/weather state.
+            WireJob job;
+            job.CameraPosition = cameraPosition;
+            job.CameraDirection = cameraDirection;
+            job.CameraUp = cameraUp;
+            job.CameraFrustum = frustum;
+            job.FarPlane = qtreeCamFarPlane;
+            if ( gpWorldStreaming != nullptr &&
+                 gpWorldStreaming->isEnabled() ) {
+                job.bStreamingEnabled = true;
+                job.StreamShift = gpWorldStreaming->getPosition();
+            }
+            if ( gpWeather != nullptr ) {
+                if ( gpWeather->isConfigDirty() ) {
+                    gpWeather->updateActiveConfig();
+                }
+                if ( pSwitchWeatherCopy != nullptr ) {
+                    *pSwitchWeatherCopy =
+                        gpWeather->getActiveRandomizedWeatherConfig();
+                }
+            }
+            std::lock_guard<std::mutex> lock( switchWorkerMutex );
+            if ( !bSwitchJobPending && !bSwitchJobRunning &&
+                 pScratchVerticesBack != nullptr ) {
+                switchPendingJob = job;
+                bSwitchJobPending = true;
+                switchWorkerCondition.notify_one();
+            }
+        }
+
+        if ( maxNumVertices < numVertices ) {
+            maxNumVertices = numVertices;
+        }
+        if ( maxNumIndices < numIndices ) {
+            maxNumIndices = numIndices;
+        }
+
+        if ( numIndices > 0 ) {
+            if ( numVertices > kMaxNumVertex ) {
+                numVertices = kMaxNumVertex;
+            }
+            if ( numIndices > kMaxNumIndex ) {
+                numIndices = kMaxNumIndex;
+            }
+
+            drawList.reset();
+            drawList.setActiveMaterial( pWireMaterial );
+            drawList.setIdentityTransform();
+            if ( drawList.beginPrimitive( PT_TriangleStrip, numVertices ) ) {
+                ActivePrimitive &primitive = drawList.getActivePrimitive();
+                primitive.pPrimitive->NumVertex = numVertices;
+                primitive.pPrimitive->NumIndex = numIndices;
+                drawList.commitPrimitive();
+
+                memcpy( primitive.pVertexIndices16, pScratchIndices,
+                        numIndices * sizeof( uint16_t ) );
+                memcpy( (void *)primitive.pVertexPosition, pScratchVertices,
+                        numVertices * sizeof( Eigen::Vector3f ) );
+            }
+        }
+
+        if ( pFadeAlphaParams != nullptr ) {
+            const float slope =
+                ( fadeAlphaMinAlpha - 1.0f ) /
+                ( qtreeCamFarPlane - fadeAlphaNeutralDist );
+            pFadeAlphaParams[0] = 1.0f - slope * fadeAlphaNeutralDist;
+            pFadeAlphaParams[1] = slope;
+        }
+        return;
+    }
+#endif
+
     numVertices = 0;
     numIndices = 0;
 
@@ -909,7 +1034,26 @@ void MngElectricalNetwork::tick( float, float ) {
                 ExtractFrustumPlane( planeIndex, viewProj ); // FUN_0050bb40
         }
 
-        buildVisibleWires( localPosition, network, planes );
+        WireBuildContext ctx;
+        ctx.pVertices = pScratchVertices;
+        ctx.pIndices = pScratchIndices;
+        ctx.numVertices = numVertices;
+        ctx.numIndices = numIndices;
+        if ( gpWeather != nullptr ) {
+            if ( gpWeather->isConfigDirty() ) {
+                gpWeather->updateActiveConfig();
+            }
+            ctx.pWeather =
+                &gpWeather->getActiveRandomizedWeatherConfig();
+        }
+        if ( gpWorldStreaming != nullptr && gpWorldStreaming->isEnabled() ) {
+            const Eigen::Vector4f &shift = gpWorldStreaming->getPosition();
+            ctx.streamShiftX = shift.x();
+            ctx.streamShiftZ = shift.z();
+        }
+        buildVisibleWires( localPosition, network, planes, ctx );
+        numVertices = ctx.numVertices;
+        numIndices = ctx.numIndices;
     }
 
     if ( maxNumVertices < numVertices ) {
@@ -956,11 +1100,12 @@ void MngElectricalNetwork::tick( float, float ) {
 void MngElectricalNetwork::buildVisibleWires(
     const Eigen::Vector4f &localCameraPosition,
     ElectricalNetwork &network,
-    const Eigen::Vector4f *pPlanes ) {
+    const Eigen::Vector4f *pPlanes,
+    WireBuildContext &ctx ) {
     // FUN_006d3bf0
     ElectricalQTreeQuery query;
     query.CameraPosition = localCameraPosition;
-    query.CameraDirection = cameraDirection;
+    query.CameraDirection = ctx.CameraDirection;
     for ( int32_t planeIndex = 0; planeIndex < 6; planeIndex++ ) {
         query.Planes[planeIndex] = pPlanes[planeIndex];
     }
@@ -975,11 +1120,8 @@ void MngElectricalNetwork::buildVisibleWires(
 
     float originX = (float)network.pSector->offsetX;
     float originZ = (float)network.pSector->offsetY;
-    if ( gpWorldStreaming->isEnabled() ) {
-        const Eigen::Vector4f &shift = gpWorldStreaming->getPosition();
-        originX -= shift.x();
-        originZ -= shift.z();
-    }
+    originX -= ctx.streamShiftX;
+    originZ -= ctx.streamShiftZ;
 
     for ( int32_t resultIndex = 0; resultIndex < query.NumResults;
           resultIndex++ ) {
@@ -1036,12 +1178,13 @@ void MngElectricalNetwork::buildVisibleWires(
                                           attachB.OffsetZ, 1.0f ) );
 
             const Eigen::Vector4f diagonal = corner - start;
-            emitWire( start, end, diagonal, *pLink );
+            emitWire( ctx, start, end, diagonal, *pLink );
         }
     }
 }
 
-void MngElectricalNetwork::emitWire( const Eigen::Vector4f &start,
+void MngElectricalNetwork::emitWire( WireBuildContext &ctx,
+                                     const Eigen::Vector4f &start,
                                      const Eigen::Vector4f &end,
                                      const Eigen::Vector4f &diagonal,
                                      const ElectricalWireLink &link ) {
@@ -1081,11 +1224,11 @@ void MngElectricalNetwork::emitWire( const Eigen::Vector4f &start,
     }
     sag += fabsf( third.y() );
 
-    if ( gpWeather->isConfigDirty() ) {
-        gpWeather->updateActiveConfig();
-    }
+    // Weather is snapshotted by the caller (ctx.pWeather) so the geometry can
+    // be built on a worker thread.
+    static const WeatherConfig kDefaultWeather;
     const WeatherConfig &weather =
-        gpWeather->getActiveRandomizedWeatherConfig();
+        ( ctx.pWeather != nullptr ) ? *ctx.pWeather : kDefaultWeather;
 
     // Sag direction at each control point: perturbed wind + wire weight.
     const float weightY = wireWeight[sizeClass] * -9.81f; // DAT_00f41cc4
@@ -1136,15 +1279,15 @@ void MngElectricalNetwork::emitWire( const Eigen::Vector4f &start,
     for ( int32_t segment = 1; segment < numIterations; segment++ ) {
         // The counters keep running past the budget; tick clamps them to the
         // buffer capacity afterwards (faithful to the original).
-        if ( numVertices + 6 < kMaxNumVertex + 1 &&
-             numIndices + 10 < kMaxNumIndex + 1 ) {
+        if ( ctx.numVertices + 6 < kMaxNumVertex + 1 &&
+             ctx.numIndices + 10 < kMaxNumIndex + 1 ) {
             const float t = (float)segment * tStep;
             const Eigen::Vector4f tVec( t * t * t, t * t, t, 1.0f );
             const Eigen::Vector4f current =
                 TDUMat4x4MulVec( coefficients, tVec );
 
-            const uint16_t base = (uint16_t)numVertices;
-            uint16_t *pIndices = pScratchIndices + numIndices;
+            const uint16_t base = (uint16_t)ctx.numVertices;
+            uint16_t *pIndices = ctx.pIndices + ctx.numIndices;
             pIndices[0] = base;
             pIndices[1] = base + 1;
             pIndices[2] = base + 2;
@@ -1159,7 +1302,7 @@ void MngElectricalNetwork::emitWire( const Eigen::Vector4f &start,
 
             // Triangular wire tube: top-left edge, top-right edge (+diag),
             // bottom-middle edge (+diag/2 in XZ).
-            Eigen::Vector3f *pVertices = pScratchVertices + numVertices;
+            Eigen::Vector3f *pVertices = ctx.pVertices + ctx.numVertices;
             pVertices[0] = Eigen::Vector3f(
                 previous.x(), previous.y() + diag.y(), previous.z() );
             pVertices[1] = Eigen::Vector3f( current.x(), current.y() + diag.y(),
@@ -1179,8 +1322,8 @@ void MngElectricalNetwork::emitWire( const Eigen::Vector4f &start,
 
             previous = current;
         }
-        numVertices += 6;
-        numIndices += 10;
+        ctx.numVertices += 6;
+        ctx.numIndices += 10;
     }
 }
 
@@ -1203,6 +1346,9 @@ void MngElectricalNetwork::releaseNetwork( int32_t slotIndex ) {
     if ( slotIndex < 0 || slotIndex >= kNumNetworks ) {
         return;
     }
+#ifdef OTDU_SWITCH
+    std::lock_guard<std::mutex> switchLock( switchWorkerMutex );
+#endif
     ElectricalNetwork &network = networks[slotIndex];
     if ( !network.bActive ) {
         return;
@@ -1223,3 +1369,112 @@ void MngElectricalNetwork::draw() {
             .pScene->enqueueDynamicDrawList( &drawList );
     }
 }
+
+#ifdef OTDU_SWITCH
+void MngElectricalNetwork::switchStartWorker() {
+    if ( switchWorkerThread.joinable() ) {
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock( switchWorkerMutex );
+        bSwitchWorkerStop = false;
+        bSwitchJobPending = false;
+        bSwitchJobRunning = false;
+        bSwitchResultReady = false;
+    }
+    switchWorkerThread = std::thread( [this]() { switchWorkerMain(); } );
+}
+
+void MngElectricalNetwork::switchStopWorker() {
+    if ( !switchWorkerThread.joinable() ) {
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock( switchWorkerMutex );
+        bSwitchWorkerStop = true;
+        switchWorkerCondition.notify_all();
+    }
+    switchWorkerThread.join();
+}
+
+void MngElectricalNetwork::switchWorkerMain() {
+    while ( true ) {
+        WireJob job;
+        {
+            std::unique_lock<std::mutex> lock( switchWorkerMutex );
+            switchWorkerCondition.wait( lock, [this]() {
+                return bSwitchWorkerStop || bSwitchJobPending;
+            } );
+            if ( bSwitchWorkerStop ) {
+                return;
+            }
+            job = switchPendingJob;
+            bSwitchJobPending = false;
+            bSwitchJobRunning = true;
+        }
+
+        int32_t numVertices = 0;
+        int32_t numIndices = 0;
+        switchRunJob( job, numVertices, numIndices );
+
+        {
+            std::lock_guard<std::mutex> lock( switchWorkerMutex );
+            switchResultNumVertices = numVertices;
+            switchResultNumIndices = numIndices;
+            bSwitchResultReady = true;
+            bSwitchJobRunning = false;
+        }
+    }
+}
+
+void MngElectricalNetwork::switchRunJob( const WireJob &job,
+                                         int32_t &outNumVertices,
+                                         int32_t &outNumIndices ) {
+    // Builds wire geometry into the back scratch buffers (worker thread).
+    WireBuildContext ctx;
+    ctx.pVertices = pScratchVerticesBack;
+    ctx.pIndices = pScratchIndicesBack;
+    ctx.numVertices = 0;
+    ctx.numIndices = 0;
+    ctx.pWeather = pSwitchWeatherCopy;
+    ctx.CameraDirection = job.CameraDirection;
+    ctx.streamShiftX = job.bStreamingEnabled ? job.StreamShift.x() : 0.0f;
+    ctx.streamShiftZ = job.bStreamingEnabled ? job.StreamShift.z() : 0.0f;
+
+    Camera localCamera;
+    const Matrix4x4f_t frustumProjection = job.CameraFrustum.getProjectionMatrix();
+
+    for ( int32_t networkIndex = 0; networkIndex < kNumNetworks;
+          networkIndex++ ) {
+        ElectricalNetwork &network = networks[networkIndex];
+        if ( !network.bActive || network.pSector == nullptr ) {
+            continue;
+        }
+
+        Eigen::Vector4f origin( (float)network.pSector->offsetX, 0.0f,
+                                (float)network.pSector->offsetY, 0.0f );
+
+        Eigen::Vector4f localPosition = job.CameraPosition;
+        localPosition.x() -= origin.x();
+        localPosition.z() -= origin.z();
+
+        localCamera.updateMatrix(
+            localPosition.head<3>(), job.CameraUp.head<3>(),
+            ( localPosition + job.CameraDirection ).head<3>() );
+
+        const Matrix4x4f_t viewProj =
+            localCamera.getWorldToCam() * frustumProjection;
+
+        Eigen::Vector4f planes[6];
+        for ( int32_t planeIndex = 0; planeIndex < 6; planeIndex++ ) {
+            planes[planeIndex] =
+                ExtractFrustumPlane( planeIndex, viewProj );
+        }
+
+        buildVisibleWires( localPosition, network, planes, ctx );
+    }
+
+    outNumVertices = ctx.numVertices;
+    outNumIndices = ctx.numIndices;
+}
+#endif
