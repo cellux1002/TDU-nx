@@ -21,8 +21,9 @@
 
 ## Status
 
-> **Fully playable — the entire game works end to end**
->
+> **playable — the entire game works end to end**
+> **This project is still in development - expect bugs**
+> 
 > - Boots, plays the intro videos, opens the main menu (touch + `swkbd` work)
 > - **New Game**: intro cinematics → character select → tutorial → shop /
 >   house / car → first race → home screen — everything renders, interiors included
