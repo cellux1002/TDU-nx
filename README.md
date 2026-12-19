@@ -91,7 +91,8 @@ sdmc:/switch/tdu-nx/Test Drive Unlimited/savegame/       profiles and saves
 | Look back | **B** (east face button) |
 | Horn | **L3** (left stick click) |
 | Map | **Minus** (Back) |
-| Pause menu | **Plus** (Start) |
+| Pause menu | **Plus** (Start) — quick tap |
+| Options / main menu | **Hold Plus** (Start) for ~0.35 s |
 | Head look | **Right stick** |
 | Touch | drives the Flash UI pointer |
 
