@@ -9,6 +9,7 @@
 #include "input/devices/joystick.h"
 #include "player_data/gs_playerdata.h"
 #include "player_data/opentdu_settings.h"
+#include "player_data/opentdu_flags.h"
 #include "player_data/user_profile.h"
 #include "render/gs_render.h"
 #include "tdu_instance.h"
@@ -402,6 +403,46 @@ void GSDebug::drawOverlay( float deltaTime ) {
                     }
                     ImGui::EndCombo();
                 }
+            }
+            ImGui::EndTabItem();
+        }
+
+        // --- OpenTDU flags (persisted, applied on next restart) ---
+        if ( ImGui::BeginTabItem( "Flags" ) ) {
+            ImGui::TextDisabled(
+                "OpenTDU command line flags. Toggles are saved and applied "
+                "on the next start." );
+            ImGui::Separator();
+            for ( const OpenTDUFlags::FlagDef &def :
+                  OpenTDUFlags::GetFlags() ) {
+                ImGui::PushID( def.pName );
+                if ( def.pValue == nullptr ) {
+                    bool bEnabled =
+                        OpenTDUFlags::GetFlagEnabled( def.pName );
+                    if ( ImGui::Checkbox( def.pName, &bEnabled ) ) {
+                        OpenTDUFlags::SetFlagEnabled( def.pName, bEnabled );
+                    }
+                } else {
+                    bool bEnabled =
+                        OpenTDUFlags::GetFlagEnabled( def.pName );
+                    if ( ImGui::Checkbox( def.pName, &bEnabled ) ) {
+                        OpenTDUFlags::SetFlagEnabled( def.pName, bEnabled );
+                    }
+                    ImGui::SameLine();
+                    int32_t value = OpenTDUFlags::GetFlagValue( def.pName );
+                    ImGui::SetNextItemWidth( 120.0f );
+                    ImGui::BeginDisabled( !bEnabled );
+                    if ( ImGui::SliderInt( "##value", &value, def.MinValue,
+                                           def.MaxValue ) ) {
+                        OpenTDUFlags::SetFlag( def.pName, true, value );
+                    }
+                    ImGui::EndDisabled();
+                }
+                if ( def.pDescription != nullptr ) {
+                    ImGui::SameLine();
+                    ImGui::TextDisabled( "  %s", def.pDescription );
+                }
+                ImGui::PopID();
             }
             ImGui::EndTabItem();
         }

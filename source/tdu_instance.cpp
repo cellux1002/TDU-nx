@@ -59,6 +59,7 @@
 #include "player_data/achievements_data.h"
 #include "player_data/gs_playerdata.h"
 #include "player_data/opentdu_settings.h"
+#include "player_data/opentdu_flags.h"
 #include "player_data/player_data_interface.h"
 #include "player_data/user_profile.h"
 #include "audio/radio/gs_radio_pc.h"
@@ -453,6 +454,10 @@ int32_t TestDrive::InitAndRun( const char **pCmdLineArgs,
 
     gpCmdLineArgs = (const char **)( pCmdLineArgs );
     gCmdLineArgCount = argCount;
+
+    // Flags toggled from the debug menu (persisted, applied on this start).
+    // Parsed before the real command line so explicit CLI args win.
+    OpenTDUFlags::ApplyPersistedFlags();
 
     GetArgParserRegister().parseCmdLineArgs( gpCmdLineArgs, gCmdLineArgCount );
 
