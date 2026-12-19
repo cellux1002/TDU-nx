@@ -257,15 +257,17 @@ void MapView::update( const float deltaTime ) {
     }
 
 #ifdef OTDU_SWITCH
-    // Right stick pans the map (Switch)
-    if ( !IsMapCursorCaptured() ) {
+    // Give drag gestures and automatic map transitions exclusive control.
+    if ( !bDragged && !pCameraGPS->isInTransition() && !IsMapCursorCaptured() ) {
         const int32_t zoom = pCameraGPS->getZoom();
         if ( zoom != CameraGPS::GZL_Island && zoom != CameraGPS::GZL_Space ) {
             float stickX = 0.0f;
             float stickY = 0.0f;
             if ( ReadSwitchMapRightStick( stickX, stickY ) ) {
-                offsetX += stickX * MaxSpeed;
-                offsetZ += stickY * MaxSpeed;
+                // Direct pan takes precedence over cursor edge pan and inertia.
+                InputX = InputZ = DragVelocityX = DragVelocityZ = 0.f;
+                offsetX = stickX * MaxSpeed;
+                offsetZ = stickY * MaxSpeed;
             }
         }
     }
@@ -394,6 +396,12 @@ void MapView::computeEdgeScroll( float &outX,
         return;
     }
 
+#ifdef OTDU_SWITCH
+    // A stationary touch coordinate must not keep scrolling under the pad.
+    if ( gpTestDriveInstance && gpTestDriveInstance->getActiveGameMode() == GM_Map &&
+         !gpDevice->getMouseState().FUN_00980000() )
+        return;
+#endif
     const float mouseX = gEdFlash.Input.MouseCoordinates[0];
     const float mouseY = gEdFlash.Input.MouseCoordinates[1];
     const float speedRange = maxSpeed - minSpeed;
