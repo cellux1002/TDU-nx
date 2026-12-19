@@ -47,7 +47,7 @@
 
 1. Download the latest `tdu-nx.nro` from the
    [GitHub releases](https://github.com/cellux1002/TDU-nx/releases) and copy it
-   to `sdmc:/switch/tdu-nx.nro`.
+   to `sdmc:/switch/tdu-nx.nro`. I suggest you keep an eye out for new releases, as the updates will frequent in this current stage of development.
 2. Create the folder `sdmc:/switch/tdu-nx/` on the SD card.
 3. Copy your **Test Drive Unlimited 1.66A** installation into
    `sdmc:/switch/tdu-nx/`.
