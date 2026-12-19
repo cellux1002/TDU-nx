@@ -640,6 +640,9 @@ private:
         VkDeviceSize IndexBufferOffset;
         VkIndexType IndexType;
 
+        VkDescriptorSet DescriptorSet;
+        bool bDescriptorSetValid;
+
         D3D9RenderStateInfo RenderStates;
         bool bRenderStatesValid;
         uint32_t Samplers[8];

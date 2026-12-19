@@ -3385,19 +3385,24 @@ void RenderDevice::setColorWriteChannels( bool bWriteRed,
                                           bool bWriteGreen,
                                           bool bWriteBlue,
                                           bool bWriteAlpha ) {
-    activeColorMask = 0;
+    uint32_t newColorMask = 0;
 
     if ( bWriteRed )
-        activeColorMask |= VK_COLOR_COMPONENT_R_BIT;
+        newColorMask |= VK_COLOR_COMPONENT_R_BIT;
 
     if ( bWriteGreen )
-        activeColorMask |= VK_COLOR_COMPONENT_G_BIT;
+        newColorMask |= VK_COLOR_COMPONENT_G_BIT;
 
     if ( bWriteBlue )
-        activeColorMask |= VK_COLOR_COMPONENT_B_BIT;
+        newColorMask |= VK_COLOR_COMPONENT_B_BIT;
 
     if ( bWriteAlpha )
-        activeColorMask |= VK_COLOR_COMPONENT_A_BIT;
+        newColorMask |= VK_COLOR_COMPONENT_A_BIT;
+
+    if ( activeColorMask != newColorMask ) {
+        activeColorMask = newColorMask;
+        psoFactory.bDirty = true;
+    }
 }
 
 void RenderDevice::setClipPlaneEnabled( uint32_t param_1 ) {
@@ -5892,6 +5897,9 @@ void RenderDevice::resetRecordedBindings() {
     recordedBindings.IndexBufferOffset = 0ull;
     recordedBindings.IndexType = VK_INDEX_TYPE_UINT16;
 
+    recordedBindings.DescriptorSet = VK_NULL_HANDLE;
+    recordedBindings.bDescriptorSetValid = false;
+
     recordedBindings.bRenderStatesValid = false;
     recordedBindings.bStencilDynamicStateValid = false;
     recordedBindings.bExtendedDynamicStateValid = false;
@@ -6075,31 +6083,34 @@ bool RenderDevice::prepareDrawCall( ePrimitiveType primitiveType ) {
         psoFactory.bDirty = true;
     }
 
-    std::array<VkPipelineColorBlendAttachmentState, kMaxSimultaneousRT>
-        blendAttachments;
-    blendAttachments.fill( {} );
+    if ( psoFactory.bDirty ) {
+        std::array<VkPipelineColorBlendAttachmentState, kMaxSimultaneousRT>
+            blendAttachments;
+        blendAttachments.fill( {} );
 
-    for ( VkPipelineColorBlendAttachmentState &attachment : blendAttachments ) {
-        attachment.blendEnable = psoFactory.AlphaBlending.blendEnable;
+        for ( VkPipelineColorBlendAttachmentState &attachment :
+              blendAttachments ) {
+            attachment.blendEnable = psoFactory.AlphaBlending.blendEnable;
 
-        attachment.srcColorBlendFactor = psoFactory.srcBlendFactor;
-        attachment.dstColorBlendFactor = psoFactory.dstBlendFactor;
-        attachment.colorBlendOp =
-            attachment.blendEnable ? psoFactory.blendOP : VK_BLEND_OP_ADD;
+            attachment.srcColorBlendFactor = psoFactory.srcBlendFactor;
+            attachment.dstColorBlendFactor = psoFactory.dstBlendFactor;
+            attachment.colorBlendOp =
+                attachment.blendEnable ? psoFactory.blendOP : VK_BLEND_OP_ADD;
 
-        attachment.srcAlphaBlendFactor = psoFactory.srcBlendFactor;
-        attachment.dstAlphaBlendFactor = psoFactory.dstBlendFactor;
-        attachment.alphaBlendOp =
-            attachment.blendEnable ? psoFactory.blendOP : VK_BLEND_OP_ADD;
+            attachment.srcAlphaBlendFactor = psoFactory.srcBlendFactor;
+            attachment.dstAlphaBlendFactor = psoFactory.dstBlendFactor;
+            attachment.alphaBlendOp =
+                attachment.blendEnable ? psoFactory.blendOP : VK_BLEND_OP_ADD;
 
-        attachment.colorWriteMask = activeColorMask;
-    }
+            attachment.colorWriteMask = activeColorMask;
+        }
 
-    if ( memcmp( blendAttachments.data(), blendOpAttachments.data(),
-                 sizeof( VkPipelineColorBlendAttachmentState ) *
-                     kMaxSimultaneousRT ) != 0 ) {
-        blendOpAttachments = blendAttachments;
-        psoFactory.bDirty = true;
+        if ( memcmp( blendAttachments.data(), blendOpAttachments.data(),
+                     sizeof( VkPipelineColorBlendAttachmentState ) *
+                         kMaxSimultaneousRT ) != 0 ) {
+            blendOpAttachments = blendAttachments;
+            psoFactory.bDirty = true;
+        }
     }
 
     if ( bDepthStencilAttachmentValid && numAttachments < kMaxSimultaneousRT ) {
@@ -6290,7 +6301,6 @@ bool RenderDevice::prepareDrawCall( ePrimitiveType primitiveType ) {
         vkCmdBindPipeline( getCommandBuffer(), VK_PIPELINE_BIND_POINT_GRAPHICS,
                            pso.Instance );
         boundPSO = pso.Instance;
-        bDirtyDescriptorSets = true;
         psoFactory.bDirtyStencilDynamicState = true;
         psoFactory.bDirtyExtendedDynamicState = true;
 #if defined( OTDU_SWITCH )
@@ -6342,8 +6352,12 @@ bool RenderDevice::prepareDrawCall( ePrimitiveType primitiveType ) {
     VkDescriptorSet resourceSet = resourceBinder.getOrAllocateSet(
         device, pso.TextureBindingMask, frameIndex );
 
-    // Bind Descriptors
-    if ( bDirtyDescriptorSets ) {
+    // Bind Descriptors. In Vulkan the bound descriptor sets persist across
+    // pipeline binds and render passes (all pipelines share PipelineLayout),
+    // so only re-bind when the set changed, dynamic UBO offsets changed, or
+    // a render pass was restarted.
+    if ( bDirtyDescriptorSets || !recordedBindings.bDescriptorSetValid ||
+         recordedBindings.DescriptorSet != resourceSet ) {
         VkDescriptorSet pBoundSet[2] = { resourceSet,
                                          samplerHeap.DescriptorSet };
 
@@ -6352,6 +6366,8 @@ bool RenderDevice::prepareDrawCall( ePrimitiveType primitiveType ) {
                                  psoFactory.PipelineLayout, 0, 2, pBoundSet,
                                  (uint32_t)resourceBinder.uboOffsets.size(),
                                  resourceBinder.uboOffsets.data() );
+        recordedBindings.DescriptorSet = resourceSet;
+        recordedBindings.bDescriptorSetValid = true;
 #if defined( OTDU_SWITCH )
         gGameFlushPhaseAccum.PrepDescBinds++;
 #endif
