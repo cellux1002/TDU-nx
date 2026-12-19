@@ -26,17 +26,6 @@
 
 #include "gs_render.h"
 #include "system/ed_sys.h"
-#include "game/gm_base.h"
-
-#if defined( OTDU_SWITCH )
-#include <chrono>
-static inline uint64_t SwitchFlushNowUs() {
-    return static_cast<uint64_t>(
-        std::chrono::duration_cast<std::chrono::microseconds>(
-            std::chrono::steady_clock::now().time_since_epoch() )
-            .count() );
-}
-#endif
 
 static int32_t FUN_005f1760( Material *param_1 ) {
     // FUN_005f1760
@@ -457,33 +446,16 @@ int32_t edRender::flushDrawCommands( bool param_1 ) {
 
     int32_t iVar1;
     HitchTrace( "flush.begin" );
-#if defined( OTDU_SWITCH )
-    uint64_t flushT0 = SwitchFlushNowUs();
-#endif
     {
         ScopedHitchTimer timer( gFrameHitchStats.FlushBeginUs );
         iVar1 = gpRenderContext->beginFrame();
     }
-#if defined( OTDU_SWITCH )
-    {
-        const uint64_t t = SwitchFlushNowUs();
-        gGameFlushPhaseAccum.BeginUs += t - flushT0;
-        flushT0 = t;
-    }
-#endif
     HitchTrace( "flush.begin.end" );
     if ( iVar1 == 0 ) {
         {
             ScopedHitchTimer timer( gFrameHitchStats.FlushRecordUs );
             pFrameGraph->submitDrawCommands( param_1 );
         }
-#if defined( OTDU_SWITCH )
-        {
-            const uint64_t t = SwitchFlushNowUs();
-            gGameFlushPhaseAccum.RecordUs += t - flushT0;
-            flushT0 = t;
-        }
-#endif
         HitchTrace( "flush.record.end" );
         if ( gEdRender.pCallbackBeforePresent != nullptr ) {
             gEdRender.pCallbackBeforePresent();
@@ -492,37 +464,16 @@ int32_t edRender::flushDrawCommands( bool param_1 ) {
             ScopedHitchTimer timer( gFrameHitchStats.FlushEndUs );
             gpRenderContext->endFrame( param_1 );
         }
-#if defined( OTDU_SWITCH )
-        {
-            const uint64_t t = SwitchFlushNowUs();
-            gGameFlushPhaseAccum.EndUs += t - flushT0;
-            flushT0 = t;
-        }
-#endif
         HitchTrace( "flush.end.end" );
         if ( param_1 ) {
             ScopedHitchTimer timer( gFrameHitchStats.FlushPresentUs );
             gpRenderContext->present();
         }
-#if defined( OTDU_SWITCH )
-        {
-            const uint64_t t = SwitchFlushNowUs();
-            gGameFlushPhaseAccum.PresentUs += t - flushT0;
-            flushT0 = t;
-        }
-#endif
         HitchTrace( "flush.present.end" );
         {
             ScopedHitchTimer timer( gFrameHitchStats.FlushPrepareUs );
             gpRenderContext->prepareForNextFrame();
         }
-#if defined( OTDU_SWITCH )
-        {
-            const uint64_t t = SwitchFlushNowUs();
-            gGameFlushPhaseAccum.PrepareUs += t - flushT0;
-            flushT0 = t;
-        }
-#endif
         HitchTrace( "flush.prepare.end" );
         // Frame-end diagnostics (hitch log lines = synchronous log writes) are
         // emitted outside the FlushPrepareUs timer: they were measured as

@@ -308,6 +308,9 @@ void SamplerHeapManager::destroy( VkDevice device ) {
         vkDestroySampler( device, entry.second.Object, nullptr );
     }
     cache.clear();
+#if defined( OTDU_SWITCH )
+    memset( FastCacheValid, 0, sizeof( FastCacheValid ) );
+#endif
 
     vkDestroyDescriptorSetLayout( device, DescriptorLayout, nullptr );
     vkDestroyDescriptorPool( device, DescriptorSetPool, nullptr );
@@ -327,8 +330,21 @@ void SamplerHeapManager::createAndUploadCommonSamplers( VkDevice device ) {
 uint32_t SamplerHeapManager::getSamplerHeapIndex( SamplerDesc sampler ) {
     PatchDescriptor( sampler );
 
+#if defined( OTDU_SWITCH )
+    const uint32_t slot = static_cast<uint32_t>(
+        ( sampler.Key * 0x9E3779B97F4A7C15ull ) >> ( 64 - 7 ) );
+    if ( FastCacheValid[slot] && FastCacheKey[slot] == sampler.Key ) {
+        return FastCacheHeapIndex[slot];
+    }
+#endif
+
     auto it = cache.find( sampler.Key );
     if ( it != cache.end() ) {
+#if defined( OTDU_SWITCH )
+        FastCacheValid[slot] = true;
+        FastCacheKey[slot] = sampler.Key;
+        FastCacheHeapIndex[slot] = it->second.HeapIndex;
+#endif
         return it->second.HeapIndex;
     }
 
@@ -360,6 +376,15 @@ SamplerHeapManager::createSampler( VkDevice device, SamplerDesc sampler ) {
     entry.Object = samplerInstance;
     SamplerEntry &cacheEntry =
         cache.insert( std::make_pair( sampler.Key, entry ) ).first->second;
+#if defined( OTDU_SWITCH )
+    {
+        const uint32_t slot = static_cast<uint32_t>(
+            ( sampler.Key * 0x9E3779B97F4A7C15ull ) >> ( 64 - 7 ) );
+        FastCacheValid[slot] = true;
+        FastCacheKey[slot] = sampler.Key;
+        FastCacheHeapIndex[slot] = cacheEntry.HeapIndex;
+    }
+#endif
 
     // Write the sampler into its heap slot.
     VkDescriptorImageInfo descriptorInfo = {};

@@ -615,6 +615,7 @@ void StateCache::bindSamplerState( const int32_t index,
                                    const eTextureFiltering minMagFilter,
                                    const eTextureFiltering mipFilter ) {
     // FUN_005f5a30
+    const SamplerDesc previous = SamplerStates[index];
     SamplerDesc &sampler = SamplerStates[index];
     if ( texU != TA_InheritFromCache ) {
         sampler.AddressU = texU;
@@ -634,6 +635,17 @@ void StateCache::bindSamplerState( const int32_t index,
     if ( mipFilter != TF_InheritFromCache ) {
         sampler.MipFilter = mipFilter;
     }
+
+#if defined( OTDU_SWITCH )
+    if ( sampler.AddressU == previous.AddressU &&
+         sampler.AddressV == previous.AddressV &&
+         sampler.AddressW == previous.AddressW &&
+         sampler.MinFilter == previous.MinFilter &&
+         sampler.MagFilter == previous.MagFilter &&
+         sampler.MipFilter == previous.MipFilter ) {
+        return;
+    }
+#endif
 
     gEdRender.pRenderDevice->setSamplerState( sampler, index );
 }

@@ -19,7 +19,8 @@ TDU_NX_NACP_VERSION="0.2.0"
 
 cd build/bin
 nacptool --create "TDU-nx" "cellux1002" "$TDU_NX_NACP_VERSION" tdu-nx.nacp
-elf2nro tdu-nx.elf tdu-nx.nro --nacp=tdu-nx.nacp
+elf2nro tdu-nx.elf tdu-nx.nro --nacp=tdu-nx.nacp \
+    --icon=/src/resources/switch/icon.jpg
 
 echo "==> build/bin/tdu-nx.nro"
 ls -l tdu-nx.nro

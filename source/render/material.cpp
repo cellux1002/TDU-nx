@@ -15,12 +15,12 @@
 #include "world/gs_mng_resources.h"
 
 #include "core/mutex.h"
-#include "game/gm_base.h"
 
 #include <unordered_set>
 
 static VertexShader *gpDefaultVertexShader = nullptr; // DAT_00fe8a08
 static PixelShader *gpDefaultPixelShader = nullptr;   // DAT_00fe8a0c
+
 
 MaterialRegister gMaterialRegister = {};
 
@@ -376,9 +376,6 @@ uint16_t Material::getOTForParameter( MaterialParameter *param_2 ) {
 
 bool Material::bind() {
     // FUN_00602100
-#if defined( OTDU_SWITCH )
-    gGameFlushPhaseAccum.MaterialBinds++;
-#endif
     gStateCache.setFillMode( FillMode );
     gpRenderContext->bindDepthTest( DepthTest );
 
@@ -899,6 +896,7 @@ Material *Material::createInheritedTerrainMaterial( uint8_t *param_1 ) {
 #endif
 }
 
+#if !defined( OTDU_SWITCH )
 static bool ShouldReportMissingTexture( const Material *pMaterial,
                                         const uint8_t slot ) {
     static TestDriveMutex reportedMutex;
@@ -910,6 +908,7 @@ static bool ShouldReportMissingTexture( const Material *pMaterial,
     ScopedMutexLock lock( &reportedMutex );
     return reported.insert( key ).second;
 }
+#endif
 
 void Material::bindParameter( MaterialShaderParameterArray *param_1 ) {
     // FUN_00601f90
@@ -963,6 +962,7 @@ void Material::bindParameter( MaterialShaderParameterArray *param_1 ) {
                             pTexture = GetFallbackTexture();
                         }
                     } else {
+#if !defined( OTDU_SWITCH )
                         if ( ShouldReportMissingTexture( this, i ) ) {
                             OTDU_LOG_WARN( "Material %p Layer[0] Texture[%u] "
                                            "(type '%.8s' hashcode '%.8s') is "
@@ -971,6 +971,7 @@ void Material::bindParameter( MaterialShaderParameterArray *param_1 ) {
                                            this, i, dbgHash.AsChar,
                                            dbgTexHash.AsChar );
                         }
+#endif
                         pTexture = GetFallbackTexture();
                     }
                 }

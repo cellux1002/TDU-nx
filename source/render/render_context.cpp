@@ -2,7 +2,6 @@
 #include "render_context.h"
 
 #include <vector>
-#include "game/gm_base.h"
 
 #ifdef OTDU_USE_IMGUI
 #include "debug/debug_object_picker.h"
@@ -140,7 +139,19 @@ Eigen::Vector4f DAT_00fe7a50 = Eigen::Vector4f::Zero(); // DAT_00fe7a50
 
 Matrix4x4f_t &GetInvTransformMatrix() {
     if ( !BOOL_00fe777d ) {
+#if defined( OTDU_SWITCH )
+        static Matrix4x4f_t gLastInvSource;
+        static bool gbLastInvValid = false;
+        if ( !gbLastInvValid ||
+             memcmp( &gLastInvSource, &gActiveTransformMatrix,
+                     sizeof( Matrix4x4f_t ) ) != 0 ) {
+            gInvActiveTransformMatrix = gActiveTransformMatrix.inverse();
+            gLastInvSource = gActiveTransformMatrix;
+            gbLastInvValid = true;
+        }
+#else
         gInvActiveTransformMatrix = gActiveTransformMatrix.inverse();
+#endif
         BOOL_00fe777d = true;
     }
     return gInvActiveTransformMatrix;
@@ -1110,21 +1121,6 @@ void RenderContext::bindInstance( TransformMatrixCommand *param_2,
 
     gActiveTransformMatrix = ( param_2 != nullptr ) ? param_2->ModelMatrix
                                                     : Matrix4x4f_t::Identity();
-#if defined( OTDU_SWITCH )
-    uint64_t instT = static_cast<uint64_t>(
-        std::chrono::duration_cast<std::chrono::microseconds>(
-            std::chrono::steady_clock::now().time_since_epoch() )
-            .count() );
-    auto instLap = [&instT]( uint64_t *pCounter ) {
-        const uint64_t now = static_cast<uint64_t>(
-            std::chrono::duration_cast<std::chrono::microseconds>(
-                std::chrono::steady_clock::now().time_since_epoch() )
-                .count() );
-        *pCounter += now - instT;
-        instT = now;
-    };
-    (void)instLap;
-#endif
     if ( param_3 == nullptr ) {
         gpActiveBonesArray = nullptr;
     } else {
@@ -1138,20 +1134,11 @@ void RenderContext::bindInstance( TransformMatrixCommand *param_2,
                          : 0 );
         FUN_005146b0( param_3 );
     }
-#if defined( OTDU_SWITCH )
-    instLap( &gGameFlushPhaseAccum.ExecInstUvaUs );
-#endif
 
     gSceneRenderer.bindConstantsToGPU();
-#if defined( OTDU_SWITCH )
-    instLap( &gGameFlushPhaseAccum.ExecInstConstUs );
-#endif
     SetupGraph::ExecuteCached( 0 );
     gSceneRenderer.uploadLightsToGPU();
     gSceneRenderer.bindMaterialParameters();
-#if defined( OTDU_SWITCH )
-    instLap( &gGameFlushPhaseAccum.ExecInstLightUs );
-#endif
 }
 
 void RenderContext::bindPrimitive( Primitive *param_1, InstanceLOD *param_2 ) {
@@ -1590,12 +1577,6 @@ void UpdateHeightmapLODCache( Instance *pInstance, RenderScene *pScene ) {
 void RenderContext::drawHeightmap( Primitive *param_1, InstanceLOD *param_2 ) {
     // FUN_00515810
     // FUN_005ff060 (inlined)
-#if defined( OTDU_SWITCH )
-    const uint64_t heightmapStart = static_cast<uint64_t>(
-        std::chrono::duration_cast<std::chrono::microseconds>(
-            std::chrono::steady_clock::now().time_since_epoch() )
-            .count() );
-#endif
     GPUBuffer *pGridBuffer = gHeightmapRenderer.getVertexBuffer();
     GPUBuffer *pHeightBuffer =
         ( (GeometryBuffer *)Render3DG::GetContentAfterOffsets( param_1 ) )
@@ -1719,14 +1700,6 @@ void RenderContext::drawHeightmap( Primitive *param_1, InstanceLOD *param_2 ) {
         }
     }
 
-#if defined( OTDU_SWITCH )
-    gGameFlushPhaseAccum.ExecHeightmapUs +=
-        static_cast<uint64_t>(
-            std::chrono::duration_cast<std::chrono::microseconds>(
-                std::chrono::steady_clock::now().time_since_epoch() )
-                .count() ) -
-        heightmapStart;
-#endif
     RenderDevice *pRenderDevice = gEdRender.pRenderDevice;
     if ( !stripCommands.empty() &&
          pRenderDevice->beginIndexedDrawBatch(

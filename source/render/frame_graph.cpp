@@ -15,17 +15,6 @@
 
 #include "render/render_target.h"
 #include "core/frame_hitch_tracker.h"
-#include "game/gm_base.h"
-
-#if defined( OTDU_SWITCH )
-#include <chrono>
-static inline uint64_t SwitchRecordNowUs() {
-    return static_cast<uint64_t>(
-        std::chrono::duration_cast<std::chrono::microseconds>(
-            std::chrono::steady_clock::now().time_since_epoch() )
-            .count() );
-}
-#endif
 
 FrameGraph gFrameGraph = {}; // DAT_00facb90
 
@@ -172,71 +161,20 @@ void FrameGraph::submitDrawCommands( bool param_2 ) {
                     gSceneRenderer.pActiveScene = peVar1;
                     peVar1->getSetup().bind( 0 );
                     gEdRender.pRenderDevice->pushDebugLabel( pNode->getName() );
-#if defined( OTDU_SWITCH )
-                    uint64_t recT0 = SwitchRecordNowUs();
-#endif
                     peVar1->submitDrawCommands( uVar5 );
-#if defined( OTDU_SWITCH )
-                    {
-                        const uint64_t now = SwitchRecordNowUs();
-                        const uint64_t fillUs = now - recT0;
-                        gGameFlushPhaseAccum.SceneFillUs += fillUs;
-                        int32_t slot = -1;
-                        for ( int32_t i = 0; i < gNumGameSceneTimes; i++ ) {
-                            if ( gGameSceneTimes[i].pScene == peVar1 ) {
-                                slot = i;
-                                break;
-                            }
-                        }
-                        if ( slot < 0 && gNumGameSceneTimes < kMaxGameSceneTimes ) {
-                            slot = gNumGameSceneTimes++;
-                            gGameSceneTimes[slot].pScene = peVar1;
-                            gGameSceneTimes[slot].pName = pNode->getName();
-                            gGameSceneTimes[slot].ExecUs = 0;
-                            gGameSceneTimes[slot].FillUs = 0;
-                        }
-                        if ( slot >= 0 ) {
-                            gGameSceneTimes[slot].FillUs += fillUs;
-                        }
-                        recT0 = now;
-                    }
-#endif
                     gpRenderContext->flushSubmittedScene();
-#if defined( OTDU_SWITCH )
-                    {
-                        const uint64_t now = SwitchRecordNowUs();
-                        const uint64_t execUs = now - recT0;
-                        gGameFlushPhaseAccum.SceneExecUs += execUs;
-                        for ( int32_t i = 0; i < gNumGameSceneTimes; i++ ) {
-                            if ( gGameSceneTimes[i].pScene == peVar1 ) {
-                                gGameSceneTimes[i].ExecUs += execUs;
-                                break;
-                            }
-                        }
-                        recT0 = now;
-                    }
-#endif
                     RegenerateAutoMipmapAttachments( peVar1 );
-#if defined( OTDU_SWITCH )
-                    gGameFlushPhaseAccum.SceneMipUs += SwitchRecordNowUs() - recT0;
-#endif
                     gEdRender.pRenderDevice->popDebugLabel();
                     SetupGraph::Unbind( 0 );
                 } else if ( puVar2 == 1 ) {
                     PostFXNode *peVar1 = (PostFXNode *)pNode;
 
-#if defined( OTDU_SWITCH )
-                    const uint64_t recT0 = SwitchRecordNowUs();
-#endif
                     gPostFXStack.beginPass();
                     bool bVar3 = peVar1->prepare();
                     if ( bVar3 ) {
                         peVar1->execute();
                     }
                     gPostFXStack.endPass();
-#if defined( OTDU_SWITCH )
-                    gGameFlushPhaseAccum.PostFxUs += SwitchRecordNowUs() - recT0;
-#endif
                 }
             }
             uVar5++;

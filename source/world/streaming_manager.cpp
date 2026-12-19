@@ -10,28 +10,11 @@
 #include "core/maths_helper.h"
 #include "filesystem/gs_file.h"
 #include "game/gm_scene.h"
-#include "game/gm_base.h"
 
-#if defined( OTDU_SWITCH )
-#include <chrono>
-static inline uint64_t SwitchWorldNowUs() {
-    return static_cast<uint64_t>(
-        std::chrono::duration_cast<std::chrono::microseconds>(
-            std::chrono::steady_clock::now().time_since_epoch() )
-            .count() );
-}
-#define SWITCH_WORLD_TIMER( name, code )                                       \
-    do {                                                                       \
-        const uint64_t switchT0 = SwitchWorldNowUs();                          \
-        code;                                                                  \
-        gGameTickPhaseAccum.name += SwitchWorldNowUs() - switchT0;            \
-    } while ( 0 )
-#else
 #define SWITCH_WORLD_TIMER( name, code )                                       \
     do {                                                                       \
         code;                                                                  \
     } while ( 0 )
-#endif
 #include "game/scenaric/gs_scenaric.h"
 #include "mng_impostor.h"
 #include "mng_panel.h"
@@ -899,9 +882,6 @@ void StreamingManager::tickSector( Sector &sector,
     if ( sector.state != 1 ) {
         return;
     }
-#if defined( OTDU_SWITCH )
-    const uint64_t sectorTickStart = SwitchWorldNowUs();
-#endif
     SWITCH_WORLD_TIMER( WorldSectorHeightmapUs,
                         submitSectorHeightmap( sector ) );
     const Eigen::Vector4f streamOrigin = gpWorldStreaming->isEnabled()
@@ -921,10 +901,6 @@ void StreamingManager::tickSector( Sector &sector,
 
     SWITCH_WORLD_TIMER( WorldSectorImpostorUs,
                         updateSectorImpostors( sector, totalTime, deltaTime ) );
-#if defined( OTDU_SWITCH )
-    gGameTickPhaseAccum.WorldSectorTickUs +=
-        SwitchWorldNowUs() - sectorTickStart;
-#endif
 
     if ( !sector.bAreaBound ) {
         Area *pEntry = sector.pBoundArea;

@@ -16,24 +16,6 @@
 #include "render/state_cache.h"
 #include "system/ed_sys.h"
 #include "switch/thread_affinity.h"
-#include "game/gm_base.h"
-
-#if defined( OTDU_SWITCH )
-#include <chrono>
-static inline uint64_t SwitchDevNowUs() {
-    return static_cast<uint64_t>(
-        std::chrono::duration_cast<std::chrono::microseconds>(
-            std::chrono::steady_clock::now().time_since_epoch() )
-            .count() );
-}
-struct ScopedExecTimer {
-    uint64_t Start;
-    uint64_t *pCounter;
-    ScopedExecTimer( uint64_t *pCounter_ )
-        : Start( SwitchDevNowUs() ), pCounter( pCounter_ ) {}
-    ~ScopedExecTimer() { *pCounter += SwitchDevNowUs() - Start; }
-};
-#endif
 
 #if defined( OTDU_USE_SDL )
 #include <SDL3/SDL.h>
@@ -2351,10 +2333,6 @@ void RenderDevice::bindVertexBuffer( GPUBuffer *pBuffer,
 
 void RenderDevice::recordIndexedDraw(
     const VkDrawIndexedIndirectCommand &command ) {
-#if defined( OTDU_SWITCH )
-    gGameFlushPhaseAccum.DrawCalls++;
-    ScopedExecTimer recordTimer( &gGameFlushPhaseAccum.ExecRecordUs );
-#endif
     if ( !bDrawBatching || command.instanceCount > 1 ||
          isInstanceRateLayoutBound() ) {
         vkCmdDrawIndexed( getCommandBuffer(), command.indexCount,
@@ -3582,6 +3560,9 @@ void RenderDevice::setStencilEnabled( bool param_1 ) {
 }
 
 void RenderDevice::setTwoSidedStencilEnabled( bool param_1 ) {
+    if ( psoFactory.bTwoSidedStencil == param_1 ) {
+        return;
+    }
     psoFactory.bTwoSidedStencil = param_1;
     if ( !param_1 ) {
         // D3D9 single-sided mode: back face uses the same ops as front.
@@ -3614,7 +3595,11 @@ static constexpr VkCompareOp kComparisonFunLUT[eComparisonFunction::CF_Count] =
 };
 
 void RenderDevice::setStencilFail( eStencilFunction param_1 ) {
-    psoFactory.DepthStencil.front.failOp = kStencilFunctionLUT[param_1];
+    const VkStencilOp failOp = kStencilFunctionLUT[param_1];
+    if ( psoFactory.DepthStencil.front.failOp == failOp ) {
+        return;
+    }
+    psoFactory.DepthStencil.front.failOp = failOp;
     if ( !psoFactory.bTwoSidedStencil )
         psoFactory.DepthStencil.back.failOp =
             psoFactory.DepthStencil.front.failOp;
@@ -3622,7 +3607,11 @@ void RenderDevice::setStencilFail( eStencilFunction param_1 ) {
 }
 
 void RenderDevice::setStencilZFail( eStencilFunction param_1 ) {
-    psoFactory.DepthStencil.front.depthFailOp = kStencilFunctionLUT[param_1];
+    const VkStencilOp depthFailOp = kStencilFunctionLUT[param_1];
+    if ( psoFactory.DepthStencil.front.depthFailOp == depthFailOp ) {
+        return;
+    }
+    psoFactory.DepthStencil.front.depthFailOp = depthFailOp;
     if ( !psoFactory.bTwoSidedStencil )
         psoFactory.DepthStencil.back.depthFailOp =
             psoFactory.DepthStencil.front.depthFailOp;
@@ -3630,7 +3619,11 @@ void RenderDevice::setStencilZFail( eStencilFunction param_1 ) {
 }
 
 void RenderDevice::setStencilPass( eStencilFunction param_1 ) {
-    psoFactory.DepthStencil.front.passOp = kStencilFunctionLUT[param_1];
+    const VkStencilOp passOp = kStencilFunctionLUT[param_1];
+    if ( psoFactory.DepthStencil.front.passOp == passOp ) {
+        return;
+    }
+    psoFactory.DepthStencil.front.passOp = passOp;
     if ( !psoFactory.bTwoSidedStencil )
         psoFactory.DepthStencil.back.passOp =
             psoFactory.DepthStencil.front.passOp;
@@ -3638,7 +3631,11 @@ void RenderDevice::setStencilPass( eStencilFunction param_1 ) {
 }
 
 void RenderDevice::setStencilFunc( eComparisonFunction param_1 ) {
-    psoFactory.DepthStencil.front.compareOp = kComparisonFunLUT[param_1];
+    const VkCompareOp compareOp = kComparisonFunLUT[param_1];
+    if ( psoFactory.DepthStencil.front.compareOp == compareOp ) {
+        return;
+    }
+    psoFactory.DepthStencil.front.compareOp = compareOp;
     if ( !psoFactory.bTwoSidedStencil )
         psoFactory.DepthStencil.back.compareOp =
             psoFactory.DepthStencil.front.compareOp;
@@ -3646,6 +3643,9 @@ void RenderDevice::setStencilFunc( eComparisonFunction param_1 ) {
 }
 
 void RenderDevice::setStencilRef( uint32_t param_1 ) {
+    if ( psoFactory.DepthStencil.front.reference == param_1 ) {
+        return;
+    }
     psoFactory.DepthStencil.front.reference = param_1;
     if ( !psoFactory.bTwoSidedStencil )
         psoFactory.DepthStencil.back.reference =
@@ -3654,6 +3654,9 @@ void RenderDevice::setStencilRef( uint32_t param_1 ) {
 }
 
 void RenderDevice::setStencilMask( uint32_t param_1 ) {
+    if ( psoFactory.DepthStencil.front.compareMask == param_1 ) {
+        return;
+    }
     psoFactory.DepthStencil.front.compareMask = param_1;
     if ( !psoFactory.bTwoSidedStencil )
         psoFactory.DepthStencil.back.compareMask =
@@ -3662,6 +3665,9 @@ void RenderDevice::setStencilMask( uint32_t param_1 ) {
 }
 
 void RenderDevice::setStencilWriteMask( uint32_t param_1 ) {
+    if ( psoFactory.DepthStencil.front.writeMask == param_1 ) {
+        return;
+    }
     psoFactory.DepthStencil.front.writeMask = param_1;
     if ( !psoFactory.bTwoSidedStencil )
         psoFactory.DepthStencil.back.writeMask =
@@ -3670,22 +3676,38 @@ void RenderDevice::setStencilWriteMask( uint32_t param_1 ) {
 }
 
 void RenderDevice::setCCWStencilFail( eStencilFunction param_1 ) {
-    psoFactory.DepthStencil.back.failOp = kStencilFunctionLUT[param_1];
+    const VkStencilOp failOp = kStencilFunctionLUT[param_1];
+    if ( psoFactory.DepthStencil.back.failOp == failOp ) {
+        return;
+    }
+    psoFactory.DepthStencil.back.failOp = failOp;
     markExtendedDynamicStateDirty();
 }
 
 void RenderDevice::setCCWStencilZFail( eStencilFunction param_1 ) {
-    psoFactory.DepthStencil.back.depthFailOp = kStencilFunctionLUT[param_1];
+    const VkStencilOp depthFailOp = kStencilFunctionLUT[param_1];
+    if ( psoFactory.DepthStencil.back.depthFailOp == depthFailOp ) {
+        return;
+    }
+    psoFactory.DepthStencil.back.depthFailOp = depthFailOp;
     markExtendedDynamicStateDirty();
 }
 
 void RenderDevice::setCCWStencilPass( eStencilFunction param_1 ) {
-    psoFactory.DepthStencil.back.passOp = kStencilFunctionLUT[param_1];
+    const VkStencilOp passOp = kStencilFunctionLUT[param_1];
+    if ( psoFactory.DepthStencil.back.passOp == passOp ) {
+        return;
+    }
+    psoFactory.DepthStencil.back.passOp = passOp;
     markExtendedDynamicStateDirty();
 }
 
 void RenderDevice::setCCWStencilFunc( eComparisonFunction param_1 ) {
-    psoFactory.DepthStencil.back.compareOp = kComparisonFunLUT[param_1];
+    const VkCompareOp compareOp = kComparisonFunLUT[param_1];
+    if ( psoFactory.DepthStencil.back.compareOp == compareOp ) {
+        return;
+    }
+    psoFactory.DepthStencil.back.compareOp = compareOp;
     markExtendedDynamicStateDirty();
 }
 
@@ -5942,10 +5964,6 @@ bool RenderDevice::prepareDrawCall( ePrimitiveType primitiveType ) {
     if ( !bRecordingCommands ) {
         return false;
     }
-#if defined( OTDU_SWITCH )
-    ScopedExecTimer prepareTimer( &gGameFlushPhaseAccum.ExecPrepareUs );
-    const uint64_t prepFnStart = SwitchDevNowUs();
-#endif
 
 #if 0
     uint32_t vbMask = psoFactory.pGraphicsShaderStages[0]->pMetadata->InputMask;
@@ -6296,16 +6314,6 @@ bool RenderDevice::prepareDrawCall( ePrimitiveType primitiveType ) {
 
     bool bDirtyDescriptorSets = bNeedRestartRenderPass;
 
-#if defined( OTDU_SWITCH )
-    uint64_t prepT = SwitchDevNowUs();
-    auto prepLap = [&prepT]( uint64_t *pCounter ) {
-        const uint64_t now = SwitchDevNowUs();
-        *pCounter += now - prepT;
-        prepT = now;
-    };
-    gGameFlushPhaseAccum.PrepCpuUs += prepT - prepFnStart;
-#endif
-
     const size_t numCachedPSOs = psoFactory.getNumCachedPSOs();
     CachedPSO &pso = psoFactory.getOrBuildPSO( device, psoCache );
     if ( psoFactory.getNumCachedPSOs() != numCachedPSOs ) {
@@ -6320,9 +6328,6 @@ bool RenderDevice::prepareDrawCall( ePrimitiveType primitiveType ) {
         boundPSO = pso.Instance;
         psoFactory.bDirtyStencilDynamicState = true;
         psoFactory.bDirtyExtendedDynamicState = true;
-#if defined( OTDU_SWITCH )
-        gGameFlushPhaseAccum.PrepPipeBinds++;
-#endif
     }
 
     if ( psoFactory.bDirtyStencilDynamicState ) {
@@ -6332,9 +6337,6 @@ bool RenderDevice::prepareDrawCall( ePrimitiveType primitiveType ) {
          deviceCaps.bExtendedDynamicState ) {
         bindExtendedDynamicState();
     }
-#if defined( OTDU_SWITCH )
-    prepLap( &gGameFlushPhaseAccum.PrepPipeUs );
-#endif
 
     if ( recordedBindings.NumVertexBuffers != numVertexBuffers ||
          memcmp( recordedBindings.VertexBuffers, vertexBuffers,
@@ -6348,13 +6350,7 @@ bool RenderDevice::prepareDrawCall( ePrimitiveType primitiveType ) {
         memcpy( recordedBindings.VertexBufferOffsets, vertexBufferOffsets,
                 sizeof( VkDeviceSize ) * numVertexBuffers );
         recordedBindings.NumVertexBuffers = numVertexBuffers;
-#if defined( OTDU_SWITCH )
-        gGameFlushPhaseAccum.PrepVbBinds++;
-#endif
     }
-#if defined( OTDU_SWITCH )
-    prepLap( &gGameFlushPhaseAccum.PrepVbUs );
-#endif
 
     VkDescriptorSet activeSet = resourceBinder.DescriptorSet;
 #ifdef OTDU_DEVBUILD
@@ -6385,13 +6381,7 @@ bool RenderDevice::prepareDrawCall( ePrimitiveType primitiveType ) {
                                  resourceBinder.uboOffsets.data() );
         recordedBindings.DescriptorSet = resourceSet;
         recordedBindings.bDescriptorSetValid = true;
-#if defined( OTDU_SWITCH )
-        gGameFlushPhaseAccum.PrepDescBinds++;
-#endif
     }
-#if defined( OTDU_SWITCH )
-    prepLap( &gGameFlushPhaseAccum.PrepDescUs );
-#endif
 
     renderStates.instancedDrawIndex =
         isInstanceRateLayoutBound()
@@ -6406,9 +6396,6 @@ bool RenderDevice::prepareDrawCall( ePrimitiveType primitiveType ) {
                             0, sizeof( D3D9RenderStateInfo ), &renderStates );
         recordedBindings.RenderStates = renderStates;
         recordedBindings.bRenderStatesValid = true;
-#if defined( OTDU_SWITCH )
-        gGameFlushPhaseAccum.PrepPushBinds++;
-#endif
     }
 
     uint32_t samplerIndexes = psoFactory.pGraphicsShaderStages[0]
@@ -6433,13 +6420,7 @@ bool RenderDevice::prepareDrawCall( ePrimitiveType primitiveType ) {
         memcpy( recordedBindings.Samplers, boundSamplers, samplerIndexes );
         recordedBindings.SamplersSize =
             Max( recordedBindings.SamplersSize, samplerIndexes );
-#if defined( OTDU_SWITCH )
-        gGameFlushPhaseAccum.PrepPushBinds++;
-#endif
     }
-#if defined( OTDU_SWITCH )
-    prepLap( &gGameFlushPhaseAccum.PrepPushUs );
-#endif
 
     return true;
 }

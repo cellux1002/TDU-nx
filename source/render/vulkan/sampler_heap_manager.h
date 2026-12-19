@@ -31,5 +31,15 @@ struct SamplerHeapManager {
     VkDescriptorSetLayout DescriptorLayout;
 
     std::unordered_map<uint64_t, SamplerEntry> cache;
+
+#if defined( OTDU_SWITCH )
+    // Direct-mapped fast lookup cache (avoids the unordered_map hash on the
+    // per-texture-bind path). Sampler heap indices are stable for the lifetime
+    // of the device.
+    static constexpr uint32_t kFastCacheSize = 128;
+    uint64_t FastCacheKey[kFastCacheSize] = {};
+    uint32_t FastCacheHeapIndex[kFastCacheSize] = {};
+    bool FastCacheValid[kFastCacheSize] = {};
+#endif
 };
 #endif
