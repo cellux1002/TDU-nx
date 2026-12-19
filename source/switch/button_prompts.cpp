@@ -299,12 +299,26 @@ namespace SwitchPrompts {
                     if ( slot == 416 && shape == 299 )
                         return { BoundButton( cfg.pMenuSortLeft ) };
                 }
+                if ( shape == 299 && ( Has( help, 451 ) || Has( help, 456 ) ||
+                                       Has( help, 464 ) || Has( help, 469 ) ) ) {
+                    if ( slot == 438 )
+                        return { Y };
+                    if ( slot == 305 )
+                        return { BoundButton( cfg.pMenuSortLeft ) };
+                    if ( slot == 301 )
+                        return { BoundButton( cfg.pMenuSortRight ) };
+                    if ( slot == 308 && Has( help, 473 ) )
+                        return { X };
+                }
+                if ( slot == 407 && shape == 406 &&
+                     ( Has( help, 464 ) || Has( help, 469 ) ) )
+                    return accept();
                 if ( Has( help, 542 ) || Has( help, 546 ) ) {
                     if ( slot == 407 && shape == 406 )
                         return accept();
                     if ( slot == 438 && shape == 299 )
                         return { Y };
-                    if ( slot == 419 && shape == 418 && SwitchMenu::canMoveCar )
+                    if ( slot == 419 && shape == 418 && Has( help, 543 ) )
                         return { X };
                 }
                 if ( Has( help, 420 ) || Has( help, 430 ) ) {
@@ -361,7 +375,7 @@ namespace SwitchPrompts {
                     if ( slot == 495 )
                         return { R };
                 }
-                if ( Has( help, 694 ) || Has( help, 708 ) ) {
+                if ( Has( help, 694 ) || Has( help, 708 ) || Has( help, 730 ) ) {
                     if ( slot == 698 && shape == 493 )
                         return { Y };
                     if ( slot == 495 && shape == 493 )
@@ -490,6 +504,11 @@ namespace SwitchPrompts {
         ColorRGBA white( 0xffffffffu );
         if ( tr.Flags & 1 )
             white.A = FUN_00442940( &tr.Transform, white ).A;
+        // The original Move caption remains visible on ineligible cars.
+        // Keep its shortcut dimmed instead of reviving the mouse graphic.
+        if ( parents[0]->Index == Home && parents[1]->Index == 419 &&
+             pair.first == X && !SwitchMenu::canMoveCar )
+            white.A /= 3;
         if ( !white.A )
             return true;
 

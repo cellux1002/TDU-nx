@@ -818,6 +818,15 @@ namespace SwitchMenu {
 
                 return false;
             }
+            bool stepLine( FlashSprite &table ) {
+                auto *step = VisibleChild( table, "change_line" );
+                if ( !step )
+                    return false;
+                FlashClip line{ step, &flash };
+                line.goToLabelAndPlay( k == Up ? "up" : "down", true );
+                return true;
+            }
+
             bool garageMenu( FlashSprite *garage ) {
                 if ( HasButton( *garage, 1822 ) &&
                      HasButton( *garage, 1823 ) ) {
@@ -845,23 +854,22 @@ namespace SwitchMenu {
                 // including page boundaries and destination selection.
                 {
                     auto *table = VisibleChild( *garage, "array_list" );
-                    if ( table && HasButton( *table, 1841 ) &&
-                         HasButton( *table, 1844 ) ) {
+                    if ( table ) {
                         aim( nullptr );
+                        // During transitions and on empty lists there may be
+                        // no hit areas at all. Never fall through to the garage.
+                        const bool rows = HasButton( *table, 1844 );
+                        const bool alternate = HasButton( *table, 1859 );
                         if ( k == Back ) {
-                            native( table, 1840, FK_Back );
-                            return true;
-                        }
-                        if ( k == Up || k == Down ) {
-                            // Same up/down labels as key 1841 without the
-                            // PC-only /:fake gate. The clip handles page edges,
-                            // move mode and /data.
-                            if ( VisibleChild( *table, "change_line" ) )
-                                p.showFrame( k == Up ? "up" : "down",
-                                             "/ss_menu/array_list/change_line",
+                            if ( HasButton( *table, 1840 ) )
+                                native( table, 1840, FK_Back );
+                            else if ( alternate )
+                                p.showFrame( "list_ok", "/ss_menu/array_list",
                                              true );
                             return true;
                         }
+                        if ( !alternate && ( !rows || !HasButton( *table, 1841 ) ) )
+                            return true;
                         const int mode = p.getVariableAsInt( "/:Sort" );
                         const int row = p.getVariableAsInt(
                             "/ss_menu/array_list:cur_line" );
@@ -886,14 +894,31 @@ namespace SwitchMenu {
                                 row );
                             canMoveCar = p.getVariableAsInt( path ) == 1;
                         }
-                        if ( k == Y ) {
-                            if ( mode == 0 && total > 0 )
-                                native( table, 1841, FK_SortInsert );
+                        if ( k == Up || k == Down ) {
+                            // Let the timeline skip the source slot and update
+                            // the data card and house together across pages.
+                            if ( total > 1 && !stepLine( *table ) && alternate )
+                                native( table, 1860, k == Up ? FK_Up : FK_Down );
+                            return true;
+                        }
+                        if ( k == Y || k == Reverse ) {
+                            if ( mode == 0 && total > 1 ) {
+                                // The alternate change frame uses '1' for
+                                // inversion and '7' for column selection.
+                                if ( alternate )
+                                    native( table, 1859, '1' );
+                                else
+                                    native( table, 1841, FK_SortInsert );
+                            }
                             return true;
                         }
                         if ( k == X ) {
                             if ( !canMoveCar )
                                 return true;
+                            if ( alternate ) {
+                                native( table, 1859, FK_Option1 );
+                                return true;
+                            }
                             // The native row release tests IsChangeValid again,
                             // selects a destination and sets /:Sort. Never
                             // perform a swap here.
@@ -943,7 +968,19 @@ namespace SwitchMenu {
                             }
                         } else if ( !filled( row ) )
                             return true;
-                        native( table, 1841, FK_Validate );
+                        // Move destinations are occupied slots identified by
+                        // vehicle and house. Do not select the source again.
+                        // sel_list_line is the one-based absolute source row.
+                        if ( mode == 1 ) {
+                            const int selected = p.getVariableAsInt(
+                                "/ss_menu/array_list:sel_list_line" );
+                            const int current = p.getVariableAsInt(
+                                "/ss_menu/array_list:cur_line" );
+                            if ( !filled( current ) ||
+                                 selected == first + current )
+                                return true;
+                        }
+                        native( table, alternate ? 1859 : 1841, FK_Validate );
                         return true;
                     }
                 }
@@ -1330,23 +1367,21 @@ namespace SwitchMenu {
             return;
         if ( shop && router.showroom( dealer, option, mx, my ) )
             return;
-        // These list dispatchers have sort and validate keys but no Up/Down
-        // key. The embedded change_line clip owns selection, scrolling and
-        // data.
+        // The list widgets own their row highlight and scroll position.
+        // Leave selection and sorting with the active table, not a footer.
         if ( k != Idle && !modal &&
              ( crc == kHomeMovieCRC || crc == ShopCRC ) ) {
             auto table = FindVisibleMenuButton( *scope, [&]( unsigned id ) {
                 return crc == kHomeMovieCRC
-                           ? ( id == 1031 || id == 1068 || id == 1101 )
-                           : id == 1010;
+                           ? ( id == 1002 || id == 1031 || id == 1068 ||
+                               id == 1101 )
+                           : id == 1010 || id == 502;
             } );
             if ( table.owner ) {
+                aim( nullptr );
                 if ( k == Up || k == Down ) {
-                    if ( auto *step =
-                             VisibleChild( *table.owner, "change_line" ) ) {
-                        FlashClip line{ step, &flash };
-                        line.goToLabelAndPlay( k == Up ? "up" : "down", true );
-                    }
+                    if ( !router.stepLine( *table.owner ) )
+                        native( table.owner, table.id, k == Up ? FK_Up : FK_Down );
                 } else if ( k == L || k == R )
                     native( table.owner, table.id,
                             k == L ? FK_SortLeft : FK_SortRight );
@@ -1354,12 +1389,21 @@ namespace SwitchMenu {
                     native( table.owner, table.id, FK_SortInsert );
                 else if ( k == X && table.id == 1101 )
                     native( table.owner, table.id, FK_Option2 );
+                else if ( k == X && table.id == 502 )
+                    native( table.owner, table.id, FK_Option1 );
+                else if ( k == X )
+                    key( FK_Option1 );
                 else if ( k == Accept && under )
                     run( under );
                 else if ( k == Accept )
                     native( table.owner, table.id, FK_Validate );
-                else if ( k == Back )
-                    key( FK_Back );
+                else if ( k == Back ) {
+                    auto *menu = VisibleChild( root, "ss_menu" );
+                    if ( table.id == 1010 && menu && HasButton( *menu, 1029 ) )
+                        native( menu, 1029, FK_Back );
+                    else
+                        key( FK_Back );
+                }
                 return;
             }
         }
@@ -1382,20 +1426,6 @@ namespace SwitchMenu {
             case FK_WheelUp:
             case FK_WheelDown:
                 key( input.nativeKey );
-                return;
-            }
-        }
-        if ( ( k == Y || k == Reverse || k == R || k == L ) && !modal &&
-             crc == ShopCRC && b.keys[FK_Option1] && b.keys[FK_Validate] &&
-             FindVisibleMenuButton( *scope, []( unsigned id ) {
-                 return id == 502;
-             } ).owner ) {
-            if ( k == Y || k == Reverse ) {
-                key( FK_SortInsert );
-                return;
-            }
-            if ( k == R || k == L ) {
-                key( k == R ? FK_SortRight : FK_SortLeft );
                 return;
             }
         }
