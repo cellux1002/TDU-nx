@@ -6,7 +6,7 @@
 
 [![Platform](https://img.shields.io/badge/platform-Nintendo%20Switch%201-e60012?style=flat-square&logo=nintendoswitch&logoColor=white)](#requirements)
 [![Status](https://img.shields.io/badge/status-fully%20playable-2ea44f?style=flat-square)](#status)
-[![Version](https://img.shields.io/badge/version-v0.2-1f6feb?style=flat-square)](#status)
+[![Version](https://img.shields.io/badge/version-v0.2.1-1f6feb?style=flat-square)](#status)
 [![Graphics](https://img.shields.io/badge/graphics-Vulkan%20NVK-5c2d91?style=flat-square&logo=vulkan&logoColor=white)](#how-it-works)
 
 </div>

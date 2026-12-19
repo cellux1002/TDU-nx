@@ -170,8 +170,6 @@ private:
                                 bool bForce = false );
     bool updateAreaStreaming( const Eigen::Vector4f &streamPosition,
                               bool bForce = false );
-    void resetSectorGrid();
-    void resetAreaGrid();
     bool isAnyAreaLoading() const;
     void flushPendingAreas();
     Sector *findSectorByFootprint( const GridPos2D &areaCell,

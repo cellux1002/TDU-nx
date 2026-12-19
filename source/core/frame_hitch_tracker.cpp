@@ -154,7 +154,9 @@ void RecordHitchSection( const char *pCategory,
 
 // CPU time consumed by the calling thread
 static uint64_t GetThreadCPUTimeUs() {
-#if OTDU_WIN32
+#if defined( OTDU_SWITCH )
+    return 0ull;
+#elif OTDU_WIN32
     FILETIME creationTime, exitTime, kernelTime, userTime;
     if ( !GetThreadTimes( GetCurrentThread(), &creationTime, &exitTime,
                           &kernelTime, &userTime ) ) {
@@ -179,7 +181,10 @@ static uint64_t GetThreadCPUTimeUs() {
 // Windows: every page fault of the process (soft included). Elsewhere: major
 // faults only (read from disk).
 static uint64_t GetProcessPageFaults( double *pWorkingSetMB ) {
-#if OTDU_WIN32
+#if defined( OTDU_SWITCH )
+    *pWorkingSetMB = 0.0;
+    return 0ull;
+#elif OTDU_WIN32
     PROCESS_MEMORY_COUNTERS counters = {};
     counters.cb = sizeof( counters );
     if ( !GetProcessMemoryInfo( GetCurrentProcess(), &counters,
@@ -508,9 +513,8 @@ void FrameHitchTrackerOnFrameEnd() {
         "instanciation %.1f ms, on physics lock %.1f ms | instanciated %u "
         "(%.1f ms, max %.1f ms) | blocking file reads %u (%.1f ms), async %u "
         "(%.1f ms, max %.1f ms), file flush %.1f ms | flush begin %.1f, "
-        "record %.1f, end %.1f, present %.1f, prepare %.1f ms\n",
-        "(%.1f ms, max %.1f ms), file flush %.1f ms | audio mix %u blocks "
-        "(%.1f ms, max %.1f ms), entries %u, advances %u, cap hits %u, "
+        "record %.1f, end %.1f, present %.1f, prepare %.1f ms | audio mix %u "
+        "blocks (%.1f ms, max %.1f ms), entries %u, advances %u, cap hits %u, "
         "slowest entry %.2f ms (%s, ratio %.3f, frames %d/%d, advances %d, "
         "%d Hz x%d, end %d, loop %d-%d x%d, markers %d, state %d) | main "
         "thread CPU %.1f "
@@ -523,7 +527,18 @@ void FrameHitchTrackerOnFrameEnd() {
         instMs, instMaxMs, numBlockingReads, blockingReadMs, numAsyncReads,
         asyncReadMs, asyncReadMaxMs, fileFlushMs, lastFlushBeginMs,
         lastFlushRecordMs, lastFlushEndMs, lastFlushPresentMs,
-        lastFlushPrepareMs );
+        lastFlushPrepareMs, numAudioMixBlocks, audioMixMs, audioMixMaxMs,
+        numAudioEntryMixes, numAudioEntryAdvances, numAudioEntryCapHits,
+        static_cast<double>( slowestEntry.ElapsedUs ) / 1000.0,
+        slowestEntry.bSample ? "sample" : "stream", slowestEntry.PlaybackRatio,
+        slowestEntry.WrittenFrames, slowestEntry.FrameCount,
+        slowestEntry.Advances, slowestEntry.SourceSampleRate,
+        slowestEntry.SourceChannelCount, slowestEntry.EndSample,
+        slowestEntry.LoopStartSample, slowestEntry.LoopEndSample,
+        slowestEntry.LoopCount, slowestEntry.MarkerCount,
+        slowestEntry.PlayingState, mainCPUMs,
+        static_cast<unsigned long long>( numPageFaults ), workingSetMB,
+        static_cast<double>( sectionsUs ) / 1000.0, sectionsText );
     OTDU_LOG_INFO( "HitchAccum: %u frames since last log, avg %.1f ms/frame\n",
                    numAccumFrames, accumAvgMs );
     lastLogTimeStart = now;
@@ -551,19 +566,6 @@ void FrameHitchTrackerOnFrameEnd() {
         }
         OTDU_LOG_INFO( "HitchTrace:%s\n", traceLine );
     }
-        asyncReadMs, asyncReadMaxMs, fileFlushMs, numAudioMixBlocks, audioMixMs,
-        audioMixMaxMs, numAudioEntryMixes, numAudioEntryAdvances,
-        numAudioEntryCapHits,
-        static_cast<double>( slowestEntry.ElapsedUs ) / 1000.0,
-        slowestEntry.bSample ? "sample" : "stream", slowestEntry.PlaybackRatio,
-        slowestEntry.WrittenFrames, slowestEntry.FrameCount,
-        slowestEntry.Advances, slowestEntry.SourceSampleRate,
-        slowestEntry.SourceChannelCount, slowestEntry.EndSample,
-        slowestEntry.LoopStartSample, slowestEntry.LoopEndSample,
-        slowestEntry.LoopCount, slowestEntry.MarkerCount,
-        slowestEntry.PlayingState, mainCPUMs,
-        static_cast<unsigned long long>( numPageFaults ), workingSetMB,
-        static_cast<double>( sectionsUs ) / 1000.0, sectionsText );
     numSuppressedHitches = 0u;
     HitchTraceBeginFrame();
 #endif
