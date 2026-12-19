@@ -37,7 +37,8 @@ Instance *HiearchyNode::findInstance( uint64_t param_2 ) {
     // FUN_0050e500
     HiearchyNode *pIt = this;
     while ( pIt != nullptr ) {
-        if ( pIt->pInstance->getHashcode() == param_2 ) {
+        if ( pIt->pInstance != nullptr &&
+             pIt->pInstance->getHashcode() == param_2 ) {
             return pIt->pInstance;
         }
 
