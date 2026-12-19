@@ -513,12 +513,12 @@ int32_t TestDrive::InitAndRun( const char **pCmdLineArgs,
 // sync commit, not the merge commit).
 #define OTDU_VERSION "v0.2"
 #define OTDU_SYNC_COMMIT "2a51fba0"
-// TDU-nx Switch port version: our release version, followed by the build
-// number and the commit this build is based upon.
+// TDU-nx Switch port version: our release version, followed by the commit
+// this build is based upon.
 // Keep the version in sync with TDU_NX_NACP_VERSION in
 // scripts/in-container-build.sh (NACP).
 #define TDU_NX_VERSION "v0.2.1"
-#define TDU_NX_VERSION_ID TDU_NX_VERSION "." OTDU_BUILD_NUMBER " " OTDU_COMMIT_HASH
+#define TDU_NX_VERSION_ID TDU_NX_VERSION " " OTDU_COMMIT_HASH
 
 // Shown on the main screen, in chat, top-left debug text and logs.
 const char *TestDrive::GetVersion() {
