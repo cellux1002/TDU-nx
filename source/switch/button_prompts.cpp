@@ -1,5 +1,6 @@
 #include "shared.h"
 #include "button_prompts.h"
+#include "menu_navigation.h"
 
 #include "config/gs_config.h"
 #include "flash/flash_global_materials.h"
@@ -15,7 +16,7 @@
 namespace SwitchPrompts {
     namespace {
         constexpr int kWidth = 256, kHeight = 192;
-        enum Glyph { A, B, X, Y, L, R, ZL, ZR, RightStick, None };
+        enum Glyph { A, B, X, Y, L, R, ZL, ZR, RightStick, Horizontal, Vertical, None };
         struct Bounds {
             int left, top, right, bottom;
         };
@@ -108,7 +109,10 @@ namespace SwitchPrompts {
     enum Panel : unsigned {
         Config = 775,
         Map = 722,
+        MapTabs = 620,
         Shop = 732,
+        Clothes = 1364,
+        Home = 597,
         Challenge = 152,
         Tutorial = 274,
         Dialog = 472,
@@ -123,13 +127,15 @@ namespace SwitchPrompts {
         case 0x60d7c77b:
             return { Config };
         case 0xb568be44:
-            return { Map };
+            return { Map, MapTabs };
         case 0x1b149915:
-            return { Shop };
+            return { Shop, Clothes };
+        case 0xec962954:
+            return { Home };
         case 0x5eb6181e:
             return { Challenge };
         case 0xa12f43b6:
-            return { Tutorial, Dialog };
+            return { Tutorial, Dialog, 152 };
         case 0xab18557a:
             return { FreeRide };
         case 0x8e180466:
@@ -187,6 +193,10 @@ namespace SwitchPrompts {
             auto &help = *path[0]->pSprite;
             const unsigned slot = path[1]->Index;
             const unsigned holder = path[depth - 2]->Index;
+            const auto shortcut = []( const DeviceAction *action, Glyph fallback ) {
+                const auto glyph = BoundButton( action );
+                return Prompt{ glyph == None ? fallback : glyph };
+            };
             const auto accept = [&] {
                 return Prompt{ BoundButton( cfg.pMenuValidate ) };
             };
@@ -212,14 +222,27 @@ namespace SwitchPrompts {
                 if ( shape == 138 && holder == 140 )
                     return back();
                 break;
+            case MapTabs:
+                // /menu/selector/help_cursor/arr_l and arr_r share their shape.
+                if ( depth == 5 && slot == 573 && path[2]->Index == 572 &&
+                     path[4]->Index == 303 && shape == 302 ) {
+                    if ( holder == 570 )
+                        return { BoundButton( cfg.pMenuSortLeft ) };
+                    if ( holder == 571 )
+                        return { BoundButton( cfg.pMenuSortRight ) };
+                }
+                break;
             case Map:
                 if ( depth == 3 && shape == 302 ) {
                     if ( slot == 669 )
                         return back();
                     if ( slot == 304 )
                         return accept();
-                    if ( slot == 305 &&
-                         ( Has( help, 682 ) || Has( help, 700 ) ) )
+                    if ( slot == 305 && Has( help, 682 ) )
+                        return { X };
+                    if ( slot == 305 && Has( help, 709 ) )
+                        return { Y };
+                    if ( slot == 305 && Has( help, 700 ) )
                         return { BoundButton( cfg.pMenuOption1 ) };
                     if ( slot == 706 )
                         return { ZL };
@@ -230,7 +253,9 @@ namespace SwitchPrompts {
                     if ( slot == 673 && shape == 672 )
                         return accept();
                     if ( slot == 676 && shape == 675 && Has( help, 670 ) )
-                        return { BoundButton( cfg.pMenuOption1 ) };
+                        return { X };
+                    if ( slot == 676 && shape == 675 && Has( help, 684 ) )
+                        return { Y };
                     // GMMap reads the triggers directly; MngMapViewer pans with
                     // RS.
                     if ( slot == 679 && shape == 678 )
@@ -239,7 +264,114 @@ namespace SwitchPrompts {
                         return { ZL, ZR };
                 }
                 break;
+            case Home:
+                if ( slot == 321 && shape == 299 )
+                    return back();
+                if ( shape == 425 && ( slot == 427 || slot == 429 ) )
+                    return { slot == 427 ? Vertical : Horizontal };
+                if ( Has( help, 410 ) && Has( help, 414 ) ) {
+                    if ( slot == 413 && shape == 299 )
+                        return accept();
+                    if ( slot == 311 && shape == 299 )
+                        return { X };
+                    if ( ( slot == 419 && shape == 418 ) ||
+                         ( slot == 308 && shape == 299 ) )
+                        return { Y };
+                    if ( slot == 416 && shape == 299 )
+                        return { BoundButton( cfg.pMenuSortLeft ) };
+                }
+                if ( Has( help, 542 ) || Has( help, 546 ) ) {
+                    if ( slot == 407 && shape == 406 )
+                        return accept();
+                    if ( slot == 438 && shape == 299 )
+                        return { Y };
+                    if ( slot == 419 && shape == 418 && SwitchMenu::canMoveCar )
+                        return { X };
+                }
+                if ( Has( help, 420 ) || Has( help, 430 ) ) {
+                    if ( slot == 419 && shape == 418 )
+                        return accept();
+                    if ( slot == 407 && shape == 406 )
+                        return { RightStick };
+                    if ( slot == 334 && shape == 333 )
+                        return { ZL, ZR };
+                }
+                if ( shape == 299 &&
+                     ( Has( help, 442 ) || Has( help, 448 ) ) ) {
+                    if ( slot == 301 )
+                        return { Y };
+                    if ( slot == 305 )
+                        return { R };
+                    if ( slot == 447 )
+                        return { X };
+                }
+                if ( slot == 407 && shape == 406 &&
+                     ( Has( help, 592 ) || Has( help, 594 ) ) )
+                    return accept();
+                if ( slot == 413 && shape == 299 &&
+                     ( Has( help, 541 ) || Has( help, 596 ) ) )
+                    return accept();
+                break;
+            case Clothes:
+                if ( slot == 593 && shape == 493 )
+                    return back();
+                if ( ( slot == 597 && shape == 596 && Has( help, 1358 ) ) ||
+                     ( slot == 601 && shape == 493 &&
+                       ( Has( help, 1362 ) || Has( help, 1363 ) ) ) )
+                    return accept();
+                if ( slot == 1361 && shape == 493 && Has( help, 1358 ) )
+                    return { X };
+                break;
             case Shop:
+                if ( shape == 658 && ( slot == 660 || slot == 662 ) )
+                    return { slot == 660 ? Vertical : Horizontal };
+                if ( Has( help, 653 ) || Has( help, 663 ) ) {
+                    if ( slot == 626 && shape == 625 )
+                        return accept();
+                    if ( slot == 597 && shape == 596 )
+                        return { RightStick };
+                    if ( slot == 644 && shape == 643 )
+                        return { ZL, ZR };
+                }
+                if ( shape == 493 &&
+                     ( Has( help, 667 ) || Has( help, 675 ) ) ) {
+                    if ( slot == 673 )
+                        return { X };
+                    if ( slot == 674 )
+                        return { Y };
+                    if ( slot == 495 )
+                        return { R };
+                }
+                if ( Has( help, 694 ) || Has( help, 708 ) ) {
+                    if ( slot == 698 && shape == 493 )
+                        return { Y };
+                    if ( slot == 495 && shape == 493 )
+                        return { BoundButton( cfg.pMenuSortLeft ) };
+                    if ( slot == 674 && shape == 493 )
+                        return { BoundButton( cfg.pMenuSortRight ) };
+                    if ( slot == 597 && shape == 596 )
+                        return { X };
+                    if ( slot == 601 && shape == 493 )
+                        return accept();
+                }
+                if ( slot == 597 && shape == 596 &&
+                     ( Has( help, 592 ) || Has( help, 726 ) ||
+                       Has( help, 686 ) || Has( help, 678 ) ||
+                       Has( help, 682 ) ) )
+                    return accept();
+                if ( slot == 601 && shape == 493 &&
+                     ( Has( help, 689 ) || Has( help, 692 ) ||
+                       Has( help, 700 ) || Has( help, 703 ) ||
+                       Has( help, 706 ) ) )
+                    return accept();
+                if ( slot == 616 && shape == 493 &&
+                     ( Has( help, 687 ) || Has( help, 701 ) ||
+                       Has( help, 704 ) || Has( help, 679 ) ||
+                       Has( help, 683 ) ) )
+                    return { X };
+                if ( slot == 626 && shape == 625 &&
+                     ( Has( help, 680 ) || Has( help, 684 ) ) )
+                    return { Y };
                 if ( slot == 593 && shape == 493 )
                     return back();
                 if ( slot == 601 && shape == 493 &&
@@ -252,11 +384,11 @@ namespace SwitchPrompts {
                 if ( slot == 616 && shape == 493 &&
                      ( Has( help, 613 ) || Has( help, 627 ) ||
                        Has( help, 631 ) ) )
-                    return { BoundButton( cfg.pMenuOption1 ) };
+                    return shortcut( cfg.pMenuOption1, X );
                 if ( slot == 626 && shape == 625 &&
                      ( Has( help, 614 ) || Has( help, 628 ) ||
                        Has( help, 632 ) ) )
-                    return { BoundButton( cfg.pMenuOption2 ) };
+                    return shortcut( cfg.pMenuOption2, Y );
                 // The dealer's Test Drive uses key '3', unlike a challenge test
                 // run.
                 if ( shape == 493 &&
@@ -264,6 +396,13 @@ namespace SwitchPrompts {
                     return { BoundButton( cfg.pMenuSortLeft ) };
                 break;
             case Challenge:
+                // GENERAL and CHALLENG both number this sprite 152.
+                if ( slot == 144 && depth == 5 && shape == 138 ) {
+                    if ( path[2]->Index == 141 )
+                        return accept();
+                    if ( path[2]->Index == 140 )
+                        return back();
+                }
                 if ( Has( help, 40 ) && Has( help, 43 ) ) {
                     if ( slot == 46 && shape == 45 )
                         return accept();
@@ -272,16 +411,16 @@ namespace SwitchPrompts {
                     if ( shape == 25 && slot == 30 )
                         return { BoundButton( cfg.pMenuSortRight ) };
                     if ( shape == 25 && slot == 32 )
-                        return { BoundButton( cfg.pMenuSortInsert ) };
+                        return shortcut( cfg.pMenuSortInsert, Y );
                 }
-                if ( shape == 25 && holder == 28 )
+                if ( shape == 25 && ( holder == 28 || slot == 139 ) )
                     return back();
                 if ( shape == 25 && slot == 123 )
                     return accept();
                 if ( shape == 25 && slot == 36 && Has( help, 136 ) )
-                    return { BoundButton( cfg.pMenuOption1 ) };
+                    return shortcut( cfg.pMenuOption1, X );
                 if ( shape == 25 && slot == 112 && Has( help, 137 ) )
-                    return { BoundButton( cfg.pMenuOption2 ) };
+                    return shortcut( cfg.pMenuOption2, Y );
                 break;
             case FreeRide:
                 if ( slot == 353 && shape == 351 &&
@@ -290,12 +429,18 @@ namespace SwitchPrompts {
                     return back();
                 break;
             case Race:
+                if ( shape == 106 && slot == 764 && holder == 550 )
+                    return accept();
+                if ( shape == 106 && slot == 762 && holder == 761 )
+                    return shortcut( cfg.pMenuOption2, Y );
+                if ( shape == 106 && slot == 745 && holder == 743 )
+                    return shortcut( cfg.pMenuOption1, X );
                 if ( shape == 106 && slot == 729 &&
                      ( Has( help, 730 ) || Has( help, 732 ) ||
                        Has( help, 737 ) || Has( help, 738 ) ) )
                     return back();
                 if ( shape == 106 && slot == 550 &&
-                     ( Has( help, 746 ) || Has( help, 773 ) ) )
+                     ( Has( help, 740 ) || Has( help, 746 ) || Has( help, 773 ) || Has( help, 774 ) || Has( help, 775 ) ) )
                     return accept();
                 break;
             }
@@ -309,7 +454,8 @@ namespace SwitchPrompts {
                FlashDisplayListEntry *const *parents,
                int depth ) {
         const auto *cfg = GetPlayerConfig();
-        if ( !cfg || depth > 4 || shape.pTags->TagId != 2 )
+        if ( !cfg || depth < 2 || depth > 5 || shape.pTags->TagId != 2 ||
+             ( depth == 5 && parents[0]->Index != MapTabs && parents[0]->Index != Challenge ) )
             return false;
         const auto pair = Resolve( parents, depth, shape.Index, *cfg );
         if ( pair.first == None )

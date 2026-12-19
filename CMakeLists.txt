@@ -1588,7 +1588,8 @@ if ( OTDU_SWITCH )
                 "${OTDU_RSC_FOLDER}/switch/buttons.svg" "${OTDU_BUTTONS}"
         DEPENDS scripts/bake-buttons.py resources/switch/buttons.svg
         VERBATIM )
-    target_sources( opentdu PRIVATE source/switch/button_prompts.cpp "${OTDU_BUTTONS}" )
+    target_sources( opentdu PRIVATE source/switch/button_prompts.cpp
+                    source/switch/menu_navigation.cpp "${OTDU_BUTTONS}" )
     set_source_files_properties( source/switch/button_prompts.cpp PROPERTIES
         INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}" )
 endif()

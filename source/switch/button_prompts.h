@@ -10,8 +10,9 @@ namespace SwitchPrompts {
     struct Panels {
         unsigned primary;
         unsigned dialog = 0;
+        unsigned question = 0;
         bool contains( unsigned id ) const {
-            return id && ( id == primary || id == dialog );
+            return id && ( id == primary || id == dialog || id == question );
         }
     };
     Panels GetPanels( FlashResource &movie );

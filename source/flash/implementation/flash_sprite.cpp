@@ -15,6 +15,7 @@
 
 #ifdef OTDU_SWITCH
 #include "switch/button_prompts.h"
+#include "switch/menu_navigation.h"
 #endif
 
 int32_t DAT_010e8084 = 0; // DAT_010e8084
@@ -2023,8 +2024,20 @@ void FlashSprite::FUN_00447520() {
                 iVar2 = pFVar4->pSprite->getType();
                 if ( iVar2 != 0 ) {
                     if ( iVar2 == 1 ) {
-                        pFVar4->pUnknown->FUN_0044fdf0(
-                            gpActiveFlashResource->field_0xad4 );
+#ifdef OTDU_SWITCH
+                        if ( SwitchMenu::input.player ) {
+                            auto *modal = SwitchMenu::dialog;
+                            bool inDialog = param_1 == modal;
+                            for ( int i = 0; modal && !inDialog && i < iVar3; ++i )
+                                inDialog = local_8c[i]->pSprite == modal;
+                            SwitchMenu::hover( *gpActiveFlashResource, *pFVar4,
+                                               gpActiveFlashResource->field_0xad4, inDialog );
+                        } else
+#endif
+                        {
+                            pFVar4->pUnknown->FUN_0044fdf0(
+                                gpActiveFlashResource->field_0xad4 );
+                        }
                     }
                     goto LAB_00447668;
                 }
@@ -2063,6 +2076,16 @@ void FlashSprite::FUN_00447520() {
 
 void FlashSprite::FUN_004473b0( bool param_1, float param_3 ) {
     // FUN_004473b0
+#ifdef OTDU_SWITCH
+    // Flash can advance multiple times per tick. Resolve after update and
+    // consume this token once, before the stock key traversal.
+    if ( !param_1 && SwitchMenu::input.player && gpActiveFlashResource &&
+         gpActiveFlashResource->getRoot() == this &&
+         reinterpret_cast<uintptr_t>( gpActiveFlashResource->getActiveClip().pParent ) ==
+             SwitchMenu::kInputToken ) {
+        SwitchMenu::process( *this, *gpActiveFlashResource, param_3 );
+    }
+#endif
     int32_t iVar3 = 0;
     DAT_010e8084 = 0;
     DAT_010e8088 = 0;

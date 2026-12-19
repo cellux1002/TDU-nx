@@ -1,4 +1,7 @@
 #include "shared.h"
+#ifdef OTDU_SWITCH
+#include "switch/menu_navigation.h"
+#endif
 #include "flash_mouse.h"
 
 #include "flash/implementation/ed_flash.h"
@@ -143,6 +146,20 @@ void FlashMouse::tick() {
         }
     }
 
+#ifdef OTDU_SWITCH
+    auto &nav = SwitchMenu::input;
+    if ( nav.player && pChannelButton0 && ( pChannelButton0->Flags & 0x10 ) ) {
+        nav.cursor = false;
+        nav.x = MousePositionNormalized[0];
+        nav.y = MousePositionNormalized[1];
+    }
+    if ( nav.player && nav.cursor ) {
+        MousePositionNormalized[0] = nav.x;
+        MousePositionNormalized[1] = nav.y;
+        MousePosition[0] = nav.x * gWindowWidth;
+        MousePosition[1] = nav.y * gWindowHeight;
+    }
+#endif
     FlashPlayer *peVar7 = pFlashPlayer;
     if ( peVar7 != nullptr ) {
         FlashRenderer::State *pFVar8 =
@@ -179,9 +196,7 @@ void FlashMouse::tick() {
             FStack_8.goToLabelAndPlay( pcVar20, false );
             bool bVar11 = field12_0x30;
 #ifdef OTDU_SWITCH
-            // Touch still drives the pointer (clicks/hover), but the pointer
-            // glyph stays hidden: the port is controller-operated
-            bVar11 = true;
+            bVar11 = !( nav.player && nav.cursor );
 #endif
             {
                 ScopedMutexLock lock = gpFlash->scopedLock();
