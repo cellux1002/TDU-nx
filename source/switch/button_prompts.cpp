@@ -1,0 +1,388 @@
+#include "shared.h"
+#include "button_prompts.h"
+
+#include "config/gs_config.h"
+#include "flash/flash_global_materials.h"
+#include "flash/implementation/flash_resource.h"
+#include "flash/implementation/flash_tags.h"
+#include "input/input_device.h"
+#include "render/2db.h"
+#include "render/2dm.h"
+#include "render/draw_list.h"
+#include "render/gs_render.h"
+#include "render/material.h"
+
+namespace SwitchPrompts {
+    namespace {
+        constexpr int kWidth = 256, kHeight = 192;
+        enum Glyph { A, B, X, Y, L, R, ZL, ZR, RightStick, None };
+        struct Bounds {
+            int left, top, right, bottom;
+        };
+#include "switch_buttons.inc"
+        static_assert( sizeof( kPixels ) == kWidth * kHeight * 4 );
+        static_assert( std::size( kBounds ) == None );
+
+        Render2DB bitmap;
+        Render2DM material;
+        void *pBitmapData = nullptr;
+        void *pMaterialData = nullptr;
+        Material *pAtlas = nullptr;
+
+        Material *CreateAtlas() {
+            constexpr auto format = VF_A8R8G8B8;
+            const auto size =
+                Render2DB::CalcSize( kWidth, kHeight, 1, 1, format, 0 );
+            pBitmapData = TestDrive::Alloc( size );
+            if ( !pBitmapData )
+                return nullptr;
+            memset( pBitmapData, 0, size );
+            bitmap.create( pBitmapData, kWidth, kHeight, 1, 1, format, 0,
+                           "SwitchButtons" );
+            if ( !bitmap.initialize( pBitmapData ) )
+                return nullptr;
+            auto *texture = bitmap.getFirstBitmap();
+            memcpy( Render2DB::GetTexelsPointer( texture, 0 ), kPixels,
+                    sizeof( kPixels ) );
+            if ( !Render2DB::CreateAndUploadTexture( texture ) ||
+                 !Render2DB::UploadTextureToGPU( texture ) )
+                return nullptr;
+            texture->bUploaded = true;
+
+            pMaterialData = TestDrive::Alloc( Render2DM::CalcSize( 0, 0 ) );
+            if ( !pMaterialData )
+                return nullptr;
+            auto *mat = Render2DM::Create( pMaterialData, 0x230588678a67836d, 1,
+                                           0, 0, 0 );
+            if ( !mat )
+                return nullptr;
+            mat->DepthTest = 1;
+            mat->DepthWrite = 2;
+            mat->AlphaTest = eComparisonFunction::CF_Never;
+            mat->SrcBlend = eBlendMode::BM_SrcAlpha;
+            mat->DstBlend = eBlendMode::BM_InvSrcAlpha;
+            mat->BlendOP = eBlendOP::BO_Add;
+            mat->AlphaSource = 0;
+            mat->BackfaceCullingMode = eCullMode::CM_Disabled;
+
+            auto *param = mat->getParameterByIndex( 0 );
+            param->Flags.NumPrelight = 1;
+            param->Flags.NumUVMaps = 1;
+            param->Flags.NumTextures = 1;
+            auto *layer = param->getLayer( 0 );
+            memset( layer->pLayerTextures, 0,
+                    sizeof( MaterialLayerTexture ) *
+                        MaterialLayer::kMaxNumTextures );
+            auto &sampler = layer->pLayerTextures[0];
+            sampler.Hashcode = bitmap.getBitmapHashcode();
+            sampler.pTextureSection = bitmap.getBitmapSection();
+            for ( auto &address : sampler.SamplerAddress )
+                address = MTM_Clamp;
+            sampler.MipFilter = eTextureFiltering::TF_Point;
+            if ( !material.initialize( pMaterialData ) )
+                return nullptr;
+            mat->OT = 0x2a;
+            return mat;
+        }
+    } // namespace
+
+    void Initialize() {
+        pAtlas = CreateAtlas();
+        if ( !pAtlas )
+            Shutdown();
+    }
+
+    void Shutdown() {
+        pAtlas = nullptr;
+        material.destroy();
+        bitmap.destroy();
+        if ( pMaterialData )
+            TestDrive::Free( pMaterialData );
+        if ( pBitmapData )
+            TestDrive::Free( pBitmapData );
+        pBitmapData = pMaterialData = nullptr;
+    }
+
+    // Header CRC and top-level sprite ID identify the tested MC 1.66A
+    // timelines. Unknown movies and bindings keep their native prompt.
+    enum Panel : unsigned {
+        Config = 775,
+        Map = 722,
+        Shop = 732,
+        Challenge = 152,
+        Tutorial = 274,
+        Dialog = 472,
+        FreeRide = 1080,
+        Race = 779
+    };
+
+    Panels GetPanels( FlashResource &movie ) {
+        if ( !pAtlas || movie.getDrawMode() == 2 )
+            return { 0 };
+        switch ( movie.getHeader()->HeaderCRC ) {
+        case 0x60d7c77b:
+            return { Config };
+        case 0xb568be44:
+            return { Map };
+        case 0x1b149915:
+            return { Shop };
+        case 0x5eb6181e:
+            return { Challenge };
+        case 0xa12f43b6:
+            return { Tutorial, Dialog };
+        case 0xab18557a:
+            return { FreeRide };
+        case 0x8e180466:
+            return { Race };
+        default:
+            return { 0 };
+        }
+    }
+
+    namespace {
+        Glyph BoundButton( const DeviceAction *action ) {
+            // DeviceJoystick numbers the face buttons by SDL position, south
+            // first.
+            constexpr Glyph buttons[] = { B, A, Y, X, L, R };
+            if ( !action || !action->pChannel ||
+                 ( action->bIndividualAction && action->NumAddedChannels > 1 ) )
+                return None;
+            for ( int i = 0; i < action->NumAddedChannels; ++i ) {
+                const auto &binding = action->pChannel[i];
+                const auto *channel = binding.pChannel;
+                if ( !channel || binding.Inverted || binding.Combination ||
+                     !channel->pParent || !channel->pParent->isEnabled() ||
+                     channel->pParent->getSpecialization() !=
+                         eDeviceSpecialization::DS_Gamepad )
+                    continue;
+                const char *name = channel->pName;
+                if ( strncmp( name, "BUTTON_", 7 ) == 0 && name[7] >= '0' &&
+                     name[7] <= '5' && !name[8] )
+                    return buttons[name[7] - '0'];
+            }
+            return None;
+        }
+
+        bool Has( FlashSprite &sprite, unsigned id ) {
+            for ( auto *e = sprite.getDisplayList()->getFirstEntry(); e;
+                  e = e->pNext ) {
+                if ( e->Index == id )
+                    return true;
+            }
+            return false;
+        }
+
+        // Some mouse shapes are shared by several actions. Check the owning
+        // slot and, for reused slots, the sibling caption ID (independent of
+        // language).
+        struct Prompt {
+            Glyph first = None;
+            Glyph second = None;
+        };
+
+        Prompt Resolve( FlashDisplayListEntry *const *path,
+                        int depth,
+                        unsigned shape,
+                        const PlayerConfiguration &cfg ) {
+            auto &help = *path[0]->pSprite;
+            const unsigned slot = path[1]->Index;
+            const unsigned holder = path[depth - 2]->Index;
+            const auto accept = [&] {
+                return Prompt{ BoundButton( cfg.pMenuValidate ) };
+            };
+            const auto back = [&] {
+                return Prompt{ BoundButton( cfg.pMenuBack ) };
+            };
+            switch ( path[0]->Index ) {
+            case Config:
+                if ( depth == 3 && shape == 40 ) {
+                    if ( slot == 667 )
+                        return accept();
+                    if ( slot == 49 )
+                        return back();
+                }
+                break;
+            case Tutorial:
+                if ( depth == 3 && slot == 141 && shape == 138 )
+                    return accept();
+                break;
+            case Dialog:
+                if ( shape == 138 && holder == 141 )
+                    return accept();
+                if ( shape == 138 && holder == 140 )
+                    return back();
+                break;
+            case Map:
+                if ( depth == 3 && shape == 302 ) {
+                    if ( slot == 669 )
+                        return back();
+                    if ( slot == 304 )
+                        return accept();
+                    if ( slot == 305 &&
+                         ( Has( help, 682 ) || Has( help, 700 ) ) )
+                        return { BoundButton( cfg.pMenuOption1 ) };
+                    if ( slot == 706 )
+                        return { ZL };
+                    if ( slot == 707 )
+                        return { ZR };
+                }
+                if ( depth == 2 ) {
+                    if ( slot == 673 && shape == 672 )
+                        return accept();
+                    if ( slot == 676 && shape == 675 && Has( help, 670 ) )
+                        return { BoundButton( cfg.pMenuOption1 ) };
+                    // GMMap reads the triggers directly; MngMapViewer pans with
+                    // RS.
+                    if ( slot == 679 && shape == 678 )
+                        return { RightStick };
+                    if ( slot == 696 && shape == 695 )
+                        return { ZL, ZR };
+                }
+                break;
+            case Shop:
+                if ( slot == 593 && shape == 493 )
+                    return back();
+                if ( slot == 601 && shape == 493 &&
+                     ( Has( help, 637 ) || Has( help, 691 ) ||
+                       Has( help, 722 ) ) )
+                    return accept(); // wheels, paint and single-OK dialogs
+                if ( slot == 621 && shape == 596 &&
+                     Has( *path[1]->pSprite, 618 ) )
+                    return accept(); // Buy only, not Reserve
+                if ( slot == 616 && shape == 493 &&
+                     ( Has( help, 613 ) || Has( help, 627 ) ||
+                       Has( help, 631 ) ) )
+                    return { BoundButton( cfg.pMenuOption1 ) };
+                if ( slot == 626 && shape == 625 &&
+                     ( Has( help, 614 ) || Has( help, 628 ) ||
+                       Has( help, 632 ) ) )
+                    return { BoundButton( cfg.pMenuOption2 ) };
+                // The dealer's Test Drive uses key '3', unlike a challenge test
+                // run.
+                if ( shape == 493 &&
+                     ( slot == 623 || ( slot == 495 && Has( help, 630 ) ) ) )
+                    return { BoundButton( cfg.pMenuSortLeft ) };
+                break;
+            case Challenge:
+                if ( Has( help, 40 ) && Has( help, 43 ) ) {
+                    if ( slot == 46 && shape == 45 )
+                        return accept();
+                    if ( shape == 25 && slot == 33 )
+                        return { BoundButton( cfg.pMenuSortLeft ) };
+                    if ( shape == 25 && slot == 30 )
+                        return { BoundButton( cfg.pMenuSortRight ) };
+                    if ( shape == 25 && slot == 32 )
+                        return { BoundButton( cfg.pMenuSortInsert ) };
+                }
+                if ( shape == 25 && holder == 28 )
+                    return back();
+                if ( shape == 25 && slot == 123 )
+                    return accept();
+                if ( shape == 25 && slot == 36 && Has( help, 136 ) )
+                    return { BoundButton( cfg.pMenuOption1 ) };
+                if ( shape == 25 && slot == 112 && Has( help, 137 ) )
+                    return { BoundButton( cfg.pMenuOption2 ) };
+                break;
+            case FreeRide:
+                if ( slot == 353 && shape == 351 &&
+                     ( Has( help, 1045 ) || Has( help, 1049 ) ||
+                       Has( help, 1054 ) || Has( help, 1060 ) ) )
+                    return back();
+                break;
+            case Race:
+                if ( shape == 106 && slot == 729 &&
+                     ( Has( help, 730 ) || Has( help, 732 ) ||
+                       Has( help, 737 ) || Has( help, 738 ) ) )
+                    return back();
+                if ( shape == 106 && slot == 550 &&
+                     ( Has( help, 746 ) || Has( help, 773 ) ) )
+                    return accept();
+                break;
+            }
+            return {};
+        }
+    } // namespace
+
+    bool Draw( FlashResource &movie,
+               FlashSprite &clip,
+               FlashDisplayListEntry &shape,
+               FlashDisplayListEntry *const *parents,
+               int depth ) {
+        const auto *cfg = GetPlayerConfig();
+        if ( !cfg || depth > 4 || shape.pTags->TagId != 2 )
+            return false;
+        const auto pair = Resolve( parents, depth, shape.Index, *cfg );
+        if ( pair.first == None )
+            return false;
+
+        auto &tr = shape.Transform;
+        ColorRGBA white( 0xffffffffu );
+        if ( tr.Flags & 1 )
+            white.A = FUN_00442940( &tr.Transform, white ).A;
+        if ( !white.A )
+            return true;
+
+        // Project the original centre, but keep the glyph upright even in
+        // mirrored Back slots. Match the panel's 480-twip key, not mouse art.
+        const auto &box =
+            static_cast<FlashTagDefineShapeData *>( shape.pTags )->BB;
+        const float x = ( box.X + box.Y ) * 0.5f;
+        const float y = ( box.Width + box.Height ) * 0.5f;
+        const auto *m = tr.ScalarsFloat;
+        const auto *r = movie.getScreenRatioArray();
+        const float cx = ( m[0] * x + m[3] * y + m[4] ) * r[0] + r[2];
+        const float cy = ( m[2] * x + m[1] * y + m[5] ) * r[1] + r[3];
+        const float w = gpRender->getWidth(), h = gpRender->getHeight();
+        if ( w <= 0 || h <= 0 )
+            return false;
+        const auto *panel =
+            parents[0]->pSprite->getDisplayList()->getInstanceTransform();
+        const float *s = panel->ScalarsFloat;
+        const float keyHeight =
+            396.f * std::min( std::hypot( s[0] * r[0] * w, s[2] * r[1] * h ),
+                              std::hypot( s[3] * r[0] * w, s[1] * r[1] * h ) );
+        if ( keyHeight <= 0 )
+            return false;
+        const bool two = pair.second != None;
+        const float height = two ? 0.86f * keyHeight : keyHeight;
+        const int count = two ? 6 : 4;
+        movie.beginDraw( &clip );
+        auto &state = *movie.getState();
+        auto &draw = *state.pDrawList;
+        gFlashGlobalMaterials.setEnabled( false );
+        draw.setActiveMaterial( pAtlas );
+        if ( !draw.beginPrimitive( two ? PT_Triangle : PT_TriangleStrip,
+                                   two ? 12 : 4 ) )
+            return false;
+        state.CurrentDepth += state.DepthRange;
+        draw.setDiffuse( 0, PackFlashDiffuse( white ) );
+
+        // Fit both triggers in the gap between the camera and zoom captions.
+        auto emit = [&]( Glyph glyph, float center ) {
+            const auto &b = kBounds[glyph];
+            const float width =
+                height * ( b.right - b.left ) / ( b.bottom - b.top );
+            for ( int i = 0; i < count; ++i ) {
+                constexpr int corners[] = { 0, 1, 2, 2, 1, 3 };
+                const int corner = two ? corners[i] : i;
+                const bool right = corner & 2, bottom = corner & 1;
+                draw.setTexCoords(
+                    0, { float( right ? b.right : b.left ) / kWidth,
+                         float( bottom ? b.bottom : b.top ) / kHeight } );
+                draw.pushVertex( center + ( right ? 0.5f : -0.5f ) * width / w,
+                                 cy + ( bottom ? 0.5f : -0.5f ) * height / h,
+                                 state.CurrentDepth );
+            }
+        };
+        if ( two ) {
+            emit( pair.first, cx - 1.24f * height / w );
+            emit( pair.second, cx + 0.3f * height / w );
+        } else {
+            // The free map has two narrower key slots instead of a mouse.
+            const float gap = pair.first == ZL ? 0.36f * height / w : 0.f;
+            emit( pair.first, cx - gap );
+        }
+        draw.commitPrimitive();
+        return true;
+    }
+} // namespace SwitchPrompts

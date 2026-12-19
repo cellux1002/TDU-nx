@@ -13,6 +13,10 @@
 
 #include "core/locale.h"
 
+#ifdef OTDU_SWITCH
+#include "switch/button_prompts.h"
+#endif
+
 int32_t DAT_010e8084 = 0; // DAT_010e8084
 int32_t DAT_010e8088 = 0; // DAT_010e8088
 int32_t DAT_010e808c = 0; // DAT_010e808c
@@ -2283,6 +2287,9 @@ void FlashSprite::draw() {
 
     FlashResource *pFVar6 = gpActiveFlashResource;
     FlashDisplayListEntry *pFVar7 = displayList.pEntries;
+#ifdef OTDU_SWITCH
+    const auto prompts = SwitchPrompts::GetPanels( *pFVar6 );
+#endif
     int32_t iVar10 = 0;
     int32_t iVar8 = 0;
     int32_t local_288 = 0;
@@ -2328,6 +2335,14 @@ void FlashSprite::draw() {
                         FlashTagVTable *lpVtbl = pFVar4->getVtable();
                         iVar10 = lpVtbl->GetType();
 
+#ifdef OTDU_SWITCH
+                        if ( prompts.primary && iVar10 == 2 && !cVar5 &&
+                             local_288 >= 2 && prompts.contains( local_30c[0]->Index ) &&
+                             SwitchPrompts::Draw( *pFVar6, *local_284, *pFVar7,
+                                                  local_30c, local_288 ) ) {
+                            goto LAB_00447a20;
+                        }
+#endif
                         if ( iVar10 == 0x2e ) {
                             if ( ( pFVar7->Flags & 0x10 ) == 0 ) {
                                 iVar10 = 0;

@@ -32,6 +32,10 @@
 
 #include "flash/implementation/flash_resource.h"
 
+#ifdef OTDU_SWITCH
+#include "switch/button_prompts.h"
+#endif
+
 #ifdef OTDU_USE_IMGUI
 #include "imgui.h"
 #endif
@@ -163,6 +167,9 @@ bool GSFlash::initialize( TestDriveGameInstance * ) {
 
     mouse.initialize();
 
+#ifdef OTDU_SWITCH
+    SwitchPrompts::Initialize();
+#endif
     bInitialized = true;
 
     gpRender->registerConfigListener( this );
@@ -273,6 +280,9 @@ void GSFlash::terminate() {
     }
 
     gpRender->unregisterConfigListener( this );
+#ifdef OTDU_SWITCH
+    SwitchPrompts::Shutdown();
+#endif
 
     while ( 0 < currentLevel ) {
         FUN_0099bd60();

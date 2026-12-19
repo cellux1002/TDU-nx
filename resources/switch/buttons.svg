@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="192" viewBox="0 0 256 192">
+  <defs>
+    <linearGradient id="face" x2="0" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset="1" stop-color="#c5e3f1"/>
+    </linearGradient>
+    <g id="round">
+      <circle cx="32" cy="33" r="24" fill="#061827" stroke="#071622" stroke-width="4"/>
+      <circle cx="32" cy="31" r="23" fill="url(#face)" stroke="#74cce8" stroke-width="2.5"/>
+      <path d="M17 20a18 18 0 0 1 26-4" fill="none" stroke="white" opacity=".8" stroke-width="2" stroke-linecap="round"/>
+    </g>
+    <g id="shoulder">
+      <path d="M10 20h36q10 0 10 10v15q0 5-5 5H13q-5 0-5-5V25q0-5 2-5Z" fill="#061827" stroke="#061827" stroke-width="4"/>
+      <path d="M10 17h36q10 0 10 10v15q0 5-5 5H13q-5 0-5-5V22q0-5 2-5Z" fill="url(#face)" stroke="#74cce8" stroke-width="2.5"/>
+    </g>
+  </defs>
+  <g id="A" transform="translate(0 0)">
+    <use href="#round"/>
+    <path d="M23 41l9-19 9 19m-14-6h10" fill="none" stroke="#092438" stroke-width="3.7" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+  <g id="B" transform="translate(64 0)">
+    <use href="#round"/>
+    <path d="M27 42V22h6a5 5 0 010 10h-6m0 0h7a5 5 0 010 10h-7" fill="none" stroke="#092438" stroke-width="3.7" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+  <g id="X" transform="translate(128 0)">
+    <use href="#round"/>
+    <path d="M24 23l16 18m0-18L24 41" fill="none" stroke="#092438" stroke-width="3.7" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+  <g id="Y" transform="translate(192 0)">
+    <use href="#round"/>
+    <path d="M23 23l9 10 9-10m-9 10v9" fill="none" stroke="#092438" stroke-width="3.7" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+  <g id="L" transform="translate(0 64)">
+    <use href="#shoulder"/>
+    <path d="M27 24v15h12" fill="none" stroke="#092438" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g id="R" transform="translate(64 64)">
+    <use href="#shoulder"/>
+    <path d="M0 15V0h7a4 4 0 010 8H0m7 0l5 7" fill="none" stroke="#092438" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" transform="translate(26 24)"/>
+  </g>
+  <g id="ZL" transform="translate(128 64)">
+    <use href="#shoulder"/>
+    <path d="M0 0h13L0 15h13" fill="none" stroke="#092438" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" transform="translate(17 24)"/>
+    <path d="M0 0v15h11" fill="none" stroke="#092438" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" transform="translate(36 24)"/>
+  </g>
+  <g id="ZR" transform="translate(192 64)">
+    <use href="#shoulder"/>
+    <path d="M0 0h13L0 15h13" fill="none" stroke="#092438" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" transform="translate(17 24)"/>
+    <path d="M0 15V0h7a4 4 0 010 8H0m7 0l5 7" fill="none" stroke="#092438" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" transform="translate(36 24)"/>
+  </g>
+  <g id="RS" transform="translate(0 128)">
+    <path d="M32 5l5 7H27zm0 54-5-7h10zM5 32l7-5v10zm54 0-7 5V27z" fill="#e1f6ff" stroke="#08283c" stroke-width="1.5" stroke-linejoin="round"/>
+    <circle cx="32" cy="33" r="17" fill="#061827" stroke="#061827" stroke-width="3"/>
+    <circle cx="32" cy="31" r="16" fill="url(#face)" stroke="#74cce8" stroke-width="2.5"/>
+    <path d="M0 15V0h7a4 4 0 010 8H0m7 0l5 7" fill="none" stroke="#092438" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" transform="translate(26 23)"/>
+  </g>
+</svg>
