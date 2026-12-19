@@ -109,6 +109,11 @@ namespace {
         gGameFramePhaseTimes.WorldSectorHeightmapMs = avgMs( gGameTickPhaseAccum.WorldSectorHeightmapUs );
         gGameFramePhaseTimes.WorldSectorImpostorMs = avgMs( gGameTickPhaseAccum.WorldSectorImpostorUs );
         gGameFramePhaseTimes.WorldSectorRebaseMs = avgMs( gGameTickPhaseAccum.WorldSectorRebaseUs );
+        gGameFramePhaseTimes.PollEventsMs = avgMs( gGameTickPhaseAccum.PollEventsUs );
+        gGameFramePhaseTimes.DeviceUpdateMs = avgMs( gGameTickPhaseAccum.DeviceUpdateUs );
+        gGameFramePhaseTimes.DeviceDevTickMs = avgMs( gGameTickPhaseAccum.DeviceDevTickUs );
+        gGameFramePhaseTimes.DeviceActionsMs = avgMs( gGameTickPhaseAccum.DeviceActionsUs );
+        gGameFramePhaseTimes.DeviceFfbMs = avgMs( gGameTickPhaseAccum.DeviceFfbUs );
         gGameFramePhaseTimes.FlushBeginMs = avgMs( gGameFlushPhaseAccum.BeginUs );
         gGameFramePhaseTimes.FlushRecordMs = avgMs( gGameFlushPhaseAccum.RecordUs );
         gGameFramePhaseTimes.FlushEndMs = avgMs( gGameFlushPhaseAccum.EndUs );

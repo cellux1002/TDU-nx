@@ -276,6 +276,12 @@ void GSDebug::drawFPSGraph() {
                          gGameFramePhaseTimes.WorldSectorImpostorMs,
                          gGameFramePhaseTimes.WorldSectorRebaseMs,
                          gGameFramePhaseTimes.WorldSectorTickMs );
+            ImGui::Text( "  input: poll %.1f  devupdate %.1f  devtick %.1f  actions %.1f  ffb %.1f",
+                         gGameFramePhaseTimes.PollEventsMs,
+                         gGameFramePhaseTimes.DeviceUpdateMs,
+                         gGameFramePhaseTimes.DeviceDevTickMs,
+                         gGameFramePhaseTimes.DeviceActionsMs,
+                         gGameFramePhaseTimes.DeviceFfbMs );
             ImGui::Text( "  flush: begin %.1f  record %.1f  end %.1f",
                          gGameFramePhaseTimes.FlushBeginMs,
                          gGameFramePhaseTimes.FlushRecordMs,

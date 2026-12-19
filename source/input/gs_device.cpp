@@ -16,7 +16,18 @@
 
 #include "config/gs_config.h"
 
+#include "game/gm_base.h"
 #include "game/scenaric/gs_scenaric.h"
+
+#if defined( OTDU_SWITCH )
+#include <chrono>
+static inline uint64_t SwitchDevInputNowUs() {
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now().time_since_epoch() )
+            .count() );
+}
+#endif
 #include "game/vehicle/car_state.h"
 #include "physics/vehicle/physics_vehicle.h"
 #include "player_data/gs_playerdata.h"
@@ -375,15 +386,30 @@ void GSDevice::tick( float totalTime, float deltaTime ) {
 
     updateHeadTracking( deltaTime );
 
+#if defined( OTDU_SWITCH )
+    uint64_t devT = SwitchDevInputNowUs();
+    auto devLap = [&devT]( uint64_t *pCounter ) {
+        const uint64_t now = SwitchDevInputNowUs();
+        *pCounter += now - devT;
+        devT = now;
+    };
+    (void)devLap;
+#endif
     for ( uint32_t i = 0; i < gEdDev.NumDevices; i++ ) {
         if ( gEdDev.ppDevices[i] != nullptr ) {
             gEdDev.ppDevices[i]->tick();
         }
     }
+#if defined( OTDU_SWITCH )
+    devLap( &gGameTickPhaseAccum.DeviceUpdateUs );
+#endif
     if ( deltaTime <= 0.0f ) {
         deltaTime = 0.011111111f;
     }
     gEdDev.tick( deltaTime );
+#if defined( OTDU_SWITCH )
+    devLap( &gGameTickPhaseAccum.DeviceDevTickUs );
+#endif
 
     if ( gpConfig != nullptr && gpConfig->pPlayerConfig != nullptr ) {
         for ( int32_t i = 0; i < gpConfig->NbMaxPlayers; i++ ) {
@@ -395,6 +421,9 @@ void GSDevice::tick( float totalTime, float deltaTime ) {
             }
         }
     }
+#if defined( OTDU_SWITCH )
+    devLap( &gGameTickPhaseAccum.DeviceActionsUs );
+#endif
 
 #ifdef OTDU_SWITCH
     applyStartButtonMenuCombo( deltaTime );

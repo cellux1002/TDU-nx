@@ -157,6 +157,11 @@ struct GameFramePhaseTimes {
     float WorldSectorHeightmapMs = 0.0f;
     float WorldSectorImpostorMs = 0.0f;
     float WorldSectorRebaseMs = 0.0f;
+    float PollEventsMs = 0.0f;
+    float DeviceUpdateMs = 0.0f;
+    float DeviceDevTickMs = 0.0f;
+    float DeviceActionsMs = 0.0f;
+    float DeviceFfbMs = 0.0f;
     float DrawMs = 0.0f;
     float FlushMs = 0.0f;
     float FlushBeginMs = 0.0f;
@@ -256,6 +261,12 @@ struct GameTickPhaseAccum {
     uint64_t WorldSectorHeightmapUs = 0;
     uint64_t WorldSectorImpostorUs = 0;
     uint64_t WorldSectorRebaseUs = 0;
+    // Input (GSSystem pollEvents + GSDevice tick) sub-steps
+    uint64_t PollEventsUs = 0;
+    uint64_t DeviceUpdateUs = 0;
+    uint64_t DeviceDevTickUs = 0;
+    uint64_t DeviceActionsUs = 0;
+    uint64_t DeviceFfbUs = 0;
 };
 extern GameTickPhaseAccum gGameTickPhaseAccum;
 
