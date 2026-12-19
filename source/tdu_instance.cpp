@@ -508,12 +508,23 @@ int32_t TestDrive::InitAndRun( const char **pCmdLineArgs,
     return 1;
 }
 
-// OpenTDU version (shown on the main screen and in the top-left debug text).
+// Upstream OpenTDU version this port is based on (matches upstream's
+// OTDU_VERSION at the last sync commit).
+#define OTDU_VERSION "v0.2"
+// TDU-nx Switch port version (release versioning).
 // Keep in sync with TDU_NX_NACP_VERSION in scripts/in-container-build.sh (NACP).
-#define OTDU_VERSION "v0.2.1"
-#define OTDU_VERSION_ID OTDU_VERSION "." OTDU_BUILD_NUMBER " " OTDU_COMMIT_HASH
-const char *TestDrive::GetVersion() { return "OpenTDU " OTDU_VERSION_ID; }
-const char *TestDrive::GetVersionID() { return OTDU_VERSION_ID; }
+#define TDU_NX_VERSION "v0.2.1"
+
+#define TDU_NX_VERSION_ID TDU_NX_VERSION "." OTDU_BUILD_NUMBER " " OTDU_COMMIT_HASH
+
+// Shown on the main screen, in chat, top-left debug text and logs.
+const char *TestDrive::GetVersion() {
+    return "OpenTDU " OTDU_VERSION " / TDU-nx " TDU_NX_VERSION_ID;
+}
+// Short form for the login screen fields (/ :BetaVersion, /:CopyrightText).
+const char *TestDrive::GetVersionID() {
+    return OTDU_VERSION " / TDU-nx " TDU_NX_VERSION;
+}
 
 bool TestDrive::IsBetaVersion() { return false; }
 
