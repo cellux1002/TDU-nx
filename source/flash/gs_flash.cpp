@@ -68,6 +68,7 @@ namespace {
              pressY = false;
         float lookX = 0, lookY = 0, zoom = 0;
         unsigned dpad = 0, edge = 0, cabin = 0;
+        float stickX = 0, stickY = 0, speed = 0;
         Key held = Idle, direction = Idle;
         uint64_t repeatAt = 0;
 
@@ -76,7 +77,7 @@ namespace {
             const unsigned previous = dpad;
             dpad = cabin = 0;
             Key current = Idle;
-            lookX = lookY = zoom = 0;
+            lookX = lookY = zoom = stickX = stickY = speed = 0;
             connected = false;
             for ( unsigned i = 0; i < gEdDev.MaxNumJoystick; ++i ) {
                 auto *pad = gEdDev.getConnectedJoystick( i );
@@ -102,6 +103,15 @@ namespace {
                 const float dx = pad->getGamepadAxis( SDL_GAMEPAD_AXIS_LEFTX );
                 const float dy = pad->getGamepadAxis( SDL_GAMEPAD_AXIS_LEFTY );
                 const float ax = std::fabs( dx ), ay = std::fabs( dy );
+                const float radius = std::sqrt( dx * dx + dy * dy );
+                if ( radius > .2f ) {
+                    const float scale =
+                        ( std::min( radius, 1.f ) - .2f ) / ( .8f * radius );
+                    stickX = dx * scale;
+                    stickY = dy * scale;
+                }
+                speed = int( button( SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER ) ) -
+                        int( button( SDL_GAMEPAD_BUTTON_LEFT_SHOULDER ) );
                 const float threshold = held == Idle ? .52f : .36f;
                 if ( dpad ) {
                     for ( Key k : { Left, Right, Up, Down } )
@@ -166,6 +176,7 @@ namespace {
         const auto previousPage = nav.page;
         nav.player = nullptr;
         nav.page = Screen::General;
+        nav.routePreview = false;
         ++nav.serial;
         dialog = nullptr;
         canMoveCar = false;
@@ -276,6 +287,13 @@ namespace {
         }
         if ( !nav.player )
             return;
+        if ( nav.page == Screen::Entry ) {
+            nav.fromStick = !menuPad.dpad;
+            nav.routeX = menuPad.stickX;
+            nav.routeY = menuPad.stickY;
+            nav.routeZoom = menuPad.zoom;
+            nav.routeSpeed = menuPad.speed;
+        }
         const float step = std::clamp( dt, 0.f, .05f );
         if ( SwitchShowroom::view != SwitchShowroom::View::None ||
              menuPad.direction != Idle ) {

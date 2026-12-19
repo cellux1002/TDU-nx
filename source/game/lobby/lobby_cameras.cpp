@@ -2,6 +2,9 @@
 #include "lobby_cameras.h"
 
 #include "gm_lobby.h"
+#ifdef OTDU_SWITCH
+#include "switch/menu_navigation.h"
+#endif
 
 #include "ai/ai_road_shape.h"
 #include "ai/gs_ai.h"
@@ -312,6 +315,9 @@ void LobbyCameraRoutePreview::restart() {
     // FUN_0075ba20
     throttle = kRouteThrottleMax;
     cameraDistance = kRouteCameraDistance;
+#ifdef OTDU_SWITCH
+    previewZoom = 1.f;
+#endif
     speed = 0.0f;
     cameraPitch = kRouteCameraPitch;
     bRunning = false;
@@ -472,12 +478,25 @@ bool LobbyCameraRoutePreview::updateCamera( const float deltaTime ) {
 
     CameraVehicle *pCamera = gpCamera->getActiveVehicleCamera();
     const Eigen::Vector4f up( 0.0f, 1.0f, 0.0f, 0.0f );
+    // Checkpoints below use the original path, independent of view zoom.
+#ifdef OTDU_SWITCH
+    Eigen::Vector4f viewPosition = cameraPosition;
+    if ( bEnabled && SwitchMenu::input.routePreview ) {
+        const float dt = std::clamp( deltaTime, 0.f, .05f );
+        previewZoom = std::clamp(
+            previewZoom - SwitchMenu::input.routeZoom * dt, .6f, 1.6f );
+    }
+    viewPosition.head<3>() +=
+        ( previewZoom - 1.f ) * ( cameraPosition - target - up ).head<3>();
+#else
+    const auto &viewPosition = cameraPosition;
+#endif
     pCamera->setUp( up );
-    pCamera->setPosition( cameraPosition );
+    pCamera->setPosition( viewPosition );
     pCamera->setTarget( target + up );
     pCamera->setNearPlane( kLobbyCameraNearPlane );
     pCamera->setFarPlane( kLobbyCameraFarPlane );
-    pCamera->updateMatrix( cameraPosition.head<3>(), up.head<3>(),
+    pCamera->updateMatrix( viewPosition.head<3>(), up.head<3>(),
                            pCamera->getTarget() );
 
     const int32_t maxCheckpointIndex = pOwner->getMaxCheckpointIndex();
@@ -744,6 +763,18 @@ void LobbyCameraRoutePreview::applyUserControl( Eigen::Vector4f &target,
     float wheelDown =
         IsChannelJustPressed( mouse.pChannelWheelDown ) ? 1.0f : 0.0f;
     float wheelUp = IsChannelJustPressed( mouse.pChannelWheelUp ) ? 1.0f : 0.0f;
+#ifdef OTDU_SWITCH
+    const auto &pad = SwitchMenu::input;
+    const bool preview = bEnabled && pad.routePreview;
+    if ( preview ) {
+        lookRight = std::max( pad.routeX, 0.f );
+        lookLeft = std::min( pad.routeX, 0.f );
+        lookDown = std::max( pad.routeY, 0.f );
+        lookUp = std::min( pad.routeY, 0.f );
+        wheelDown = std::max( pad.routeSpeed, 0.f );
+        wheelUp = std::max( -pad.routeSpeed, 0.f );
+    }
+#endif
     if ( !bEnabled ) {
         wheelDown = 0.0f;
         wheelUp = 0.0f;
@@ -804,11 +835,21 @@ void LobbyCameraRoutePreview::applyUserControl( Eigen::Vector4f &target,
         heightTarget = 0.0f - std::min( lookVertical * kRouteHeightScale,
                                         kRouteHeightMax );
     }
-    heightOffset +=
-        ( heightTarget - heightOffset ) * deltaTime * kRouteOffsetBlend;
-    // NOTE: Retail clamps to [2, 10] while the target is never positive, so
-    // the offset sits at 2 m.
-    heightOffset = std::clamp( heightOffset, kRouteHeightMin, kRouteHeightMax );
+#ifdef OTDU_SWITCH
+    // Keep the neutral aim at the original 2 m. The mouse clamp below
+    // would otherwise discard the entire downward half of the stick.
+    if ( preview ) {
+        heightTarget = kRouteHeightMin - lookVertical * 6.f;
+        heightOffset += ( heightTarget - heightOffset ) *
+                        std::clamp( deltaTime * 5.f, 0.f, 1.f );
+    } else
+#endif
+    {
+        heightOffset +=
+            ( heightTarget - heightOffset ) * deltaTime * kRouteOffsetBlend;
+        heightOffset =
+            std::clamp( heightOffset, kRouteHeightMin, kRouteHeightMax );
+    }
 
     Eigen::Vector4f lookOffset =
         TDUMat4x4MulVec( MakeRotationMatY( yawOffset ),

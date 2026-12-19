@@ -1183,6 +1183,16 @@ namespace SwitchMenu {
                 return; // during opening, eat Back until the No handler exists
             }
         }
+        // Only the route fly-through owns LS and the shoulders. Keep the
+        // D-pad for the action row and leave nested vehicle lists untouched.
+        input.routePreview = !modal && screen == Screen::Entry &&
+                             crc == ChallengeCRC && !input.touch &&
+                             HasButton( root, 627 ) &&
+                             VisibleChild( root, "trackp" ) &&
+                             p.getVariableAsInt( "/:IsTrackPreview" ) == 1;
+        if ( input.routePreview &&
+             ( k == L || k == R || ( input.fromStick && arrow( k ) ) ) )
+            k = Idle;
         const bool cars = !modal && screen == Screen::Vehicles;
         const bool entry =
             !modal && screen == Screen::Entry && HasButton( root, 627 );

@@ -14,7 +14,7 @@ if sheet.size != (256, 192):
 
 with output.open("w", encoding="ascii") as out:
     out.write("constexpr Bounds kBounds[] = {\n")
-    for i in range(11):
+    for i in range(12):
         x, y = i % 4 * 64, i // 4 * 64
         left, top, right, bottom = sheet.crop((x, y, x + 64, y + 64)).getbbox()
         if min(left, top) < 1 or max(right, bottom) > 63:

@@ -43,6 +43,8 @@ namespace SwitchMenu {
         uint64_t serial = 0;
         bool touch = false, cursor = false;
         unsigned inspectionHeld = 0;
+        bool routePreview = false, fromStick = false;
+        float routeX = 0, routeY = 0, routeZoom = 0, routeSpeed = 0;
         uint32_t nativeKey = 0;
         float x = 0.5f, y = 0.5f;
     };

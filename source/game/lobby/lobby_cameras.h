@@ -66,6 +66,9 @@ private:
     int32_t transitionCurveType;
     CubicBezier transitionCurve;
     float cameraDistance;
+#ifdef OTDU_SWITCH
+    float previewZoom = 1.f;
+#endif
     float cameraPitch;
     Eigen::Vector4f roadPosition;
     Eigen::Vector4f cameraPosition;

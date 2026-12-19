@@ -16,7 +16,7 @@
 namespace SwitchPrompts {
     namespace {
         constexpr int kWidth = 256, kHeight = 192;
-        enum Glyph { A, B, X, Y, L, R, ZL, ZR, RightStick, Horizontal, Vertical, None };
+        enum Glyph { A, B, X, Y, L, R, ZL, ZR, RightStick, Horizontal, Vertical, LeftStick, None };
         struct Bounds {
             int left, top, right, bottom;
         };
@@ -114,6 +114,7 @@ namespace SwitchPrompts {
         Clothes = 1364,
         Home = 597,
         Challenge = 152,
+        TrackPreview = 352,
         Tutorial = 274,
         Dialog = 472,
         FreeRide = 1080,
@@ -133,7 +134,7 @@ namespace SwitchPrompts {
         case 0xec962954:
             return { Home };
         case 0x5eb6181e:
-            return { Challenge };
+            return { Challenge, TrackPreview };
         case 0xa12f43b6:
             return { Tutorial, Dialog, 152 };
         case 0xab18557a:
@@ -395,6 +396,12 @@ namespace SwitchPrompts {
                      ( slot == 623 || ( slot == 495 && Has( help, 630 ) ) ) )
                     return { BoundButton( cfg.pMenuSortLeft ) };
                 break;
+            case TrackPreview:
+                if ( depth == 2 && slot == 46 && shape == 45 )
+                    return { LeftStick };
+                if ( depth == 2 && slot == 70 && shape == 69 )
+                    return { L, R };
+                break;
             case Challenge:
                 // GENERAL and CHALLENG both number this sprite 152.
                 if ( slot == 144 && depth == 5 && shape == 138 ) {
@@ -489,44 +496,57 @@ namespace SwitchPrompts {
                               std::hypot( s[3] * r[0] * w, s[1] * r[1] * h ) );
         if ( keyHeight <= 0 )
             return false;
+        // The route panel has two original mouse slots. Put the zoom pair
+        // under the stick in the camera slot, keeping both captions intact.
+        const bool route = parents[0]->Index == TrackPreview;
+        const bool zoom = route && pair.first == LeftStick;
         const bool two = pair.second != None;
-        const float height = two ? 0.86f * keyHeight : keyHeight;
-        const int count = two ? 6 : 4;
+        const float height = route && two ? .76f * keyHeight
+                                         : two ? .86f * keyHeight : keyHeight;
+        const int count = two || zoom ? 6 : 4;
         movie.beginDraw( &clip );
         auto &state = *movie.getState();
         auto &draw = *state.pDrawList;
         gFlashGlobalMaterials.setEnabled( false );
         draw.setActiveMaterial( pAtlas );
-        if ( !draw.beginPrimitive( two ? PT_Triangle : PT_TriangleStrip,
-                                   two ? 12 : 4 ) )
+        if ( !draw.beginPrimitive( count == 6 ? PT_Triangle : PT_TriangleStrip,
+                                   zoom ? 18 : two ? 12 : 4 ) )
             return false;
         state.CurrentDepth += state.DepthRange;
         draw.setDiffuse( 0, PackFlashDiffuse( white ) );
 
         // Fit both triggers in the gap between the camera and zoom captions.
-        auto emit = [&]( Glyph glyph, float center ) {
+        auto emit = [&]( Glyph glyph, float center, float mid, float size ) {
             const auto &b = kBounds[glyph];
             const float width =
-                height * ( b.right - b.left ) / ( b.bottom - b.top );
+                size * ( b.right - b.left ) / ( b.bottom - b.top );
             for ( int i = 0; i < count; ++i ) {
                 constexpr int corners[] = { 0, 1, 2, 2, 1, 3 };
-                const int corner = two ? corners[i] : i;
+                const int corner = count == 6 ? corners[i] : i;
                 const bool right = corner & 2, bottom = corner & 1;
                 draw.setTexCoords(
                     0, { float( right ? b.right : b.left ) / kWidth,
                          float( bottom ? b.bottom : b.top ) / kHeight } );
                 draw.pushVertex( center + ( right ? 0.5f : -0.5f ) * width / w,
-                                 cy + ( bottom ? 0.5f : -0.5f ) * height / h,
+                                 mid + ( bottom ? 0.5f : -0.5f ) * size / h,
                                  state.CurrentDepth );
             }
         };
-        if ( two ) {
-            emit( pair.first, cx - 1.24f * height / w );
-            emit( pair.second, cx + 0.3f * height / w );
+        if ( zoom ) {
+            emit( LeftStick, cx, cy, height );
+            // Place the triggers below the 1.55x separator (edit text 347).
+            const float size = height * .7f;
+            const float below = cy + 1.66f * height / h;
+            emit( ZL, cx - .78f * size / w, below, size );
+            emit( ZR, cx + .78f * size / w, below, size );
+        } else if ( two ) {
+            const float center = route ? cx : cx - .47f * height / w;
+            emit( pair.first, center - .77f * height / w, cy, height );
+            emit( pair.second, center + .77f * height / w, cy, height );
         } else {
             // The free map has two narrower key slots instead of a mouse.
             const float gap = pair.first == ZL ? 0.36f * height / w : 0.f;
-            emit( pair.first, cx - gap );
+            emit( pair.first, cx - gap, cy, height );
         }
         draw.commitPrimitive();
         return true;
