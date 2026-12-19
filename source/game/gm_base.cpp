@@ -143,6 +143,14 @@ namespace {
         gGameFramePhaseTimes.ExecMatrixDraws =
             static_cast<float>( double( gGameFlushPhaseAccum.ExecMatrixDraws ) /
                                 numFrames );
+        gGameFramePhaseTimes.ExecMatSceneMs =
+            avgMs( gGameFlushPhaseAccum.ExecMatSceneUs );
+        gGameFramePhaseTimes.ExecInstUvaMs =
+            avgMs( gGameFlushPhaseAccum.ExecInstUvaUs );
+        gGameFramePhaseTimes.ExecInstConstMs =
+            avgMs( gGameFlushPhaseAccum.ExecInstConstUs );
+        gGameFramePhaseTimes.ExecInstLightMs =
+            avgMs( gGameFlushPhaseAccum.ExecInstLightUs );
         gGameFramePhaseTimes.ExecPrepareMs =
             avgMs( gGameFlushPhaseAccum.ExecPrepareUs );
         gGameFramePhaseTimes.ExecHeightmapMs =

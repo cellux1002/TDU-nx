@@ -44,6 +44,17 @@ private:
     int16_t readAxis( const int32_t axisIndex ) const;
     int32_t readPOVAngle( const int32_t hatIndex ) const;
 
+    // Per-tick cache of the SDL gamepad state (each SDL_GetGamepad* call locks
+    // the joystick list and scans bindings; the channel loop otherwise reads
+    // the same button/axis several times per frame, e.g. 4 POV directions x 4
+    // D-pad buttons).
+    static constexpr int32_t kButtonCacheSize = int32_t( SDL_GAMEPAD_BUTTON_COUNT );
+    static constexpr int32_t kAxisCacheSize = int32_t( SDL_GAMEPAD_AXIS_COUNT );
+    mutable int8_t buttonCache[kButtonCacheSize]; // -1 unknown, 0 up, 1 down
+    mutable int16_t axisCache[kAxisCacheSize];
+    mutable bool axisCacheValid[kAxisCacheSize];
+    void resetInputCache();
+
 private:
     int32_t field_0x70;
     int32_t field_0x74;

@@ -305,6 +305,12 @@ void GSDebug::drawFPSGraph() {
             ImGui::Text( "        instanced %.0f  matrix %.0f draws",
                          gGameFramePhaseTimes.ExecInstancedDraws,
                          gGameFramePhaseTimes.ExecMatrixDraws );
+            ImGui::Text( "        mat: bind %.1f  scene %.1f | inst: uva %.1f  const %.1f  light %.1f",
+                         gGameFramePhaseTimes.ExecMatBindMs,
+                         gGameFramePhaseTimes.ExecMatSceneMs,
+                         gGameFramePhaseTimes.ExecInstUvaMs,
+                         gGameFramePhaseTimes.ExecInstConstMs,
+                         gGameFramePhaseTimes.ExecInstLightMs );
             ImGui::Text( "  drawcmd: prepare %.1f  heightmap %.1f  record %.1f",
                          gGameFramePhaseTimes.ExecPrepareMs,
                          gGameFramePhaseTimes.ExecHeightmapMs,

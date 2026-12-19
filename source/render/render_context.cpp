@@ -1110,6 +1110,21 @@ void RenderContext::bindInstance( TransformMatrixCommand *param_2,
 
     gActiveTransformMatrix = ( param_2 != nullptr ) ? param_2->ModelMatrix
                                                     : Matrix4x4f_t::Identity();
+#if defined( OTDU_SWITCH )
+    uint64_t instT = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now().time_since_epoch() )
+            .count() );
+    auto instLap = [&instT]( uint64_t *pCounter ) {
+        const uint64_t now = static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now().time_since_epoch() )
+                .count() );
+        *pCounter += now - instT;
+        instT = now;
+    };
+    (void)instLap;
+#endif
     if ( param_3 == nullptr ) {
         gpActiveBonesArray = nullptr;
     } else {
@@ -1123,11 +1138,20 @@ void RenderContext::bindInstance( TransformMatrixCommand *param_2,
                          : 0 );
         FUN_005146b0( param_3 );
     }
+#if defined( OTDU_SWITCH )
+    instLap( &gGameFlushPhaseAccum.ExecInstUvaUs );
+#endif
 
     gSceneRenderer.bindConstantsToGPU();
+#if defined( OTDU_SWITCH )
+    instLap( &gGameFlushPhaseAccum.ExecInstConstUs );
+#endif
     SetupGraph::ExecuteCached( 0 );
     gSceneRenderer.uploadLightsToGPU();
     gSceneRenderer.bindMaterialParameters();
+#if defined( OTDU_SWITCH )
+    instLap( &gGameFlushPhaseAccum.ExecInstLightUs );
+#endif
 }
 
 void RenderContext::bindPrimitive( Primitive *param_1, InstanceLOD *param_2 ) {

@@ -417,9 +417,13 @@ void DrawCommandMaterial::execute() {
 #endif
     gSceneRenderer.reset();
     const bool bMaterialBound = gpRenderContext->bindMaterial( pMaterial );
+#if defined( OTDU_SWITCH )
+    const uint64_t matAfterBind = SwitchExecNowUs();
+    gGameFlushPhaseAccum.ExecMatBindUs += matAfterBind - matStart;
+#endif
     gSceneRenderer.bindMaterial( pMaterial );
 #if defined( OTDU_SWITCH )
-    gGameFlushPhaseAccum.ExecMatBindUs += SwitchExecNowUs() - matStart;
+    gGameFlushPhaseAccum.ExecMatSceneUs += SwitchExecNowUs() - matAfterBind;
 #endif
 
     for ( DrawCommand &drawCmd : DrawCommands ) {

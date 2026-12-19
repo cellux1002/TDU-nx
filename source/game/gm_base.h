@@ -183,6 +183,10 @@ struct GameFramePhaseTimes {
     float ExecDrawCmdMs = 0.0f;
     float ExecInstancedDraws = 0.0f;
     float ExecMatrixDraws = 0.0f;
+    float ExecMatSceneMs = 0.0f;
+    float ExecInstUvaMs = 0.0f;
+    float ExecInstConstMs = 0.0f;
+    float ExecInstLightMs = 0.0f;
     float ExecPrepareMs = 0.0f;
     float ExecHeightmapMs = 0.0f;
     float ExecRecordMs = 0.0f;
@@ -295,6 +299,11 @@ struct GameFlushPhaseAccum {
     uint64_t ExecDrawCmdUs = 0;
     uint32_t ExecInstancedDraws = 0;
     uint32_t ExecMatrixDraws = 0;
+    // mat/instbind breakdown
+    uint64_t ExecMatSceneUs = 0;
+    uint64_t ExecInstUvaUs = 0;
+    uint64_t ExecInstConstUs = 0;
+    uint64_t ExecInstLightUs = 0;
     // drawcmd breakdown
     uint64_t ExecPrepareUs = 0;
     uint64_t ExecHeightmapUs = 0;

@@ -130,7 +130,18 @@ DeviceJoystick::DeviceJoystick()
       pHaptic( nullptr ),
       vendorID( 0 ),
       productID( 0 ),
-      productName{} {}
+      productName{} {
+    resetInputCache();
+}
+
+void DeviceJoystick::resetInputCache() {
+    for ( int8_t &b : buttonCache ) {
+        b = -1;
+    }
+    for ( bool &v : axisCacheValid ) {
+        v = false;
+    }
+}
 
 DeviceJoystick::~DeviceJoystick() {
     if ( pHaptic != nullptr ) {
@@ -362,6 +373,19 @@ bool DeviceJoystick::createChannels() {
 }
 
 bool DeviceJoystick::readButton( const int32_t buttonIndex ) const {
+    if ( buttonIndex >= 0 && buttonIndex < kButtonCacheSize ) {
+        int8_t &cached = buttonCache[buttonIndex];
+        if ( cached >= 0 ) {
+            return cached != 0;
+        }
+        bool bDown = ( pGamepad != nullptr )
+                         ? SDL_GetGamepadButton( pGamepad,
+                                                 SDL_GamepadButton(
+                                                     buttonIndex ) )
+                         : SDL_GetJoystickButton( pJoystick, buttonIndex );
+        cached = bDown ? 1 : 0;
+        return bDown;
+    }
     if ( pGamepad != nullptr ) {
         return SDL_GetGamepadButton( pGamepad,
                                      SDL_GamepadButton( buttonIndex ) );
@@ -374,17 +398,29 @@ bool DeviceJoystick::isGamepadButtonDown(
     if ( pGamepad == nullptr ) {
         return false;
     }
-    return SDL_GetGamepadButton( pGamepad, button );
+    return readButton( int32_t( button ) );
 }
 
 float DeviceJoystick::getGamepadAxis( const SDL_GamepadAxis axis ) const {
     if ( pGamepad == nullptr ) {
         return 0.0f;
     }
-    return SDL_GetGamepadAxis( pGamepad, axis ) / 32767.0f;
+    return readAxis( int32_t( axis ) ) / 32767.0f;
 }
 
 int16_t DeviceJoystick::readAxis( const int32_t axisIndex ) const {
+    if ( axisIndex >= 0 && axisIndex < kAxisCacheSize ) {
+        if ( axisCacheValid[axisIndex] ) {
+            return axisCache[axisIndex];
+        }
+        const int16_t value =
+            ( pGamepad != nullptr )
+                ? SDL_GetGamepadAxis( pGamepad, SDL_GamepadAxis( axisIndex ) )
+                : SDL_GetJoystickAxis( pJoystick, axisIndex );
+        axisCache[axisIndex] = value;
+        axisCacheValid[axisIndex] = true;
+        return value;
+    }
     if ( pGamepad != nullptr ) {
         return SDL_GetGamepadAxis( pGamepad, SDL_GamepadAxis( axisIndex ) );
     }
@@ -433,6 +469,7 @@ bool DeviceJoystick::FUN_0042df00() {
 
 bool DeviceJoystick::tick() {
     // FUN_004365f0
+    resetInputCache();
     if ( ( flags & 2 ) != 0 ) {
         return true; // disabled
     }

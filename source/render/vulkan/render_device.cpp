@@ -3356,7 +3356,11 @@ void RenderDevice::setCullMode( eCullMode param_1 ) {
         VK_CULL_MODE_NONE,
     };
 
-    psoFactory.RasterState.cullMode = kCullModeLUT[param_1];
+    const VkCullModeFlags cullMode = kCullModeLUT[param_1];
+    if ( psoFactory.RasterState.cullMode == cullMode ) {
+        return;
+    }
+    psoFactory.RasterState.cullMode = cullMode;
     markExtendedDynamicStateDirty();
 }
 
@@ -3570,6 +3574,9 @@ void RenderDevice::setAlphaTestFunc( eComparisonFunction param_1 ) {
 }
 
 void RenderDevice::setStencilEnabled( bool param_1 ) {
+    if ( psoFactory.DepthStencil.stencilTestEnable == (VkBool32)param_1 ) {
+        return;
+    }
     psoFactory.DepthStencil.stencilTestEnable = param_1;
     markExtendedDynamicStateDirty();
 }
@@ -3686,8 +3693,11 @@ void RenderDevice::setDepthWrite( bool param_1 ) {
     // D3D9 silently ignores ZWRITEENABLE when no depth surface is set.
     // In Vulkan, depthWriteEnable=TRUE without a depth attachment is invalid
     // (VUID-vkCmdDraw-None-09552), so gate writes on attachment presence.
-    psoFactory.DepthStencil.depthWriteEnable =
-        param_1 && bDepthStencilAttachmentValid;
+    const bool depthWriteEnable = param_1 && bDepthStencilAttachmentValid;
+    if ( psoFactory.DepthStencil.depthWriteEnable == depthWriteEnable ) {
+        return;
+    }
+    psoFactory.DepthStencil.depthWriteEnable = depthWriteEnable;
     markExtendedDynamicStateDirty();
 }
 
@@ -4053,13 +4063,20 @@ void RenderDevice::resolveMSAA( RenderTarget *param_1, uint32_t param_2 ) {
 }
 
 void RenderDevice::setDepthCompareFunc( eComparisonFunction param_1 ) {
+    if ( psoFactory.DepthStencil.depthCompareOp == kComparisonFunLUT[param_1] ) {
+        return;
+    }
     psoFactory.DepthStencil.depthCompareOp = kComparisonFunLUT[param_1];
     markExtendedDynamicStateDirty();
 }
 
 void RenderDevice::setDepthStencilEnabled( bool param_1 ) {
-    psoFactory.DepthStencil.depthTestEnable =
-        param_1 && bDepthStencilAttachmentValid;
+    const bool depthTestEnable = param_1 && bDepthStencilAttachmentValid;
+    if ( psoFactory.DepthStencil.depthTestEnable == (VkBool32)depthTestEnable &&
+         bDepthStencilEnabled == param_1 ) {
+        return;
+    }
+    psoFactory.DepthStencil.depthTestEnable = depthTestEnable;
     markExtendedDynamicStateDirty();
 
     bDepthStencilEnabled = param_1;
