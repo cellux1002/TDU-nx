@@ -41,6 +41,171 @@ static HitchAudioEntry TakeSlowestAudioEntry() {
     return entry;
 }
 
+struct HitchAudioNodeTime {
+    char Name[32];
+    uint64_t Ticks;
+    uint32_t Calls;
+};
+
+static constexpr size_t kMaxHitchAudioNodes = 48;
+static constexpr size_t kNumLoggedHitchAudioNodes = 5;
+
+// Audio thread only
+static HitchAudioNodeTime gLocalAudioNodes[kMaxHitchAudioNodes];
+static size_t gNumLocalAudioNodes = 0;
+static uint64_t gLocalAudioMixWallTicks = 0ull;
+static uint64_t gLocalAudioMixCPUTicks = 0ull;
+
+// Guarded by gHitchAudioNodesMutex
+static std::mutex gHitchAudioNodesMutex;
+static HitchAudioNodeTime gHitchAudioNodes[kMaxHitchAudioNodes];
+static size_t gNumHitchAudioNodes = 0;
+static uint64_t gHitchAudioMixWallTicks = 0ull;
+static uint64_t gHitchAudioMixCPUTicks = 0ull;
+
+static void MergeHitchAudioNode( HitchAudioNodeTime *pNodes,
+                                 size_t &numNodes,
+                                 const char *pName,
+                                 const uint64_t ticks,
+                                 const uint32_t calls ) {
+    for ( size_t i = 0; i < numNodes; i++ ) {
+        if ( pNodes[i].Name[0] == pName[0] &&
+             strncmp( pNodes[i].Name, pName, sizeof( pNodes[i].Name ) - 1 ) ==
+                 0 ) {
+            pNodes[i].Ticks += ticks;
+            pNodes[i].Calls += calls;
+            return;
+        }
+    }
+
+    // Full: the remainder goes to the last slot, whatever its name
+    if ( numNodes == kMaxHitchAudioNodes ) {
+        pNodes[numNodes - 1].Ticks += ticks;
+        pNodes[numNodes - 1].Calls += calls;
+        return;
+    }
+
+    HitchAudioNodeTime &node = pNodes[numNodes++];
+    snprintf( node.Name, sizeof( node.Name ), "%s", pName );
+    node.Ticks = ticks;
+    node.Calls = calls;
+}
+
+uint64_t GetHitchThreadCPUTicks() {
+#if OTDU_WIN32
+    ULONG64 cycles = 0ull;
+    QueryThreadCycleTime( GetCurrentThread(), &cycles );
+    return static_cast<uint64_t>( cycles );
+#else
+    timespec time = {};
+    if ( clock_gettime( CLOCK_THREAD_CPUTIME_ID, &time ) != 0 ) {
+        return 0ull;
+    }
+    return static_cast<uint64_t>( time.tv_sec ) * 1000000000ull +
+           static_cast<uint64_t>( time.tv_nsec );
+#endif
+}
+
+void AccumulateHitchAudioNode( const char *pName, const uint64_t ticks ) {
+    MergeHitchAudioNode( gLocalAudioNodes, gNumLocalAudioNodes,
+                         ( pName != nullptr && pName[0] != '\0' ) ? pName
+                                                                  : "<unnamed>",
+                         ticks, 1u );
+}
+
+void PublishHitchAudioMix( const uint64_t wallTicks, const uint64_t cpuTicks ) {
+    gLocalAudioMixWallTicks += wallTicks;
+    gLocalAudioMixCPUTicks += cpuTicks;
+
+    std::unique_lock<std::mutex> lock( gHitchAudioNodesMutex,
+                                       std::try_to_lock );
+    if ( !lock.owns_lock() ) {
+        return;
+    }
+
+    for ( size_t i = 0; i < gNumLocalAudioNodes; i++ ) {
+        MergeHitchAudioNode(
+            gHitchAudioNodes, gNumHitchAudioNodes, gLocalAudioNodes[i].Name,
+            gLocalAudioNodes[i].Ticks, gLocalAudioNodes[i].Calls );
+    }
+    gHitchAudioMixWallTicks += gLocalAudioMixWallTicks;
+    gHitchAudioMixCPUTicks += gLocalAudioMixCPUTicks;
+
+    gNumLocalAudioNodes = 0;
+    gLocalAudioMixWallTicks = 0ull;
+    gLocalAudioMixCPUTicks = 0ull;
+}
+
+// GetHitchTicks per millisecond
+static double GetHitchTicksPerMs() {
+#if OTDU_WIN32
+    static const uint64_t startTicks = GetHitchTicks();
+    static const auto startTime = std::chrono::steady_clock::now();
+
+    const uint64_t ticks = GetHitchTicks() - startTicks;
+    const double elapsedMs = std::chrono::duration<double, std::milli>(
+                                 std::chrono::steady_clock::now() - startTime )
+                                 .count();
+    return ( elapsedMs > 100.0 ) ? static_cast<double>( ticks ) / elapsedMs
+                                 : 0.0;
+#else
+    return 1000000.0;
+#endif
+}
+
+// Slowest audio nodes, audio thread CPU share of the mix time
+static void
+TakeHitchAudioNodes( char *pText, const size_t textSize, double *pCPUPercent ) {
+    HitchAudioNodeTime nodes[kMaxHitchAudioNodes];
+    size_t numNodes = 0;
+    uint64_t wallTicks = 0ull;
+    uint64_t cpuTicks = 0ull;
+    {
+        std::lock_guard<std::mutex> lock( gHitchAudioNodesMutex );
+        numNodes = gNumHitchAudioNodes;
+        std::copy( gHitchAudioNodes, gHitchAudioNodes + numNodes, nodes );
+        wallTicks = gHitchAudioMixWallTicks;
+        cpuTicks = gHitchAudioMixCPUTicks;
+        gNumHitchAudioNodes = 0;
+        gHitchAudioMixWallTicks = 0ull;
+        gHitchAudioMixCPUTicks = 0ull;
+    }
+
+    if ( pCPUPercent != nullptr ) {
+        *pCPUPercent = ( wallTicks > 0ull )
+                           ? 100.0 * static_cast<double>( cpuTicks ) /
+                                 static_cast<double>( wallTicks )
+                           : 0.0;
+    }
+    if ( pText == nullptr || textSize == 0 ) {
+        return;
+    }
+    pText[0] = '\0';
+
+    const size_t numLogged = std::min( numNodes, kNumLoggedHitchAudioNodes );
+    std::partial_sort(
+        nodes, nodes + numLogged, nodes + numNodes,
+        []( const HitchAudioNodeTime &a, const HitchAudioNodeTime &b ) {
+            return a.Ticks > b.Ticks;
+        } );
+
+    const double ticksPerMs = GetHitchTicksPerMs();
+    size_t textLength = 0;
+    for ( size_t i = 0; i < numLogged && textLength < textSize; i++ ) {
+        const double ms =
+            ( ticksPerMs > 0.0 )
+                ? static_cast<double>( nodes[i].Ticks ) / ticksPerMs
+                : 0.0;
+        const int written = snprintf( pText + textLength, textSize - textLength,
+                                      "%s%s %.1f (%u)", ( i == 0 ) ? "" : ", ",
+                                      nodes[i].Name, ms, nodes[i].Calls );
+        if ( written < 0 ) {
+            break;
+        }
+        textLength += static_cast<size_t>( written );
+    }
+}
+
 static int32_t gHitchThresholdMs = 50;
 static CmdLineArg CmdLineArgHitchThreshold( "hitch_ms", []( const char *pArg ) {
     gHitchThresholdMs = atoi( pArg );
@@ -192,6 +357,7 @@ static void ResetHitchStats() {
     TakeCount( stats.NumAudioEntryAdvances );
     TakeCount( stats.NumAudioEntryCapHits );
     TakeSlowestAudioEntry();
+    TakeHitchAudioNodes( nullptr, 0, nullptr );
 #endif
 }
 
@@ -395,6 +561,10 @@ void FrameHitchTrackerOnFrameEnd() {
     const uint32_t numAudioEntryCapHits =
         TakeCount( stats.NumAudioEntryCapHits );
     const HitchAudioEntry slowestEntry = TakeSlowestAudioEntry();
+    char audioNodesText[320] = {};
+    double audioCPUPercent = 0.0;
+    TakeHitchAudioNodes( audioNodesText, sizeof( audioNodesText ),
+                         &audioCPUPercent );
 
     OTDU_LOG_INFO(
         "Hitch: frame %.1f ms (+%u suppressed) | main waited on submit %.1f ms "
@@ -408,7 +578,8 @@ void FrameHitchTrackerOnFrameEnd() {
         "(%.1f ms, max %.1f ms), file flush %.1f ms | audio mix %u blocks "
         "(%.1f ms, max %.1f ms), entries %u, advances %u, cap hits %u, "
         "slowest entry %.2f ms (%s, ratio %.3f, frames %d/%d, advances %d, "
-        "%d Hz x%d, end %d, loop %d-%d x%d, markers %d, state %d) | main "
+        "%d Hz x%d, end %d, loop %d-%d x%d, markers %d, state %d), audio "
+        "thread on CPU %.0f%% of the mix, slowest nodes: %s | main "
         "thread CPU %.1f "
         "ms, page faults %llu, working set %.0f MB | sections %.1f ms: %s\n",
         frameMs, numSuppressedHitches, submitWaitMs, numPSOBuilds, psoBuildMs,
@@ -427,7 +598,7 @@ void FrameHitchTrackerOnFrameEnd() {
         slowestEntry.SourceChannelCount, slowestEntry.EndSample,
         slowestEntry.LoopStartSample, slowestEntry.LoopEndSample,
         slowestEntry.LoopCount, slowestEntry.MarkerCount,
-        slowestEntry.PlayingState, mainCPUMs,
+        slowestEntry.PlayingState, audioCPUPercent, audioNodesText, mainCPUMs,
         static_cast<unsigned long long>( numPageFaults ), workingSetMB,
         static_cast<double>( sectionsUs ) / 1000.0, sectionsText );
     numSuppressedHitches = 0u;

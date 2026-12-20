@@ -1,6 +1,7 @@
 #include "shared.h"
 #include "ed_audio_object.h"
 
+#include "core/frame_hitch_tracker.h"
 #include "ed_audio.h"
 #include "ed_audio_memory.h"
 
@@ -146,15 +147,37 @@ float *edAudioObject::process( const edAudioDSPNode &node ) {
     edAudioProcessInputs inputs = {};
     inputs.ppBuffers = pInputBuffers;
 
+#ifdef OTDU_DEVBUILD
+    uint64_t hitchStart = GetHitchTicks();
+#endif
+
     if ( !prepare( localSettings ) || bBypassed ) {
+#ifdef OTDU_DEVBUILD
+        AccumulateHitchAudioNode( getHitchNodeName(),
+                                  GetHitchTicks() - hitchStart );
+#endif
         return localSettings.pWorkingBuffer;
     }
+
+#ifdef OTDU_DEVBUILD
+    uint64_t hitchSelfTicks = GetHitchTicks() - hitchStart;
+#endif
 
     localSettings.Volume *= bMuted ? 0.0f : Volume;
     localSettings.Pitch *= Pitch;
 
     gatherEntries( localSettings, inputs );
+
+#ifdef OTDU_DEVBUILD
+    hitchStart = GetHitchTicks();
+#endif
+
     internalProcess( localSettings, inputs );
+
+#ifdef OTDU_DEVBUILD
+    hitchSelfTicks += GetHitchTicks() - hitchStart;
+    AccumulateHitchAudioNode( getHitchNodeName(), hitchSelfTicks );
+#endif
 
     return localSettings.pWorkingBuffer;
 }

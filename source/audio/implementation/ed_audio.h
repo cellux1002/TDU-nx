@@ -3,6 +3,8 @@
 #include "core/ed_base.h"
 #include "core/thread.h"
 
+bool IsAudioDisabled();
+
 class edAudioBackend;
 class edAudioBuffer;
 class edAudioMixer;
