@@ -20,6 +20,9 @@ namespace TestDrive {
     const char *GetVersionID();
     // Short form shown in the Flash main menu version line.
     const char *GetMenuVersion();
+    // Parts of GetMenuVersion() for the Flash login screen fields.
+    const char *GetTduNxVersionLabel();   // "TDU-nx v0.2.1"
+    const char *GetOpenTduVersionLabel(); // "OpenTDU v0.2"
     bool IsBetaVersion();
     // OTDU_ADDITION: quits, then relaunches with the same command line
     void RequestRestart();

@@ -242,13 +242,19 @@ void GMLogin::reset() {
     const char *pcVar7 = gpDatabase->getStringByHashcode( 0, 0x3c227c2 );
     pLoginFlashPlayer->setVariableValue( "/:m_TextLegal_01", pcVar7 );
     // OTDU_SWITCH: the TDU-nx port shows its own short version line on the
-    // login screen (same wording as the main menu).
+    // login screen (same wording as the main menu), split across the two
+    // fields the layout was built for (label field + centered detail field).
     pLoginFlashPlayer->setVariableValue( "/:Version",
-                                         TestDrive::GetMenuVersion() );
+                                         TestDrive::GetTduNxVersionLabel() );
 #if 0
     pLoginFlashPlayer->setVariableValue( "/:CopyrightText", kAtariCopyright );
 #else
-    pLoginFlashPlayer->setVariableValue( "/:CopyrightText", "" );
+    {
+        static const std::string kOpenTduSuffix =
+            std::string( "| " ) + TestDrive::GetOpenTduVersionLabel();
+        pLoginFlashPlayer->setVariableValue( "/:CopyrightText",
+                                             kOpenTduSuffix.c_str() );
+    }
 #endif
     pConfigPCFlashPlayer->goToFrameAndPlay( 1, "/", false );
     pcVar7 = "/:IsBoot";

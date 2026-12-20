@@ -533,6 +533,12 @@ const char *TestDrive::GetVersionID() {
 const char *TestDrive::GetMenuVersion() {
     return "TDU-nx " TDU_NX_VERSION " | OpenTDU " OTDU_VERSION;
 }
+const char *TestDrive::GetTduNxVersionLabel() {
+    return "TDU-nx " TDU_NX_VERSION;
+}
+const char *TestDrive::GetOpenTduVersionLabel() {
+    return "OpenTDU " OTDU_VERSION;
+}
 
 bool TestDrive::IsBetaVersion() { return false; }
 
