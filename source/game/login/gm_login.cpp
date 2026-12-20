@@ -241,12 +241,14 @@ void GMLogin::reset() {
     pLoginFlashPlayer->setVariableValue( "/:IsEsrbIcon", 0u );
     const char *pcVar7 = gpDatabase->getStringByHashcode( 0, 0x3c227c2 );
     pLoginFlashPlayer->setVariableValue( "/:m_TextLegal_01", pcVar7 );
-    pLoginFlashPlayer->setVariableValue( "/:Version", "OpenTDU" );
+    // OTDU_SWITCH: the TDU-nx port shows its own short version line on the
+    // login screen (same wording as the main menu).
+    pLoginFlashPlayer->setVariableValue( "/:Version",
+                                         TestDrive::GetMenuVersion() );
 #if 0
     pLoginFlashPlayer->setVariableValue( "/:CopyrightText", kAtariCopyright );
 #else
-    pLoginFlashPlayer->setVariableValue( "/:CopyrightText",
-                                         TestDrive::GetVersionID() );
+    pLoginFlashPlayer->setVariableValue( "/:CopyrightText", "" );
 #endif
     pConfigPCFlashPlayer->goToFrameAndPlay( 1, "/", false );
     pcVar7 = "/:IsBoot";
