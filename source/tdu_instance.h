@@ -18,6 +18,8 @@ namespace TestDrive {
     int32_t InitAndRun( const char **pCmdLineArgs, const int32_t argCount );
     const char *GetVersion();
     const char *GetVersionID();
+    // Short form shown in the Flash main menu version line.
+    const char *GetMenuVersion();
     bool IsBetaVersion();
     // OTDU_ADDITION: quits, then relaunches with the same command line
     void RequestRestart();

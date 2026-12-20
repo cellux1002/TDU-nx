@@ -528,6 +528,11 @@ const char *TestDrive::GetVersion() {
 const char *TestDrive::GetVersionID() {
     return OTDU_VERSION " (" OTDU_SYNC_COMMIT ") / TDU-nx " TDU_NX_VERSION;
 }
+// Short form shown in the Flash main menu version line (/ :Version) - the
+// field is laid out for a short string, a long one is drawn off-center.
+const char *TestDrive::GetMenuVersion() {
+    return "TDU-nx " TDU_NX_VERSION " | OpenTDU " OTDU_VERSION;
+}
 
 bool TestDrive::IsBetaVersion() { return false; }
 

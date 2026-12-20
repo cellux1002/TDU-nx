@@ -74,7 +74,7 @@ MngFlashLocalize::~MngFlashLocalize() {
 
 bool MngFlashLocalize::initialize( TestDriveGameInstance * ) {
     // FUN_00717370
-    strcpy( MngFlashLocalize::VersionString, TestDrive::GetVersion() );
+    strcpy( MngFlashLocalize::VersionString, TestDrive::GetMenuVersion() );
     return true;
 }
 
