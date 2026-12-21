@@ -1,0 +1,12 @@
+#pragma once
+
+// Written by the active SHOPS movie. Vehicle cameras ignore the axes
+// outside the showroom, including test drives and the purchase dialog.
+namespace SwitchShowroom {
+    enum class View { None, Exterior, Interior };
+    inline View view = View::None;
+    inline float horizontal = 0, vertical = 0;
+    inline float yaw = 0, pitch = 0;
+    inline unsigned pressed = 0, held = 0;
+    inline float zoom = 0, magnification = 1.f;
+} // namespace SwitchShowroom

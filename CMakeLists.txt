@@ -1585,6 +1585,19 @@ add_ide_filters( "${OTDU_SOURCES}" )
 set( OTDU_SOURCES ${OTDU_SOURCES} )
 
 add_executable( opentdu ${GUI_TYPE} ${OTDU_SOURCES} )
+if ( OTDU_SWITCH )
+    set( OTDU_BUTTONS "${CMAKE_CURRENT_BINARY_DIR}/switch_buttons.inc" )
+    add_custom_command(
+        OUTPUT "${OTDU_BUTTONS}"
+        COMMAND python3 "${OTDU_BASE_FOLDER}/scripts/bake-buttons.py"
+                "${OTDU_RSC_FOLDER}/switch/buttons.svg" "${OTDU_BUTTONS}"
+        DEPENDS scripts/bake-buttons.py resources/switch/buttons.svg
+        VERBATIM )
+    target_sources( opentdu PRIVATE source/switch/button_prompts.cpp
+                    source/switch/menu_navigation.cpp "${OTDU_BUTTONS}" )
+    set_source_files_properties( source/switch/button_prompts.cpp PROPERTIES
+        INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}" )
+endif()
 
 if ( MSVC )
     set_source_files_properties( "${OTDU_SRC_FOLDER}/physics/vehicle/bike_roll_limit_constraint.cpp"

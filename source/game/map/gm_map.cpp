@@ -628,6 +628,85 @@ void GMMap::reset() {
         ACF_Challenge | ACF_Road | ACF_Collection, false );
 }
 
+#ifdef OTDU_SWITCH
+bool GMMap::acceptsSwitchMapShortcut( const FlashPlayer *player ) const {
+    return pMapPlayer == player && pCameraGPS != nullptr && gpMapView != nullptr &&
+           exitState == 0 && !bExitRequested && !field_0xde501 &&
+           mngMapViewer.getState() == MngMapViewer::MS_Active &&
+           !mngMapViewer.isPlayerListOpen() && !pCameraGPS->isInTransition() &&
+           !gpFlashMessageBox->FUN_00403100();
+}
+
+bool GMMap::isSwitchMapFilterPanelOpen() const {
+    return pMapPlayer != nullptr && field_0xde501 &&
+           exitState == 0 && !bExitRequested &&
+           !gpFlashMessageBox->FUN_00403100() &&
+           pMapPlayer->getVariableAsInt( "/menu:filters_opened" ) != 0;
+}
+
+void GMMap::updateSwitchMapFilterRows( int32_t category ) {
+    // The stock sort action has already sent map1–map4 and moved the selector.
+    // Refresh the open editor after the action finishes updating num_menu.
+    mngSpots.refreshFilterCheckboxes();
+    if ( category == 4 ) {
+        // The native bookmarks tab has no filter rows. Restore the
+        // camera as the editor's normal "ston" close action would.
+        if ( gpMapView )
+            gpMapView->bEnabled = true;
+        mngSpots.setPadNavigationEnabled( mngSpots.areIconsEnabled() );
+        field_0xde501 = false;
+        pMapPlayer->setVariableValue( "/menu:filters_opened", 0 );
+        pMapPlayer->showFrame( "off", "/menu/filters", true );
+        return;
+    }
+    static constexpr const char *kRowLabels[]{ "filters_1", "filters_2", "filters_3" };
+    pMapPlayer->showFrame( kRowLabels[category - 1], "/menu/filters/filters_down", true );
+    pMapPlayer->showFrame( category == 1 ? "close" : "filters", "/help", true );
+}
+
+bool GMMap::hasSwitchMapBookmark() const {
+    const auto *spot = mngSpots.getSelectedRecord();
+    return gMapActiveFilterMode != kMapFilterFreeMode && spot &&
+           spot->Info.Kind == MapSpotRecord::kKindBookmark;
+}
+
+void GMMap::toggleSwitchMapGpsTarget() {
+    // Slot 1 is the user route. Resolve its removal before looking at the cursor.
+    if ( IsObjectiveSet( gpScenaric->getObjective( 1 ) ) ) {
+        setTarget();
+        if ( gpMngHud != nullptr && gpTestDriveInstance->getPreviousGameMode() == GM_FreeRide ) {
+            // The compass holds a compact copy of the objective list.
+            for ( int32_t slot = 0; slot < MngHud::kMaxObjectiveMarkers; ++slot ) {
+                gpMngHud->setObjectiveMarkerType( slot, "" );
+            }
+            gpScenaric->pushObjectivesToCompass( gpMngHud );
+        }
+        updateTargetMarker();
+        return;
+    }
+
+    // A previous hover can remain selected while the cursor is over open
+    // ground. Resolve the visible point and leave other objective slots alone.
+    const auto *selected = gMapActiveFilterMode == kMapFilterFreeMode
+                               ? nullptr : mngSpots.getSelectedRecord();
+    auto &target = gpScenaric->getObjective( 1 );
+    if ( selected ) {
+        target.Position = selected->Position;
+    } else {
+        Matrix4x4f_t frame = Matrix4x4f_t::Identity();
+        if ( gMapActiveFilterMode != kMapFilterFreeMode ||
+             !computeCursorWorldFrame( frame ) )
+            return;
+        target.Position = frame.row( 3 ).transpose();
+        target.Position.w() = 1.f;
+    }
+    target.Type = "finish";
+    gpScenaric->setObjectiveSpotHashcode(
+        selected && selected->pSpot ? selected->pSpot->Hashcode : 0 );
+    updateTargetMarker();
+}
+#endif
+
 void GMMap::tick( float deltaTime, float totalTime ) {
     // FUN_009c2980
     GameModeScene::tick( deltaTime, totalTime );
@@ -1702,8 +1781,9 @@ void GMMap::updateCursor( const float deltaTime ) {
          !pCameraGPS->isInTransition() &&
          ( gpMapView == nullptr || !gpMapView->isMoving() ) &&
          gpConfig->NbMaxPlayers >= 1 ) {
-        cursorX = cursorX + kSwitchMapCursorSpeed * stickX * deltaTime;
-        cursorY = cursorY + kSwitchMapCursorSpeed * stickY * deltaTime;
+        const float dt = std::clamp( deltaTime, 0.f, 0.05f );
+        cursorX += kSwitchMapCursorSpeed * stickX * dt;
+        cursorY += kSwitchMapCursorSpeed * stickY * dt;
         cursorX = std::max( cursorX, rect.X );
         cursorY = std::max( cursorY, rect.Y );
         cursorX = std::min( cursorX, rect.Width + rect.X );
@@ -1810,18 +1890,16 @@ void GMMap::updateCursor( const float deltaTime ) {
             }
 #ifdef OTDU_SWITCH
             if ( bStickMoved ) {
-                // Edge-scroll the map when the stick pushes the cursor against
-                // the map rect edge
-                if ( stickX > 0.0f && rect.Width + rect.X <= cursorX ) {
-                    panX = stickX;
-                } else if ( stickX < 0.0f && rect.X >= cursorX ) {
-                    panX = stickX;
-                }
-                if ( stickY > 0.0f && rect.Height + rect.Y <= cursorY ) {
-                    panZ = stickY;
-                } else if ( stickY < 0.0f && rect.Y >= cursorY ) {
-                    panZ = stickY;
-                }
+                // Ramp only the outward component over the last 5% of the
+                // viewport. Reversing the stick moves the cursor immediately.
+                const auto edge = []( float pos, float origin, float size, float axis ) {
+                    if ( size <= 0.f || axis == 0.f )
+                        return 0.f;
+                    const float gap = axis < 0.f ? pos - origin : origin + size - pos;
+                    return axis * std::clamp( 1.f - gap / ( 0.05f * size ), 0.f, 1.f );
+                };
+                panX = edge( cursorX, rect.X, rect.Width, stickX );
+                panZ = edge( cursorY, rect.Y, rect.Height, stickY );
             }
 #endif
             gpMapView->InputX = panX;

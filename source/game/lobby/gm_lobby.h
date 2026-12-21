@@ -132,6 +132,9 @@ public:
     EntityCheckPoint *findCheckpoint( const int32_t index );
     inline int32_t getMaxCheckpointIndex() const { return maxCheckpointIndex; }
     inline MngLobby &getMngLobby() { return mngLobby; }
+#ifdef OTDU_SWITCH
+    bool isSwitchCustomMenuOpen() const { return mngCustomRace.isMenuOpen(); }
+#endif
     void updateLevelAndCarLocks();
 
     // OTDU_ADDITION: Custom Race (see game/mission/custom_race.h)

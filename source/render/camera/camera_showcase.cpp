@@ -1,4 +1,7 @@
 #include "shared.h"
+#ifdef OTDU_SWITCH
+#include "switch/showroom_input.h"
+#endif
 #include "camera_showcase.h"
 
 #include "config/gs_config.h"
@@ -664,6 +667,21 @@ void CameraShowcase::updateRadialBlurCenter() {
 
 void CameraShowcase::updateMouse( float param_1 ) {
     // FUN_008da410
+#ifdef OTDU_SWITCH
+    if ( SwitchShowroom::view == SwitchShowroom::View::Exterior &&
+         ( SwitchShowroom::horizontal || SwitchShowroom::vertical || SwitchShowroom::zoom ) ) {
+        const float dt = std::clamp( param_1, 0.f, 0.05f );
+        angles.x() = std::clamp( angles.x() + SwitchShowroom::vertical * 1.4f * dt,
+                                 minRotAngle, ( flagsShowcase & ( 1u << 10 ) )
+                                                  ? 1.f : maxRotAngle );
+        angles.y() += SwitchShowroom::horizontal * 2.15f * dt;
+        if ( SwitchShowroom::zoom && maxDistance > minDistance )
+            distanceToTarget = std::clamp(
+                distanceToTarget * ( 1.f - SwitchShowroom::zoom * dt * 1.65f ),
+                minDistance, maxDistance );
+        return;
+    }
+#endif
     updateMouseCursor();
     updateAngles( param_1 );
 
