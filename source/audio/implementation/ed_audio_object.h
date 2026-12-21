@@ -42,6 +42,8 @@ public:
     virtual void internalProcess( edAudioDSPNode &node,
                                   const edAudioProcessInputs &inputs ) {}
 
+    virtual const char *getHitchNodeName() const { return pDescription; }
+
     float *process( const edAudioDSPNode &node );
     void addNewEntry( edAudioObject *pEntry );
     void unlinkAllEntries();

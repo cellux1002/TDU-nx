@@ -222,6 +222,10 @@ AudioClient::findNearestFreeCluster( const Eigen::Vector3f &probe,
 
 AudioDispatcherPlaybackSoundInstance *AudioClient::acquireSoundInstance() {
     // FUN_004029d0
+    if ( IsAudioDisabled() ) {
+        return nullptr;
+    }
+
     void *pMemory = edAudioHeap::Allocate(
         int32_t( sizeof( AudioDispatcherPlaybackSoundInstance ) ) );
     if ( pMemory == nullptr ) {

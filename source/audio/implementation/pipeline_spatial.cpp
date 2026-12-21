@@ -3,7 +3,19 @@
 
 #include "ed_audio.h"
 
+#include "core/arg_parser.h"
+
+#include <chrono>
 #include <cmath>
+
+static constexpr float kLog10Of2 = 0.30102999566398120f;
+
+static bool gbSpatialLog2 = false;
+static CmdLineArg CmdLineArgAudioLog2( "audio_log2", []( const char *pArg ) {
+    gbSpatialLog2 = true;
+} );
+
+bool IsSpatialLog2Enabled() { return gbSpatialLog2; }
 
 void SpatialPosition::set( const Eigen::Vector3f &position ) {
     // FUN_0040e040
@@ -26,10 +38,12 @@ float ClusterInfo::distanceTo( const SpatialSource &source ) const {
     // FUN_00614e50
     const float ratio = Placement.InvDistance * source.Placement.Distance;
 
-    const float levelTerm =
-        ( ratio > 0.0f )
-            ? fabsf( log10f( ratio ) ) * SpatialClustering::kMetricScale
-            : 0.0f;
+    float levelTerm = 0.0f;
+    if ( ratio > 0.0f ) {
+        const float logRatio =
+            gbSpatialLog2 ? log2f( ratio ) * kLog10Of2 : log10f( ratio );
+        levelTerm = fabsf( logRatio ) * SpatialClustering::kMetricScale;
+    }
 
     const float cosAngle = source.Placement.Direction.head<3>().dot(
         Placement.Direction.head<3>() );
@@ -214,4 +228,57 @@ void SpatialClustering::flattenMembers() {
             pMember = pMember->pNextMember;
         }
     }
+}
+
+void BenchmarkSpatialMaths() {
+    static constexpr int32_t kIterations = 20000;
+
+    float inputs[64];
+    for ( int32_t i = 0; i < 64; i++ ) {
+        inputs[i] = 0.05f + float( i ) * 0.37f;
+    }
+
+    volatile float sink = 0.0f;
+    auto measure = [&]( auto &&op ) {
+        const auto start = std::chrono::steady_clock::now();
+        float acc = 0.0f;
+        for ( int32_t i = 0; i < kIterations; i++ ) {
+            acc += op( inputs[i & 63] );
+        }
+        sink = sink + acc;
+        const std::chrono::duration<double, std::nano> elapsed =
+            std::chrono::steady_clock::now() - start;
+        return elapsed.count() / double( kIterations );
+    };
+
+    const double log10fNs = measure( []( float x ) { return log10f( x ); } );
+    const double log2fNs = measure( []( float x ) { return log2f( x ); } );
+    const double log10Ns =
+        measure( []( float x ) { return float( log10( double( x ) ) ); } );
+    const double logfNs = measure( []( float x ) { return logf( x ); } );
+
+    ClusterInfo cluster = {};
+    cluster.Placement.set( Eigen::Vector3f( 3.0f, 0.5f, 4.0f ) );
+    SpatialSource sources[64] = {};
+    for ( int32_t i = 0; i < 64; i++ ) {
+        sources[i].Placement.set(
+            Eigen::Vector3f( inputs[i], 1.0f, 2.0f - inputs[i] ) );
+        sources[i].Weight = 1.0f;
+    }
+    int32_t index = 0;
+    auto distance = [&]( float ) {
+        return cluster.distanceTo( sources[( index++ ) & 63] );
+    };
+    const bool bLog2 = gbSpatialLog2;
+    gbSpatialLog2 = false;
+    const double distanceLog10Ns = measure( distance );
+    gbSpatialLog2 = true;
+    const double distanceLog2Ns = measure( distance );
+    gbSpatialLog2 = bLog2;
+
+    OTDU_LOG_INFO( "Audio maths: log10f %.1f ns, log2f %.1f ns, log10 %.1f ns, "
+                   "logf %.1f ns, distance (log10f) %.1f ns, distance (log2f) "
+                   "%.1f ns, -audio_log2 %s\n",
+                   log10fNs, log2fNs, log10Ns, logfNs, distanceLog10Ns,
+                   distanceLog2Ns, bLog2 ? "on" : "off" );
 }

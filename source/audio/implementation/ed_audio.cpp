@@ -1,11 +1,13 @@
 #include "shared.h"
 #include "ed_audio.h"
 
+#include "core/arg_parser.h"
 #include "core/frame_hitch_tracker.h"
 #include "core/time.h"
 #include "ed_audio_backend.h"
 #include "ed_audio_memory.h"
 #include "ed_audio_object.h"
+#include "pipeline_spatial.h"
 
 static constexpr const char *kEdAudioName = "edAudio"; // DAT_00ef1af8
 
@@ -13,6 +15,30 @@ static constexpr const char *kEdAudioName = "edAudio"; // DAT_00ef1af8
 static constexpr float kBlockPeriod =
     float( kAudioFramesPerBlock ) / float( kAudioOutputSampleRate );
 static constexpr float kAudioSampleScale = 1.0f / 32768.0f;
+
+#if defined( __x86_64__ ) || defined( _M_X64 ) || defined( __i386__ ) ||       \
+    defined( _M_IX86 )
+#include <xmmintrin.h>
+#define OTDU_AUDIO_FTZ_SUPPORTED 1
+#endif
+
+// TODO: REMOVE ME:
+// https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited/issues/613
+// investigation
+// No output device, no mix thread and no sound instance; the audio graph is
+// still built so the game services run unchanged.
+static bool gbAudioDisabled = false;
+static CmdLineArg CmdLineArgNoAudio( "noaudio", []( const char *pArg ) {
+    gbAudioDisabled = true;
+} );
+
+// Flush denormals to zero (FTZ + DAZ) on the mix thread
+static bool gbAudioFlushDenormals = false;
+static CmdLineArg CmdLineArgAudioFTZ( "audio_ftz", []( const char *pArg ) {
+    gbAudioFlushDenormals = true;
+} );
+
+bool IsAudioDisabled() { return gbAudioDisabled; }
 
 static TestDriveThread::ThreadReturnType_t MainAudioThread( void *in_param_1 ) {
     edAudio *pThis = (edAudio *)in_param_1;
@@ -50,6 +76,15 @@ int32_t edAudio::initialize() {
     // FUN_00610840
     if ( edAudioHeap::GetFreeBytes() == 0 ) {
         return 4;
+    }
+
+    if ( gbAudioDisabled ) {
+        OTDU_LOG_INFO( "Audio disabled (-noaudio): no output device, no mix "
+                       "thread\n" );
+        channelCount = 2;
+        pOutputModule = new edAudioObject( channelCount, channelCount );
+        pOutputModule->debugSetDescription( "Output" );
+        return 0;
     }
 
     pBackend = CreateAudioBackend();
@@ -115,6 +150,18 @@ void edAudio::setOutputMuted( bool bMuted ) {
 
 void edAudio::audioThreadMain() {
     // FUN_006109a0
+    if ( gbAudioFlushDenormals ) {
+#ifdef OTDU_AUDIO_FTZ_SUPPORTED
+        _mm_setcsr( _mm_getcsr() | _MM_FLUSH_ZERO_ON | 0x0040 /* DAZ */ );
+        OTDU_LOG_INFO( "Audio thread flushes denormals (MXCSR 0x%08x)\n",
+                       _mm_getcsr() );
+#else
+        OTDU_LOG_WARN( "-audio_ftz is only supported on x86 CPUs\n" );
+#endif
+    }
+
+    BenchmarkSpatialMaths();
+
     while ( bAudioThreadMustLoop ) {
         const float blockStart = GetTimePrecise();
 
@@ -162,11 +209,20 @@ int32_t edAudio::processOneBlock() {
     settings.pWorkingBuffer = mixBlock.data();
     {
         ScopedMutexLock lock( &GetAudioGraphMutex() );
+#ifdef OTDU_DEVBUILD
+        const uint64_t hitchCPUStart = GetHitchThreadCPUTicks();
+        const uint64_t hitchWallStart = GetHitchTicks();
+#endif
         AddHitchCount( gFrameHitchStats.NumAudioMixBlocks );
         ScopedHitchTimer mixTimer( gFrameHitchStats.AudioMixUs,
                                    &gFrameHitchStats.AudioMixMaxUs );
 
         const float *pMixed = pOutputModule->process( settings );
+
+#ifdef OTDU_DEVBUILD
+        PublishHitchAudioMix( GetHitchTicks() - hitchWallStart,
+                              GetHitchThreadCPUTicks() - hitchCPUStart );
+#endif
 
         if ( pMixed == nullptr ) {
             return 0;

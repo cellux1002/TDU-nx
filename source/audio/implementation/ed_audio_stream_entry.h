@@ -158,6 +158,7 @@ public:
     bool prepare( edAudioDSPNode &node ) override;
     void internalProcess( edAudioDSPNode &node,
                           const edAudioProcessInputs &inputs ) override;
+    const char *getHitchNodeName() const override { return "<sounds>"; }
 
 private:
     using ListenerEvent =

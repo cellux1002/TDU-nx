@@ -6,6 +6,10 @@
 #include <cstring>
 #include <typeinfo>
 
+#if defined( _WIN32 )
+#include <intrin.h>
+#endif
+
 struct FrameHitchStats {
     // PSOs compilation
     std::atomic<uint32_t> NumPSOBuilds{ 0u };
@@ -173,6 +177,29 @@ inline void AddHitchBytes( std::atomic<uint64_t> &counter,
 
 // Audio thread: keeps the entry if it is the slowest one so far (never blocks)
 void RecordHitchAudioEntry( const HitchAudioEntry &entry );
+
+// Cheap timestamp for the audio graph timings: TSC cycles on Windows (the unit
+// of QueryThreadCycleTime), nanoseconds elsewhere.
+inline uint64_t GetHitchTicks() {
+#if defined( _WIN32 )
+    return __rdtsc();
+#else
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch() )
+            .count() );
+#endif
+}
+
+// CPU time of the calling thread, in GetHitchTicks units
+uint64_t GetHitchThreadCPUTicks();
+
+// Audio thread only: self time (children excluded) of one audio graph node
+void AccumulateHitchAudioNode( const char *pName, const uint64_t ticks );
+
+// Audio thread only, once per mix call: hands the call's node times, its wall
+// time and the audio thread CPU time to the tracker (never blocks)
+void PublishHitchAudioMix( const uint64_t wallTicks, const uint64_t cpuTicks );
 
 // Set on the thread ending the frames (the main thread).
 extern thread_local bool gbHitchMainThread;
