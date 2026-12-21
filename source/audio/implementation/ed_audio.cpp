@@ -7,6 +7,7 @@
 #include "ed_audio_backend.h"
 #include "ed_audio_memory.h"
 #include "ed_audio_object.h"
+#include "pipeline_spatial.h"
 
 static constexpr const char *kEdAudioName = "edAudio"; // DAT_00ef1af8
 
@@ -158,6 +159,8 @@ void edAudio::audioThreadMain() {
         OTDU_LOG_WARN( "-audio_ftz is only supported on x86 CPUs\n" );
 #endif
     }
+
+    BenchmarkSpatialMaths();
 
     while ( bAudioThreadMustLoop ) {
         const float blockStart = GetTimePrecise();

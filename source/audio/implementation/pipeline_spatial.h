@@ -31,6 +31,14 @@ struct ClusterInfo {
     float distanceTo( const SpatialSource &source ) const;
 };
 
+// TODO: REMOVE ME:
+// https://github.com/opentestdriveunlimited/OpenTestDriveUnlimited/issues/613
+// investigation
+// -audio_log2: computes the distance level term as log2 * log10(2) (as the
+// original FYL2X does) instead of calling log10f
+bool IsSpatialLog2Enabled();
+void BenchmarkSpatialMaths();
+
 // Groups the active positional sounds (into at most 16 clusters)
 class SpatialClustering {
 public:
