@@ -153,7 +153,9 @@ static void MergeHitchAudioNode( HitchAudioNodeTime *pNodes,
 }
 
 uint64_t GetHitchThreadCPUTicks() {
-#if OTDU_WIN32
+#if defined( OTDU_SWITCH )
+    return 0ull;
+#elif OTDU_WIN32
     ULONG64 cycles = 0ull;
     QueryThreadCycleTime( GetCurrentThread(), &cycles );
     return static_cast<uint64_t>( cycles );
