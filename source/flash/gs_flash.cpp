@@ -310,7 +310,7 @@ namespace {
                                 .999f );
             nav.cursor = true;
         }
-        SwitchShowroom::view = SwitchShowroom::View::None;
+        SwitchShowroom::pending = SwitchShowroom::View::None;
         SwitchShowroom::horizontal = menuPad.lookX;
         SwitchShowroom::vertical = menuPad.lookY;
         SwitchShowroom::zoom = menuPad.zoom;
@@ -638,9 +638,28 @@ void GSFlash::tick( float totalTime, float deltaTime ) {
     }
 
 #ifdef OTDU_SWITCH
-    if ( SwitchShowroom::view != SwitchShowroom::View::Interior ) {
-        SwitchShowroom::yaw = SwitchShowroom::pitch = 0;
-        SwitchShowroom::magnification = 1.f;
+    {
+        // Commit the view confirmed during this tick (inspection() writes
+        // pending). The camera ticks on the physics thread, so the committed
+        // view is only written here (never cleared mid-tick) and is held
+        // briefly across ticks where the movie didn't dispatch.
+        static uint64_t sHeldSerial = 0;
+        if ( SwitchShowroom::pending != SwitchShowroom::View::None ) {
+            SwitchShowroom::view = SwitchShowroom::pending;
+            sHeldSerial = input.serial;
+        } else if ( input.serial - sHeldSerial > 8 ) {
+            SwitchShowroom::view = SwitchShowroom::View::None;
+        }
+        // Reset the interior look only when actually leaving the interior
+        // view.
+        static bool bWasInterior = false;
+        const bool bInterior =
+            SwitchShowroom::view == SwitchShowroom::View::Interior;
+        if ( !bInterior && bWasInterior ) {
+            SwitchShowroom::yaw = SwitchShowroom::pitch = 0;
+            SwitchShowroom::magnification = 1.f;
+        }
+        bWasInterior = bInterior;
     }
     if ( !dispatched )
         nav.cursor = false;

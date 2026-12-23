@@ -554,9 +554,9 @@ namespace SwitchMenu {
                                                                     : 771;
                 const bool inside = HasButton( *inspect, cabin );
                 if ( inside || HasButton( *inspect, exterior ) ) {
-                    SwitchShowroom::view = inside
-                                               ? SwitchShowroom::View::Interior
-                                               : SwitchShowroom::View::Exterior;
+                    SwitchShowroom::pending =
+                        inside ? SwitchShowroom::View::Interior
+                               : SwitchShowroom::View::Exterior;
                     focus = {};
                     if ( !inside )
                         seat = nullptr;
@@ -674,9 +674,15 @@ namespace SwitchMenu {
                     padOwns = true;
                 }
                 if ( padOwns ) {
+                    // Move the pair focus only on explicit input; default (and
+                    // keep) Yes rather than flipping to No whenever the focus
+                    // id isn't yes yet (e.g. the frame the dialog appears, when
+                    // the Yes button may not be collected yet).
                     if ( k == Left || k == Up )
                         aim( b.find( yes ) );
-                    else if ( k == Right || k == Down || focus.id != yes )
+                    else if ( k == Right || k == Down )
+                        aim( b.find( no ) );
+                    else if ( focus.id == no && b.find( no ) )
                         aim( b.find( no ) );
                     else
                         aim( b.find( yes ) );
