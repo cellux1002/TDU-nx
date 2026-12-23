@@ -145,7 +145,15 @@ void GSDebug::setGMDebugMenuVisible( bool bVisible ) {
 void GSDebug::updateImguiFocus() {
 #ifdef OTDU_USE_IMGUI
     if ( gpImgui != nullptr ) {
-        gpImgui->setFocus( isOverlayActive() );
+        const bool bActive = isOverlayActive();
+        gpImgui->setFocus( bActive );
+        if ( !bActive ) {
+            // The overlay can be closed from inside drawOverlay (B / Resume)
+            // after the ImGui frame was already built: render that frame out
+            // and start a new one, otherwise the next open finds ImGui with an
+            // unrendered frame and never shows the overlay again.
+            gpImgui->requestOverlayFrame();
+        }
     }
 #endif
 }
