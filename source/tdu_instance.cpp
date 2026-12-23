@@ -517,7 +517,7 @@ int32_t TestDrive::InitAndRun( const char **pCmdLineArgs,
 // this build is based upon.
 // Keep the version in sync with TDU_NX_NACP_VERSION in
 // scripts/in-container-build.sh (NACP).
-#define TDU_NX_VERSION "v0.2.1"
+#define TDU_NX_VERSION "v0.2.2"
 #define TDU_NX_VERSION_ID TDU_NX_VERSION " " OTDU_COMMIT_HASH
 
 // Shown on the main screen, in chat, top-left debug text and logs.
